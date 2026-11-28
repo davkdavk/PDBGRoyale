@@ -92,14 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.10
+## What's new in 2.9.9.12
 
-- **The web game's close-up shading.** Shadows round your car and the reflections on it were missing in the browser
-  (the shadow map and the reflection cube were left unbound after their own passes); now it looks as it does on PC.
-- **The web build works again.** 2.9.9.8 and 2.9.9.9's radio code broke the browser build (backslashes in its
-  JavaScript); fixed, and the page takes a command line for checking a scene (`?arg=--state&arg=3`).
-- **Android:** NITRO accelerates too (one thumb for both); a thumb on GAS stays on GAS (sliding onto DRIFT or BRAKE
-  no longer lets go of the throttle), and a touch just off its edge counts; the speedometer sits just above GAS.
+- **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
+  opens on its track screen: F4 the track editor, F6 a new track, F7 the events, ENTER a test drive. The game itself
+  no longer has the editors, so it's smaller and has no editing keys to hit by accident. It still plays custom tracks
+  and their events.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

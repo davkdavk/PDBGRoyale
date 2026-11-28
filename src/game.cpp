@@ -373,7 +373,9 @@ static void hud(float Wd, float Hd) {
 }   // namespace secret
 #include "champ.h"
 #include "career.h"   // 2.9.8.3 the career: a track's five races, and where you start
-#ifndef FCF_GFX_XSDK
+// 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
+// and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
+#if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
 #define FCF_EDITOR 1
 #include "editor.h"
 #include "evedit.h"   // the event editor (fcfedit): trigger lines and scripted events on a track

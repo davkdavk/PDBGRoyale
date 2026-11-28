@@ -5,7 +5,7 @@ The code is `src/editor.h` (the editor) and `src/trackfile.h` (the file format).
 
 ## Using it
 
-On the track screen: **F4** edits the track shown and **F6** starts a new one. On a built-in track F4 edits
+Open **fcfedit** (since 2.9.9.12 the editors are in fcfedit only, not the game). On its track screen: **F4** edits the track shown and **F6** starts a new one. On a built-in track F4 edits
 the track itself: it saves as `events/trackN.fcft` (beside its race files) and the game reads that over the built-in
 shape at start, on the 360 too; **F8** in the editor puts the original back, and **SHIFT+F4** edits a copy instead.
 Online, everyone races the originals. Custom tracks appear in the track list after the six

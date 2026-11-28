@@ -30,7 +30,7 @@ anything fails or isn't covered here: stop, change nothing, report.
     src/world.h       tracks, terrain, the road ribbon (ground height), colliders
     src/driving.h     car physics and the AI drivers        src/combat.h   rockets, wrecks, bots' weapons
     src/events.h      the .fcfe event files (weather, Warden, minis, music)   src/evedit.h  the event editor
-    src/editor.h      the track editor      src/trackfile.h  .fcft track files, stock track edits
+    src/editor.h      the track editor (fcfedit only: FCF_EVEDIT_APP)      src/trackfile.h  .fcft track files, stock track edits
     src/audio.h       mixer and synth       src/mp3music.h   mp3 playback + the radio decoder   src/radio.h  the radio fetch
     src/hud.h src/input.h src/settings.h   screens, input, options and the cfg file
     src/gfx_gl.h src/gfx_xsdk.h src/shaders.h   the GL / WebGL and 360 back ends, all GLSL

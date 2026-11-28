@@ -17,6 +17,9 @@ import math, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, wa
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "fogcityfury")
+EDIT = os.path.join(ROOT, "fcfedit")   # 2.9.9.12 the editors live in fcfedit alone
+EDFLAGS = ("--edit", "--evedit", "--edscript", "--evscript", "--ednew", "--edcopy", "--edtouch")
+def binFor(args): return EDIT if any(str(a) in EDFLAGS for a in args) else BIN
 VERBOSE = "-v" in sys.argv
 RENDER = "--render" in sys.argv
 WINDOWS = "--windows" in sys.argv
@@ -32,7 +35,7 @@ _current = []         # failures of the running test
 
 def sim(*args, seconds=5.0):
     """Run a headless simulation and return the JSON report as a dict."""
-    cmd = [BIN, "--sim", "--seconds", str(seconds)] + [str(a) for a in args]
+    cmd = [binFor(args), "--sim", "--seconds", str(seconds)] + [str(a) for a in args]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if p.returncode != 0 or not p.stdout.strip():
         raise RuntimeError("sim failed: %s\n%s" % (" ".join(cmd), p.stderr[-400:]))
@@ -722,7 +725,7 @@ def the_editor_makes_dolphins_minis_and_weather():
     tmp = tempfile.mkdtemp()
     script = ("moment 7; click -455 -530; click -430 -540; click -470 -515; enter; "
               "moment 8; lapstart; click -363 -93; click -396 -97; moment 9; lapstart; drift 90; save")
-    subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "1", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
+    subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "1", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track1.fcfe")
     check(os.path.exists(f), "saved")
     if not os.path.exists(f): return
@@ -1204,6 +1207,15 @@ def touch_nitro_accelerates_too():
 
 
 @test
+def the_game_has_no_editor():
+    """2.9.9.12: the editors are fcfedit's alone; the game ignores the editor's flags and keys."""
+    d = sim("--state", 2, "--track", 1, "--press", "0.3:F4", "--press", "0.5:F7", seconds=1)
+    check(d["state"] == 2, "the game: F4 and F7 on the track screen open nothing", d["state"])
+    p = subprocess.run([BIN, "--sim", "--seconds", "1", "--track", "1", "--evedit"], capture_output=True, text=True, timeout=60)
+    r = json.loads(p.stdout.strip().splitlines()[-1]); check(r["state"] not in (9, 10), "the game: --evedit opens nothing", r["state"])
+
+
+@test
 def fcfedit_is_the_whole_editor():
     """2.9.9.9: fcfedit opens on the track screen (F4 track editor, F6 new, F7 events); F7 goes from either editor to the
     other; ESC leaves the event editor for the track screen; M in the track editor picks the track's mp3 from music/."""
@@ -1215,10 +1227,10 @@ def fcfedit_is_the_whole_editor():
             p = subprocess.run([binary, "--sim", "--seconds", "1"] + [str(v) for v in a], capture_output=True, text=True, timeout=120, cwd=d)
             return json.loads(p.stdout.strip().splitlines()[-1])
         r = run(os.path.join(ROOT, "fcfedit")); check(r["state"] == 2, "fcfedit opens on the track screen, its hub", r["state"])
-        r = run(BIN, "--track", 1, "--edit", "--edscript", "key m; key f7"); check(r["state"] == 10, "track editor: F7 opens this track's events", r["state"])
+        r = run(EDIT, "--track", 1, "--edit", "--edscript", "key m; key f7"); check(r["state"] == 10, "track editor: F7 opens this track's events", r["state"])
         t = open(os.path.join(d, "events", "track1.fcfe")).read(); check("music aaa" in t, "track editor: M sets the track's music to the first mp3 in music/", t[-200:])
-        r = run(BIN, "--track", 1, "--evedit", "--evscript", "trackeditor"); check(r["state"] == 9, "event editor: F7 opens the track editor", r["state"])
-        r = run(BIN, "--track", 1, "--evedit", "--evscript", "back"); check(r["state"] == 2, "event editor: ESC goes back to the track screen", r["state"])
+        r = run(EDIT, "--track", 1, "--evedit", "--evscript", "trackeditor"); check(r["state"] == 9, "event editor: F7 opens the track editor", r["state"])
+        r = run(EDIT, "--track", 1, "--evedit", "--evscript", "back"); check(r["state"] == 2, "event editor: ESC goes back to the track screen", r["state"])
 
 
 @test
@@ -1468,7 +1480,7 @@ def _home():
     env = dict(os.environ, HOME=home, APPDATA=home)
 
     def run(*args, seconds=3):
-        p = subprocess.run([BIN, "--sim", "--save", "--seconds", str(seconds)] + [str(a) for a in args], capture_output=True, text=True, timeout=60, env=env)
+        p = subprocess.run([binFor(args), "--sim", "--save", "--seconds", str(seconds)] + [str(a) for a in args], capture_output=True, text=True, timeout=60, env=env)
         return json.loads(p.stdout.strip().splitlines()[-1])
     return run
 
@@ -2319,7 +2331,7 @@ def a_built_in_track_is_edited_in_place():
     try:
         tr = os.path.join(tmp, "tracks"); os.mkdir(tr)
         def run(*args, seconds=1):
-            p = subprocess.run([BIN, "--sim", "--seconds", str(seconds), "--tracksdir", tr] + [str(a) for a in args], cwd=tmp, capture_output=True, text=True, timeout=120)
+            p = subprocess.run([binFor(args), "--sim", "--seconds", str(seconds), "--tracksdir", tr] + [str(a) for a in args], cwd=tmp, capture_output=True, text=True, timeout=120)
             return json.loads(p.stdout.strip().splitlines()[-1])
         a = sim("--track", 0, "--state", 3, "--mode", 1, seconds=0.3)
         u = run("--state", 2, "--track", 0, "--edit", "--edscript", "down -460 -240;move -300 -200;up;wait;key f2;wait")
@@ -2343,7 +2355,7 @@ def pickups_come_out_on_their_lap_and_wardens_stand_aimed():
     where that rocket goes from the start of the race, not swung round at the last moment."""
     tmp = tempfile.mkdtemp()
     try:
-        subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", "adopt; pickuplap 0 3; pickuplap 1 2; warden 1 -134 -175; wmisfire 1; save"], cwd=tmp, capture_output=True, timeout=120)
+        subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", "adopt; pickuplap 0 3; pickuplap 1 2; warden 1 -134 -175; wmisfire 1; save"], cwd=tmp, capture_output=True, timeout=120)
         f = os.path.join(tmp, "events", "track0.fcfe"); t = open(f).read() if os.path.exists(f) else ""
         check(t.count("pickup rocket") == 12 and t.count("pickup shield") + t.count("pickup ghost") >= 2 and t.count("  lap 3") == 1 and t.count("  lap 2") == 1, "the track's own, as placed ones, two with a lap", t[:500])
         d = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=2)
@@ -2469,7 +2481,7 @@ def the_event_editor_saves_files_the_game_races():
     script = ("line gate1 -143.7 -108.2 -125.5 -165.4; event rocket -175 30 -175; set on gate1; set to -70 14 -95; "
               "event blast -70 14 -95; set on after rocket1; set k 1.4; event say -120 3 -200; set text \"LAP TWO\"; set on lap; set laps 2; "
               "event shake 0 0 0; set on time 5; event blast -134 13 -137; set on gate1; set chance 0; set times always; set by any; save")
-    subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "1", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
+    subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "1", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track1.fcfe")
     check(os.path.exists(f), "the editor saved events/track1.fcfe")
     if not os.path.exists(f): return
@@ -2479,7 +2491,7 @@ def the_event_editor_saves_files_the_game_races():
     runs = [sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=230) for _ in range(2)]
     check(runs[0]["eventsLoaded"] == 5 and runs[0]["events"] >= 4, "a race fires the ones that can happen", (runs[0]["eventsLoaded"], runs[0]["events"]))
     check(runs[0] == runs[1], "the same way twice")
-    p = subprocess.run([BIN, "--sim", "--seconds", "60", "--auto", "--evedit", "--track", "0", "--evscript", "event shake 0 0 0; set on time 3; preview"],
+    p = subprocess.run([EDIT, "--sim", "--seconds", "60", "--auto", "--evedit", "--track", "0", "--evscript", "event shake 0 0 0; set on time 3; preview"],
                        cwd=tmp, capture_output=True, text=True, timeout=200)
     pv = json.loads(p.stdout.strip().splitlines()[-1])
     check(pv["events"] >= 1, "the editor's preview races the unsaved events", pv["events"])
@@ -2495,7 +2507,7 @@ def a_warden_misfire_is_one_click_in_the_editor():
     import tempfile
     tmp = tempfile.mkdtemp()
     script = "warden 3 -134 -175; wmisfire 3; moment 2; lapstart; click -70 -95; save"
-    subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
+    subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", script], cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track0.fcfe")
     check(os.path.exists(f), "the editor saved events/track0.fcfe")
     if not os.path.exists(f): return
@@ -2678,7 +2690,7 @@ def fcfedit_preview_rewinds_exactly():
     ev = ("event minis -147 30 -93; set to -170 0 -110; set k 3; set on time 4; event rocket -200 10 -100; set on time 10; "
           "set to -150 0 -90; set fells yes; event blast 0 0 0; set on time 20; preview")
     def run(track, script, back, secs):
-        p = subprocess.run([BIN, "--sim", "--seconds", str(secs), "--auto", "--evedit", "--track", str(track), "--evscript", script, "--tapeback", back],
+        p = subprocess.run([EDIT, "--sim", "--seconds", str(secs), "--auto", "--evedit", "--track", str(track), "--evscript", script, "--tapeback", back],
                            cwd=tmp, capture_output=True, text=True, timeout=200)
         return json.loads(p.stdout.strip().splitlines()[-1])
     for back in ("50:8", "50:30", "50:45"):
@@ -2696,7 +2708,7 @@ def fcfedit_places_pickups_and_single_minis():
     Wardens SPLITs into one each, on its own spot, and each can carry a machine gun that fires bursts at the car."""
     import tempfile
     tmp = tempfile.mkdtemp()
-    subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript",
+    subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript",
                     "moment 8; lapstart; click -147 -93; click -170 -110; split; gun mg; pickup rocket -480 -175; pickup shield -470 -170; save"],
                    cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track0.fcfe"); t = open(f).read() if os.path.exists(f) else ""
@@ -2710,7 +2722,7 @@ def fcfedit_places_pickups_and_single_minis():
     g = os.path.join(tmp, "roam.fcfe"); open(g, "w").write("roamminis off\nevent m1 minis  at -147 30 -93  to -170 0 -110  k 1  gun mg  on time 5\n")
     on = sim("--track", 0, "--state", 3, "--mode", 1, "--auto", "--nobotguns", seconds=150)
     off = sim("--track", 0, "--state", 3, "--mode", 1, "--auto", "--nobotguns", "--events", g, seconds=150)
-    subprocess.run([BIN, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", "race 3; racename night run; racemode rampage; raceweather fog; racelaps 2; pickup ghost -480 -175; save"], cwd=tmp, capture_output=True, timeout=120)
+    subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript", "race 3; racename night run; racemode rampage; raceweather fog; racelaps 2; pickup ghost -480 -175; save"], cwd=tmp, capture_output=True, timeout=120)
     f3 = os.path.join(tmp, "events", "track0-r3.fcfe"); t3 = open(f3).read() if os.path.exists(f3) else ""
     check('race "NIGHT RUN"  mode rampage  weather fog  laps 2' in t3 and "pickup ghost" in t3, "2.9.8.3 fcfedit: race 3's own file, its race line and a ghost", t3[:300])
     check(on["miniSpawned"] >= 3 and off["miniSpawned"] == 0 and off["jetDrops"] == 1, "2.9.7 ROAM MINIS OFF: no groups drop in while roaming; the one placed still comes", (on["miniSpawned"], off["miniSpawned"], off["jetDrops"]))
