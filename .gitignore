@@ -1,4 +1,23 @@
+# built files: never committed (they go in the GitHub releases)
+/fogcityfury
+/fcfedit
+/fogcityfury-server
+/fogcityfury-wsbridge
+/fogcityfury-wsbridge-arm64
+/fogcityfury-*-arm*
+/FogCityFury-*
+*.exe
 *.xex
+*.apk
+*.aab
+*.o
+/web/fcf.js
+/web/fcf.wasm
+/fcf-web-*.zip
 xenon/build/
+android/app/build/
+android/.gradle/
 __pycache__/
+# your own music, and what the game writes
 /music/*.mp3
+/fogcityfury.cfg

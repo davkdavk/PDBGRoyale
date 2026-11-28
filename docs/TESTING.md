@@ -11,9 +11,9 @@ that answers your question.
 
 ## The test suite
 
-    make test                                  # all headless tests, ~40 s (the network tests run in real time)
+    python3 tests/run_tests.py                 # all headless tests, about 20 minutes (never `make test`)
     python3 tests/run_tests.py handling -v     # tests whose name contains "handling", with numbers
-    make test-render                           # adds rendering smoke tests (needs xvfb)
+    python3 tests/run_tests.py radio mp3       # only the tests whose names contain these words
     python3 tests/run_tests.py --windows       # adds the Windows build under Wine (needs `make windows`, wine)
 
 Exit status is non-zero on any failure. `-v` prints every measured value next to its threshold;

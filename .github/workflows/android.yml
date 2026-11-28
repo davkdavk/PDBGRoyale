@@ -115,7 +115,7 @@ jobs:
           awk -v v="$VER" '
             $0 ~ "^## What.s new in " v "$" {on=1; next}
             on && /^## / {exit}
-            on {print}' README.md > notes.md
+            on {print}' README.md docs/RELEASES.md > notes.md   # (older versions' notes are in docs/RELEASES.md)
           [ -s notes.md ] || echo "Fog City Fury $TAG, built from ${GITHUB_SHA}." > notes.md
           gh release view "$TAG" >/dev/null 2>&1 \
             && gh release upload "$TAG" release/* --clobber \

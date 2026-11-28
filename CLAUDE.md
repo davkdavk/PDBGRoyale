@@ -1,4 +1,4 @@
 # Fog City Fury
 
-Read `AGENTS.md` first. It covers conventions, the source map, how to test without a display
-(`make test`), and known pitfalls. Details are in `docs/`.
+Read `AGENTS.md` first: the rules, the map, how to test (`python3 tests/run_tests.py`, never `make test`).
+Details are in `docs/`.
