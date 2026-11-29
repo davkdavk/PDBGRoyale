@@ -2371,6 +2371,23 @@ def people_on_foot_bend_like_skin():
 
 
 @test
+def eyeball_nate_comes_up_out_of_the_sand():
+    """2.9.9.24: in free roam, every so often Eyeball Nate heaves up out of the sand in front of you (desert sand, or a
+    beach) with a puff of sand and a growl, watches you a while and sinks back. A rocket pops it. Not in races."""
+    f = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
+    d = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=11)
+    check(d["eyesMade"] == 1 and d["eyesNow"] == 1 and d["eyesGrowls"] >= 1, "one comes up, growling", (d["eyesMade"], d["eyesNow"], d["eyesGrowls"]))
+    e = d["eye0"]; dist = ((e[0] - d["x"]) ** 2 + (e[2] - d["z"]) ** 2) ** 0.5
+    check(30 < dist < 95, "near you, where you can see it", dist)
+    k = sim("--trackfile", f, "--state", 3, "--mode", 1, "--rockets", 2, "--fire", 11, seconds=16)
+    check(k["eyesPopped"] == 1, "a rocket pops it", k["eyesPopped"])
+    l = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=120)
+    check(l["eyesMade"] >= 2, "they keep coming up", l["eyesMade"])
+    r = sim("--trackfile", f, "--state", 3, "--auto", seconds=60)
+    check(r["eyesMade"] == 0, "not in a race", r["eyesMade"])
+
+
+@test
 def the_sand_elemental():
     """2.9.9.20: on a desert track the Sand Elemental rises from the sand beside the road ahead, smashes ruins down and
     hurls boulders at you; rockets wear it down (eight bring it down) and it crumbles back into the sand. Small sand

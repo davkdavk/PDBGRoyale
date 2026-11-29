@@ -83,6 +83,16 @@ Every release's "What's new", newest first. The latest is also at the top of the
   the jointed bodies, for now.)
 - **Releases from your phone:** the Actions tab's Run workflow button publishes the newest version (it said v1.31).
 
+## What's new in 2.9.9.23
+
+- **The Sand Elemental, alive.** It's one body now, of packed sand and grey rock, with a skeleton inside: it bends at
+  the waist, its arms bend at the shoulders and elbows, its head nods. It rises with its fists breaking the sand
+  first; it wades through the dunes towards the ruin it means to smash, rolling from side to side as it goes; it
+  raises both fists, bent back, and brings them down; it winds its arm right back and hurls. Darker than the dunes, so
+  it stands out. Great rounded shoulders, broken plates of rock on its chest, a lumpy stone head with a heavy brow over
+  its glowing eyes and a jutting jaw, and real hands: broad palms, thick stone fingers, curled. (Xbox 360: the blocky
+  Elemental, for now.)
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

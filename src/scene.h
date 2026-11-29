@@ -162,7 +162,7 @@ static void drawWreckage(Prog& p, bool lit) {
     for (auto& d : debris) { float gone = goneOf(d.age); if (!lit && gone > 0.5f) continue; if (lit) { p.f1("uGone", gone); p.f1("uBurnt", d.kind == 2 ? 0.0f : 1.0f); }   // (kind 2: a fallen building's concrete)
         p.m4("uModel", mul(translate(d.p), mul(rotY(d.rot.y), mul(rotX(d.rot.x), mul(rotZ(d.rot.z), scale(d.sc.x, d.sc.y, d.sc.z)))))); (d.kind == 0 ? wheelMesh : boxMesh).draw(); }
     if (lit) { p.f1("uBurnt", 0); p.f1("uGone", 0); p.f1("uBrake", 0); p.f1("uChrome", 0); }
-    polar::draw(p); sandel::draw(p);   // (2.9.9.19 polar bears and their ice cubes; 2.9.9.20 sand minis, the Sand Elemental)
+    polar::draw(p); sandel::draw(p); eyes::draw(p);   // (2.9.9.19 polar bears and their ice cubes; 2.9.9.20 sand minis, the Sand Elemental)
     for (auto& r : rockets) { float hl = sqrtf(r.v.x * r.v.x + r.v.z * r.v.z); p.m4("uModel", mul(translate(r.p), mul(rotY(atan2f(r.v.x, r.v.z)), mul(rotX(-atan2f(r.v.y, hl)), scale(1.7f, 1.7f, 1.7f))))); rocketMesh.draw(); }
     bool racingPU = state != TITLE && !showdownOn && !exploreMode;   // (2.9.8.3 pick-ups are for races: none while roaming)
     if (racingPU) for (size_t k = 0; k < crates.size(); k++) {

@@ -92,15 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.23
+## What's new in 2.9.9.24
 
-- **The Sand Elemental, alive.** It's one body now, of packed sand and grey rock, with a skeleton inside: it bends at
-  the waist, its arms bend at the shoulders and elbows, its head nods. It rises with its fists breaking the sand
-  first; it wades through the dunes towards the ruin it means to smash, rolling from side to side as it goes; it
-  raises both fists, bent back, and brings them down; it winds its arm right back and hurls. Darker than the dunes, so
-  it stands out. Great rounded shoulders, broken plates of rock on its chest, a lumpy stone head with a heavy brow over
-  its glowing eyes and a jutting jaw, and real hands: broad palms, thick stone fingers, curled. (Xbox 360: the blocky
-  Elemental, for now.)
+- **Eyeball Nate.** In free roam, every so often one heaves itself up out of the sand in front of you with a puff of
+  sand and a growl: a great veined eye with a slit pupil, a spiked rim, its tentacles writhing. It turns to watch you
+  wherever you go, growls if you come close, and after a while sinks back down. On desert sand, or a beach anywhere
+  else. A rocket pops it; drive into it and it ducks back under. (Xbox 360: its tentacles hold still.)
+  Eyeball Monster model by Nate_003 (nate-003.itch.io).
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
