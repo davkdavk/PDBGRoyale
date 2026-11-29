@@ -92,15 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.12
+## What's new in 2.9.9.14
 
-- **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
-  opens on its track screen: F4 the track editor, F6 a new track, F7 the events, ENTER a test drive. The game itself
-  no longer has the editors, so it's smaller and has no editing keys to hit by accident. It still plays custom tracks
-  and their events.
-- **Rockets lock on ahead, minis first.** A rocket only locks on to what's in front of you (the half ahead), and a
-  mini Warden there before any car.
-- **Downloads:** the editor is its own file in each release: `FCFEdit-Linux` and `FCFEdit-Windows.exe` (2.9.9.13).
+- **Real engine sounds.** Every car has its own engine, synthesised: the Stallion's lopey V8, the Katana's screaming
+  turbo four, the Bruiser's deep truck V8, the Ripdog's warbling turbo five, the Ronin's high-revving little four.
+  You hear the cylinders fire (sharper under load), the exhaust's rumble and rasp, pops and crackles when you lift,
+  the turbo's whistle and hiss, a cut on each upshift, and the limiter. The three nearest other cars are heard too:
+  louder close by, panned left or right, and pitched up coming at you and down going away. The AUDIO page's ENGINES
+  volume sets it.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

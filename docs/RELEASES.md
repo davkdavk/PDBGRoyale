@@ -2,6 +2,16 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 2.9.9.12
+
+- **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
+  opens on its track screen: F4 the track editor, F6 a new track, F7 the events, ENTER a test drive. The game itself
+  no longer has the editors, so it's smaller and has no editing keys to hit by accident. It still plays custom tracks
+  and their events.
+- **Rockets lock on ahead, minis first.** A rocket only locks on to what's in front of you (the half ahead), and a
+  mini Warden there before any car.
+- **Downloads:** the editor is its own file in each release: `FCFEdit-Linux` and `FCFEdit-Windows.exe` (2.9.9.13).
+
 ## What's new in 2.9.9.10
 
 - **The web game's close-up shading.** Shadows round your car and the reflections on it were missing in the browser

@@ -299,7 +299,7 @@ static void update(float dt) {
         // gears / sound
         static const float gr[6] = { 0, 0.24f, 0.42f, 0.62f, 0.82f, 1.08f }; float fr = sp / S.top;
         if (fr > gr[gear] * 0.97f && gear < 5) {
-            gear++;
+            gear++; if (in.gas > 0.5f) eng::in[0].shift++;   // (2.9.9.14 the engine hears the upshift)
             if (in.gas > 0.5f && player.grounded && state == RACE) {   // shift: brief power cut, blow-off hiss, flame from the exhaust
                 shiftCut = 0.13f; fovKick += 1.6f; tone(5200, 0.16f, 0.13f, 1, -9000); tone(150, 0.07f, 0.4f, 1, -300, 0.02f);
                 for (int i = 0; i < 3; i++) spawn(player.pos - f * (S.wbR + 1.0f) + sd * 0.42f + V3(0, 0.33f, 0), f * -6.0f + player.vel + V3(grng.r(-1, 1), grng.r(-.5f, 1), grng.r(-1, 1)), 0.16f, 0.16f, 0.6f, V3(3, 1.6f, 0.4f), 0.9f, 1, 0);
@@ -324,6 +324,33 @@ static void update(float dt) {
         if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; }
         if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; }   // on foot: your engine idles behind you
     } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
+    {   // 2.9.9.14 the engines: yours, and the three nearest other cars, where they are
+        bool racing = state == RACE || state == RESULTS;
+        eng::In& e = eng::in[0]; e.type = player.type; e.dop = 1; e.pan = 0; e.boost = player.boost;
+        if (racing && !player.dead) {
+            e.on = true; e.rpm = rpm; e.load = clampf(std::max(in.gas, player.boost), 0, 1);
+            e.gain = me.on ? 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1) : 1;   // (on foot: idling behind you)
+        } else { e.on = snd.engV > 0.001f; e.rpm = 0.13f; e.load = 0.05f; e.gain = state == TITLE ? 0.25f : 0.45f; }
+        static int slotCar[eng::NV] = { -1, -1, -1, -1 };
+        int near[3] = { -1, -1, -1 }; float nd[3] = { 1e9f, 1e9f, 1e9f };
+        V3 ear = player.pos; V3 right(-cosf(player.yaw), 0, sinf(player.yaw));   // (the screen's right, as lookAt makes it: cross(forward, up))
+        if (racing) for (int t = 0; t < 16 + net::MAXP; t++) {
+            if (t == TGT_ME) continue; Car* c = tgtCar(t); if (!c || c->dead) continue; float d = len(c->pos - ear); if (d > 90) continue;
+            for (int q = 0; q < 3; q++) if (d < nd[q]) { for (int z = 2; z > q; z--) { nd[z] = nd[z - 1]; near[z] = near[z - 1]; } nd[q] = d; near[q] = t; break; }
+        }
+        bool used[3] = {};
+        for (int v = 1; v < eng::NV; v++) { int keep = -1; for (int q = 0; q < 3; q++) if (near[q] >= 0 && near[q] == slotCar[v]) keep = q; if (keep >= 0) used[keep] = true; else slotCar[v] = -1; }   // (a car keeps its voice)
+        for (int v = 1; v < eng::NV; v++) if (slotCar[v] < 0) for (int q = 0; q < 3; q++) if (near[q] >= 0 && !used[q]) { slotCar[v] = near[q]; used[q] = true; break; }
+        for (int v = 1; v < eng::NV; v++) {
+            eng::In& o = eng::in[v]; Car* c = slotCar[v] >= 0 ? tgtCar(slotCar[v]) : nullptr;
+            if (!c || c->dead) { o.on = false; continue; }
+            V3 dv = c->pos - ear; float d = std::max(0.5f, len(dv)); V3 dir = dv * (1 / d); float sp = len(c->vel);
+            bool pushing = c->vf >= c->prevVf - 0.02f && sp > 3;
+            o.on = true; o.type = c->type; o.rpm = eng::rpmFromSpeed(sp, SPECS[c->type].top, pushing); o.load = pushing ? 0.85f : 0.15f; o.boost = c->boost;
+            o.gain = 0.85f / (1 + powf(d / 14, 1.4f)); o.pan = clampf(dot(dir, right), -1, 1) * 0.85f;
+            float vr = dot(c->vel - player.vel, dir); o.dop = clampf(343 / (343 + vr), 0.8f, 1.25f);   // (coming at you: higher; going away: lower)
+        }
+    }
     // --- weather: rain around the car, spray off the road, lightning ---
     bool covered = W.dry(player.pos.x, player.pos.z);   // in the undersea tunnel: no rain
     if (covered) snd.rain *= 0.15f;

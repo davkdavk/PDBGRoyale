@@ -1210,6 +1210,30 @@ def touch_nitro_accelerates_too():
 
 
 @test
+def engines_sound_like_engines():
+    """2.9.9.14 the synthesised engines: each car revs up (its note climbs), is quieter off the throttle, and in a race the
+    nearest three other cars are heard as well as yours."""
+    import tempfile, wave, struct
+    import numpy as np
+    with tempfile.TemporaryDirectory() as d:
+        notes = []
+        for car in range(5):
+            w = os.path.join(d, "e.wav"); subprocess.run([BIN, "--wav", w, "8"], check=True, timeout=60, env=dict(os.environ, FCF_ENG=str(car)))
+            f = wave.open(w); x = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).reshape(-1, 2)[:, 0] / 32768.0
+            def note(t):   # where the sound sits: the spectral centroid of 30-2000 Hz over 0.2 s (it climbs with the revs)
+                seg = x[int(t * 44100):int(t * 44100) + 8820] * np.hanning(8820); sp = np.abs(np.fft.rfft(seg)); fr = np.fft.rfftfreq(8820, 1 / 44100)
+                m = (fr > 30) & (fr < 2000); return float(np.sum(fr[m] * sp[m]) / np.sum(sp[m]))
+            rms = lambda a, b: float(np.sqrt(np.mean(x[int(a * 44100):int(b * 44100)] ** 2)))
+            lo, hi = note(0.6), note(5.4); notes.append((lo, hi))
+            check(hi > lo * 1.15, "car %d: its note climbs as it revs" % car, (lo, hi))
+            check(rms(5, 5.8) > 0.05 and rms(7.0, 7.8) < rms(5, 5.8), "car %d: loud on the throttle, quieter off it" % car, (rms(5, 5.8), rms(7.0, 7.8)))
+            check(np.max(np.abs(x)) < 0.99, "car %d: never clips" % car, float(np.max(np.abs(x))))
+        check(len(set(round(n[0], -1) for n in notes)) >= 3, "the cars don't all sound alike (their idle notes differ)", notes)
+    r = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", seconds=4)
+    check(r["engVoices"] == 4 and r["engRpm"] > 0.5, "on the grid: your engine and the three nearest others", (r["engVoices"], r["engRpm"]))
+
+
+@test
 def rockets_lock_ahead_and_prefer_minis():
     """2.9.9.12: a rocket locks on only to what is in front (the half ahead), and to a mini Warden there before any car."""
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, seconds=6)

@@ -9,6 +9,7 @@ static const int SR = 44100;
 #endif
 struct Tone { float f, slide, dur, t, vol; int type; int grp; };   // (grp: 0 an effect, 1 the weather: thunder)
 #include "mp3music.h"
+#include "engine_snd.h"   // (2.9.9.14 the engines)
 // 2.9.9.9 the sound's own volumes (Options, AUDIO): vEng the engines (and nitro), vFx the effects (tyres, hits, rockets,
 // the menus), vWx the weather (rain, wind, thunder); master over all, music over the music
 static struct Snd { float engF = 60, engV = 0, skid = 0, wind = 0, nitro = 0, rain = 0, master = 0.5f, music = 0.6f, musicDuck = 1; bool musicOn = true; Tone tones[12] = {};
@@ -257,7 +258,8 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
         lp += (e - lp) * (0.05f + 0.22f * v);
         rs = rs * 1664525u + 1013904223u; float nz = ((rs >> 9) / 4194304.f) - 1;
         s1 += (nz - s1) * 0.42f; s2 += (s1 - s2) * 0.12f; wl += (nz - wl) * 0.015f;
-        float out = lp * (0.10f + 0.22f * v) * snd.vEng + (s1 - s2) * sk * 0.45f * snd.vFx + wl * wn * 1.4f * snd.vWx;
+        float out = (s1 - s2) * sk * 0.45f * snd.vFx + wl * wn * 1.4f * snd.vWx;   // (2.9.9.14 the engines: eng::render, below)
+        float eL, eR; eng::render((float)SR, eL, eR); eL *= snd.vEng; eR *= snd.vEng;
         if (rn > 0.001f) { r1 += (nz - r1) * 0.55f; r2 += (r1 - r2) * 0.20f; out += (r1 - r2) * rn * 1.1f * snd.vWx; }   // rain hiss
         if (nt > 0.001f) {   // nitro: a band-passed hiss over a low roar
             j1 += (nz - j1) * 0.30f; j2 += (j1 - j2) * 0.06f; ph3 += (38 + 26 * nt) / SR; if (ph3 > 1) ph3 -= 1;
@@ -274,7 +276,7 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             mL += aL; mR += aR;
             float rL, rR; radio::render(rL, rR, SR); mL = mL * (1 - radio::g) + rL; mR = mR * (1 - radio::g) + rR;   // (2.9.9.6 the radio over it)
         }
-        o[i * 2] = tanhf((out + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + mR * mv) * snd.master * 1.6f);
+        o[i * 2] = tanhf((out + eL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + mR * mv) * snd.master * 1.6f);
     }
 }
 
@@ -282,10 +284,14 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
 static void renderWav(const char* path, float secs) {
     if (getenv("FCF_SOLO")) mus::solo = atoi(getenv("FCF_SOLO"));
     mus::songsOn = true;   // (the tests record the songs)
+    if (const char* e = getenv("FCF_ENG")) { eng::in[0].on = true; eng::in[0].type = atoi(e); eng::in[0].gain = 1; eng::in[0].load = 1; mus::want = 0; snd.musicOn = false; }   // (2.9.9.14 an engine, revving: FCF_ENGRPM)
     if (getenv("FCF_SONG")) mus::want = atoi(getenv("FCF_SONG"));
     if (const char* p = getenv("FCF_MP3")) { std::vector<uint8_t> b; if (mp3::readAll(p, b)) if (mp3::Song* s = mp3::make(p, std::move(b))) mp3::pending.store(s); }   // (2.9.9.5 the tests: an mp3 over the song)
     int n = (int)(secs * SR); std::vector<float> buf(n * 2); snd.engV = 0; snd.master = 0.5f;
-    for (int i = 0; i < n; i += 1024) { int c = std::min(1024, n - i); audioCB(nullptr, (Uint8*)&buf[i * 2], c * 8); }
+    bool engOn = getenv("FCF_ENG") != nullptr;
+    for (int i = 0; i < n; i += 1024) { int c = std::min(1024, n - i);
+        if (engOn) { float t = (float)i / n; eng::in[0].rpm = t < 0.75f ? 0.15f + 0.85f * t / 0.75f : 0.95f - (t - 0.75f) * 2; eng::in[0].load = t < 0.75f ? 1 : 0; }   // (rev up, then lift off)
+        audioCB(nullptr, (Uint8*)&buf[i * 2], c * 8); }
     FILE* f = fopen(path, "wb"); if (!f) return; int data = n * 4, riff = 36 + data, sr = SR, br = SR * 4, fmt = 16; short pcm = 1, ch = 2, ba = 4, bits = 16;
     fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&fmt, 4, 1, f); fwrite(&pcm, 2, 1, f); fwrite(&ch, 2, 1, f); fwrite(&sr, 4, 1, f); fwrite(&br, 4, 1, f); fwrite(&ba, 2, 1, f); fwrite(&bits, 2, 1, f);
     fwrite("data", 1, 4, f); fwrite(&data, 4, 1, f);
