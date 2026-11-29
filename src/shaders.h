@@ -29,12 +29,19 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide;
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 2.9.9.16 four swells now, the longest 115 m, and Gerstner: each moves the water round in a circle as well as up and
+// down, so the crests come to points and the troughs are broad and flat. aC.y: 1 on the fine sheet, 0 past 800 m
+// (there the grid is too coarse for the short ones). game.cpp seaY() is the same height sum (without the sideways part)
 void main(){
-  vec4 w = uModel*vec4(aP,1.0); float a = uSwell*aC.x, t = uTime;
-  vec2 k1 = vec2(0.0718, 0.0539), k2 = vec2(-0.0459, 0.1460), k3 = vec2(0.2594, -0.0819);
-  float p1 = dot(w.xz, k1) - 0.938*t, p2 = dot(w.xz, k2) - 1.226*t + 1.7, p3 = dot(w.xz, k3) - 1.637*t + 4.1;
-  w.y += a*(0.55*sin(p1) + 0.30*sin(p2) + 0.15*sin(p3)) + uTide;
-  vec2 g = a*(k1*(0.55*cos(p1)) + k2*(0.30*cos(p2)) + k3*(0.15*cos(p3)));
+  vec4 w = uModel*vec4(aP,1.0); float a = uSwell*aC.x, t = uTime, s = aC.y;
+  vec2 k0 = vec2(0.0459, -0.0337), k1 = vec2(0.0718, 0.0539), k2 = vec2(-0.0459, 0.1460), k3 = vec2(0.2594, -0.0819);
+  float p0 = dot(w.xz, k0) - 0.744*t + 0.6, p1 = dot(w.xz, k1) - 0.938*t, p2 = dot(w.xz, k2) - 1.226*t + 1.7, p3 = dot(w.xz, k3) - 1.637*t + 4.1;
+  float a0 = 0.50, a1 = 0.32, a2 = 0.13*s, a3 = 0.05*s;
+  vec2 d0 = normalize(k0), d1 = normalize(k1), d2 = normalize(k2), d3 = normalize(k3);
+  float q = 0.55;   // how sharp the crests (a steepness: 1 would fold over)
+  vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
+  w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
+  vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 

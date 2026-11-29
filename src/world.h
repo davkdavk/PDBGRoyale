@@ -51,7 +51,7 @@ struct TrackDef {
     int deco = -1, song = -1, wx = 0; std::string nameS, subS, file;
     // islands: {x, z, radius} each. Empty: one island of radius landR round the middle. tunnel: five numbers for each
     // tunnel (a track can have several). wardens: how many walk the track (0 to 4).
-    std::vector<float> islands; int wardens = 2;
+    std::vector<float> islands; int wardens = 2; float waves = 1;   // (2.9.9.16 waves: the swell's size on this track, 1 as usual)
     int lapMul = 1;   // an endurance track races this many times the laps picked
     // a custom track's own jumps and hidden keys (the editor's JUMPS and KEYS tools). jumps: five numbers each: where
     // along the lap (0-1), how far off the middle of the road (m), length, height, and 1 facing the way you drive or
@@ -129,7 +129,7 @@ static void initTracks() {
     // (made by a script: each island's road is a rounded triangle; the two straights between them run under the channel.
     //  The SE island's points are mirrored through the middle for the NW one)
     g.ctrl = { 540,175, 560,320, 520,470, 400,560, 270,560, 180,470, 120,346, -35,191, -191,35, -346,-120, -540,-175, -560,-320, -520,-470, -400,-560, -270,-560, -180,-470, -120,-346, 35,-191, 191,-35, 346,120 };
-    g.islands = { -330, -330, 320,  330, 330, 320 };
+    g.islands = { -330, -330, 320,  330, 330, 320 }; g.waves = 1.35f;   // (2.9.9.16 open sea all round: a bigger swell)
     g.hills = { {-400,-400,14,110}, {400,400,12,110} };
     g.tunnel = { 0.2494f, 0.4408f, -19, 0.2877f, 0.4025f,     // B: north-west under the channel
                  0.7494f, 0.9408f, -19, 0.7877f, 0.9025f };   // A: south-east under the channel, to the finish
@@ -910,9 +910,25 @@ struct World {
     // ten metres of depth), none over a tunnel's patch of sea (it fades in over 14 m round it), none far out (past 650 m,
     // gone by 800: the fine mesh ends there). The sea mesh carries it in each vertex's colour; game.cpp seaY uses it too
     std::vector<float> patch;   // the tunnels' patches: x0 x1 z0 z1 each
+    // 2.9.9.16 the swell's size here: none at the shore, full a little out, and growing the further it is from land (to 2.6
+    // times, 700 m out), so out to sea it heaves; it dies away only at the edge of the moving sheet (SEA_FAR)
+    std::vector<float> landD; static constexpr float LD_CELL = 25, SEA_FAR = 2000; static constexpr int LD_N = 2 * (int)(SEA_FAR / LD_CELL) + 1;
+    void buildLandD() {
+        landD.assign(LD_N * LD_N, 1e9f); std::vector<int> q; q.reserve(LD_N * LD_N);
+        for (int j = 0; j < LD_N; j++) for (int i = 0; i < LD_N; i++) { float x = -SEA_FAR + i * LD_CELL, z = -SEA_FAR + j * LD_CELL; if (H(x, z) > -1.0f) { landD[j * LD_N + i] = 0; q.push_back(j * LD_N + i); } }
+        for (size_t h = 0; h < q.size(); h++) { int c = q[h], i = c % LD_N, j = c / LD_N;   // (breadth first: near enough to the distance, in cells)
+            static const int DI[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, DJ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+            for (int k = 0; k < 8; k++) { int a = i + DI[k], b = j + DJ[k]; if (a < 0 || b < 0 || a >= LD_N || b >= LD_N) continue; float nd = landD[c] + (k < 4 ? LD_CELL : LD_CELL * 1.4142f); if (nd < landD[b * LD_N + a]) { landD[b * LD_N + a] = nd; q.push_back(b * LD_N + a); } } }
+    }
+    float landDist(float x, float z) const {
+        if (landD.empty()) return 0; float fx = (x + SEA_FAR) / LD_CELL, fz = (z + SEA_FAR) / LD_CELL; int i = (int)floorf(fx), j = (int)floorf(fz);
+        if (i < 0 || j < 0 || i >= LD_N - 1 || j >= LD_N - 1) return 1e9f; float u = fx - i, v = fz - j; auto g = [&](int a, int b) { return std::min(landD[b * LD_N + a], 3000.0f); };
+        return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
+    }
     float seaAmp(float x, float z) const {
         if (dry(x, z)) return 0; float a = clampf((-H(x, z) - 0.5f) / 9.5f, 0, 1);
-        a *= clampf((800 - std::max(fabsf(x), fabsf(z))) / 150, 0, 1);
+        a *= 1 + 1.6f * clampf((landDist(x, z) - 60) / 640, 0, 1);
+        a *= clampf((SEA_FAR - std::max(fabsf(x), fabsf(z))) / 250, 0, 1);
         for (size_t k = 0; k + 3 < patch.size(); k += 4) { float dx = std::max(std::max(patch[k] - x, x - patch[k + 1]), 0.0f), dz = std::max(std::max(patch[k + 2] - z, z - patch[k + 3]), 0.0f); a *= clampf(sqrtf(dx * dx + dz * dz) / 14, 0, 1); }
         return a;
     }
@@ -947,15 +963,17 @@ struct World {
         patch.clear(); for (size_t k = 0; k < rx0.size(); k++) { patch.push_back(rx0[k]); patch.push_back(rx1[k]); patch.push_back(rz0[k]); patch.push_back(rz1[k]); }
         // the rest of the sheet, in rectangles round the patches: within 800 m a fine grid (8 m) the swell can move, beyond
         // that one flat quad each
-        std::vector<float> xs = { -5000, -800, 800, 5000 }, zs = { -5000, -800, 800, 5000 }; for (size_t k = 0; k < rx0.size(); k++) { xs.push_back(rx0[k]); xs.push_back(rx1[k]); zs.push_back(rz0[k]); zs.push_back(rz1[k]); }
+        buildLandD();
+        std::vector<float> xs = { -5000, -SEA_FAR, -800, 800, SEA_FAR, 5000 }, zs = { -5000, -SEA_FAR, -800, 800, SEA_FAR, 5000 }; for (size_t k = 0; k < rx0.size(); k++) { xs.push_back(rx0[k]); xs.push_back(rx1[k]); zs.push_back(rz0[k]); zs.push_back(rz1[k]); }
         std::sort(xs.begin(), xs.end()); std::sort(zs.begin(), zs.end());
         for (size_t i = 0; i + 1 < xs.size(); i++) for (size_t j = 0; j + 1 < zs.size(); j++) {
             float x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1]; if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) continue; float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; bool inPatch = false;
             for (size_t k = 0; k < rx0.size(); k++) if (cx > rx0[k] && cx < rx1[k] && cz > rz0[k] && cz < rz1[k]) inPatch = true;
             if (inPatch) continue;
-            if (fabsf(cx) > 800 || fabsf(cz) > 800) { w.quad(V3(x0, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1), V3(x1, 0, z0), V3(0, 1, 1), 0); continue; }
-            int nx = std::max(1, (int)ceilf((x1 - x0) / 8)), nz = std::max(1, (int)ceilf((z1 - z0) / 8)); unsigned base = (unsigned)w.v.size();
-            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; w.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), 1, 1), 0, 0, 0); }
+            if (fabsf(cx) > SEA_FAR || fabsf(cz) > SEA_FAR) { w.quad(V3(x0, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1), V3(x1, 0, z0), V3(0, 1, 1), 0); continue; }
+            bool fine = fabsf(cx) < 800 && fabsf(cz) < 800; float cell = fine ? 8.0f : 25.0f;   // (2.9.9.16 out past 800 m: a coarser grid for the long swells; aC.y 0 there drops the short ones)
+            int nx = std::max(1, (int)ceilf((x1 - x0) / cell)), nz = std::max(1, (int)ceilf((z1 - z0) / cell)); unsigned base = (unsigned)w.v.size();
+            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; w.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), fine ? 1.0f : 0.0f, 1), 0, 0, 0); }
             for (int b = 0; b < nz; b++) for (int a = 0; a < nx; a++) {
                 unsigned i0 = base + b * (nx + 1) + a, i1 = i0 + 1, i2 = i0 + (nx + 1), i3 = i2 + 1;
                 w.idx.push_back(i0); w.idx.push_back(i2); w.idx.push_back(i3); w.idx.push_back(i0); w.idx.push_back(i3); w.idx.push_back(i1);

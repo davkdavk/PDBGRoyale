@@ -2345,6 +2345,23 @@ def some_ufos_come_down_in_the_sea():
 
 
 @test
+def the_sea_has_real_waves():
+    """2.9.9.16: four long swells (Gerstner: pointed crests, broad troughs) that grow the further out from land, out to
+    2 km; bigger in a storm; each track its own size (Twin Isles, open sea all round, bigger), and a track file's
+    "waves" line sets it."""
+    c = sim("--track", 6, "--state", 3, "--weather", 0, seconds=0.5)
+    st = sim("--track", 6, "--state", 3, "--weather", 3, seconds=0.5)
+    t0 = sim("--track", 0, "--state", 3, "--weather", 0, seconds=0.5)
+    check(abs(c["waves"] - 1.35) < 0.01 and abs(t0["waves"] - 1) < 0.01, "Twin Isles' swell is bigger than the usual", (c["waves"], t0["waves"]))
+    check(st["swell"] > 2.5 * c["swell"] and c["swell"] > 0.9, "a storm's swell is far bigger than a clear day's (and a clear day's is a real one)", (c["swell"], st["swell"]))
+    check(c["seaFar"] > 2.0 and 0.3 < c["seaShore"] < 1.6 and c["seaFar"] > 1.5 * c["seaShore"], "far out the swell is more than twice the size it is near the shore", (c["seaShore"], c["seaFar"]))
+    tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "t.fcft")
+    open(f, "w").write(open(os.path.join(ROOT, "tracks", "twin-isles-remix.fcft")).read() + "waves 2\n")
+    w = sim("--trackfile", f, "--state", 3, "--weather", 0, seconds=0.5)
+    check(abs(w["waves"] - 2) < 0.01, "a track file's waves line", w["waves"])
+
+
+@test
 def splashes_ring_the_water():
     """Something hitting the sea leaves spreading rings; nothing on dry land does."""
     sea = sim("--track", 0, "--state", 3, "--mode", 1, "--ripat", -700, 0, seconds=3)
@@ -2526,6 +2543,9 @@ def bots_fight_minis_and_raise_shields():
     open(f, "w").write("event m1 minis at -400 40 -290 to -412 0 -297 k 3 on time 0.5\n")   # (just ahead of the grid)
     d = sim("--seed", 5, "--track", 0, "--state", 3, "--auto", "--events", f, seconds=25)
     check(d["aiAtMinis"] >= 1 and d["aiMiniKills"] >= 1, "bots fire at the minis, and bring them down", (d["aiAtMinis"], d["aiMiniKills"]))
+    open(f, "w").write("event m1 minis at -360 40 -300 to -351 0 -321 k 1 on time 0.5\n")   # (down on the racing line)
+    r = sim("--seed", 5, "--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=12)
+    check(r["jetLanded"] == 1 and r["jetRunOver"] + r["jetRunOverAI"] == 1 and r["jetDowned"] == 1, "a mini on the road in a race gets run down", (r["jetLanded"], r["jetRunOver"], r["jetRunOverAI"], r["jetDowned"]))
     s = sim("--track", 1, "--state", 3, "--auto", "--rockets", 5, *sum([["--fire", t] for t in (3.0, 6.0, 9.0, 12.0, 15.0)], []), seconds=18)
     check(s["aiShieldsUp"] >= 1 and s["aiShieldSaves"] >= 1, "bots raise shields against our rockets, and they work", (s["aiShieldsUp"], s["aiShieldSaves"], s["rocketHits"]))
     check(s["rocketHits"] >= 1, "but not every time", s["rocketHits"])

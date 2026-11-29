@@ -26,13 +26,13 @@ struct M { V3 roof, land, p; float yaw = 0, t = 0, wait = 0, stride = 0, aim = 0
 static std::vector<M> ms;
 static const int MAXM = 8;
 static const float JET_T = 2.4f, STAY = 30, LASER = 1.0f, CHARGE = 0.6f, FIGHT_R = 90;
-static int drops = 0, landed = 0, shots = 0, downed = 0, snipes = 0, snipeHits = 0;   // test metrics
+static int drops = 0, landed = 0, shots = 0, downed = 0, snipes = 0, snipeHits = 0, runOver = 0, runOverAI = 0;   // test metrics
 static int mgBursts = 0, mgRounds = 0, mgHits = 0;   // (2.9.6 test metrics)
 static int lasers = 0, dodged = 0, laserTones = 0, covers = 0, flanks = 0, bursts = 0, rounds = 0, roundHits = 0, hitsCover = 0, hitsOpen = 0;   // (2.9)
 static float minLaser = 99, coverT = 0, openT = 0, dmgTaken = 0;
 static int nextId = 0, nextGrp = 0;
 
-static void reset() { ms.clear(); drops = landed = shots = downed = snipes = snipeHits = 0; nextId = nextGrp = 0; mgBursts = mgRounds = mgHits = 0;
+static void reset() { ms.clear(); drops = landed = shots = downed = snipes = snipeHits = runOver = runOverAI = 0; nextId = nextGrp = 0; mgBursts = mgRounds = mgHits = 0;
     lasers = dodged = laserTones = covers = flanks = bursts = rounds = roundHits = hitsCover = hitsOpen = 0; minLaser = 99; coverT = openT = dmgTaken = 0; }
 // the dice for their choices: a hash of who and how many times, the same on every machine (grng is the race's)
 static float hf(unsigned a, unsigned b) { unsigned h = a * 2654435761u ^ (b + 0x9e3779b9u) * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; return (h & 0xFFFFFF) / 16777216.0f; }
@@ -181,7 +181,22 @@ static void mgFire(M& m, float dt) {
     sfx(o, 2300, 0.05f, 0.32f, 1, -1500);
     if (hit) { mgHits++; damageCar(2.2f); shake = std::max(shake, 0.12f); sfx(player.pos, 900, 0.05f, 0.25f, 1, -500); }
 }
+static void kill(int idx, V3 dir);
+// 2.9.9.15 a car (yours or a bot's) at more than 25 km/h runs one down that's on the ground (a race's minis: no
+// flowers lost, that's free roam's)
+static void runDown() {
+    for (int i = (int)ms.size() - 1; i >= 0; i--) {
+        if (ms[i].st != DOWN) continue; V3 mp = ms[i].p;
+        for (int k = -1; k < NAI; k++) {
+            const Car& c = k < 0 ? player : ai[k]; if (c.dead || (k < 0 && me.on)) continue;
+            float sp = len(c.vel); V3 d = mp - c.pos; if (sp < 7 || fabsf(d.y) > 2.2f || d.x * d.x + d.z * d.z > 2.6f * 2.6f) continue;
+            if (k < 0) { runOver++; shake = std::max(shake, 0.35f); rumble(0.5f, 150); } else { runOverAI++; tm.aiMiniKills++; }
+            sfx(mp, 220, 0.25f, 0.8f, 0, -80); kill(i, c.vel * (1 / sp)); break;
+        }
+    }
+}
 static void step(float dt) {
+    if (state == RACE) runDown();
     for (size_t i = 0; i < ms.size();) {
         M& m = ms[i]; m.t += dt; m.hurtT = std::max(0.0f, m.hurtT - dt);
         if (m.st == ROOF && m.stay) { if (m.mg && !me.on) mgFire(m, dt); else snipe(m, dt); i++; continue; }   // a sniper: it keeps the roof (2.9.6 with a machine gun: at the car)

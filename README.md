@@ -92,17 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.15
+## What's new in 2.9.9.16
 
-- **Rockets hurt, they don't just wreck.** A rocket takes 30% of a car's health and knocks it about; one into a car
-  with 30% or less left wrecks it. The same for you, the bots and online (your health shows online once you're hit).
-- **Crates come back.** A rocket crate you take is back 3 seconds later, not next lap.
-- **Wardens get restless.** Once a Warden has misfired, it turns its cannon on a building near it every 20 to 40
-  seconds and fires. The building comes down while there's a collapse to spare; after that the roof just blows.
-- **The bots fight back.** A bot with its rocket goes for a mini Warden ahead of it before any car, and has a go at a
-  big Warden close ahead when there's nothing else (in races; in free roam the minis are still yours to fight). Each bot has a shield a lap and gets it up against about half
-  the rockets coming for it.
-- **Editor:** mini Wardens set off after another moment (a Warden's hit) no longer vanish when you click away.
+- **A sea with real waves.** Four long swells, the longest 115 m, roll in from the open sea. Their crests come to
+  points and their troughs are broad, the way real swells are. They grow the further out you look, so the sea heaves
+  to the horizon, and a storm makes them far bigger. Each track has its own size of sea (Twin Isles, open water all
+  round, the biggest); a track file's `waves` line sets it (0 to 3). Boats, wrecks and anything else afloat ride them.
+- **Run them down.** A mini Warden on the road in a race goes down under a car doing more than 25 km/h, yours or a
+  bot's. No flowers lost: that's free roam's rule.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

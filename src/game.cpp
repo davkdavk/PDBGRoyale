@@ -52,11 +52,13 @@ static void turnWeather(int to, float secs) { if (to == weather && wxMixK >= 1) 
 static void settleWeather() { wxMixK = 1; wxFrom = weather; }
 // the sea's swell (metres, from the weather: a gentle roll on a clear day, a heavy one in a storm) and the tide (a
 // slow rise and fall, three minutes round); seaY: the surface at a point, as VS_WATER (shaders.h) moves it
-static float swellNow() { return 0.25f + 1.1f * seaNow(); }
+static float trackWaves();   // (below: the track's own swell size)
+static float swellNow() { return (0.55f + 1.7f * seaNow()) * trackWaves(); }   // (2.9.9.16 bigger, and each track its own)
 static float tideNow(float t) { return 0.22f * sinf(t * 6.2831853f / 180.0f); }
 static float seaY(float x, float z, float t, float amp) {   // amp: how much swell there (world.h seaAmp: 0 at the shore)
-    float a = swellNow() * amp, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
-    return a * (0.55f * sinf(p1) + 0.30f * sinf(p2) + 0.15f * sinf(p3)) + tideNow(t);
+    float a = swellNow() * amp, p0 = x * 0.0459f - z * 0.0337f - 0.744f * t + 0.6f, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
+    float s = std::max(fabsf(x), fabsf(z)) < 800 ? 1.0f : 0.0f;   // (as VS_WATER: the short ones on the fine sheet only)
+    return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t);
 }
 static float boltT = 4, boltFlash = 0;
 static const int LAPS = 3, NAI = 9, NPAINT = 8;   // nine opponents: ten cars on the grid
@@ -128,6 +130,8 @@ static void spawn(V3 p, V3 v, float life, float size, float grow, V3 col, float 
 enum State { TITLE, CARSEL, TRACKSEL, RACE, PAUSED, RESULTS, NETJOIN, NETLOBBY, OPTS, EDIT, EVEDIT, GARAGE };   // GARAGE (2.9.8.3): a track's garage, its five races (career.h)   // EVEDIT: the event editor (fcfedit)   // OPTS: the options screens (controls, video)
 static State state = TITLE;
 static World W;
+static float trackWaves() { return W.def ? W.def->waves : 1.0f; }
+static float seaNearShore() { float x = 1500; while (x > 0 && W.seaAmp(x, 0) > 0) x -= 5; return W.seaAmp(x + 60, 0); }   // (tests: the swell's weight 60 m off the shore, east of the middle)
 static Car player, ai[NAI];
 static Mesh carMesh[NCARS], wheelMesh, keyMesh;
 static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] the +X side, [1] mirrored for -X
@@ -884,6 +888,7 @@ int main(int argc, char** argv) {
 
     if (shot) {
         for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }
+        if (posSet && skip > 0) { player.pos = V3(px, W.H(px, pz) + 0.2f, pz); player.yaw = pyaw; player.vel = V3(); player.vf = 0; for (int i = 0; i < 30; i++) stepFixed(); }   // (2.9.9.16 shots: --pos again once the race is set up, and the camera let settle behind)
         int fw, fh;
         for (int i = 0; i < frames; i++) { stepFixed(); plat::beginFrame(display, fw, fh); render(fw, fh);
             if (shotEvery > 0 && i % shotEvery == 0) { gfx::finish(); char nm[512]; snprintf(nm, sizeof nm, "%s.%03d", shot, i / shotEvery); writeBMP(nm, fw, fh); }

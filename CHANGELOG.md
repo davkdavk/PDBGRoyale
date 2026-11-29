@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 2.9.9.16 | Sea: four Gerstner swells (VS_WATER, seaY), swell weight grows with distance from land (World::landD), the moving sheet out to 2 km (25 m grid past 800 m), TrackDef::waves and the track file's waves line; race minis run down by cars | test the_sea_has_real_waves; --pos holds for --shot after --skip |
 | 2.9.9.15 | Rockets take 30% health (wreck at 30% or less), offline and online; crates back 3 s after taken; Wardens shoot nearby buildings after their first misfire (events.h wardenShots); bots fire at minis and Wardens, raise a shield a lap; editor draws chained minis | --bothp, --cardmg scales bots too; tests bots_fight_minis_and_raise_shields, wardens_shoot_buildings_after_a_misfire |
 | 2.9.9.14 | Synthesised engines (src/engine_snd.h): firing pulses into exhaust resonances, per-car engines, crackles, turbo, shift cut, limiter; the three nearest other cars, panned with doppler | Test engines_sound_like_engines |
 | 2.9.9.13 | The releases carry the editor: FCFEdit-Linux and FCFEdit-Windows.exe (the workflow builds fcfedit) | Workflow only |

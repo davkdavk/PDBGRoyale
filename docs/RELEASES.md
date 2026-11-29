@@ -11,6 +11,18 @@ Every release's "What's new", newest first. The latest is also at the top of the
   louder close by, panned left or right, and pitched up coming at you and down going away. The AUDIO page's ENGINES
   volume sets it.
 
+## What's new in 2.9.9.15
+
+- **Rockets hurt, they don't just wreck.** A rocket takes 30% of a car's health and knocks it about; one into a car
+  with 30% or less left wrecks it. The same for you, the bots and online (your health shows online once you're hit).
+- **Crates come back.** A rocket crate you take is back 3 seconds later, not next lap.
+- **Wardens get restless.** Once a Warden has misfired, it turns its cannon on a building near it every 20 to 40
+  seconds and fires. The building comes down while there's a collapse to spare; after that the roof just blows.
+- **The bots fight back.** A bot with its rocket goes for a mini Warden ahead of it before any car, and has a go at a
+  big Warden close ahead when there's nothing else (in races; in free roam the minis are still yours to fight). Each bot has a shield a lap and gets it up against about half
+  the rockets coming for it.
+- **Editor:** mini Wardens set off after another moment (a Warden's hit) no longer vanish when you click away.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
