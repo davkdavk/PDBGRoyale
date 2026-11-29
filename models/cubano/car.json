@@ -1,0 +1,35 @@
+{
+  "name": "cubano",
+  "title": "CUBANO GT",
+  "blurb": "THE BIG SMOKE",
+  "code": "",
+  "source": "src/model_cubano.h (original procedural mesh, made for this game)",
+  "handling": {
+    "top": 65,
+    "acc": 13.5,
+    "turn": 2.2,
+    "grip": 8.0,
+    "offroad": 0.85,
+    "snd": 1.05,
+    "stat": [
+      7,
+      6,
+      7,
+      5
+    ],
+    "gF": 14.0,
+    "gR": 16.8,
+    "k2": 2.5,
+    "drv": 1.0,
+    "trac": 1.0
+  },
+  "spec": {
+    "wr": 0.325,
+    "wbF": 1.12,
+    "wbR": 1.12,
+    "tw": 0.64
+  },
+  "bodyTris": 5376,
+  "wheelTris": 832,
+  "licence": "original, made for this game"
+}

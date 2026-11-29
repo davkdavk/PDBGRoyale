@@ -92,13 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.17
+## What's new in 2.9.9.18
 
-- **The desert.** A new track, **Dust Bowl**: sun-baked sand and dunes, red rock on the slopes, saguaro cacti where
-  the trees would be, and the town in ruins: walls broken off short and burnt black at the break, stubs of wall
-  standing up, empty holes where the windows were, rubble at their feet. Dust devils wander the open sand, spinning
-  dust up in tall funnels (for looks: they touch nothing).
-- **Any track can be a desert:** a track file's `theme desert` line does it.
+- **Two new cars, open from the start:** the **BANANA RACER** (slippery when ripe: quick, light, a bit loose) and
+  the **CUBANO GT** (the big smoke: a giant cigar, its tip glowing). Both original, made for the game.
+- Their tyres have proper sidewalls.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

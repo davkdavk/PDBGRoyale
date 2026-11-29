@@ -56,6 +56,7 @@ A model ripped from another game is not yours to ship, whatever a store charged 
 
 | Added car | Source | Triangles | Licence |
 | --- | --- | --- | --- |
-| (none yet) | | | |
+| BANANA RACER (`bananaracer`) | `src/model_bananaracer.h (original procedural mesh, made for this game)` | 4608 body, 832 wheel | original, made for this game |
+| CUBANO GT (`cubano`) | `src/model_cubano.h (original procedural mesh, made for this game)` | 5376 body, 832 wheel | original, made for this game |
 
 <!-- /fcf_car -->
