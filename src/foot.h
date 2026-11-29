@@ -747,13 +747,36 @@ static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
     }
     B.gun = P.gunFree ? mul(elR, mul(translate(V3(0, -0.335f, 0.035f)), rotX((float)M_PI / 2))) : mul(hips, P.gun);
 }
-static void drawFighter(Prog& p, const Fighter& f, bool lit) {
+// 2.9.9.22 --shotpose N U (screenshots): you, held in one of the poses the pose check uses, U (0..1) through it
+static int shotPose = -1; static float shotPoseU = 0.5f;
+static void holdPose(Fighter& q, int st, float u) {
+    q.stride = u * 6.3f;
+    switch (st) {
+    case 1: q.run = FOOT_RUN; break;
+    case 2: q.run = FOOT_SPRINT; q.sprinting = true; q.aim = 0; break;
+    case 3: q.crouch = true; q.crouchK = 1; q.run = u * FOOT_CROUCH; break;
+    case 4: q.air = true; q.airT = 0.3f; q.vel.y = 6 - 12 * u; q.run = FOOT_RUN; break;
+    case 6: q.slideT = 0.4f; q.slideK = 1; q.crouchK = 1; q.run = 8; break;
+    case 8: q.rollT = ROLL_LEN * (1 - u); break;
+    case 10: q.cheer = u; break;
+    default: break;
+    }
+}
+static void holdPoseFor(Fighter& q, int st, float u) { holdPose(q, st, u); }
+#include "skin.h"   // 2.9.9.22 one smooth body, bent by the parts' matrices
+static int skinAuditN = -2; static float skinAuditS = 0;
+static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinAuditS); }
+static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
+static float skinAuditStray() { skinAuditRun(); return skinAuditS; }
+static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
+    Fighter held; const Fighter* fp = &f0; if (shotPose >= 0 && &f0 == &fighters[0]) { held = f0; holdPose(held, shotPose, shotPoseU); fp = &held; }
+    const Fighter& f = *fp;
     if (!f.on || f.gibbed) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;
     if (lit) { p.v3("uPaint", PAINTS[f.paint]); p.f1("uChrome", f.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", 0); p.f1("uGone", gone); }   // (a mini Warden: the Wardens' oxide red or deep teal)
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
     Pose P = poseOf(f); BodyMats B; bodyMats(f, P, B);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
-    for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
+    if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
     if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     if (lit) p.f1("uGone", 0);

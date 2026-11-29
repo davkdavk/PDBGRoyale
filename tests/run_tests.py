@@ -2358,6 +2358,19 @@ def bundled_tracks_match():
 
 
 @test
+def people_on_foot_bend_like_skin():
+    """2.9.9.22: the people on foot are one smooth body: arms and legs each one unbroken tube, weighted across the
+    elbows, knees, shoulders, hips and neck, bent by the pose system's ten bones every frame (on the CPU; the 360 keeps
+    the rigid parts). Every pose bends it without a broken vertex, and nothing strays far from its bone."""
+    d = sim("--state", 3, "--track", 1, seconds=0.2)
+    check(d["skinOn"] == 1 and 3000 < d["skinVerts"] < 8000 and d["skinBlend"] > 500, "one body, blended at the joints", (d["skinOn"], d["skinVerts"], d["skinBlend"]))
+    check(d["skinRestErr"] < 1e-4, "standing, it's exactly the body as built", d["skinRestErr"])
+    check(d["skinBad"] == 0 and 0.003 < d["skinStray"] < 0.12, "through every pose: nothing broken, and the joints bend (a few cm), not tear", (d["skinBad"], d["skinStray"]))
+    n = sim("--state", 3, "--track", 1, "--noskin", seconds=0.2)
+    check(n["skinOn"] == 0, "--noskin: the rigid parts", n["skinOn"])
+
+
+@test
 def the_sand_elemental():
     """2.9.9.20: on a desert track the Sand Elemental rises from the sand beside the road ahead, smashes ruins down and
     hurls boulders at you; rockets wear it down (eight bring it down) and it crumbles back into the sand. Small sand

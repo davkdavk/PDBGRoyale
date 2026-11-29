@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 2.9.9.22 | Skinned people on foot (src/skin.h): one body, continuous limb tubes weighted across the joints, bent by bodyMats' ten bones on the CPU each frame (rigid beyond 60 m; 360 rigid); --noskin, --shotpose; workflow: manual runs publish the newest version | test people_on_foot_bend_like_skin |
 | 2.9.9.21 | Bundled tracks (src/tracks_bundled.h): Dust Bowl and Frostbite put into the player's tracks folder once (marker file); 360: bundled tracks from the game, online tracks kept beside the save file and listed in fcf-tracks.txt; the banana straightened and lowered | test bundled_tracks_match |
 | 2.9.9.20 | The Sand Elemental (src/elemental.h): rises beside the road, punches ruins down (fall::collapse), throws boulders, rocket target (400 hp); sand minis on desert tracks (ice.h, rocks dent the car) | test the_sand_elemental |
 | 2.9.9.19 | Ice theme (theme ice): snow ground, snowy pines, snow roofs, snowfall; polar bears that throw ice cubes and spin you out (src/ice.h), rocket targets; tracks/frostbite.fcft | test the_ice_and_its_polar_bears |

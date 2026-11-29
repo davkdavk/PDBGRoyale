@@ -65,6 +65,15 @@ Every release's "What's new", newest first. The latest is also at the top of the
 - **Sand minis.** The desert's minis are small sand elementals with rock heads and glowing eyes. They come out by the
   road and throw rocks that dent your car. Rockets or your bumper put them down.
 
+## What's new in 2.9.9.21
+
+- **The desert and the ice come with the game.** The first time it runs, the game puts **Dust Bowl** (the desert,
+  with the Sand Elemental) and **Frostbite** (the ice, with the polar bears) into your tracks folder: they're on the
+  track screen after the built-in tracks. Delete one and it stays deleted.
+- **Xbox 360: tracks.** The 360 has Dust Bowl and Frostbite from inside the game, and now keeps the tracks it races
+  online, like the other platforms (beside its save file, listed in `fcf-tracks.txt`).
+- **The Banana Racer sits right:** upright and centred over its wheels, tips curving up (it was lying on its side).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

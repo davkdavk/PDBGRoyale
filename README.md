@@ -92,14 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.21
+## What's new in 2.9.9.22
 
-- **The desert and the ice come with the game.** The first time it runs, the game puts **Dust Bowl** (the desert,
-  with the Sand Elemental) and **Frostbite** (the ice, with the polar bears) into your tracks folder: they're on the
-  track screen after the built-in tracks. Delete one and it stays deleted.
-- **Xbox 360: tracks.** The 360 has Dust Bowl and Frostbite from inside the game, and now keeps the tracks it races
-  online, like the other platforms (beside its save file, listed in `fcf-tracks.txt`).
-- **The Banana Racer sits right:** upright and centred over its wheels, tips curving up (it was lying on its side).
+- **People on foot move like people.** Their bodies are one smooth surface now: each arm is one piece from shoulder
+  to glove, each leg one from hip to boot, and they bend like skin at the elbows, knees, shoulders, hips and neck
+  (it was separate parts, hinged, with caps at the joints). Every move they had (running, sprinting, crouching,
+  sliding, rolling, mantling, jumping) bends the new body. Same suit, stripes, gloves, boots and helmet. (Xbox 360:
+  the jointed bodies, for now.)
+- **Releases from your phone:** the Actions tab's Run workflow button publishes the newest version (it said v1.31).
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
