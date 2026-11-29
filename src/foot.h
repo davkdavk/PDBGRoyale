@@ -608,6 +608,11 @@ static void bodyMB(int part, MB& m) {
     }
 }
 static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13, 21, 42, 88, 5, 99 }; return N[(f.id + 7) % 7]; }   // the race number on his back
+#include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
+static void gunModelMB(const gun_models::GunModel& g, MB& m) {
+    for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), 0, 0, 0); }
+    for (int i = 0; i < g.ni; i++) m.idx.push_back((uint32_t)g.idx[i]);
+}
 static void buildFighter() {
     const V3 dark(0.035f, 0.035f, 0.04f);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
@@ -627,6 +632,12 @@ static void buildFighter() {
       for (auto& v : m.v) { float y = v.py, z = v.pz, ny = v.ny, nz = v.nz; v.py = z + 0.09f; v.pz = y + 0.05f; v.ny = nz; v.nz = ny; }   // the loft runs up y: lay it along z, above the grip
       for (size_t i = 0; i + 2 < m.idx.size(); i += 3) std::swap(m.idx[i + 1], m.idx[i + 2]);
       m.abox(V3(0, -0.02f, 0.0f), V3(0.014f, 0.05f, 0.022f), dark, 5); m.abox(V3(0, 0.17f, 0.12f), V3(0.012f, 0.025f, 0.05f), brass, 0); gunMesh[G_LAUNCHER].upload(m); }
+    // 2.9.9.25 the pistol, rifle, SMG and shotgun: real models (a Makarov, an AK-47, a Suomi KP, a shotgun) from the CC0 pack,
+    // in place of the boxes above (the launcher stays as it is)
+    { MB m; gunModelMB(gun_models::pistol, m); gunMesh[G_PISTOL].upload(m); }
+    { MB m; gunModelMB(gun_models::rifle, m); gunMesh[G_RIFLE].upload(m); }
+    { MB m; gunModelMB(gun_models::smg, m); gunMesh[G_SMG].upload(m); }
+    { MB m; gunModelMB(gun_models::shotgun, m); gunMesh[G_SHOTGUN].upload(m); }
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -654,7 +665,10 @@ static float ikArm(V3 v, float& shY, float& shX, float& el) {
 }
 // where each hand holds each gun, in the gun's own frame (grip at the origin, barrel along +z)
 static V3 gunGrip(int) { return V3(0, -0.025f, -0.005f); }
-static V3 gunFore(int g) { static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f) }; return F[g]; }
+static V3 gunFore(int g) {   // (2.9.9.25 the rifle, SMG and shotgun: their models' fore-ends; the pistol: the other hand on the grip, as it was)
+    static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f) };
+    if (g == G_RIFLE) return V3(gun_models::rifle.fx, gun_models::rifle.fy, gun_models::rifle.fz); if (g == G_SMG) return V3(gun_models::smg.fx, gun_models::smg.fy, gun_models::smg.fz);
+    if (g == G_SHOTGUN) return V3(gun_models::shotgun.fx, gun_models::shotgun.fy, gun_models::shotgun.fz); return F[g]; }
 static Pose poseOf(const Fighter& f, float adsK = -1) {
     if (adsK < 0) adsK = &f == &me && !f.bot && !shdSpectate ? footAdsK : 0.0f;
     Pose P = {}; P.gun = ident(); float s = clampf(f.run / FOOT_RUN, 0, 1.5f), A = 0.85f * std::min(s, 1.25f), ph = f.stride;

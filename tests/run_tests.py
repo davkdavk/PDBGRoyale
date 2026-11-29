@@ -2368,6 +2368,7 @@ def people_on_foot_bend_like_skin():
     check(d["skinBad"] == 0 and 0.003 < d["skinStray"] < 0.12, "through every pose: nothing broken, and the joints bend (a few cm), not tear", (d["skinBad"], d["skinStray"]))
     n = sim("--state", 3, "--track", 1, "--noskin", seconds=0.2)
     check(n["skinOn"] == 0, "--noskin: the rigid parts", n["skinOn"])
+    check(d["gunModelTris"] > 8000, "2.9.9.25 the guns are the real models (CC0 pack), not boxes", d["gunModelTris"])
 
 
 @test

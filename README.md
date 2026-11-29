@@ -92,13 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.24
+## What's new in 2.9.9.25
 
-- **Eyeball Nate.** In free roam, every so often one heaves itself up out of the sand in front of you with a puff of
-  sand and a growl: a great veined eye with a slit pupil, a spiked rim, its tentacles writhing. It turns to watch you
-  wherever you go, growls if you come close, and after a while sinks back down. On desert sand, or a beach anywhere
-  else. A rocket pops it; drive into it and it ducks back under. (Xbox 360: its tentacles hold still.)
-  Eyeball Monster model by Nate_003 (nate-003.itch.io).
+- **Real guns.** On foot you carry real-looking guns now, not boxes: a Makarov pistol, an AK-47 with its wooden
+  furniture and curved magazine, a Suomi KP submachine gun and a pump shotgun. Your right hand on the grip, your left
+  under the AK's handguard, on the Suomi's stock and on the shotgun's pump. Models from the Free CC0 Guns &
+  Explosives Pack by 3dmodelscc0 (3dmodelscc0.itch.io), public domain. (The rocket launcher is as it was.)
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

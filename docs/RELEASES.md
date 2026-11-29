@@ -93,6 +93,14 @@ Every release's "What's new", newest first. The latest is also at the top of the
   its glowing eyes and a jutting jaw, and real hands: broad palms, thick stone fingers, curled. (Xbox 360: the blocky
   Elemental, for now.)
 
+## What's new in 2.9.9.24
+
+- **Eyeball Nate.** In free roam, every so often one heaves itself up out of the sand in front of you with a puff of
+  sand and a growl: a great veined eye with a slit pupil, a spiked rim, its tentacles writhing. It turns to watch you
+  wherever you go, growls if you come close, and after a while sinks back down. On desert sand, or a beach anywhere
+  else. A rocket pops it; drive into it and it ducks back under. (Xbox 360: its tentacles hold still.)
+  Eyeball Monster model by Nate_003 (nate-003.itch.io).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
