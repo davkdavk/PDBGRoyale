@@ -74,6 +74,15 @@ Every release's "What's new", newest first. The latest is also at the top of the
   online, like the other platforms (beside its save file, listed in `fcf-tracks.txt`).
 - **The Banana Racer sits right:** upright and centred over its wheels, tips curving up (it was lying on its side).
 
+## What's new in 2.9.9.22
+
+- **People on foot move like people.** Their bodies are one smooth surface now: each arm is one piece from shoulder
+  to glove, each leg one from hip to boot, and they bend like skin at the elbows, knees, shoulders, hips and neck
+  (it was separate parts, hinged, with caps at the joints). Every move they had (running, sprinting, crouching,
+  sliding, rolling, mantling, jumping) bends the new body. Same suit, stripes, gloves, boots and helmet. (Xbox 360:
+  the jointed bodies, for now.)
+- **Releases from your phone:** the Actions tab's Run workflow button publishes the newest version (it said v1.31).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

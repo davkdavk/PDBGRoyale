@@ -2384,6 +2384,8 @@ def the_sand_elemental():
     check(k["elemDowned"] == 1, "rockets bring it down", (k["elemDowned"], k["elemHp"]))
     n = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--auto", seconds=60)
     check(n["elemRises"] == 0, "no Sand Elemental on the ice", n["elemRises"])
+    check(d["elemBodyVerts"] > 1500, "2.9.9.23 one skinned body of sand and rock", d["elemBodyVerts"])
+    check(d["elemWaded"] > 5, "2.9.9.23 it wades through the sand to the ruins it smashes", d["elemWaded"])
 
 
 @test

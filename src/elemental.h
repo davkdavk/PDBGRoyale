@@ -12,14 +12,15 @@ namespace sandel {
 enum St { GONE, RISE, STAND, SINK, CRUMBLE };
 struct Boulder { V3 p, v; float spin = 0, life = 5; };
 static int st = GONE, act = 0, lot = -1;   // act: 0 idle, 1 punching, 2 throwing
+static float wadeT = 0, wadeK = 0;   // (2.9.9.23 its wading stride, and how much it is wading, 0..1)
 static V3 at; static float yaw = 0, want = 0, t = 0, actT = 0, nextAct = 3, wait = 15, hp = 400, rise = 0, hurtT = 0;
 static std::vector<Boulder> boulders;
 static Mesh sandBox, rockBox, glowBox;
 static Rng r;
-static int rises = 0, punches = 0, throws = 0, hits = 0, downed = 0, forTrack = -999;   // test metrics
+static int rises = 0, punches = 0, throws = 0, hits = 0, downed = 0, forTrack = -999; static float waded = 0;   // test metrics (waded: metres it has waded)
 static const float HP = 400, DEPTH = 15;
 
-static void reset() { st = GONE; act = 0; wait = 15; boulders.clear(); rises = punches = throws = hits = downed = 0; forTrack = W.id; r.s = 0xc2b2ae35u ^ (unsigned)(W.def ? W.def->seed * 3266489917u : 3u); }
+static void reset() { st = GONE; act = 0; wait = 15; boulders.clear(); rises = punches = throws = hits = downed = 0; waded = 0; wadeK = 0; wadeT = 0; forTrack = W.id; r.s = 0xc2b2ae35u ^ (unsigned)(W.def ? W.def->seed * 3266489917u : 3u); }
 static bool active() { return W.desert() && !W.space && state == RACE && !nc.on && !netRace && !showdownOn && !trialMode; }
 static bool up() { return st == STAND || st == RISE; }
 static int count() { return st == STAND ? 1 : 0; }
@@ -55,7 +56,8 @@ static void blastAt(V3 p, float rad) {
     }
 }
 // its right fist, where a boulder leaves it
-static V3 fist() { V3 f(sinf(yaw), 0, cosf(yaw)), rt(cosf(yaw), 0, -sinf(yaw)); return at + V3(0, rise, 0) + rt * 6.6f + V3(0, 18, 0) - f * 1.0f; }   // (overhead, as it lets go)
+static void bones(std::vector<M4>& B, bool bindPose);
+static V3 fist() { std::vector<M4> B; bones(B, false); return xfP(B[5 - 1], V3(0, -6.2f, 0.3f)); }   // (2.9.9.23 its right fist, from its bones: EB_FR)
 
 static void step(float dt) {
     if (forTrack != W.id) reset();
@@ -76,6 +78,11 @@ static void step(float dt) {
         if (far > 350 || (far > 120 && t > 45)) { st = SINK; t = 0; act = 0; break; }   // (you're well past: it goes back under)
         if (act == 0) {
             V3 to = player.pos - at; want = atan2f(to.x, to.z); nextAct -= dt;
+            // 2.9.9.23 wading: through the sand towards the ruin it means to smash, keeping off the road
+            bool wade = false;
+            if (lot >= 0 && !fall::fallen(lot)) { V3 tl(W.lots[lot].x - at.x, 0, W.lots[lot].z - at.z); float dl = len(tl);
+                if (dl > 22) { V3 nx = at + tl * (1.3f * dt / dl); if (W.RD(nx.x, nx.z) > 14 && W.H(nx.x, nx.z) > 1.0f) { waded += len(nx - at); at = V3(nx.x, W.H(nx.x, nx.z), nx.z); want = atan2f(tl.x, tl.z); wade = true; if (r.f() < dt * 8) dust(at + V3(0, 0.5f, 0), 2, 5); } } }
+            wadeK = clampf(wadeK + (wade ? dt : -dt) * 0.8f, 0, 1); wadeT += dt * wadeK;
             if (nextAct <= 0) {
                 bool canPunch = lot >= 0 && !fall::fallen(lot) && fall::spare() > 1 && len(V3(W.lots[lot].x - at.x, 0, W.lots[lot].z - at.z)) < 40;
                 if (canPunch && (r.f() < 0.45f || far > 170)) { act = 1; actT = 0; punches++; V3 tl(W.lots[lot].x - at.x, 0, W.lots[lot].z - at.z); want = atan2f(tl.x, tl.z); }
@@ -113,9 +120,103 @@ static void arm(Prog& p, const M4& base, float side, float swing) {   // from th
     part(p, sh, V3(0, -7.6f, 0.2f), V3(1.5f, 2.2f, 1.5f), sandBox);                 // forearm
     part(p, sh, V3(0, -10.8f, 0.3f), V3(2.4f, 2.1f, 2.4f), rockBox);                // the fist, a boulder
 }
+// 2.9.9.23 its posture this moment (both bodies use it): sway, hunch, nod; each arm's swing at the shoulder and bend at
+// the elbow ([0] its right, [1] its left). Rising: fists first, arms up out of the sand. Wading: a lumbering roll from
+// side to side, the arms swinging. Punching: both up, bent, and down together; throwing: the right back, bent, and over
+static void posture(float& sway, float& hunch, float& nod, float sw[2], float bend[2]) {
+    float wk = wadeT;   // (how far into its wading stride)
+    sway = sinf(t * 0.9f) * 0.05f + sinf(wk * 1.6f) * 0.10f * wadeK; hunch = 0.12f + (hurtT > 0 ? 0.15f : 0) + 0.04f * sinf(t * 0.7f); nod = 0.05f * sinf(t * 0.5f);
+    for (int k = 0; k < 2; k++) { float s = k ? -1.0f : 1.0f; sw[k] = -0.25f + s * sinf(t * 1.1f) * 0.15f + s * sinf(wk * 1.6f) * 0.45f * wadeK; bend[k] = -0.35f - 0.15f * sinf(t * 0.9f + k); }
+    if (st == RISE) { float u = std::min(t / 3.5f, 1.0f); for (int k = 0; k < 2; k++) { sw[k] = -2.7f * (1 - u) - 0.25f * u; bend[k] = -0.2f; } hunch = 0.35f * (1 - u) + 0.12f * u; }
+    if (act == 1) { float u = actT; float a = u < 1.1f ? -2.9f * (u / 1.1f) : u < 1.6f ? -2.9f + 2.4f * ((u - 1.1f) / 0.5f) : -0.5f * (1 - std::min((u - 1.6f) / 1.0f, 1.0f));
+        float b = u < 1.1f ? -1.1f * (u / 1.1f) : u < 1.6f ? -1.1f + 1.0f * ((u - 1.1f) / 0.5f) : -0.1f - 0.25f * std::min((u - 1.6f) / 1.0f, 1.0f); sw[0] = sw[1] = a; bend[0] = bend[1] = b; hunch += u > 1.1f && u < 2.0f ? 0.25f : 0; }
+    else if (act == 2) { float u = actT; sw[0] = u < 0.9f ? -3.0f * (u / 0.9f) : u < 1.3f ? -3.0f + 2.2f * ((u - 0.9f) / 0.4f) : -0.8f * (1 - std::min((u - 1.3f) / 1.3f, 1.0f));
+        bend[0] = u < 0.9f ? -1.4f * (u / 0.9f) : u < 1.3f ? -1.4f + 1.3f * ((u - 0.9f) / 0.4f) : -0.1f - 0.25f * std::min((u - 1.3f) / 1.3f, 1.0f); }
+}
+// its seven bones: hips, chest, head, right upper arm, right forearm, left upper arm, left forearm. bind: standing still at
+// the origin (the mesh is built there)
+enum { EB_HIPS, EB_CHEST, EB_HEAD, EB_UR, EB_FR, EB_UL, EB_FL, EB_N };
+static void bones(std::vector<M4>& B, bool bindPose) {
+    float sway = 0, hunch = 0, nod = 0, sw[2] = { 0, 0 }, bend[2] = { 0, 0 }; if (!bindPose) posture(sway, hunch, nod, sw, bend);
+    M4 base = bindPose ? ident() : mul(translate(at + V3(0, rise, 0)), mul(rotY(yaw), rotZ(sway)));
+    B.resize(EB_N); B[EB_HIPS] = base;
+    B[EB_CHEST] = mul(base, mul(translate(V3(0, 6.0f, 0)), mul(rotX(hunch), rotZ(-sway * 0.8f))));
+    B[EB_HEAD] = mul(B[EB_CHEST], mul(translate(V3(0, 6.6f, 1.4f)), rotX(nod)));
+    for (int k = 0; k < 2; k++) { float s = k ? -1.0f : 1.0f; int up = k ? EB_UL : EB_UR, fo = k ? EB_FL : EB_FR;
+        B[up] = mul(B[EB_CHEST], mul(translate(V3(s * 6.6f, 5.6f, 0)), mul(rotZ(s * 0.18f), rotX(sw[k]))));
+        B[fo] = mul(B[up], mul(translate(V3(0, -6.0f, 0)), rotX(bend[k]))); }
+}
+static skin::Body body; static bool bodyBuilt = false;
+static float lump(int a, int b) { unsigned h = (unsigned)(a * 73856093) ^ (unsigned)(b * 19349663); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (h & 1023) / 1023.0f; }
+static void buildBody() {
+    if (bodyBuilt) return; bodyBuilt = true;
+    std::vector<M4> B; bones(B, true); body.bones(B);
+    const V3 sd(0.58f, 0.44f, 0.28f), sd2(0.47f, 0.35f, 0.22f), rk(0.33f, 0.32f, 0.31f), rk2(0.24f, 0.23f, 0.23f), gl(1.0f, 0.6f, 0.15f);   // (darker than the dunes, so it stands out against them)
+    // a tube along a curve (points c, in the frame bindM), its rings square to the curve, radii rr (x across, y the other way)
+    auto along = [&](const M4& bindM, const std::vector<V3>& c, const std::vector<V3>& rr, int C, float jit, int seed) { int n = (int)c.size(); std::vector<V3> P(n * C);
+        for (int i = 0; i < n; i++) { V3 t = norm(c[std::min(i + 1, n - 1)] - c[std::max(i - 1, 0)]); V3 ref = fabsf(t.y) < 0.9f ? V3(0, 1, 0) : V3(0, 0, 1); V3 u = norm(cross(t, ref)), w = cross(t, u);
+            for (int j = 0; j < C; j++) { float an = 2 * (float)M_PI * j / C, k = 1 + jit * (lump(i + seed, j) - 0.5f) * 2; P[i * C + j] = xfP(bindM, c[i] + u * (rr[i].x * k * cosf(an)) + w * (rr[i].y * k * sinf(an))); } }
+        return P; };
+    auto ringsOf = [&](const std::vector<LoftSec>& L, const std::vector<const M4*>& F, int C, float jit) { std::vector<V3> P(L.size() * C);
+        for (size_t i = 0; i < L.size(); i++) for (int j = 0; j < C; j++) { float a = 2 * (float)M_PI * j / C, k = 1 + jit * (lump((int)i, j) - 0.5f) * 2;
+            P[i * C + j] = xfP(*F[i], V3(L[i].rx * k * cosf(a), L[i].y, L[i].oz + L[i].rz * k * sinf(a))); }
+        return P; };
+    // the body: one lumpy tube of sand from deep under the surface to the neck (hips frame); the waist bends into the chest
+    std::vector<LoftSec> T = { { -16, 4.4f, 3.2f, 0 }, { -6, 4.6f, 3.3f, 0 }, { 0, 4.5f, 3.2f, 0 }, { 3.5f, 4.4f, 3.1f, 0.1f }, { 6.0f, 4.8f, 3.3f, 0.2f }, { 8.5f, 5.4f, 3.6f, 0.3f },
+        { 10.6f, 5.6f, 3.5f, 0.2f }, { 11.8f, 4.8f, 3.1f, 0.2f }, { 12.4f, 2.6f, 2.3f, 0.8f }, { 13.0f, 2.0f, 1.9f, 1.2f }, { 13.3f, 0.4f, 0.4f, 1.3f } };
+    std::vector<const M4*> TF(T.size(), &B[EB_HIPS]); const int TC = 20;
+    body.tube(ringsOf(T, TF, TC, 0.07f), (int)T.size(), TC, [&](int i, int j, V3& c, float& mat) { c = lump(i * 7 + 3, j) < 0.3f ? sd2 : sd; mat = 0; },
+        [&](int i, int& b0, int& b1, float& w) { float y = T[i].y; if (y < 4.5f) { b0 = EB_HIPS; b1 = EB_CHEST; w = 0.5f * clampf((y - 2.0f) / 2.5f, 0, 1); } else { b0 = EB_CHEST; b1 = y > 12.2f ? EB_HEAD : EB_HIPS; w = y > 12.2f ? 0.45f : 0.5f * clampf((7.5f - y) / 3.0f, 0, 1); } });
+    // the arms: a tube each from inside the shoulder to the wrist, bending at the elbow
+    for (int k = 0; k < 2; k++) { int up = k ? EB_UL : EB_UR, fo = k ? EB_FL : EB_FR;
+        std::vector<LoftSec> A = { { 1.6f, 1.2f, 1.2f, 0 }, { 0.6f, 2.0f, 2.0f, 0 }, { -2.0f, 1.85f, 1.9f, 0 }, { -4.6f, 1.6f, 1.7f, 0 }, { -0.4f, 1.6f, 1.6f, 0.1f }, { -2.4f, 1.45f, 1.5f, 0.1f }, { -4.4f, 1.4f, 1.45f, 0.1f }, { -5.0f, 0.9f, 0.9f, 0.1f } };
+        std::vector<const M4*> AF = { &B[up], &B[up], &B[up], &B[up], &B[fo], &B[fo], &B[fo], &B[fo] }; const int AC = 12;
+        body.tube(ringsOf(A, AF, AC, 0.08f), (int)A.size(), AC, [&](int i, int j, V3& c, float& mat) { c = lump(i * 5 + 11 + k, j) < 0.3f ? sd2 : sd; mat = 0; },
+            [&](int i, int& b0, int& b1, float& w) { if (i < 4) { b0 = up; if (i <= 1) { b1 = EB_CHEST; w = i == 0 ? 0.5f : 0.3f; } else if (i == 3) { b1 = fo; w = 0.4f; } else w = 0; } else { b0 = fo; b1 = up; w = i == 4 ? 0.4f : 0; } });
+        // the hand: a broad palm off the wrist, four thick stone fingers curled loosely, a thumb on the inside (forearm frame)
+        auto rigid = [&](int bone) { return [bone](int, int& b0, int& b1, float& w) { b0 = bone; b1 = bone; w = 0; }; };
+        auto stone = [&](int seed) { return [&, seed](int i, int j, V3& c, float& mat) { c = lump(i * 3 + seed, j) < 0.4f ? rk2 : rk; mat = 0; }; };
+        float s = k ? -1.0f : 1.0f;
+        { std::vector<V3> c = { V3(0, -4.7f, 0.2f), V3(0, -5.2f, 0.3f), V3(0, -6.2f, 0.45f), V3(0, -7.0f, 0.5f), V3(0, -7.3f, 0.5f) }, r = { V3(1.2f, 0.9f, 0), V3(1.6f, 1.0f, 0), V3(1.75f, 1.0f, 0), V3(1.6f, 0.9f, 0), V3(0.6f, 0.4f, 0) };
+          body.tube(along(B[fo], c, r, 12, 0.06f, 40 + k), 5, 12, [&](int i, int j, V3& col, float& mat) { col = lump(i + 50, j) < 0.3f ? sd2 : sd; mat = 0; }, rigid(fo)); }
+        for (int f = 0; f < 4; f++) { float x = (-1.15f + f * 0.77f) * s, ln = f == 0 || f == 3 ? 0.85f : 1.0f;   // (the outer two a little shorter)
+            std::vector<V3> c = { V3(x, -6.6f, 0.55f), V3(x, -7.5f, 0.75f), V3(x, -8.1f * ln - 0.6f * (1 - ln), 1.45f), V3(x, -8.0f * ln - 0.5f * (1 - ln), 2.15f), V3(x, -7.6f * ln - 0.4f * (1 - ln), 2.5f), V3(x, -7.35f * ln - 0.35f * (1 - ln), 2.55f) },
+                            r = { V3(0.42f, 0.4f, 0), V3(0.45f, 0.42f, 0), V3(0.42f, 0.4f, 0), V3(0.38f, 0.36f, 0), V3(0.3f, 0.3f, 0), V3(0.1f, 0.1f, 0) };
+            body.tube(along(B[fo], c, r, 8, 0.1f, 60 + f + k * 7), 6, 8, stone(f + k * 5), rigid(fo)); }
+        { std::vector<V3> c = { V3(-1.3f * s, -5.3f, 0.6f), V3(-1.7f * s, -6.1f, 1.3f), V3(-1.5f * s, -6.8f, 2.0f), V3(-1.2f * s, -7.1f, 2.3f), V3(-1.1f * s, -7.15f, 2.35f) }, r = { V3(0.5f, 0.45f, 0), V3(0.5f, 0.45f, 0), V3(0.42f, 0.4f, 0), V3(0.3f, 0.3f, 0), V3(0.1f, 0.1f, 0) };
+          body.tube(along(B[fo], c, r, 8, 0.1f, 80 + k), 5, 8, stone(9 + k), rigid(fo)); }
+    }
+    { MB m;   // rock on the chest and shoulders, a ridge down the back (chest frame)
+      m.box(-1.3f, 3.3f, 1.5f, 0.5f, 0.25f, 2.6f, 5.4f, rk, 0, rk2, 0); m.box(1.5f, 3.2f, 1.3f, 0.5f, -0.3f, 1.6f, 4.3f, rk2, 0, rk, 0); m.box(0.2f, 3.1f, 1.0f, 0.45f, 0.6f, -0.2f, 1.8f, rk, 0, rk2, 0); m.box(-2.6f, 2.9f, 1.2f, 0.5f, 0.2f, -2.0f, 0.2f, rk2, 0, rk, 0);   // (broken plates of rock on its chest)
+      for (int s = -1; s <= 1; s += 2) { m.box(s * 6.2f, -0.6f, 1.2f, 1.0f, 0.4f, 7.2f, 8.0f, rk, 0, rk2, 0); m.box(s * 5.2f, 0.9f, 0.9f, 0.8f, 0.9f, 7.0f, 7.7f, rk2, 0, rk, 0); }   // (a few plates on the shoulders)
+      m.box(0, -3.4f, 3.0f, 0.8f, 0, 3.0f, 7.0f, rk2, 0, rk, 0); m.box(1.4f, -2.4f, 1.2f, 1.2f, 0.5f, 6.0f, 8.4f, rk, 0, rk2, 0);
+      body.piece(m, B[EB_CHEST], EB_CHEST, nullptr); }
+    for (int k = 0; k < 2; k++) { float s = k ? -1.0f : 1.0f; int up = k ? EB_UL : EB_UR;   // the shoulders: a great rounded mass each side, leaning on the arm at its outer end (chest frame)
+        std::vector<V3> c = { V3(s * 3.6f, 5.0f, 0), V3(s * 4.6f, 5.6f, 0), V3(s * 5.9f, 5.9f, 0), V3(s * 7.1f, 5.5f, 0), V3(s * 7.9f, 4.7f, 0), V3(s * 8.2f, 4.2f, 0) }, r = { V3(1.2f, 1.2f, 0), V3(2.4f, 2.5f, 0), V3(2.8f, 2.9f, 0), V3(2.6f, 2.7f, 0), V3(1.7f, 1.8f, 0), V3(0.4f, 0.4f, 0) };
+        body.tube(along(B[EB_CHEST], c, r, 14, 0.08f, 100 + k), 6, 14, [&](int i, int j, V3& col, float& mat) { col = lump(i + 110 + k, j) < 0.3f ? sd2 : sd; mat = 0; },
+            [&, up](int i, int& b0, int& b1, float& w) { b0 = EB_CHEST; b1 = up; w = i >= 3 ? 0.15f * (i - 2) : 0; }); }
+    {   // the head: a lumpy rock skull, low and forward, a heavy brow over glowing eyes, a jutting jaw of sand (head frame, from the neck)
+        auto rigidH = [](int, int& b0, int& b1, float& w) { b0 = EB_HEAD; b1 = EB_HEAD; w = 0; };
+        std::vector<V3> c = { V3(0, -0.6f, 0.2f), V3(0, 0.3f, 0.6f), V3(0, 1.3f, 0.9f), V3(0, 2.3f, 0.8f), V3(0, 3.1f, 0.5f), V3(0, 3.7f, 0.3f), V3(0, 3.95f, 0.2f) },
+                        r = { V3(1.3f, 1.2f, 0), V3(1.9f, 1.8f, 0), V3(2.2f, 2.0f, 0), V3(2.1f, 1.9f, 0), V3(1.7f, 1.6f, 0), V3(1.0f, 0.9f, 0), V3(0.2f, 0.2f, 0) };
+        body.tube(along(B[EB_HEAD], c, r, 16, 0.12f, 140), 7, 16, [&](int i, int j, V3& col, float& mat) { col = lump(i + 150, j) < 0.35f ? rk2 : rk; mat = 0; }, rigidH);
+        std::vector<V3> jc = { V3(0, 0.7f, 1.2f), V3(0, 0.1f, 2.0f), V3(0, -0.3f, 2.6f), V3(0, -0.4f, 2.8f) }, jr = { V3(1.5f, 0.8f, 0), V3(1.6f, 0.8f, 0), V3(1.2f, 0.6f, 0), V3(0.3f, 0.2f, 0) };
+        body.tube(along(B[EB_HEAD], jc, jr, 12, 0.08f, 160), 4, 12, [&](int i, int j, V3& col, float& mat) { col = lump(i + 170, j) < 0.3f ? sd2 : sd; mat = 0; }, rigidH);
+        std::vector<V3> bc = { V3(-2.0f, 2.05f, 2.35f), V3(-1.2f, 2.25f, 2.75f), V3(0, 2.15f, 2.95f), V3(1.2f, 2.25f, 2.75f), V3(2.0f, 2.05f, 2.35f) }, br = { V3(0.2f, 0.2f, 0), V3(0.5f, 0.4f, 0), V3(0.5f, 0.4f, 0), V3(0.5f, 0.4f, 0), V3(0.2f, 0.2f, 0) };
+        body.tube(along(B[EB_HEAD], bc, br, 8, 0.1f, 180), 5, 8, [&](int, int, V3& col, float& mat) { col = rk2; mat = 0; }, rigidH);
+        MB m; for (int s = -1; s <= 1; s += 2) m.box(s * 0.8f, 2.72f, 0.45f, 0.12f, 0, 1.6f, 1.95f, gl, 0, gl, 0);
+        body.piece(m, B[EB_HEAD], EB_HEAD, nullptr);
+    }
+}
+static void drawBoxes(Prog& p);
 static void draw(Prog& p) {
     for (const Boulder& b : boulders) { p.m4("uModel", mul(translate(b.p), mul(rotY(b.spin), mul(rotX(b.spin * 0.6f), scale(2.0f, 2.0f, 2.0f))))); polar::rockMesh.draw(); }
     if (st == GONE) return;
+    buildBody(); std::vector<M4> B; bones(B, false);
+    if (!body.draw(p, B, T)) drawBoxes(p);
+}
+
+static void drawBoxes(Prog& p) {   // (the 360: its parts as boxes, as before 2.9.9.23)
     float sway = sinf(t * 0.9f) * 0.05f, hunch = 0.12f + (hurtT > 0 ? 0.15f : 0);
     M4 base = mul(translate(at + V3(0, rise, 0)), mul(rotY(yaw), rotZ(sway)));
     M4 up = mul(base, mul(translate(V3(0, 6.0f, 0)), mul(rotX(hunch), translate(V3(0, -6.0f, 0)))));   // (it leans in over its fists)
