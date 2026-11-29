@@ -723,7 +723,9 @@ static void draw(float Wd) {
     for (int i = 0; i < (int)director::evs.size(); i++) {   // events: a dot, its name, a thread to what sets it off
         const Event& e = director::evs[i]; bool s = i == selEv; V3 c = KCOL[e.kind];
         V3 at = e.kind == director::SHAKE || e.kind == director::SAY ? (e.at.x == 0 && e.at.z == 0 ? camTgt : e.at) : spotOf(e);
-        if (e.on == director::ON_AFTER) { bool lone = true; for (const Event& o : director::evs) lone &= o.id != e.ref; if (!lone && i != selEv) continue; }   // (a later step in a chain: shown in the chain box)
+        if (e.on == director::ON_AFTER && i != selEv) { bool hide = false;   // (a later step in a chain: shown in the chain box; 2.9.9.15 unless it has a place of its own on the map, as minis or dolphins do)
+            for (const Event& o : director::evs) if (o.id == e.ref) { V3 d = at - (o.kind == director::SHAKE || o.kind == director::SAY ? at : spotOf(o)); bool own = e.kind == director::MINIS || e.kind == director::DOLPHIN || e.kind == director::ROCKET; hide = !own && d.x * d.x + d.z * d.z < 9; if (e.kind == director::SHAKE || e.kind == director::SAY) hide = true; }
+            if (hide) continue; }
         if (!toScreen(at, sx, sy)) continue;
         if (e.kind == director::ROCKET) {   // its building lit up: the outline of the roof and the ground
             int bi = director::boxAt(e.to.x, e.to.z);

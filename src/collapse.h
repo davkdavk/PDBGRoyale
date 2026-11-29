@@ -27,6 +27,7 @@ static int lotAt(V3 at) {
     return best;
 }
 static bool fallen(int lot) { for (int k = 0; k < n; k++) if (f[k].lot == lot) return true; return false; }
+static int spare() { return MAXFALL - n; }   // (2.9.9.15 collapses still to come this race)
 
 static void reset() {
     for (auto& kt : keepTop) if (kt.first < (int)W.boxes.size()) W.boxes[kt.first].top = kt.second;

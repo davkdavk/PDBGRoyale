@@ -22,7 +22,7 @@ static int netShdCount = 0;                            // test metric: showdowns
 // ---- the bots ----
 static int netBot[net::BOTS], netBots = 0, netBotsMost = 0; static bool netHosting = false; static float netBotT = 0; static uint32_t netBotSeq = 0, netBotFootSeq = 0;   // netBot[k]: the player id that ai[k] is
 static int netBotOf(int id) { if (!netHosting) return -1; for (int k = 0; k < netBots; k++) if (netBot[k] == id) return k; return -1; }
-static void netHitBot(int id) { int k = netBotOf(id); if (k < 0 || nc.phase != net::RACE || ai[k].dead) return; Car& a = ai[k]; a.dead = true; a.deadT = 3.0f; a.speed = 0; a.vel = V3(); }   // a rocket: out for three seconds (the wreck is left when the server echoes it)
+static void netHitBot(int id) { int k = netBotOf(id); if (k < 0 || nc.phase != net::RACE || ai[k].dead) return; Car& a = ai[k]; bool out = a.hp <= 30.5f; a.hp = std::max(0.0f, a.hp - 30); a.hurtShow = 3; if (out) { a.hp = 0; a.dead = true; a.deadT = 3.0f; a.speed = 0; a.vel = V3(); } }   // (2.9.9.15 30% a rocket)   // a rocket: out for three seconds (the wreck is left when the server echoes it)
 // one frame of driving them. ai[k] is the car itself; what everybody (we too) sees is the server's echo of it
 static void netBotsFrame(float dt) {
     bool on = netRace && nc.on && nc.hosts && (nc.phase == net::COUNTDOWN || nc.phase == net::RACE || nc.phase == net::SHOWDOWN);

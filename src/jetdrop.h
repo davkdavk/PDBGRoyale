@@ -227,13 +227,13 @@ static void kill(int idx, V3 dir) {   // down: it comes apart into Warden pieces
     M& m = ms[idx]; Fighter t; t.on = true; t.mini = true; t.pos = m.p; t.paint = 0; gibFighter(t, m.p - dir * 2.0f + V3(0, 0.5f, 0));
     downed++; say("MINI WARDEN DOWN!", SAY_GOOD, 1.4f); ms[idx] = ms.back(); ms.pop_back();
 }
-static void hurt(int idx, float dmg, V3 dir) {
-    if (idx < 0 || idx >= (int)ms.size()) return; M& m = ms[idx]; m.hp -= dmg; dmgTaken += dmg; m.hurtT = 0.2f; hitFlash = 0.2f; tone(1900, 0.035f, 0.22f, 2);
+static void hurt(int idx, float dmg, V3 dir, bool mine) {
+    if (idx < 0 || idx >= (int)ms.size()) return; M& m = ms[idx]; m.hp -= dmg; dmgTaken += dmg; m.hurtT = 0.2f; if (mine) { hitFlash = 0.2f; tone(1900, 0.035f, 0.22f, 2); }
     if (m.st == DOWN && m.tac != T_NONE) { if (m.inCover) hitsCover++; else hitsOpen++; }
     for (int i = 0; i < 6; i++) ::spawn(m.p + V3(0, 1.1f, 0), V3(grng.r(-4, 4), grng.r(0, 5), grng.r(-4, 4)), 0.3f, 0.07f, 0, V3(4, 2.6f, 0.8f), 1, 1, -9);
-    if (m.hp <= 0) kill(idx, dir);
+    if (m.hp <= 0) { if (!mine) tm.aiMiniKills++; kill(idx, dir); }
 }
-static void blastAt(V3 p, float r, float dmg) { for (int i = (int)ms.size() - 1; i >= 0; i--) { V3 d = ms[i].p + V3(0, 1, 0) - p; float L = len(d); if (L < r) hurt(i, dmg * (1 - L / r) + 20, L > 0.05f ? d * (1 / L) : V3(0, 1, 0)); } }
+static void blastAt(V3 p, float r, float dmg, bool mine) { for (int i = (int)ms.size() - 1; i >= 0; i--) { V3 d = ms[i].p + V3(0, 1, 0) - p; float L = len(d); if (L < r) hurt(i, dmg * (1 - L / r) + 20, L > 0.05f ? d * (1 / L) : V3(0, 1, 0), mine); } }
 // drawn with the car program: the mini Warden rig (mech.h), oxide red, its cannon up once it has you in its sights
 static void draw(Prog& p, bool lit) {
     for (const M& m : ms) {

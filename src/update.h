@@ -182,10 +182,11 @@ static void update(float dt) {
     if (state == RACE) {
         for (auto& t : fireAt) if (t >= 0 && raceT >= t) { fireRocket(); t = -1; }
         for (auto& t : resetAt) if (t >= 0 && raceT >= t) { doReset(); t = -1; }
-        if (!exploreMode && !player.dead && !me.on && !showdownOn) for (auto& c : crates) {   // 2.9.8.3 each crate: two more rockets, up to what your level holds; that crate is gone for you until your next lap. Only in a race
-            if (c.lapTaken == player.lap || std::max(player.lap, 1) < c.fromLap) continue; V3 d = c.p - (player.pos + V3(0, 0.8f, 0)); if (dot(d, d) > 3.3f * 3.3f) continue;
+        for (auto& c : crates) c.cd = std::max(0.0f, c.cd - dt);   // (2.9.9.15 a taken crate is back 3 s later)
+        if (!exploreMode && !player.dead && !me.on && !showdownOn) for (auto& c : crates) {   // each crate: two more rockets, up to what your level holds; 2.9.9.15 gone for 3 s, then back. Only in a race
+            if (c.cd > 0 || std::max(player.lap, 1) < c.fromLap) continue; V3 d = c.p - (player.pos + V3(0, 0.8f, 0)); if (dot(d, d) > 3.3f * 3.3f) continue;
             if (ammo >= rocketCap()) { if (fullSayT <= 0) { say("ROCKETS FULL", SAY_INFO, 1.2f); fullSayT = 3; } continue; }   // (full: it stays)
-            c.lapTaken = player.lap; rocketLap = player.lap; int got = std::min(CRATE_ROCKETS, rocketCap() - ammo); ammo += got; ammoFlash = 1; tm.pickups++; { char rb[48]; snprintf(rb, sizeof rb, "ROCKETS +%d  (%d/%d)", got, ammo, rocketCap()); say(rb, SAY_GOOD, 1.8f); } tone(330, 0.12f, 0.45f, 2); tone(495, 0.12f, 0.45f, 2, 0, 0.09f); tone(660, 0.22f, 0.45f, 2, 0, 0.18f); rumble(0.4f, 200);
+            c.cd = CRATE_BACK; rocketLap = player.lap; int got = std::min(CRATE_ROCKETS, rocketCap() - ammo); ammo += got; ammoFlash = 1; tm.pickups++; { char rb[48]; snprintf(rb, sizeof rb, "ROCKETS +%d  (%d/%d)", got, ammo, rocketCap()); say(rb, SAY_GOOD, 1.8f); } tone(330, 0.12f, 0.45f, 2); tone(495, 0.12f, 0.45f, 2, 0, 0.09f); tone(660, 0.22f, 0.45f, 2, 0, 0.18f); rumble(0.4f, 200);
             for (int i = 0; i < 24; i++) { V3 dd = norm(V3(grng.r(-1, 1), grng.r(-0.3f, 1), grng.r(-1, 1))); spawn(c.p, dd * grng.r(2, 8), grng.r(0.4f, 0.8f), 0.22f, 0, V3(4, 1.4f, 0.4f), 1, 1, -3); }
             break;
         }
@@ -194,7 +195,8 @@ static void update(float dt) {
         if (player.shield > 0 && !player.dead) { player.shield = std::max(0.0f, player.shield - dt); if (player.shield == 0) { say("SHIELD GONE", SAY_COOL, 1.2f); tone(600, 0.2f, 0.3f, 2, -300); } }
         if (player.shield > 0 && !player.dead) shieldSparks(player, dt, shieldFx);
         if (carDamageOn() && !player.dead && player.hp < 100) player.hp = std::min(100.0f, player.hp + CAR_MEND * dt); carFix = std::max(0.0f, carFix - dt * 1.5f);
-        if (cliCarHp >= 0 && carDamageOn()) { player.hp = cliCarHp; cliCarHp = -1; }   // (--carhp N, tests: the race starts with the car that hurt)
+        if (cliBotHp > 0 && countdown <= 0) { for (auto& a : ai) a.hp = cliBotHp; cliBotHp = -1; }   // (--bothp N, tests: the bots start hurt)
+        if (cliCarHp >= 0 && (carDamageOn() || (netRace && state == RACE && countdown <= 0))) { player.hp = cliCarHp; cliCarHp = -1; }   // (--carhp N, tests: the race starts with the car that hurt)
         carDamageFx(dt); incomingStep(dt);
         if (go && !showdownOn && !netRace && botGuns && !trialMode) botWeapons(dt);   // (2.9.9.3 manic: no rockets for bots either, now they are given one a lap)
         bool stuck = go && !me.on && !showdownOn && !player.dead && fabsf(player.vf) < 2.5f && (in.gas > 0.3f || in.brake > 0.3f), lost = go && !me.on && !showdownOn && !player.dead && !exploreMode && !rampage && (W.RD(player.pos.x, player.pos.z) > ROADW + 28 || wrongT > 3);

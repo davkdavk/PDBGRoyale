@@ -262,6 +262,12 @@ static void trigger(int ev, int lap) {
     pend.push_back({ ev, raceT + e.delay });
 }
 static bool startSky(const Event& e) { return e.kind == WEATHER && e.on == ON_LAP && e.delay <= 0 && e.chance >= 100 && e.by != BYAI && (e.laps & 1u) && e.times == ONCE; }
+// 2.9.9.15 once a Warden has misfired, it takes a shot at a building near it every so often (20 to 40 s apart): it
+// turns its cannon on the building for a moment first, and the rocket brings it down while a collapse is to spare
+// (they're four a race; one is kept back for the file's own), after that it only blasts the roof. Offline only, and
+// the same on every run of a track (the dice are its own, not the race's)
+struct RandShot { bool woke = false, aiming = false; float at = -1; V3 to; int n = 0; };
+static RandShot rshot[mech::NUNIT]; static int randShots = 0, randFells = 0;   // (test metrics)
 static void (*onHappen)(int ev) = nullptr;   // (fcfedit's preview tape: marks when each event went off)
 static void happen(int ev) {
     Event& e = evs[ev]; firedTotal++; if (onHappen) onHappen(ev);
@@ -271,7 +277,7 @@ static void happen(int ev) {
         if (e.from == 5) { float bd = 1e9f; for (int k = 0; k < nu; k++) { float d = len(mech::unit[k].at - e.to); if (d < bd) { bd = d; u = k; } } }
         else if (e.from > 0 && e.from <= nu) u = e.from - 1;
         if (u >= 0) {   // a Warden's misfire: out of its cannon, wherever it has walked to, with a flash at the muzzle
-            V3 d; mech::muzzle(mech::unit[u], mechT, at, d);
+            rshot[u].woke = true; V3 d; mech::muzzle(mech::unit[u], mechT, at, d);
             for (int i = 0; i < 18; i++) { float a = i * 2.39996f; spawn(at, d * 14 + V3(cosf(a) * 5, 2 + (i % 4), sinf(a) * 5), 0.25f, 0.5f, 1.5f, V3(5, 2.6f, 0.6f), 1, 1, 0); }
         }
         Rocket r{ at, norm(e.to - at) * 42, 8.0f, -1 }; r.aimed = true; r.aim = e.to; r.fells = e.fells; rockets.push_back(r); tone(420, 0.55f, 0.6f * nearK(e.at), 1, 3800); break; }
@@ -313,6 +319,7 @@ static void placePickups() {
 }
 // 2.9.8.4 the first misfire of Warden u not fired yet: where its rocket goes (wardenfx aims the cannon there)
 static bool misfireTo(int u, V3& to) {
+    if (u >= 0 && u < mech::NUNIT && rshot[u].aiming) { to = rshot[u].to; return true; }   // (2.9.9.15 a building it's about to shoot)
     for (const Event& e : evs) if (e.kind == ROCKET && e.from == u + 1 && (e.times != ONCE || !e.fired)) { to = e.to; return true; }
     return false;
 }
@@ -322,14 +329,35 @@ static void reset() {
     wfx::nextMisfire = misfireTo; wfx::firstToCome = misfireFirst;
     if (loadedKey != keyFor(W.id) || overrideText || !overridePath.empty() || netRace || nc.on || loadedFrom == "server") load(W.id);
     for (Event& e : evs) { e.fired = 0; e.lastLap = -99; e.lastT = -99; }
+    for (auto& s : rshot) s = RandShot(); randShots = randFells = 0;
     pend.clear(); firedTotal = 0; havePrev = false; driftAt = drift; turns = 0;
     // 2.9.9.3 the race begins in the weather its file starts it in: a weather event set off by lap 1 starting (no
     // delay, sure to fire) is the sky from the grid on, settled now rather than turned to as the race starts. The
     // later ones turn smoothly from there. (Online the server does the same for everyone.)
     if (!netRace && !W.space) for (Event& e : evs) if (startSky(e)) { weather = e.wx & 3; settleWeather(); e.fired = 1; e.lastLap = 1; break; }
 }
+static void wardenShots() {
+    if (nc.on || netRace || mech::fixed || W.lots.empty()) return;
+    for (int u = 0; u < mech::count(); u++) {
+        RandShot& s = rshot[u]; if (!s.woke) continue;
+        unsigned h = hashU((unsigned)W.id * 131u + (unsigned)u * 7919u + (unsigned)s.n * 104729u + 17u);
+        if (s.at < 0) { s.at = raceT + 20 + (float)(h % 2000) / 100.0f; s.aiming = false; continue; }
+        if (!s.aiming && raceT >= s.at - 1.6f) {   // pick its building: one standing, 40 to 170 m from it
+            V3 me = mech::unit[u].at; int cand[64], nc_ = 0;
+            for (int i = 0; i < (int)W.lots.size() && nc_ < 64; i++) { const World::Lot& l = W.lots[i]; float d = len(V3(l.x - me.x, 0, l.z - me.z)); if (d > 40 && d < 170 && !fall::fallen(i) && l.top - l.gy > 6) cand[nc_++] = i; }
+            if (!nc_) { s.n++; s.at = -1; continue; }
+            const World::Lot& l = W.lots[cand[(h >> 8) % nc_]]; s.to = V3(l.x, l.top - 1.5f, l.z); s.aiming = true;
+        }
+        if (s.aiming && raceT >= s.at) {
+            V3 at, d; mech::muzzle(mech::unit[u], mechT, at, d); bool fells = fall::spare() > 1;
+            Rng keep = grng; for (int i = 0; i < 18; i++) { float a = i * 2.39996f; spawn(at, d * 14 + V3(cosf(a) * 5, 2 + (i % 4), sinf(a) * 5), 0.25f, 0.5f, 1.5f, V3(5, 2.6f, 0.6f), 1, 1, 0); } grng = keep;
+            Rocket r{ at, norm(s.to - at) * 42, 8.0f, -1 }; r.aimed = true; r.aim = s.to; r.fells = fells; rockets.push_back(r); tone(420, 0.55f, 0.6f * nearK(at), 1, 3800);
+            randShots++; if (fells) randFells++; s.n++; s.at = -1; s.aiming = false;
+        }
+    }
+}
 static void step(float dt) {
-    (void)dt; if (evs.empty() && drift <= 0) return;
+    (void)dt; wardenShots(); if (evs.empty() && drift <= 0) return;
     const int N = 1 + (showAI() ? NAI : 0);
     for (int i = 0; i < N; i++) {
         int who = i - 1; const Car& c = carOf(who); int lap = lapNo(who);

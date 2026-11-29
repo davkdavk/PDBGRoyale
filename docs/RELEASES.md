@@ -2,6 +2,15 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 2.9.9.14
+
+- **Real engine sounds.** Every car has its own engine, synthesised: the Stallion's lopey V8, the Katana's screaming
+  turbo four, the Bruiser's deep truck V8, the Ripdog's warbling turbo five, the Ronin's high-revving little four.
+  You hear the cylinders fire (sharper under load), the exhaust's rumble and rasp, pops and crackles when you lift,
+  the turbo's whistle and hiss, a cut on each upshift, and the limiter. The three nearest other cars are heard too:
+  louder close by, panned left or right, and pitched up coming at you and down going away. The AUDIO page's ENGINES
+  volume sets it.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

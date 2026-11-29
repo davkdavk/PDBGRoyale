@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 2.9.9.15 | Rockets take 30% health (wreck at 30% or less), offline and online; crates back 3 s after taken; Wardens shoot nearby buildings after their first misfire (events.h wardenShots); bots fire at minis and Wardens, raise a shield a lap; editor draws chained minis | --bothp, --cardmg scales bots too; tests bots_fight_minis_and_raise_shields, wardens_shoot_buildings_after_a_misfire |
 | 2.9.9.14 | Synthesised engines (src/engine_snd.h): firing pulses into exhaust resonances, per-car engines, crackles, turbo, shift cut, limiter; the three nearest other cars, panned with doppler | Test engines_sound_like_engines |
 | 2.9.9.13 | The releases carry the editor: FCFEdit-Linux and FCFEdit-Windows.exe (the workflow builds fcfedit) | Workflow only |
 | 2.9.9.12 | Rockets lock on only ahead (180 degrees), a mini Warden before any car; the editors are fcfedit's alone: the game is built without them (FCF_EDITOR only with FCF_EVEDIT_APP) | Tests run editor flags on fcfedit |

@@ -168,9 +168,9 @@ def shield_on_the_alternate_route():
 def bots_fire_rockets():
     # us just ahead of the grid, every bot holding one rocket (positions vary: who fires at whom is up to the bots)
     spots = ((-455, -245), (-440, -262), (-445, -255))
-    bare = [sim("--seed", 5, "--track", 0, "--state", 3, "--botrockets", 1, "--pos", x, z, 2.463, seconds=12) for x, z in spots]
+    bare = [sim("--seed", 5, "--track", 0, "--state", 3, "--botrockets", 1, "--carhp", 25, "--pos", x, z, 2.463, seconds=12) for x, z in spots]
     check(sum(d["rocketsAtMe"] for d in bare) >= 1 and sum(d["wrecks"] for d in bare) >= 1, "a bot with a rocket fires at us when we are just ahead", [(d["rocketsAtMe"], d["wrecks"]) for d in bare])
-    shd = [sim("--seed", 5, "--track", 0, "--state", 3, "--botrockets", 1, "--pos", x, z, 2.463, "--shield", seconds=12) for x, z in spots]
+    shd = [sim("--seed", 5, "--track", 0, "--state", 3, "--botrockets", 1, "--carhp", 25, "--pos", x, z, 2.463, "--shield", seconds=12) for x, z in spots]
     check(sum(d["rocketsAtMe"] for d in shd) >= 1 and all(d["shieldSaves"] == min(d["rocketsAtMe"], 1) and d["wrecks"] <= d["rocketsAtMe"] - d["shieldSaves"] for d in shd), "a shield takes the first rocket (only the first)", [(d["rocketsAtMe"], d["shieldSaves"], d["wrecks"]) for d in shd])
     for t in range(NTRACKS):
         d = sim("--seed", 5, "--track", t, "--state", 3, "--auto", *(["--laps", 2] if t == 6 else []), seconds=330)   # (Twin Isles races twice the laps: two picked, four raced)
@@ -638,7 +638,7 @@ def net_two_game_clients_race_each_other():
         def client(name, car, *extra):
             return subprocess.Popen([BIN, "--sim", "--connect", "127.0.0.1:%d" % srv.port, "--name", name, "--ready", "--auto", "--car", str(car), "--seconds", "13"] + [str(x) for x in extra], stdout=subprocess.PIPE, text=True)
         # (2.9.9.12 a rocket locks on only ahead: both fire at 4 s, and the one behind finds the one in front)
-        procs = [client("alice", 0, "--rockets", 2, "--fire", 4.0), client("bob", 1, "--rockets", 2, "--fire", 4.0)]
+        procs = [client("alice", 0, "--rockets", 2, "--fire", 4.0, "--carhp", 25), client("bob", 1, "--rockets", 2, "--fire", 4.0, "--carhp", 25)]   # (2.9.9.15 at 25%: one rocket wrecks)
         reports = [json.loads(p.communicate(timeout=60)[0].strip().splitlines()[-1]) for p in procs]
     for name, d in zip(("alice", "bob"), reports):
         check(d["net"] == 1 and d["netError"] == "", "%s stayed connected" % name, d["netError"])
@@ -1086,12 +1086,15 @@ def bridges_on_the_figure_eight_tracks():
 
 @test
 def rockets_lock_on_and_wreck_the_nearest_car():
+    """2.9.9.15: a rocket takes 30% of a car's health; one that has 30 or less left is wrecked."""
     none = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--fire", 3.0, seconds=7)
     check(none["rocketsFired"] == 0, "no rockets, no shot", none["rocketsFired"])
-    d = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--rockets", 2, "--fire", 3.0, "--fire", 4.5, seconds=7.5)
+    hurt = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--rockets", 1, "--fire", 3.0, seconds=6)
+    check(hurt["rocketHits"] == 1 and hurt["rocketDmg"] == 30 and hurt["rocketWrecks"] == 0 and hurt["wrecksLeft"] == 0, "a rocket into a whole car takes 30%: hurt, not wrecked", (hurt["rocketHits"], hurt["rocketDmg"], hurt["rocketWrecks"], hurt["wrecksLeft"]))
+    d = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--bothp", 25, "--cardmg", 0, "--rockets", 2, "--fire", 3.0, "--fire", 4.5, seconds=7.5)
     check(d["rocketsFired"] == 2 and d["rockets"] == 0, "two rockets, both fired", (d["rocketsFired"], d["rockets"]))
     check(d["rocketHits"] == 2, "both found a car", d["rocketHits"])
-    check(d["wrecksLeft"] == 2 and d["debris"] >= 14, "each hit leaves a shell and parts on the road", (d["wrecksLeft"], d["debris"]))
+    check(d["rocketWrecks"] == 2 and d["wrecksLeft"] == 2 and d["debris"] >= 14, "on cars down to 25%, each hit wrecks one and leaves a shell and parts on the road", (d["wrecksLeft"], d["debris"]))
     check(d["wrecks"] == 0, "our own car is unharmed", d["wrecks"])
     check(d["place"] < none["place"], "wrecked opponents lose places", (d["place"], none["place"]))
     roam = sim("--track", 1, "--state", 3, "--mode", 1, "--rockets", 1, "--fire", 1.0, seconds=8)
@@ -1105,8 +1108,10 @@ def rockets_come_from_pickups_two_at_a_time():
     here = ("--track", 1, "--state", 3, "--nobotguns", "--pos", crates[0]["x"], crates[0]["z"], 0)   # (bots fire a rocket every lap now: none at us here)
     d = sim(*here, seconds=2)
     check(d["pickups"] == 1 and d["rockets"] == 2, "driving into a crate gives two rockets", (d["pickups"], d["rockets"]))
-    d = sim(*here, seconds=14)
-    check(d["pickups"] == 1 and d["rockets"] == 2, "sitting on the crate gives nothing more: that crate is gone for you until your next lap", (d["pickups"], d["rockets"]))
+    d = sim(*here, seconds=2.5)
+    check(d["pickups"] == 1 and d["rockets"] == 2, "sitting on the crate gives nothing more for now: it is gone", (d["pickups"], d["rockets"]))
+    d = sim(*here, seconds=4.5)
+    check(d["pickups"] == 2 and d["rockets"] == 4, "2.9.9.15 three seconds later it is back: two more", (d["pickups"], d["rockets"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--pos", crates[0]["x"], crates[0]["z"], 0, seconds=2)
     check(d["pickups"] == 0 and d["rockets"] == 0, "2.9.8.3 roaming: no rockets to pick up (they're for races)", (d["pickups"], d["rockets"]))
     for xp, cap in ((0, 5), (10, 6), (35, 8), (99, 10)):
@@ -1117,7 +1122,7 @@ def rockets_come_from_pickups_two_at_a_time():
     d = sim(*here, "--fire", 0.5, seconds=2)
     check(d["rocketsFired"] == 1 and d["rockets"] == 1, "one fired, one left", (d["rocketsFired"], d["rockets"]))
     race = sim("--track", 1, "--state", 3, "--auto", seconds=330)
-    check(race["finished"] == 1 and 1 <= race["pickups"] <= 3 * 12 + 2, "over a whole race the autopilot takes each crate at most once a lap", race["pickups"])
+    check(race["finished"] == 1 and 1 <= race["pickups"], "over a whole race the autopilot picks up crates", race["pickups"])
 
 
 @test
@@ -1129,8 +1134,8 @@ def wreck_leaves_shell_and_parts_behind():
     key = dump(t)["keys"][k]
     check(math.hypot(d["wreckX"] - key["x"], d["wreckZ"] - key["z"]) < 40, "the shell is where the car died, not where it respawned", (d["wreckX"], d["wreckZ"]))
     check(d["dead"] == 0, "the car itself is back", d["dead"])
-    soon = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--rockets", 1, "--fire", 3.0, seconds=6.5)
-    later = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--rockets", 1, "--fire", 3.0, seconds=16)
+    soon = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--bothp", 25, "--cardmg", 0, "--rockets", 1, "--fire", 3.0, seconds=6.5)
+    later = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--bothp", 25, "--cardmg", 0, "--rockets", 1, "--fire", 3.0, seconds=16)
     check(soon["rocketHits"] == 1 and soon["wrecksLeft"] == 1, "a wreck is still there (a ghost) a few seconds after the hit", (soon["rocketHits"], soon["wrecksLeft"]))
     check(later["rocketHits"] == 1 and later["wrecksLeft"] == 0 and later["debris"] == 0, "within ten seconds the shell and its parts have faded away (2.9.9.3: five)", (later["wrecksLeft"], later["debris"]))
 
@@ -1236,9 +1241,9 @@ def engines_sound_like_engines():
 @test
 def rockets_lock_ahead_and_prefer_minis():
     """2.9.9.12: a rocket locks on only to what is in front (the half ahead), and to a mini Warden there before any car."""
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, seconds=6)
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--nobotguns", "--rockets", 2, seconds=6)
     check(d["rocketLock"] == 99, "a mini Warden in front: locked on to it", d["rocketLock"])
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 6, seconds=12)
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--nobotguns", "--rockets", 2, "--fire", 6, seconds=12)
     check(d["miniKilled"] == 1, "and the rocket takes it down", d["miniKilled"])
     d = sim("--track", 1, "--state", 3, "--rockets", 2, "--pos", -449.8, -410.8, 2.056, seconds=1)
     check(d["rocketLock"] == -1, "ahead of every car, facing on: nothing to lock on to (they are all behind)", d["rocketLock"])
@@ -2510,6 +2515,40 @@ def buildings_come_down():
     check(d["fallen"] == 4, "four a race at most", d["fallen"])
     open(f, "w").write("event c collapse at 0 0 0 on time 1\n"); e = sim("--space", "--state", 3, "--events", f, seconds=6)
     check(e["lots"] == 0 and e["fallen"] == 0, "the space track has no town to bring down", (e["lots"], e["fallen"]))
+
+@test
+def bots_fight_minis_and_raise_shields():
+    """2.9.9.15: a bot with its rocket goes for a mini Warden ahead of it before any car (and a big Warden close ahead
+    when there's nothing else, though nothing brings one down); each bot has a shield a lap and gets it up against about
+    half the rockets that come for it."""
+    import tempfile
+    tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
+    open(f, "w").write("event m1 minis at -400 40 -290 to -412 0 -297 k 3 on time 0.5\n")   # (just ahead of the grid)
+    d = sim("--seed", 5, "--track", 0, "--state", 3, "--auto", "--events", f, seconds=25)
+    check(d["aiAtMinis"] >= 1 and d["aiMiniKills"] >= 1, "bots fire at the minis, and bring them down", (d["aiAtMinis"], d["aiMiniKills"]))
+    s = sim("--track", 1, "--state", 3, "--auto", "--rockets", 5, *sum([["--fire", t] for t in (3.0, 6.0, 9.0, 12.0, 15.0)], []), seconds=18)
+    check(s["aiShieldsUp"] >= 1 and s["aiShieldSaves"] >= 1, "bots raise shields against our rockets, and they work", (s["aiShieldsUp"], s["aiShieldSaves"], s["rocketHits"]))
+    check(s["rocketHits"] >= 1, "but not every time", s["rocketHits"])
+    n = sim("--track", 1, "--state", 3, "--auto", "--nobotguns", "--rockets", 5, *sum([["--fire", t] for t in (3.0, 6.0, 9.0, 12.0, 15.0)], []), seconds=18)
+    check(n["aiShieldsUp"] == 0, "--nobotguns: no bot shields either", n["aiShieldsUp"])
+
+
+@test
+def wardens_shoot_buildings_after_a_misfire():
+    """2.9.9.15: once a Warden has misfired it fires at a building near it every 20 to 40 s, its cannon on it first;
+    the rocket brings the building down while there's a collapse to spare (one kept for the file), then only blasts it.
+    A Warden that never misfires never does."""
+    import tempfile
+    tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
+    open(f, "w").write("event r rocket to -147 21 -93 fells from nearest on time 1\n")
+    d = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=100)
+    check(d["wardenShots"] >= 2, "after its misfire it keeps shooting at buildings", d["wardenShots"])
+    check(1 <= d["wardenFells"] <= 2 and d["fallen"] == 1 + d["wardenFells"], "they come down, but one collapse is kept back", (d["wardenFells"], d["fallen"]))
+    e = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=100)
+    check((e["wardenShots"], e["fallen"]) == (d["wardenShots"], d["fallen"]), "the same on every run", ((d["wardenShots"], d["fallen"]), (e["wardenShots"], e["fallen"])))
+    n = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", seconds=100)
+    check(n["wardenShots"] == 0, "no misfire, no shots", n["wardenShots"])
+
 
 @test
 def the_event_editor_saves_files_the_game_races():

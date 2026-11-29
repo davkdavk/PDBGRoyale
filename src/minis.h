@@ -245,10 +245,10 @@ static bool miniNear(V3 p, float r) {
     for (int k = 0; k < jetdrop::count(); k++) if (len(jetdrop::posOf(k) + V3(0, 1.1f, 0) - p) < r + 0.5f) return true;
     return false;
 }
-static void blastMinis(V3 p, float r, float dmg) {
-    for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.alive) continue; V3 d = f.pos + V3(0, 1.0f, 0) - p; float L = len(d); if (L > r) continue;
-        V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0); damageFighter(f, dmg * (1 - 0.6f * L / r), 0, dir); if (!f.alive && !f.remote && L < r * 0.5f) gibFighter(f, p); }
-    jetdrop::blastAt(p, r, dmg * 0.7f);
+static void blastMinis(V3 p, float r, float dmg, int by) {   // (by: 0 ours, -1 a bot's: 2.9.9.15)
+    for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.alive || (f.remote && by != 0)) continue; V3 d = f.pos + V3(0, 1.0f, 0) - p; float L = len(d); if (L > r) continue;
+        V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0); bool was = f.alive; damageFighter(f, dmg * (1 - 0.6f * L / r), by, dir); if (was && !f.alive && by != 0) tm.aiMiniKills++; if (!f.alive && !f.remote && L < r * 0.5f) gibFighter(f, p); }
+    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0);
 }
 // 2.9.9.12 the nearest mini Warden within range of p (a rocket locked on to minis), and the nearest in the half ahead of
 // `from` facing f (what a rocket of ours locks on to first)

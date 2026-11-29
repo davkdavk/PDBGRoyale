@@ -14,7 +14,7 @@ struct Rocket {
     int owner = -1;
     int lob = 0;
     float cruise = 0;
-    V3 aim; bool aimed = false, fells = false;   // aimed: no car, it flies to a point (the race director's rockets: events.h); fells: and brings down the building there
+    V3 aim; bool aimed = false, fells = false, shieldRoll = false;   // (2.9.9.15 shieldRoll: the bot it's after has had its chance to raise a shield) aimed: no car, it flies to a point (the race director's rockets: events.h); fells: and brings down the building there
 }; // lob: 1 climbing, 2 across at cruise height, 3 diving: a Warden's rocket that goes over the town (see wardenLob)          // target: 0..NAI-1 an opponent, TGT_ME us, 16+id another player, -1 none. owner: -1 us, 0.. a bot
 static const int TGT_ME = 15;
 static int lobHits = 0;   // test metric: Warden lob rockets that hit
@@ -33,7 +33,8 @@ static int spaceFalls = 0; static bool cliSpace = false, cliUfoGo = false;   // 
 static bool fxaaOff = false, grassOff = false, ripAt = false; static float ripX = 0, ripZ = 0; static int grassTufts(); static bool cliEdTouch = false; static std::string edTouchResult;
 static bool touchHasAmmo() { return ammo > 0; }
 static bool selIsCustom();   // rocketLap: the lap on which we last took a crate (one set of rockets per lap)
-static bool cratesOn() { for (const Crate& c : crates) if (c.lapTaken != player.lap && std::max(player.lap, 1) >= c.fromLap) return true; return false; }   // (2.9.8.3 any crate still there for you this lap)
+static const float CRATE_BACK = 3.0f;   // 2.9.9.15 seconds a taken crate is gone
+static bool cratesOn() { for (const Crate& c : crates) if (c.cd <= 0 && std::max(player.lap, 1) >= c.fromLap) return true; return false; }   // (2.9.8.3 any crate still there for you this lap)
 // 2.9.8.3 held items: shields and ghosts you pick up are kept (up to 3 of each) and used when you choose; one is selected.
 // A ghost: 7 s when nothing hits you and you hit nothing (other racers, other players) - you pass through them
 static const int MAXHELD = 3; static const float GHOST_TIME = 7;
@@ -89,7 +90,7 @@ static void setupCars(bool race) {
     camInit = false; parts.clear(); marks.clear(); marksDirty = true; markOn[0] = markOn[1] = false;
     heldShields = heldGhosts = cliHeld > 0 ? std::min(MAXHELD, cliHeld) : 0; itemSel = 0; ghostT = 0; ghostsUsed = shieldsUsed = 0;   // (2.9.8.3 nothing held at the start)
     wrecks.clear(); debris.clear(); rockets.clear(); crates.clear(); ammo = std::min(startAmmo, rocketCap()); lockTgt = -1; resetHint = 0; rocketLap = -1;
-    player.shield = startShield ? SHIELD_TIME : 0; shieldPopT = 0; for (auto& a : ai) { a.shield = 0; a.botAmmo = startBotAmmo; a.botRLap = -99; a.botFireCD = 3; }
+    player.shield = startShield ? SHIELD_TIME : 0; shieldPopT = 0; for (auto& a : ai) { a.shield = 0; a.botAmmo = startBotAmmo; a.botRLap = -99; a.botSLap = -99; a.botShields = 0; a.botFireCD = 3; }
     nShieldPU = W.hasBranch() && !trialMode ? 2 : 0;   // (time trial: no shields on the track)
     if (trialMode) { ammo = 0; for (auto& a : ai) a.botAmmo = 0; }
     for (int k = 0; k < nShieldPU; k++) {
@@ -246,14 +247,13 @@ static void explode(Car& c) {
     tm.wrecks++; c.dead = true; c.sunk = false; c.deadT = 1.7f; blast(c.pos + V3(0, 0.8f, 0), c.vel, 1); leaveWreck(c); c.vel = V3(); c.vf = 0; slowT = 0.5f;
 }
 static void remoteWreck(const Car& c) { if (len(c.pos - player.pos) < 400) { blast(c.pos + V3(0, 0.8f, 0), c.vel, nearK(c.pos)); leaveWreck(c); } }
-static void netHitMe() { if (state == RACE && !player.dead && countdown <= 0 && player.shield > 0) { shieldPop(player); return; } if (state == RACE && !player.dead && countdown <= 0) { explode(player); say("ROCKET HIT!", SAY_WARN, 2); } }
 // ---- 2.6.3 car damage: in an offline race your car wears down. Knocks off walls and other cars, the bursts of
 // rockets that miss (a mini Warden's shot ahead of you too) and cars blowing up beside you take its health (player.hp,
 // the CAR meter on the HUD). Hurt, it smokes; badly hurt, it burns, and it loses top speed and pick-up as it gets
 // worse; at none it is wrecked, and back on the road whole after the usual wait. It mends a little as you drive, all
 // the way at the start/finish line or with a shield. Not in MANIC, online or free roam (which has its own rules), and
 // a shield keeps every knock off. Only your car: the bots race on rails, and a rocket still wrecks them outright.
-static float carDmgTaken = 0, carPerfMin = 1, carFix = 0, carDmgK = 1, cliCarHp = -1; static int carDmgWrecks = 0, carRepairs = 0;   // test metrics; carFix: the meter's flash on a repair; carDmgK: --cardmg K (tests); cliCarHp: --carhp N
+static float carDmgTaken = 0, carPerfMin = 1, carFix = 0, carDmgK = 1, cliCarHp = -1, cliBotHp = -1; static int carDmgWrecks = 0, carRepairs = 0;   // test metrics; carFix: the meter's flash on a repair; carDmgK: --cardmg K (tests); cliCarHp: --carhp N
 static const float CAR_MEND = 0.8f;   // health a second it mends by itself
 static bool carDamageOn() { return state == RACE && !netRace && !trialMode && !exploreMode && !showdownOn && countdown <= 0; }
 static float carWear() { return carDamageOn() ? clampf((70 - player.hp) / 70, 0, 1) : 0.0f; }   // 0 fine (70 and up) .. 1 about to go
@@ -269,10 +269,20 @@ static void damageCar(float d) {
 // usual wait. A hurt car is NOT slower (that is the player's alone). Same rule for when damage counts as the player's
 static void damageBot(Car& a, float d, bool byMe) {
     if (!carDamageOn() || a.dead || d <= 0 || a.shield > 0) return;
-    a.hp -= d; a.hurtShow = 3; aiDmgTaken += d;
+    d *= carDmgK; if (d <= 0) return; a.hp -= d; a.hurtShow = 3; aiDmgTaken += d;   // (2.9.9.15 --cardmg scales theirs too)
     if (a.hp <= 0) { a.hp = 0; aiDmgWrecks++; explode(a); tm.wrecks--; if (byMe) say("WRECKED!", SAY_GOOD, 1.5f); }   // (tm.wrecks stays the player's own count: these are aiDmgWrecks)
 }
 static void repairCar() { if (carDamageOn() && player.hp < 100) { player.hp = 100; carRepairs++; carFix = 1; tone(660, 0.08f, 0.3f, 2); tone(990, 0.12f, 0.3f, 2, 0, 0.07f); } }
+// 2.9.9.15 a rocket takes 30% of a car's health (four of them wreck it, sooner if it is already hurt), and knocks it about.
+// Online as well: the car's health counts for rockets there too (other knocks don't)
+static const float ROCKET_DMG = 30;
+static void rocketKnock(Car& c) { c.vel = c.vel * 0.55f + V3(0, 3.5f, 0); c.vf *= 0.55f; c.yawRate += (grng.f() < 0.5f ? -1 : 1) * 2.2f; c.latV += grng.r(-4, 4); }
+static void rocketMe() {
+    if (player.dead) return; bool out = player.hp <= ROCKET_DMG + 0.5f; player.hp = std::max(0.0f, player.hp - ROCKET_DMG); rocketKnock(player); shake = std::max(shake, 0.6f); rumble(0.9f, 300);
+    if (out) { player.hp = 0; carDmgWrecks++; explode(player); say("ROCKET HIT! WRECKED", SAY_WARN, 2); }
+    else { char b[48]; snprintf(b, sizeof b, "ROCKET HIT!  CAR %d%%", (int)player.hp); say(b, SAY_WARN, 2); blast(player.pos + V3(0, 0.8f, 0), player.vel, 0.7f); }
+}
+static void netHitMe() { if (state == RACE && !player.dead && countdown <= 0 && player.shield > 0) { shieldPop(player); return; } if (state == RACE && !player.dead && countdown <= 0) rocketMe(); }
 // a burst at p: how much of it reaches the car (none past r)
 static void blastCar(V3 p, float r, float dmg) { float L = len(player.pos + V3(0, 0.6f, 0) - p); if (L < r) damageCar(dmg * (1 - L / r));
     for (auto& a : ai) { float La = len(a.pos + V3(0, 0.6f, 0) - p); if (La < r && La > 0.5f) damageBot(a, dmg * (1 - La / r), false); } }   // (2.9.2 the bots' cars too; not the one that went up: La > 0.5)
@@ -377,15 +387,19 @@ static void fireRocket() {
     rockets.push_back({ player.pos + f * 2.3f + V3(0, 0.75f, 0), f * (std::max(player.vf, 0.0f) + 42) + V3(0, 1.5f, 0), 5.0f, pickTarget() });
     tone(420, 0.55f, 0.6f, 1, 3800); tone(110, 0.25f, 0.5f, 0, -50); shake = std::max(shake, 0.25f); rumble(0.6f, 200);
 }
-static bool miniNear(V3 p, float r); static void blastMinis(V3 p, float r, float dmg); static bool miniAhead(V3 p, V3 dir, V3& at); static bool miniNearest(V3 p, float range, V3& at);   // (minis.h) 2.6.3: our rockets go off at a mini Warden and hurt the ones near the burst
+static bool miniNear(V3 p, float r); static void blastMinis(V3 p, float r, float dmg, int by = 0); static bool miniAhead(V3 p, V3 dir, V3& at); static bool miniNearest(V3 p, float range, V3& at);   // (minis.h) 2.6.3: our rockets go off at a mini Warden and hurt the ones near the burst
 static const float ROCKET_BLAST_R = 7.0f, ROCKET_BLAST_DMG = 90;
 static void rocketHit(int t, V3 at, int owner) {
     Car* c = tgtCar(t); if (!c) return;
     if (c->shield > 0) { shieldPop(*c); blast(at, V3(), nearK(at) * 0.5f); return; }   // a shield takes the rocket
     if (owner == -1) { tm.rocketHits++; say("DIRECT HIT!", SAY_GOOD, 1.6f); blastMinis(at, ROCKET_BLAST_R, ROCKET_BLAST_DMG); } else tm.aiRocketHits++;
-    if (t == TGT_ME) { if (!player.dead) { explode(player); say("ROCKET HIT!", SAY_WARN, 2); } return; }
-    blast(c->pos + V3(0, 0.8f, 0), c->vel, nearK(at)); if (t < NAI) blastCar(c->pos, 6.0f, 25);   // (a car going up beside you knocks yours about)
-    if (t < NAI) { leaveWreck(*c); c->dead = true; c->deadT = 3.0f; c->speed = 0; c->vel = V3(); }   // the opponent is out for three seconds
+    if (t == TGT_ME) { rocketMe(); return; }
+    blast(c->pos + V3(0, 0.8f, 0), c->vel, nearK(at) * 0.7f);
+    if (t < NAI) {   // (2.9.9.15 30% of its health; at none it is wrecked, out for three seconds)
+        if (owner == -1) tm.rocketDmg += (int)ROCKET_DMG;
+        bool out = c->hp <= ROCKET_DMG + 0.5f; c->hp = std::max(0.0f, c->hp - ROCKET_DMG); c->hurtShow = 3; rocketKnock(*c);
+        if (out) { c->hp = 0; blastCar(c->pos, 6.0f, 25); leaveWreck(*c); c->dead = true; c->deadT = 3.0f; c->speed = 0; c->vel = V3(); if (owner == -1) { tm.rocketWrecks++; say("WRECKED!", SAY_GOOD, 1.5f); } }
+    }
     else { nc.hitId = (uint8_t)(t - 16); nc.hitSeq++; netHitBot(t - 16); }                             // another player: their own game blows them up (a bot we drive: ours does)
 }
 static void grabShield(int who, Car& c) {   // drive through a shield that is there: it is ours, and gone for everyone else until our next lap
@@ -424,18 +438,28 @@ static void botWeapons(float dt) {
         Car& c = ai[k]; if (c.dead || c.finishT >= 0) continue;
         int lap = carLap(k);
         if (c.botRLap != lap) { c.botRLap = lap; c.botAmmo = 1; tm.aiCrates++; }   // a new lap: its one rocket (one unfired is not kept for later)
+        if (c.botSLap != lap) { c.botSLap = lap; c.botShields = 1; }   // 2.9.9.15 and its one shield
+        for (Rocket& r : rockets) if (r.target == k && r.owner != k && !r.shieldRoll && len(r.p - c.pos) < 30) {   // a rocket coming for it: about half the time it gets its shield up in time
+            r.shieldRoll = true; if (c.botShields > 0 && c.shield <= 0 && grng.f() < 0.55f) { c.botShields--; c.shield = SHIELD_TIME; tm.aiShieldsUp++; float nk = clampf(1 - len(c.pos - player.pos) / 150, 0, 1); if (nk > 0) tone(523, 0.12f, 0.4f * nk, 2); }
+        }
         if (c.shield > 0) { c.shield = std::max(0.0f, c.shield - dt); if (len(c.pos - player.pos) < 150) shieldSparks(c, dt, sparkAcc[k]); }
         c.botFireCD = std::max(0.0f, c.botFireCD - dt);
         if (c.botAmmo <= 0 || c.botFireCD > 0) continue;
-        V3 f(sinf(c.yaw), 0, cosf(c.yaw)); int best = -1; float bd = 110;
-        for (int t = 0; t <= NAI; t++) {   // t == NAI: us
+        V3 f(sinf(c.yaw), 0, cosf(c.yaw)); int best = -1; float bd = 110; V3 at;
+        if (!exploreMode && miniInFront(c.pos, f, 110, at)) best = TGT_MINI;   // 2.9.9.15 a mini Warden ahead: it goes for that first, as yours do (in a race: free roam's minis are yours to fight)
+        else for (int t = 0; t <= NAI; t++) {   // t == NAI: us
             Car* o = t == NAI ? (exploreMode || player.dead || me.on ? nullptr : &player) : t == k ? nullptr : &ai[t];
             if (!o || o->dead) continue; V3 d = o->pos - c.pos; float l = len(d); if (l < 4 || l > bd || dot(d, f) < 0.85f * l) continue;
             best = t == NAI ? TGT_ME : t; bd = l;
         }
-        if (best < 0 || grng.f() > dt * 0.5f) continue;   // a moment's aim before it lets go
+        int wu = -1; V3 wa;   // 2.9.9.15 nothing else ahead: a Warden close by and ahead gets one (it bursts on it: nothing brings a Warden down)
+        if (best < 0 && !exploreMode) { float wd = 130; for (int u = 0; u < mech::count(); u++) { V3 a, d; mech::muzzle(mech::unit[u], mechT, a, d); a.y -= 3; V3 to = a - c.pos; float l = len(to); if (l < wd && l > 20 && dot(to, f) > 0.8f * l) { wd = l; wu = u; wa = a; } } }
+        if ((best < 0 && wu < 0) || grng.f() > dt * (wu >= 0 ? 0.25f : 0.5f)) continue;   // a moment's aim before it lets go
         c.botAmmo--; c.botFireCD = 2.5f; tm.aiRocketsFired++; if (best == TGT_ME) { tm.rocketsAtMe++; incoming(); }
-        Rocket r{ c.pos + f * 2.3f + V3(0, 0.75f, 0), f * (std::max(c.speed, 0.0f) + 42) + V3(0, 1.5f, 0), 5.0f, best }; r.owner = k; rockets.push_back(r);
+        if (best == TGT_MINI) tm.aiAtMinis++;
+        Rocket r{ c.pos + f * 2.3f + V3(0, 0.75f, 0), f * (std::max(c.speed, 0.0f) + 42) + V3(0, 1.5f, 0), 5.0f, best }; r.owner = k;
+        if (wu >= 0) { r.target = -1; r.aimed = true; r.aim = wa; r.life = 6.0f; tm.aiAtWardens++; }
+        rockets.push_back(r);
         float nk = clampf(1 - len(c.pos - player.pos) / 160, 0, 1); if (nk > 0) { tone(420, 0.55f, 0.5f * nk, 1, 3800); tone(110, 0.25f, 0.4f * nk, 0, -50); }
     }
 }
@@ -451,7 +475,7 @@ static void stepRockets(float dt) {
             V3 want = r.lob == 1 ? norm(V3(0, 1, 0) + h * 0.45f) : norm(h + V3(0, clampf((r.cruise - r.p.y) * 0.08f, -0.4f, 0.4f), 0));
             float cs = clampf(dot(dir, want), -1, 1), a = acosf(cs), th = 2.8f * dt; if (a <= th || a < 1e-3f) dir = want; else dir = norm(dir * sinf(a - th) + want * sinf(th));
             sp = std::min(sp, 80.0f);
-        } else if (!c && !r.aimed && r.owner == -1 && r.target == TGT_MINI && miniNearest(r.p, 200, tp)) {   // 2.9.9.12 locked on a mini: the nearest one, wherever it went
+        } else if (!c && !r.aimed && r.owner >= -1 && r.target == TGT_MINI && miniNearest(r.p, 200, tp)) {   // (2.9.9.15 a bot's too)   // 2.9.9.12 locked on a mini: the nearest one, wherever it went
             V3 want = norm(tp - r.p); float cs = clampf(dot(dir, want), -1, 1), a = acosf(cs), th = 4.5f * dt;
             if (a <= th || a < 1e-3f) dir = want; else dir = norm(dir * sinf(a - th) + want * sinf(th));
         } else if (!c && !r.aimed && r.owner == -1 && miniAhead(r.p, dir, tp)) {   // ours with no car to go for: it homes on a mini Warden ahead (2.6.3)
@@ -473,12 +497,12 @@ static void stepRockets(float dt) {
         spawn(r.p - dir * 0.6f, dir * -6 + V3(grng.r(-1, 1), grng.r(-1, 1), grng.r(-1, 1)), 0.12f, 0.22f, 0.5f, V3(6, 3.2f, 0.8f), 1, 1, 0);
         for (int k = 0; k < 2; k++) spawn(r.p - dir * (0.8f + k * 0.9f), V3(grng.r(-0.6f, 0.6f), grng.r(0.2f, 1.0f), grng.r(-0.6f, 0.6f)), grng.r(0.7f, 1.2f), 0.22f, 1.3f, V3(0.75f, 0.75f, 0.78f), 0.35f);
         if (c && len(tp - r.p) < 2.9f) { if (r.lob) lobHits++; rocketHit(r.target, r.p, r.owner); done = true; }
-        else if (r.owner == -1 && !r.aimed && miniNear(r.p, 1.6f)) { blast(r.p, V3(), nearK(r.p) * 0.8f); blastMinis(r.p, ROCKET_BLAST_R, ROCKET_BLAST_DMG); done = true; }   // ours, at a mini Warden: it goes off
+        else if ((r.owner == -1 || r.target == TGT_MINI) && !r.aimed && miniNear(r.p, 1.6f)) { blast(r.p, V3(), nearK(r.p) * 0.8f); blastMinis(r.p, ROCKET_BLAST_R, ROCKET_BLAST_DMG, r.owner == -1 ? 0 : -1); done = true; }   // ours, at a mini Warden: it goes off
         else if (!c && r.aimed && len(r.aim - r.p) < 2.5f) { Rng keep = grng; blast(r.p, V3(), nearK(r.p)); blastCar(r.p, 7.0f, 35); grng = keep; if (r.fells) fall::collapse(r.aim); done = true; }   // (a scripted rocket's burst: its sparks must not change the race's dice)
         else {
             // it skims the ground like a cruise missile, so crests and dips do not stop it; walls and cliffs do
             V3 q = r.p, vv = r.v; float imp = 0, g = W.ground(r.p.x, r.p.z, r.p.y + 1.5f);
-            if (r.life <= 0 || r.p.y < g - 1.2f || W.collide(q, vv, 0.35f, imp)) { Rng keep = grng; blast(r.p, V3(), nearK(r.p) * 0.7f); if (r.owner == -1) blastMinis(r.p, ROCKET_BLAST_R, ROCKET_BLAST_DMG); else blastCar(r.p, 7.0f, 35); if (r.aimed) grng = keep; if (r.aimed && r.fells) fall::collapse(r.aim); done = true; }
+            if (r.life <= 0 || r.p.y < g - 1.2f || W.collide(q, vv, 0.35f, imp)) { Rng keep = grng; blast(r.p, V3(), nearK(r.p) * 0.7f); if (r.owner == -1) blastMinis(r.p, ROCKET_BLAST_R, ROCKET_BLAST_DMG); else { if (r.target == TGT_MINI) blastMinis(r.p, ROCKET_BLAST_R, ROCKET_BLAST_DMG, -1); blastCar(r.p, 7.0f, 35); } if (r.aimed) grng = keep; if (r.aimed && r.fells) fall::collapse(r.aim); done = true; }
             else if (r.p.y < g + 0.8f) { r.p.y = g + 0.8f; r.v.y = std::max(r.v.y, 0.0f); }
         }
         if (done) { rockets[i] = rockets.back(); rockets.pop_back(); } else i++;
