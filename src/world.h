@@ -51,7 +51,7 @@ struct TrackDef {
     int deco = -1, song = -1, wx = 0; std::string nameS, subS, file;
     // islands: {x, z, radius} each. Empty: one island of radius landR round the middle. tunnel: five numbers for each
     // tunnel (a track can have several). wardens: how many walk the track (0 to 4).
-    std::vector<float> islands; int wardens = 2; float waves = 1;   // (2.9.9.16 waves: the swell's size on this track, 1 as usual)
+    std::vector<float> islands; int wardens = 2; float waves = 1; int theme = 0;   // (2.9.9.17 theme: 0 as usual, 1 desert: sand, cacti, ruins, dust devils)   // (2.9.9.16 waves: the swell's size on this track, 1 as usual)
     int lapMul = 1;   // an endurance track races this many times the laps picked
     // a custom track's own jumps and hidden keys (the editor's JUMPS and KEYS tools). jumps: five numbers each: where
     // along the lap (0-1), how far off the middle of the road (m), length, height, and 1 facing the way you drive or
@@ -272,6 +272,8 @@ struct World {
         return fx + fz <= 1 ? h00 + fx * (h10 - h00) + fz * (h01 - h00) : h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
     }
     float H(float x, float z) const { return flat ? 5.0f : sampleTri(h, x, z); }
+    bool desert() const { return def && def->theme == 1; }
+    int cacti = 0;   // (tests) the cacti planted (a desert track's trees)
     float drawnH(float x, float z) const { return flat ? 5.0f : sampleTri(hr, x, z); }   // the terrain mesh's own surface (tests)
     float RD(float x, float z) const { return flat ? 0.0f : sampleGrid(rd, x, z); }
     bool rawCity(float x, float z) const { return vnoise(x * 0.0055f + def->seed * 3.1f, z * 0.0055f + 1.7f) > def->cityThr; }
@@ -509,7 +511,27 @@ struct World {
 #ifdef FCF_XENOS_CULL
         int oldTag = setCellTag(smallMb, x, z);
 #endif
-        float y = H(x, z); V3 tc(0.22f, 0.15f, 0.09f); geometry().box(x, z, 0.22f * s, 0.22f * s, 0, y - 0.5f, y + 2.2f * s, tc, 3, tc, 3);
+        float y = H(x, z);
+        if (desert()) {   // 2.9.9.17 a saguaro: a ribbed trunk and an arm or two, bent up (fewer than trees: four in ten)
+            if (rng.f() > 0.4f) { smallMode = wasSmall;
+#ifdef FCF_XENOS_CULL
+                smallMb.cellTag = oldTag;
+#endif
+                return; }
+            cacti++;
+            V3 cg(rng.r(0.18f, 0.26f), rng.r(0.34f, 0.44f), rng.r(0.16f, 0.22f)); float r = 0.32f * s, ht = rng.r(3.2f, 5.5f) * s;
+            geometry().box(x, z, r, r, 0.785f, y - 0.5f, y + ht, cg, 3, cg * 1.1f, 3);
+            int arms = rng.f() < 0.25f ? 0 : rng.f() < 0.6f ? 1 : 2; float a0 = (float)(int)rng.r(0, 3.99f) * 1.5708f;   // (arms along the axes: the boxes fit them)
+            for (int k = 0; k < arms; k++) { float a = a0 + k * 3.14159f, ax = cosf(a), az = sinf(a), ay = y + ht * rng.r(0.35f, 0.6f), out = rng.r(0.9f, 1.4f) * s, up = rng.r(1.2f, 2.2f) * s, rr = r * 0.75f;
+                geometry().box(x + ax * out * 0.5f, z + az * out * 0.5f, std::max(out * 0.5f, rr) * fabsf(ax) + rr * fabsf(az), std::max(out * 0.5f, rr) * fabsf(az) + rr * fabsf(ax), 0, ay - rr, ay + rr, cg * 0.95f, 3, cg, 3);
+                geometry().box(x + ax * out, z + az * out, rr, rr, 0.785f, ay - rr, ay + up, cg * 0.95f, 3, cg * 1.05f, 3); }
+            smallMode = wasSmall;
+#ifdef FCF_XENOS_CULL
+            smallMb.cellTag = oldTag;
+#endif
+            return;
+        }
+        V3 tc(0.22f, 0.15f, 0.09f); geometry().box(x, z, 0.22f * s, 0.22f * s, 0, y - 0.5f, y + 2.2f * s, tc, 3, tc, 3);
         V3 g(rng.r(0.07f, 0.14f), rng.r(0.26f, 0.42f), rng.r(0.07f, 0.13f)); int N = 7;
         for (int L = 0; L < 2; L++) {
             float yb = y + (1.5f + L * 1.9f) * s, r = (2.0f - L * 0.6f) * s; V3 apex(x, yb + 3.2f * s, z);
@@ -687,7 +709,7 @@ struct World {
     // Grass: is this spot grass (not road, shoulder, paving, sand, rock or water)? col: the ground's colour there.
     // mow: 1 in the fields, about half on the verge between the kerb and the promenade in town (kept short)
     bool grassAt(float x, float z, V3& col, float& y, float* mow = nullptr) const {
-        if (flat || space || fabsf(x) > HALF - 8 || fabsf(z) > HALF - 8) return false;
+        if (flat || space || desert() || fabsf(x) > HALF - 8 || fabsf(z) > HALF - 8) return false;
         y = H(x, z); float d = RD(x, z); if (y < 2.3f || d < ROADW + 1.3f || excluded(x, z, 3) || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 3)) return false;
         bool verge = false;
         if (city(x, z)) { if (d > 13.4f || !pavedGround(x, z) || !openStrip(x, z)) return false; verge = true; }   // in town: only the verge along the main road
@@ -1397,6 +1419,7 @@ struct World {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;
         br.f(); br.f();
         float mn = 1e9f, mx = -1e9f; for (int k = 0; k < 5; k++) { float lx = k == 4 ? 0 : (k & 1 ? hx : -hx), lz = k == 4 ? 0 : (k & 2 ? hz : -hz); float hh = H(x + lx, z + lz); mn = std::min(mn, hh); mx = std::max(mx, hh); }
+        if (desert()) ht = std::min(ht, 7.0f + br.f() * 15.0f);   // (2.9.9.17 ruins: nothing stands tall)
         const float y0 = mn - 1.5f, ref = (mn + mx) * 0.5f, gy = mx; float top = mx + ht;
         lots.push_back({ x, z, hx, hz, gy, top, col });
 #ifdef FCF_GFX_XSDK
@@ -1410,6 +1433,32 @@ struct World {
         MB& S = mb;
 #endif
         // which faces look onto a road (the street front): 0 +x, 1 -x, 2 +z, 3 -z
+        if (desert()) {   // 2.9.9.17 a ruin: its walls broken off short, burnt black at the break, stubs of wall standing up
+            // from the edge, dark holes where the windows were (no glass), and rubble at its foot
+            V3 c = col * 0.5f + V3(0.66f, 0.55f, 0.42f) * 0.5f, burnt = c * 0.32f, hole(0.045f, 0.04f, 0.035f);
+            float cut = std::max(gy + 3.0f, top - (2.5f + br.f() * 4));
+            mb.box(x, z, hx, hz, 0, y0, cut, c, 3, burnt, 3); addBox(x, z, hx, hz, 0, y0, cut);
+            mb.box(x, z, hx + 0.05f, hz + 0.05f, 0, cut - 1.2f, cut, burnt, 3, burnt, 3);   // (the scorched band at the break)
+            int ns = 3 + (int)(br.f() * 2.99f);
+            for (int k = 0; k < ns; k++) { int sd = (int)(br.f() * 3.99f); float t = br.r(-0.75f, 0.75f), w = br.r(1.2f, 3.5f), hh = br.r(1.5f, std::max(2.0f, top - cut + 3));
+                bool ax = sd < 2; float cx = ax ? x + (sd == 0 ? hx - 0.5f : -hx + 0.5f) : x + t * hx, cz = ax ? z + t * hz : z + (sd == 2 ? hz - 0.5f : -hz + 0.5f);
+                float bx = ax ? 0.5f : std::min(w, hx * 0.5f), bz = ax ? std::min(w, hz * 0.5f) : 0.5f;
+                mb.box(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh, c * 0.92f, 3, burnt, 3); addBox(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh); }
+            V3 o[4] = { V3(x - hx, 0, z - hz), V3(x + hx, 0, z - hz), V3(x + hx, 0, z + hz), V3(x - hx, 0, z + hz) };
+            for (int f = 0; f < 4; f++) { V3 a = o[f], b = o[(f + 1) & 3], e = b - a; float L = len(e); V3 nrm = norm(V3(e.z, 0, -e.x)); if (dot(nrm, a - V3(x, 0, z)) < 0) nrm = nrm * -1;
+                int na = std::max(1, (int)(L / 3.4f));
+                for (float yy = gy + 1.0f; yy + 1.7f < cut - 1.3f; yy += 3.3f) for (int i = 0; i < na; i++) { if (br.f() < 0.12f) continue;
+                    float u0 = (i + 0.5f) / na - 0.7f / L, u1 = (i + 0.5f) / na + 0.7f / L; V3 p0 = a + e * u0 + nrm * 0.04f, p1 = a + e * u1 + nrm * 0.04f;
+                    S.quad(V3(p1.x, yy, p1.z), V3(p0.x, yy, p0.z), V3(p0.x, yy + 1.6f, p0.z), V3(p1.x, yy + 1.6f, p1.z), hole, 3); } }
+            int nr = 3 + (int)(br.f() * 3.99f);
+            for (int k = 0; k < nr; k++) { float ang = br.r(0, 6.283f), rr = br.r(0.5f, 3.0f), px = x + cosf(ang) * (hx + rr), pz = z + sinf(ang) * (hz + rr), s = br.r(0.5f, 1.6f);
+                S.box(px, pz, s, s * br.r(0.6f, 1.2f), br.r(0, 1.5f), H(px, pz) - 0.3f, H(px, pz) + s * 0.8f, c * br.r(0.7f, 0.95f), 3, c * 0.8f, 3); }
+            kinds[B_PLAIN]++;
+#ifdef FCF_XENOS_CULL
+            mb.cellTag = oldTag; smallMb.cellTag = oldSmall;
+#endif
+            return;
+        }
         bool street[4]; float dc = RD(x, z);
         for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; street[f] = RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc - 3; }
         bool nearSea = false; for (int k = 0; k < 8 && !nearSea; k++) { float a = k * 0.785f; if (H(x + cosf(a) * 55, z + sinf(a) * 55) < -0.5f) nearSea = true; }
@@ -1734,9 +1783,10 @@ struct World {
             V3 nrm = norm(V3(-(hr[j * GN + i1] - hr[j * GN + i0]) / ((i1 - i0) * CELL), 1, -(hr[j1 * GN + i] - hr[j0 * GN + i]) / ((j1 - j0) * CELL)));
             float hh = h[j * GN + i], d = rd[j * GN + i], slope = 1 - nrm.y; bool paved = pavedGround(x, z), open = paved && openStrip(x, z); float nz = fbm(x * 0.02f, z * 0.02f, 3);
             V3 c = V3(0.20f, 0.36f, 0.12f) * (1 - nz) + V3(0.42f, 0.40f, 0.18f) * nz;
-            if (city(x, z) && !open && !beach(x, z)) c = V3(0.21f, 0.21f, 0.225f);
+            if (desert()) { float dn = fbm(x * 0.006f + 3.1f, z * 0.006f, 3); c = V3(0.74f, 0.58f, 0.38f) * (1 - nz) + V3(0.62f, 0.45f, 0.28f) * nz; c = c * (0.9f + 0.2f * dn); }   // (2.9.9.17 sand)
+            if (city(x, z) && !open && !beach(x, z)) c = desert() ? V3(0.36f, 0.32f, 0.27f) : V3(0.21f, 0.21f, 0.225f);
             float sw = open ? 0.0f : 1 - smooth(ROADW + 3, ROADW + 7, d); c = c * (1 - sw) + V3(0.27f, 0.265f, 0.26f) * sw;
-            float rk = smooth(0.10f, 0.22f, slope) * (1 - sw); c = c * (1 - rk) + V3(0.36f, 0.33f, 0.30f) * rk;
+            float rk = smooth(0.10f, 0.22f, slope) * (1 - sw); c = c * (1 - rk) + (desert() ? V3(0.55f, 0.30f, 0.18f) : V3(0.36f, 0.33f, 0.30f)) * rk;
             float sn = 1 - smooth(0.8f, 2.0f, hh); if (!shoreD.empty() && d > ROADW + 3) sn = std::max(sn, 1 - smooth(BEACH - 5, BEACH + 2, shoreD[j * GN + i]));   // (custom tracks: a beach along every shore)
             c = c * (1 - sn) + V3(0.52f, 0.45f, 0.31f) * sn;
             if (hh < 0) c = c * clampf(1 + hh * 0.12f, 0.35f, 1);

@@ -23,6 +23,15 @@ Every release's "What's new", newest first. The latest is also at the top of the
   the rockets coming for it.
 - **Editor:** mini Wardens set off after another moment (a Warden's hit) no longer vanish when you click away.
 
+## What's new in 2.9.9.16
+
+- **A sea with real waves.** Four long swells, the longest 115 m, roll in from the open sea. Their crests come to
+  points and their troughs are broad, the way real swells are. They grow the further out you look, so the sea heaves
+  to the horizon, and a storm makes them far bigger. Each track has its own size of sea (Twin Isles, open water all
+  round, the biggest); a track file's `waves` line sets it (0 to 3). Boats, wrecks and anything else afloat ride them.
+- **Run them down.** A mini Warden on the road in a race goes down under a car doing more than 25 km/h, yours or a
+  bot's. No flowers lost: that's free roam's rule.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

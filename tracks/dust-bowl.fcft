@@ -1,0 +1,24 @@
+fcft 1
+name    DUST BOWL
+sub     THE DESERT - RUINS, CACTI AND DUST DEVILS
+seed    91
+land    base 9  noise 3.2  radius 700  city 0.47
+sky     top 0.16 0.38 0.72  horizon 0.86 0.74 0.56  fog 0.00055
+sun     dir 0.30 0.80 0.52  colour 3.0 2.55 1.95
+night   0
+song    2
+weather clear
+theme   desert
+waves   0.6
+wardens 2
+road    -450 -150  -380 -400  -184.878 -463.097  52.8337 -422.768  180 -460  380 -400 
+road    460 -150  440 180  300 420  -1.12756 275.476  -267.003 288.429  -440 180 
+hill    1.42796 -486.097 -40 150
+hill    350 230 26 95
+hill    -290 210 18 85
+hill    -470 -260 12 40
+hill    3.05677 178.61 30 120
+hill    600.179 -56.0606 40 70
+hill    -150 -150 14 60
+hill    200 -100 10 70
+branch  0.7107 0.9507

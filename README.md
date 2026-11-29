@@ -92,14 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.16
+## What's new in 2.9.9.17
 
-- **A sea with real waves.** Four long swells, the longest 115 m, roll in from the open sea. Their crests come to
-  points and their troughs are broad, the way real swells are. They grow the further out you look, so the sea heaves
-  to the horizon, and a storm makes them far bigger. Each track has its own size of sea (Twin Isles, open water all
-  round, the biggest); a track file's `waves` line sets it (0 to 3). Boats, wrecks and anything else afloat ride them.
-- **Run them down.** A mini Warden on the road in a race goes down under a car doing more than 25 km/h, yours or a
-  bot's. No flowers lost: that's free roam's rule.
+- **The desert.** A new track, **Dust Bowl**: sun-baked sand and dunes, red rock on the slopes, saguaro cacti where
+  the trees would be, and the town in ruins: walls broken off short and burnt black at the break, stubs of wall
+  standing up, empty holes where the windows were, rubble at their feet. Dust devils wander the open sand, spinning
+  dust up in tall funnels (for looks: they touch nothing).
+- **Any track can be a desert:** a track file's `theme desert` line does it.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

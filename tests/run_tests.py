@@ -2345,6 +2345,22 @@ def some_ufos_come_down_in_the_sea():
 
 
 @test
+def the_desert_theme():
+    """2.9.9.17: a track file's "theme desert": sand, no grass, cacti for trees (fewer of them), the town in ruins (low,
+    broken off and burnt, no glass), and dust devils wandering the open sand. Dust Bowl, in tracks/, is one."""
+    f = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
+    check("theme   desert" in open(f).read(), "Dust Bowl's file says it's a desert")
+    d = sim("--trackfile", f, "--state", 3, seconds=20)
+    check(d["desert"] == 1 and 200 < d["cacti"] < 1200, "sand and cacti", (d["desert"], d["grassTufts"], d["cacti"]))
+    check(d["lots"] > 200 and d["buildingKinds"][0] == d["lots"] and sum(d["buildingKinds"]) == d["lots"], "every building a ruin", (d["lots"], d["buildingKinds"]))
+    check(d["devilsMade"] >= 2 and d["devilsNow"] >= 1, "dust devils get up", (d["devilsMade"], d["devilsNow"]))
+    r = sim("--trackfile", f, "--state", 3, "--auto", "--nobotguns", seconds=330)
+    check(r["finished"] == 1, "a race on it finishes", (r["finished"], r["lap"]))
+    n = sim("--track", 1, "--state", 3, seconds=3)
+    check(n["desert"] == 0 and n["cacti"] == 0 and n["devilsMade"] == 0, "the other tracks as they were", (n["desert"], n["cacti"], n["devilsMade"]))
+
+
+@test
 def the_sea_has_real_waves():
     """2.9.9.16: four long swells (Gerstner: pointed crests, broad troughs) that grow the further out from land, out to
     2 km; bigger in a storm; each track its own size (Twin Isles, open sea all round, bigger), and a track file's

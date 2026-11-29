@@ -121,6 +121,7 @@ static void trackWrite(const TrackDef& d, FILE* f) {
     for (size_t k = 0; k + 2 < d.islands.size(); k += 3) fprintf(f, "island  %g %g %g\n", d.islands[k], d.islands[k + 1], d.islands[k + 2]);
     if (d.wardens != 2) fprintf(f, "wardens %d\n", d.wardens);
     if (d.waves != 1) fprintf(f, "waves %.2f\n", d.waves);
+    if (d.theme == 1) fprintf(f, "theme desert\n");
     if (d.lapMul > 1) fprintf(f, "laps    x%d\n", d.lapMul);
     for (size_t k = 0; k + 4 < d.jumps.size(); k += 5) fprintf(f, "jump    %g %g  length %g  height %g%s\n", d.jumps[k], d.jumps[k + 1], d.jumps[k + 2], d.jumps[k + 3], d.jumps[k + 4] < 0 ? "  reverse" : "");
     for (size_t k = 0; k + 2 < d.keyPts.size(); k += 3) fprintf(f, "key     %g %g  height %g\n", d.keyPts[k], d.keyPts[k + 1], d.keyPts[k + 2]);
@@ -132,7 +133,7 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
 static bool trackRead(FILE* f, TrackDef& d, const TrackDef& base) { std::string t; char b[1024]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && t.size() < 65536) t.append(b, n); return trackParse(t, d, base); }
 // a track from its text (a file's contents, or one sent by a server)
 static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& base) {
-    d = base; d.ctrl.clear(); d.hills.clear(); d.branches.clear(); d.tunnel.clear(); d.cutTun.clear(); d.islands.clear(); d.jumps.clear(); d.keyPts.clear(); d.wardens = 2; d.waves = 1; d.lapMul = 1; d.deco = -1; d.song = -1; d.wx = 0; d.nameS = ""; d.subS = ""; d.file = "";
+    d = base; d.ctrl.clear(); d.hills.clear(); d.branches.clear(); d.tunnel.clear(); d.cutTun.clear(); d.islands.clear(); d.jumps.clear(); d.keyPts.clear(); d.wardens = 2; d.waves = 1; d.theme = 0; d.lapMul = 1; d.deco = -1; d.song = -1; d.wx = 0; d.nameS = ""; d.subS = ""; d.file = "";
     char line[1024]; bool head = false; int lines = 0; size_t pos = 0;
     auto nextLine = [&]() { if (pos >= textAll.size()) return false; size_t e = textAll.find('\n', pos); if (e == std::string::npos) e = textAll.size(); size_t n = std::min(e - pos, sizeof line - 1); memcpy(line, textAll.data() + pos, n); line[n] = 0; pos = e + 1; return true; };
     while (nextLine() && lines++ < 400) {
@@ -166,6 +167,7 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
         else if (K == "tunnel" && num.size() >= 2) { float a = num[0], b = num[1], q = (b - a) * 0.2f; float v[5] = { a, b, -fabsf(after("depth", 0, 19)), after("glass", 0, a + q), after("glass", 1, b - q) }; d.tunnel.insert(d.tunnel.end(), v, v + 5); }
         else if (K == "island" && num.size() >= 3) d.islands.insert(d.islands.end(), num.begin(), num.begin() + 3);
         else if (K == "wardens" && !num.empty()) d.wardens = (int)num[0];
+        else if (K == "theme") d.theme = word == "desert" ? 1 : 0;   // (2.9.9.17)
         else if (K == "waves" && !num.empty()) d.waves = num[0] < 0 ? 0 : num[0] > 3 ? 3 : num[0];   // (2.9.9.16 the swell's size, 0 to 3)
         else if (K == "jump" && num.size() >= 2) { bool rev = text.find("reverse") != std::string::npos; float v[5] = { num[0], num[1], after("length", 0, 16), after("height", 0, 4), rev ? -1.0f : 1.0f }; d.jumps.insert(d.jumps.end(), v, v + 5); }
         else if (K == "key" && num.size() >= 2) { float v[3] = { num[0], num[1], after("height", 0, 1.3f) }; d.keyPts.insert(d.keyPts.end(), v, v + 3); }
