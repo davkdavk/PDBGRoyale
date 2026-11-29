@@ -98,6 +98,8 @@ in the options.
   opens on its track screen: F4 the track editor, F6 a new track, F7 the events, ENTER a test drive. The game itself
   no longer has the editors, so it's smaller and has no editing keys to hit by accident. It still plays custom tracks
   and their events.
+- **Rockets lock on ahead, minis first.** A rocket only locks on to what's in front of you (the half ahead), and a
+  mini Warden there before any car.
 - **Downloads:** the editor is its own file in each release: `FCFEdit-Linux` and `FCFEdit-Windows.exe` (2.9.9.13).
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).

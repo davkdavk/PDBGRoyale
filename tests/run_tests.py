@@ -637,7 +637,8 @@ def net_two_game_clients_race_each_other():
     with Server("--laps", 1, "--countdown", 1) as srv:
         def client(name, car, *extra):
             return subprocess.Popen([BIN, "--sim", "--connect", "127.0.0.1:%d" % srv.port, "--name", name, "--ready", "--auto", "--car", str(car), "--seconds", "13"] + [str(x) for x in extra], stdout=subprocess.PIPE, text=True)
-        procs = [client("alice", 0), client("bob", 1, "--rockets", 2, "--fire", 4.0)]
+        # (2.9.9.12 a rocket locks on only ahead: both fire at 4 s, and the one behind finds the one in front)
+        procs = [client("alice", 0, "--rockets", 2, "--fire", 4.0), client("bob", 1, "--rockets", 2, "--fire", 4.0)]
         reports = [json.loads(p.communicate(timeout=60)[0].strip().splitlines()[-1]) for p in procs]
     for name, d in zip(("alice", "bob"), reports):
         check(d["net"] == 1 and d["netError"] == "", "%s stayed connected" % name, d["netError"])
@@ -648,9 +649,11 @@ def net_two_game_clients_race_each_other():
     places = (reports[0]["netPlaceFull"], reports[1]["netPlaceFull"])   # "Full": while both were still connected (one always exits a moment before the other)
     check(set(places) == {1, 2}, "the two clients agree on who is ahead", places)
     check(reports[0]["netId"] != reports[1]["netId"], "distinct ids")
-    check(reports[1]["rocketHits"] == 1, "bob's rocket found alice", reports[1]["rocketHits"])
-    check(reports[0]["wrecks"] >= 1 and reports[0]["wrecksMade"] >= 1, "alice's own game blew her up and left the wreck", (reports[0]["wrecks"], reports[0]["wrecksMade"]))
-    check(reports[1]["wrecksMade"] >= 1, "bob sees alice's wreck too (2.9.9.3: made; a ghost, gone in 5 s)", reports[1]["wrecksMade"])
+    hits = (reports[0]["rocketHits"], reports[1]["rocketHits"])
+    check(sum(hits) == 1, "one rocket found the other car (the one behind fired at the one ahead)", hits)
+    sh, vi = (0, 1) if hits[0] == 1 else (1, 0)
+    check(reports[vi]["wrecks"] >= 1 and reports[vi]["wrecksMade"] >= 1, "the hit car's own game blew it up and left the wreck", (reports[vi]["wrecks"], reports[vi]["wrecksMade"]))
+    check(reports[sh]["wrecksMade"] >= 1, "the shooter sees that wreck too (a ghost, gone in 5 s)", reports[sh]["wrecksMade"])
     check("joined" in srv.log and "phase RACE" in srv.log, "server log shows the session")
 
 
@@ -1204,6 +1207,19 @@ def touch_nitro_accelerates_too():
     """2.9.9.10 Android: the NITRO button drives the car on its own (it holds the throttle too)."""
     d = sim("--touch", "--state", 3, "--track", 1, "--touchhold", "NITRO", seconds=6)
     check(d["dist"] > 60 and d["boosts"] >= 1, "holding only NITRO: the car goes, boosting", (d["dist"], d["boosts"]))
+
+
+@test
+def rockets_lock_ahead_and_prefer_minis():
+    """2.9.9.12: a rocket locks on only to what is in front (the half ahead), and to a mini Warden there before any car."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, seconds=6)
+    check(d["rocketLock"] == 99, "a mini Warden in front: locked on to it", d["rocketLock"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 6, seconds=12)
+    check(d["miniKilled"] == 1, "and the rocket takes it down", d["miniKilled"])
+    d = sim("--track", 1, "--state", 3, "--rockets", 2, "--pos", -449.8, -410.8, 2.056, seconds=1)
+    check(d["rocketLock"] == -1, "ahead of every car, facing on: nothing to lock on to (they are all behind)", d["rocketLock"])
+    d = sim("--track", 1, "--state", 3, "--rockets", 2, "--pos", -449.8, -410.8, -1.085, seconds=1)
+    check(d["rocketLock"] >= 0, "turned round to face them: a car", d["rocketLock"])
 
 
 @test

@@ -395,8 +395,8 @@ static void drawHUD() {
                 else ui.text(nx + nw - 10, iy + 13, 1.7f, V3(0.85f, 0.85f, 0.85f), touchOn ? "" : padUI ? "{DPAD} UP" : keyName(binds[B_ITEM][0] ? binds[B_ITEM][0] : binds[B_ITEM][1]), 2);
             }
             Car* tc = lockTgt >= 0 ? tgtCar(lockTgt) : nullptr;
-            if (tc && state == RACE) {
-                V3 q = tc->pos + V3(0, 0.7f, 0); const float* m = lastVP.m;
+            if ((tc || lockTgt == TGT_MINI) && state == RACE) {   // (2.9.9.12 or the mini it locked on to)
+                V3 q = tc ? tc->pos + V3(0, 0.7f, 0) : lockAt; const float* m = lastVP.m;
                 float cx = m[0] * q.x + m[4] * q.y + m[8] * q.z + m[12], cy = m[1] * q.x + m[5] * q.y + m[9] * q.z + m[13], cw = m[3] * q.x + m[7] * q.y + m[11] * q.z + m[15];
                 if (cw > 1) {
                     float sx = (cx / cw * 0.5f + 0.5f) * Wd, sy = (1 - (cy / cw * 0.5f + 0.5f)) * Hd, r = clampf(1100 / cw, 16, 80) * (1 + 0.08f * sinf(T * 14)), t = 3, g = r * 0.45f; V3 lc(1, 0.2f, 0.12f);

@@ -336,13 +336,18 @@ static Car* tgtCar(int t) {
     if (t >= 16 && t < 16 + net::MAXP) { Remote& r = nc.r[t - 16]; return netRace && r.present && r.racing ? &r.car : nullptr; }
     return nullptr;
 }
-// the closest car; one ahead of us beats one behind unless that one is much nearer
+// 2.9.9.12 what a rocket of ours locks on to: only what is in front of us (the half ahead, 180 degrees), and a mini Warden
+// there before any car (the nearest of them); else the nearest car there. TGT_MINI: it homes on the nearest mini as it flies
+static const int TGT_MINI = 99; static V3 lockAt;   // (lockAt: where the HUD draws the lock on a mini)
+static bool miniInFront(V3 from, V3 f, float range, V3& at);   // (minis.h)
 static int pickTarget() {
     V3 f(sinf(player.yaw), 0, cosf(player.yaw)); int best = -1; float bd = 1e9f;
+    if (miniInFront(player.pos, f, ROCKET_RANGE, lockAt)) return TGT_MINI;
     for (int t = 0; t < 16 + net::MAXP; t++) {
         if (t == TGT_ME) continue;
         Car* c = tgtCar(t); if (!c || c->dead) continue; V3 d = c->pos - player.pos; float l = len(d); if (l > ROCKET_RANGE || l < 0.01f) continue;
-        float score = l * (dot(d, f) / l > 0.3f ? 1.0f : 3.0f); if (score < bd) { bd = score; best = t; }
+        if (dot(d, f) <= 0) continue;   // (behind us: never)
+        if (l < bd) { bd = l; best = t; }
     }
     return best;
 }
@@ -372,7 +377,7 @@ static void fireRocket() {
     rockets.push_back({ player.pos + f * 2.3f + V3(0, 0.75f, 0), f * (std::max(player.vf, 0.0f) + 42) + V3(0, 1.5f, 0), 5.0f, pickTarget() });
     tone(420, 0.55f, 0.6f, 1, 3800); tone(110, 0.25f, 0.5f, 0, -50); shake = std::max(shake, 0.25f); rumble(0.6f, 200);
 }
-static bool miniNear(V3 p, float r); static void blastMinis(V3 p, float r, float dmg); static bool miniAhead(V3 p, V3 dir, V3& at);   // (minis.h) 2.6.3: our rockets go off at a mini Warden and hurt the ones near the burst
+static bool miniNear(V3 p, float r); static void blastMinis(V3 p, float r, float dmg); static bool miniAhead(V3 p, V3 dir, V3& at); static bool miniNearest(V3 p, float range, V3& at);   // (minis.h) 2.6.3: our rockets go off at a mini Warden and hurt the ones near the burst
 static const float ROCKET_BLAST_R = 7.0f, ROCKET_BLAST_DMG = 90;
 static void rocketHit(int t, V3 at, int owner) {
     Car* c = tgtCar(t); if (!c) return;
@@ -446,6 +451,9 @@ static void stepRockets(float dt) {
             V3 want = r.lob == 1 ? norm(V3(0, 1, 0) + h * 0.45f) : norm(h + V3(0, clampf((r.cruise - r.p.y) * 0.08f, -0.4f, 0.4f), 0));
             float cs = clampf(dot(dir, want), -1, 1), a = acosf(cs), th = 2.8f * dt; if (a <= th || a < 1e-3f) dir = want; else dir = norm(dir * sinf(a - th) + want * sinf(th));
             sp = std::min(sp, 80.0f);
+        } else if (!c && !r.aimed && r.owner == -1 && r.target == TGT_MINI && miniNearest(r.p, 200, tp)) {   // 2.9.9.12 locked on a mini: the nearest one, wherever it went
+            V3 want = norm(tp - r.p); float cs = clampf(dot(dir, want), -1, 1), a = acosf(cs), th = 4.5f * dt;
+            if (a <= th || a < 1e-3f) dir = want; else dir = norm(dir * sinf(a - th) + want * sinf(th));
         } else if (!c && !r.aimed && r.owner == -1 && miniAhead(r.p, dir, tp)) {   // ours with no car to go for: it homes on a mini Warden ahead (2.6.3)
             V3 want = norm(tp - r.p); float cs = clampf(dot(dir, want), -1, 1), a = acosf(cs), th = 3.5f * dt;
             if (a <= th || a < 1e-3f) dir = want; else dir = norm(dir * sinf(a - th) + want * sinf(th));
