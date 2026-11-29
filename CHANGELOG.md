@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 2.9.9.13 | The releases carry the editor: FCFEdit-Linux and FCFEdit-Windows.exe (the workflow builds fcfedit) | Workflow only |
 | 2.9.9.12 | The editors are fcfedit's alone: the game is built without them (FCF_EDITOR only with FCF_EVEDIT_APP) | Tests run editor flags on fcfedit |
 | 2.9.9.11 | Tidy: a short README (older release notes to docs/RELEASES.md, the game reference to docs/GAME.md); a short AGENTS.md with the rules (the old guide is docs/DEVELOPING.md); a full .gitignore; tools/apply-patches.sh; `make test` mentions fixed | Docs and repo only: no code changes |
 | 2.9.9.10 | Web: shadows and reflections round the car (textures put back after each pass); the web build fixed (no backslashes in EM_JS); Android: NITRO accelerates too, GAS sticky and forgiving, speedometer above GAS | Page ?arg= command line |

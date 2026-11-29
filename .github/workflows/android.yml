@@ -17,13 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev
-      - run: make fogcityfury fogcityfury-server
+      - run: make fogcityfury fogcityfury-server fcfedit
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: |
             fogcityfury
             fogcityfury-server
+            fcfedit
 
   windows:
     name: Windows client + server
@@ -46,6 +47,7 @@ jobs:
           path: |
             fogcityfury.exe
             fogcityfury-server.exe
+            fcfedit.exe
 
   arm64-server:
     name: ARM64 server
@@ -97,6 +99,8 @@ jobs:
           cp artifacts/linux/fogcityfury-server       release/FogCityFury-Server-Linux
           cp artifacts/windows/fogcityfury.exe        release/FogCityFury-Windows.exe
           cp artifacts/windows/fogcityfury-server.exe release/FogCityFury-Server-Windows.exe
+          cp artifacts/linux/fcfedit                  release/FCFEdit-Linux          # (2.9.9.13 the editor: since 2.9.9.12 the game has none)
+          cp artifacts/windows/fcfedit.exe            release/FCFEdit-Windows.exe
           cp artifacts/arm64-server/fogcityfury-server-arm64 release/FogCityFury-Server-ARM64
           if [ -f artifacts/apk/app-debug.apk ]; then
             cp artifacts/apk/app-debug.apk release/FogCityFury.apk
