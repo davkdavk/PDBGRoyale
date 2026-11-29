@@ -1,0 +1,58 @@
+// tracks_bundled.h - 2.9.9.21 the tracks that come with the game (copies of tracks/*.fcft): put in the player's own
+// tracks folder the first time the game runs, so they're on the track screen with no copying by hand. A marker file
+// says it's been done, so one the player deletes stays deleted. Keep in step with tracks/ (test bundled_tracks_match).
+#pragma once
+struct BundledTrack { const char* file; const char* text; };
+static const BundledTrack BUNDLED[] = {
+    { "dust-bowl.fcft", R"FCFT(fcft 1
+name    DUST BOWL
+sub     THE DESERT - RUINS, CACTI AND DUST DEVILS
+seed    91
+land    base 9  noise 3.2  radius 700  city 0.47
+sky     top 0.16 0.38 0.72  horizon 0.86 0.74 0.56  fog 0.00055
+sun     dir 0.30 0.80 0.52  colour 3.0 2.55 1.95
+night   0
+song    2
+weather clear
+theme   desert
+waves   0.6
+wardens 2
+road    -450 -150  -380 -400  -184.878 -463.097  52.8337 -422.768  180 -460  380 -400 
+road    460 -150  440 180  300 420  -1.12756 275.476  -267.003 288.429  -440 180 
+hill    1.42796 -486.097 -40 150
+hill    350 230 26 95
+hill    -290 210 18 85
+hill    -470 -260 12 40
+hill    3.05677 178.61 30 120
+hill    600.179 -56.0606 40 70
+hill    -150 -150 14 60
+hill    200 -100 10 70
+branch  0.7107 0.9507
+)FCFT" },
+    { "frostbite.fcft", R"FCFT(fcft 1
+name    FROSTBITE
+sub     THE ICE - SNOW, A FROZEN CHANNEL AND POLAR BEARS
+seed    101
+land    base 8  noise 2.6  radius 600  city 0.46
+sky     top 0.30 0.48 0.78  horizon 0.80 0.86 0.92  fog 0.0009
+sun     dir -0.44 0.52 -0.57  colour 2.5 2.45 2.4
+night   0
+song    8
+weather clear
+theme   ice
+waves   0.25
+road    540 175  560 320  520 470  400 560  270 560  180 470 
+road    120 346  -35 191  -191 35  -346 -120  -540 -175  -560 -320 
+road    -520 -470  -400 -560  -270 -560  -180 -470  -120 -346  35 -191 
+road    191 -35  346 120 
+hill    -349.423 -367.553 56 110
+hill    340.002 262.02 60 110
+branch  0.0768562 0.201856 
+branch  0.520592 0.689095 
+tunnel  0.2494 0.4408  depth 19  glass 0.2877 0.4025
+tunnel  0.7494 0.9408  depth 19  glass 0.7877 0.9025
+island  -330 -330 320
+island  330 330 320
+wardens 2
+)FCFT" },
+};

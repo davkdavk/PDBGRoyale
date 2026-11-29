@@ -92,15 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.20
+## What's new in 2.9.9.21
 
-- **The Sand Elemental.** On a desert track (Dust Bowl), a giant of packed sand and grey rock rises out of the sand
-  beside the road ahead of you, waist-deep, dust pouring off it. It smashes the ruins beside it down with both
-  fists, and hurls grey boulders at where you'll be: one that lands takes a quarter of your car and most of your
-  speed (a shield takes it). Rockets wear it down until it crumbles back into the sand; leave it behind and it sinks
-  away, to rise again further on.
-- **Sand minis.** The desert's minis are small sand elementals with rock heads and glowing eyes. They come out by the
-  road and throw rocks that dent your car. Rockets or your bumper put them down.
+- **The desert and the ice come with the game.** The first time it runs, the game puts **Dust Bowl** (the desert,
+  with the Sand Elemental) and **Frostbite** (the ice, with the polar bears) into your tracks folder: they're on the
+  track screen after the built-in tracks. Delete one and it stays deleted.
+- **Xbox 360: tracks.** The 360 has Dust Bowl and Frostbite from inside the game, and now keeps the tracks it races
+  online, like the other platforms (beside its save file, listed in `fcf-tracks.txt`).
+- **The Banana Racer sits right:** upright and centred over its wheels, tips curving up (it was lying on its side).
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

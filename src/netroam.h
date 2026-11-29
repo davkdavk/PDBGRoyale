@@ -37,15 +37,14 @@ static int netKeptTrack(uint32_t crc) {
     return -1;
 }
 static std::string netKeepTrack(const std::string& text, const TrackDef& d) {
-#ifdef FCF_GFX_XSDK
-    (void)text; (void)d; return "";   // (no saving on the 360 yet)
-#else
     if (noSave && tracksDirOverride.empty()) return "";
     std::string dir = tracksDir(); trackMkdir(dir); std::string path = trackNewFile(dir, d.nameS.empty() ? "SHARED TRACK" : d.nameS);
     FILE* f = fopen(path.c_str(), "wb"); if (!f) return ""; bool ok = fwrite(text.data(), 1, text.size(), f) == text.size(); ok = fclose(f) == 0 && ok;
     if (ok) { keptCount++; char s[160]; snprintf(s, sizeof s, "net: kept the track as %s", path.c_str()); plat::logLine(s); }
-    return ok ? path : "";
+#ifdef FCF_GFX_XSDK
+    if (ok) { std::string nm = path.substr(path.find_last_of('/') + 1); if (FILE* l = fopen(trackListPath(dir).c_str(), "a")) { fprintf(l, "%s\n", nm.c_str()); fclose(l); } }   // (2.9.9.21 the 360: named in its list, as it can't look in the folder)
 #endif
+    return ok ? path : "";
 }
 // the shared-track vote: our answer, sent with every S_VOTE while it is open (they come four times a second, so a lost one
 // is soon made up). --vote yes|no (tests) answers by itself

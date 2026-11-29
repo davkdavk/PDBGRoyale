@@ -181,6 +181,7 @@ static bool trackLoad(const char* path, TrackDef& d, const TrackDef& base) { FIL
 static int trackAdd(const TrackDef& d) { bool sp = false; for (const TrackDef& t : TRACKS) if (t.space) sp = true; if ((int)TRACKS.size() >= MAXT - (sp ? 0 : 1)) return -1;   // (one place kept for the space track)
     TRACKS.push_back(d); trackNames(TRACKS.back()); return (int)TRACKS.size() - 1; }
 
+#include "tracks_bundled.h"
 #ifndef FCF_GFX_XSDK
 #include <sys/stat.h>
 #include <dirent.h>
@@ -190,12 +191,34 @@ static void trackMkdir(const std::string& p) { _mkdir(p.c_str()); }
 #else
 static void trackMkdir(const std::string& p) { mkdir(p.c_str(), 0755); }
 #endif
+// 2.9.9.21 the bundled tracks into the player's folder, once (the marker remembers; a deleted one stays deleted)
+static void tracksInstallBundled(const std::string& dir) {
+    std::string mark = dir + "/.bundled-2.9.9.21"; if (FILE* m = fopen(mark.c_str(), "r")) { fclose(m); return; }
+    for (const BundledTrack& b : BUNDLED) { std::string p = dir + "/" + b.file; if (FILE* e = fopen(p.c_str(), "r")) { fclose(e); continue; } if (FILE* f = fopen(p.c_str(), "w")) { fputs(b.text, f); fclose(f); } }
+    if (FILE* m = fopen(mark.c_str(), "w")) { fputs("the tracks that came with 2.9.9.21 were put here\n", m); fclose(m); }
+}
 // every .fcft in the folder, in name order
 static void tracksLoadDir(const std::string& dir) {
     std::vector<std::string> names; if (DIR* dp = opendir(dir.c_str())) { while (dirent* e = readdir(dp)) { std::string n = e->d_name; if (n.size() > 5 && n.compare(n.size() - 5, 5, ".fcft") == 0) names.push_back(n); } closedir(dp); }
     std::sort(names.begin(), names.end());
     for (const std::string& n : names) { TrackDef d; if (trackLoad((dir + "/" + n).c_str(), d, TRACKS[0])) trackAdd(d); }
 }
+#else
+static void trackMkdir(const std::string&) {}
+// 2.9.9.21 the Xbox 360 can read and write files but can't list or make folders. Its tracks: the bundled ones straight
+// from the game itself, then those it kept from online races, which sit beside the save file and are named, one a
+// line, in fcf-tracks.txt (netroam.h netKeepTrack adds to it)
+static std::string trackListPath(const std::string& dir) { return dir + "/fcf-tracks.txt"; }
+static void tracksLoadDir(const std::string& dir) {
+    for (const BundledTrack& b : BUNDLED) { TrackDef d; if (trackParse(b.text, d, TRACKS[0])) { d.file = b.file; trackAdd(d); } }
+    if (FILE* l = fopen(trackListPath(dir).c_str(), "r")) {
+        char line[256]; while (fgets(line, sizeof line, l)) { std::string n = line; while (!n.empty() && (n.back() == '\n' || n.back() == '\r' || n.back() == ' ')) n.pop_back();
+            if (n.empty()) continue; TrackDef d; if (trackLoad((dir + "/" + n).c_str(), d, TRACKS[0])) trackAdd(d); }
+        fclose(l);
+    }
+}
+static void tracksInstallBundled(const std::string&) {}
+#endif
 // a file name for a new track that is not taken yet
 static std::string trackNewFile(const std::string& dir, const std::string& name) {
     std::string stem; for (char c : name) stem += (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (c >= '0' && c <= '9') ? c : '-'; if (stem.empty()) stem = "track";
@@ -203,11 +226,7 @@ static std::string trackNewFile(const std::string& dir, const std::string& name)
         if (!taken) { if (FILE* f = fopen(p.c_str(), "r")) { fclose(f); taken = true; } } if (!taken) return p; }
     return dir + "/" + stem + ".fcft";
 }
-#else
-static void trackMkdir(const std::string&) {}
-static void tracksLoadDir(const std::string&) {}
-static std::string trackNewFile(const std::string& dir, const std::string&) { return dir + "/track.fcft"; }
-#endif
+
 
 // 2.9.8.4 a built-in track edited in place. The editor (F4 on a built-in track) saves it as events/trackN.fcft, beside
 // its race files, so one folder carries a track's shape and its races (to the 360 too). The game reads it over the

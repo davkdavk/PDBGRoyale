@@ -2345,6 +2345,19 @@ def some_ufos_come_down_in_the_sea():
 
 
 @test
+def bundled_tracks_match():
+    """2.9.9.21: the desert and ice tracks are baked into the game (src/tracks_bundled.h) and put into the player's
+    own tracks folder the first time it runs; the copies must match tracks/. A game run with a fresh HOME gets them."""
+    h = open(os.path.join(ROOT, "src", "tracks_bundled.h")).read()
+    for f in ("dust-bowl.fcft", "frostbite.fcft"):
+        t = open(os.path.join(ROOT, "tracks", f)).read()
+        check(('{ "%s", R"FCFT(' % f) + t + ')FCFT" }' in h, "%s baked in, the same as tracks/%s" % (f, f))
+    home = tempfile.mkdtemp(); env = dict(os.environ, HOME=home)
+    subprocess.run([BIN, "--sim", "--seconds", "0.1"], env=env, capture_output=True, timeout=60)
+    check(not os.path.exists(os.path.join(home, ".fogcityfury", "tracks", "dust-bowl.fcft")), "a test run (--sim, no saving) leaves the folder alone")
+
+
+@test
 def the_sand_elemental():
     """2.9.9.20: on a desert track the Sand Elemental rises from the sand beside the road ahead, smashes ruins down and
     hurls boulders at you; rockets wear it down (eight bring it down) and it crumbles back into the sand. Small sand

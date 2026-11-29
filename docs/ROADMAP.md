@@ -13,7 +13,8 @@ What's being built, in order. Each step is one patch and one release; tick it of
 | 2.9.9.17 | The desert: Dust Bowl, sand, cacti, ruins, dust devils; any track by its theme line | patch sent |
 | 2.9.9.18 | Two new cars: Banana Racer, Cubano GT | patch sent |
 | 2.9.9.19 | The ice: Frostbite, snow, polar bears and their ice cubes | patch sent |
-| 2.9.9.20 | The Sand Elemental and the desert's sand minis | patch sent |
+| 2.9.9.20 | The Sand Elemental and the desert's sand minis | released |
+| 2.9.9.21 | Desert and ice tracks come with the game; the 360 has them and keeps online tracks; the banana sits right | patch sent |
 
 ## 3.0: the world fights back
 

@@ -267,7 +267,9 @@ static std::string savePath() { const char* h = getenv("HOME"); return std::stri
 static std::string tracksDirOverride;
 static std::string tracksDir() {
     if (!tracksDirOverride.empty()) return tracksDirOverride;
-#ifdef __ANDROID__
+#if defined(FCF_GFX_XSDK)
+    return ".";   // (2.9.9.21 the 360: beside its save file, no folder of their own: trackfile.h)
+#elif defined(__ANDROID__)
     const char* h = plat::internalStorage(); return std::string(h ? h : ".") + "/tracks";
 #elif defined(_WIN32)
     const char* h = getenv("APPDATA"); if (!h) h = getenv("USERPROFILE"); std::string d = std::string(h ? h : ".") + "\\fogcityfury"; trackMkdir(d); return d + "\\tracks";
@@ -669,7 +671,7 @@ int main(int argc, char** argv) {
         if (cliXp < 0) career::loadOnce(); else xp = cliXp;   // 2.9.8.3 your level and the career's places
         initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
         if ((int)TRACKS.size() == NTRACKS) {   // custom tracks: the folder's, then one named on the command line
-            if (!noSave || !tracksDirOverride.empty()) { std::string dir = tracksDir(); trackMkdir(dir); tracksLoadDir(dir);
+            if (!noSave || !tracksDirOverride.empty()) { std::string dir = tracksDir(); trackMkdir(dir); if (!noSave && tracksDirOverride.empty()) tracksInstallBundled(dir); tracksLoadDir(dir);
 #ifdef FCF_EDITOR
                 ed::dir = dir;
 #endif
