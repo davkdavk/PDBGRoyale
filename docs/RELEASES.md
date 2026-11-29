@@ -40,6 +40,12 @@ Every release's "What's new", newest first. The latest is also at the top of the
   dust up in tall funnels (for looks: they touch nothing).
 - **Any track can be a desert:** a track file's `theme desert` line does it.
 
+## What's new in 2.9.9.18
+
+- **Two new cars, open from the start:** the **BANANA RACER** (slippery when ripe: quick, light, a bit loose) and
+  the **CUBANO GT** (the big smoke: a giant cigar, its tip glowing). Both original, made for the game.
+- Their tyres have proper sidewalls.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

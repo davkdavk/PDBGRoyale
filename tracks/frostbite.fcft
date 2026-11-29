@@ -1,0 +1,25 @@
+fcft 1
+name    FROSTBITE
+sub     THE ICE - SNOW, A FROZEN CHANNEL AND POLAR BEARS
+seed    101
+land    base 8  noise 2.6  radius 600  city 0.46
+sky     top 0.30 0.48 0.78  horizon 0.80 0.86 0.92  fog 0.0009
+sun     dir -0.44 0.52 -0.57  colour 2.5 2.45 2.4
+night   0
+song    8
+weather clear
+theme   ice
+waves   0.25
+road    540 175  560 320  520 470  400 560  270 560  180 470 
+road    120 346  -35 191  -191 35  -346 -120  -540 -175  -560 -320 
+road    -520 -470  -400 -560  -270 -560  -180 -470  -120 -346  35 -191 
+road    191 -35  346 120 
+hill    -349.423 -367.553 56 110
+hill    340.002 262.02 60 110
+branch  0.0768562 0.201856 
+branch  0.520592 0.689095 
+tunnel  0.2494 0.4408  depth 19  glass 0.2877 0.4025
+tunnel  0.7494 0.9408  depth 19  glass 0.7877 0.9025
+island  -330 -330 320
+island  330 330 320
+wardens 2

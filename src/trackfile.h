@@ -121,7 +121,7 @@ static void trackWrite(const TrackDef& d, FILE* f) {
     for (size_t k = 0; k + 2 < d.islands.size(); k += 3) fprintf(f, "island  %g %g %g\n", d.islands[k], d.islands[k + 1], d.islands[k + 2]);
     if (d.wardens != 2) fprintf(f, "wardens %d\n", d.wardens);
     if (d.waves != 1) fprintf(f, "waves %.2f\n", d.waves);
-    if (d.theme == 1) fprintf(f, "theme desert\n");
+    if (d.theme == 1) fprintf(f, "theme desert\n"); else if (d.theme == 2) fprintf(f, "theme ice\n");
     if (d.lapMul > 1) fprintf(f, "laps    x%d\n", d.lapMul);
     for (size_t k = 0; k + 4 < d.jumps.size(); k += 5) fprintf(f, "jump    %g %g  length %g  height %g%s\n", d.jumps[k], d.jumps[k + 1], d.jumps[k + 2], d.jumps[k + 3], d.jumps[k + 4] < 0 ? "  reverse" : "");
     for (size_t k = 0; k + 2 < d.keyPts.size(); k += 3) fprintf(f, "key     %g %g  height %g\n", d.keyPts[k], d.keyPts[k + 1], d.keyPts[k + 2]);
@@ -167,7 +167,7 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
         else if (K == "tunnel" && num.size() >= 2) { float a = num[0], b = num[1], q = (b - a) * 0.2f; float v[5] = { a, b, -fabsf(after("depth", 0, 19)), after("glass", 0, a + q), after("glass", 1, b - q) }; d.tunnel.insert(d.tunnel.end(), v, v + 5); }
         else if (K == "island" && num.size() >= 3) d.islands.insert(d.islands.end(), num.begin(), num.begin() + 3);
         else if (K == "wardens" && !num.empty()) d.wardens = (int)num[0];
-        else if (K == "theme") d.theme = word == "desert" ? 1 : 0;   // (2.9.9.17)
+        else if (K == "theme") d.theme = word == "desert" ? 1 : word == "ice" ? 2 : 0;   // (2.9.9.17, 2.9.9.19)
         else if (K == "waves" && !num.empty()) d.waves = num[0] < 0 ? 0 : num[0] > 3 ? 3 : num[0];   // (2.9.9.16 the swell's size, 0 to 3)
         else if (K == "jump" && num.size() >= 2) { bool rev = text.find("reverse") != std::string::npos; float v[5] = { num[0], num[1], after("length", 0, 16), after("height", 0, 4), rev ? -1.0f : 1.0f }; d.jumps.insert(d.jumps.end(), v, v + 5); }
         else if (K == "key" && num.size() >= 2) { float v[3] = { num[0], num[1], after("height", 0, 1.3f) }; d.keyPts.insert(d.keyPts.end(), v, v + 3); }

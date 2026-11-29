@@ -2345,6 +2345,23 @@ def some_ufos_come_down_in_the_sea():
 
 
 @test
+def the_ice_and_its_polar_bears():
+    """2.9.9.19: a track file's "theme ice": snow, snowy pines, snow on the roofs, snow falling. Polar bears lumber out
+    beside the road ahead of you and lob ice cubes where you'll be; a hit spins you out (not every throw lands). A
+    rocket knocks a bear out. Frostbite, in tracks/, is one; the other tracks have none."""
+    f = os.path.join(ROOT, "tracks", "frostbite.fcft")
+    check("theme   ice" in open(f).read(), "Frostbite's file says it's ice")
+    d = sim("--trackfile", f, "--state", 3, "--auto", seconds=330)
+    check(d["icy"] == 1 and d["finished"] == 1, "an ice race finishes", (d["icy"], d["finished"]))
+    check(d["bearsMade"] >= 5 and d["cubesThrown"] >= 10, "bears come out and throw", (d["bearsMade"], d["cubesThrown"]))
+    check(1 <= d["cubeHits"] <= d["cubesThrown"] * 0.5, "some cubes spin you out, not most", (d["cubeHits"], d["cubesThrown"]))
+    k = sim("--trackfile", f, "--state", 3, "--auto", "--nobotguns", "--rockets", 2, "--fire", 13.5, seconds=25)
+    check(k["bearsMade"] == 1 and k["bearsDowned"] == 1, "a rocket knocks the bear out", (k["bearsMade"], k["bearsDowned"]))
+    n = sim("--track", 1, "--state", 3, "--auto", seconds=60)
+    check(n["icy"] == 0 and n["bearsMade"] == 0 and n["cubesThrown"] == 0, "the other tracks have no bears", (n["icy"], n["bearsMade"]))
+
+
+@test
 def the_desert_theme():
     """2.9.9.17: a track file's "theme desert": sand, no grass, cacti for trees (fewer of them), the town in ruins (low,
     broken off and burnt, no glass), and dust devils wandering the open sand. Dust Bowl, in tracks/, is one."""

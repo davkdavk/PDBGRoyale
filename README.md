@@ -92,11 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.18
+## What's new in 2.9.9.19
 
-- **Two new cars, open from the start:** the **BANANA RACER** (slippery when ripe: quick, light, a bit loose) and
-  the **CUBANO GT** (the big smoke: a giant cigar, its tip glowing). Both original, made for the game.
-- Their tyres have proper sidewalls.
+- **The ice.** A new track, **Frostbite**: two snowbound islands and a frozen channel, snowy pines, snow on the roofs
+  and snow falling.
+- **Polar bears.** They lumber out beside the road ahead of you and lob big ice cubes at where you'll be. One that
+  hits spins you out (a shield takes it); about a quarter land. A rocket knocks a bear out, and so does driving into
+  one, though that costs you most of your speed.
+- **Any track can be ice:** a track file's `theme ice` line does it.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

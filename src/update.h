@@ -226,7 +226,8 @@ static void update(float dt) {
     netBotsFrame(dt);   // online, if the server has made us the host: the bots' cars
     if (driving) { stepRockets(dt); stepWreckage(dt, state != TITLE); footFrame(dt); }
     if (state == RACE && countdown <= 0) director::step(dt);
-    dust::step(dt);   // (2.9.9.17 a desert track's dust devils)   // (online too, 2.3: the server sends its file, netroam.h)
+    dust::step(dt);   // (2.9.9.17 a desert track's dust devils)
+    polar::step(dt);   // (2.9.9.19 an ice track's snow and polar bears)   // (online too, 2.3: the server sends its file, netroam.h)
     if (state == RACE || state == PAUSED || state == RESULTS) { fall::step(dt); if (state == RACE) { dolphin::step(dt); jetdrop::step(dt); } }   // scripted events
     // --- keys ---
     if (state == RACE) for (size_t k = 0; k < W.keys.size(); k++) {

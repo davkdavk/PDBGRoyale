@@ -51,7 +51,7 @@ struct TrackDef {
     int deco = -1, song = -1, wx = 0; std::string nameS, subS, file;
     // islands: {x, z, radius} each. Empty: one island of radius landR round the middle. tunnel: five numbers for each
     // tunnel (a track can have several). wardens: how many walk the track (0 to 4).
-    std::vector<float> islands; int wardens = 2; float waves = 1; int theme = 0;   // (2.9.9.17 theme: 0 as usual, 1 desert: sand, cacti, ruins, dust devils)   // (2.9.9.16 waves: the swell's size on this track, 1 as usual)
+    std::vector<float> islands; int wardens = 2; float waves = 1; int theme = 0;   // (2.9.9.17 theme: 0 as usual, 1 desert: sand, cacti, ruins, dust devils; 2.9.9.19 2 ice: snow, snowy pines, white roofs, polar bears)   // (2.9.9.16 waves: the swell's size on this track, 1 as usual)
     int lapMul = 1;   // an endurance track races this many times the laps picked
     // a custom track's own jumps and hidden keys (the editor's JUMPS and KEYS tools). jumps: five numbers each: where
     // along the lap (0-1), how far off the middle of the road (m), length, height, and 1 facing the way you drive or
@@ -273,6 +273,7 @@ struct World {
     }
     float H(float x, float z) const { return flat ? 5.0f : sampleTri(h, x, z); }
     bool desert() const { return def && def->theme == 1; }
+    bool icy() const { return def && def->theme == 2; }
     int cacti = 0;   // (tests) the cacti planted (a desert track's trees)
     float drawnH(float x, float z) const { return flat ? 5.0f : sampleTri(hr, x, z); }   // the terrain mesh's own surface (tests)
     float RD(float x, float z) const { return flat ? 0.0f : sampleGrid(rd, x, z); }
@@ -533,6 +534,7 @@ struct World {
         }
         V3 tc(0.22f, 0.15f, 0.09f); geometry().box(x, z, 0.22f * s, 0.22f * s, 0, y - 0.5f, y + 2.2f * s, tc, 3, tc, 3);
         V3 g(rng.r(0.07f, 0.14f), rng.r(0.26f, 0.42f), rng.r(0.07f, 0.13f)); int N = 7;
+        if (icy()) g = g * 0.45f + V3(0.88f, 0.91f, 0.95f) * 0.55f;   // (2.9.9.19 snow on the branches)
         for (int L = 0; L < 2; L++) {
             float yb = y + (1.5f + L * 1.9f) * s, r = (2.0f - L * 0.6f) * s; V3 apex(x, yb + 3.2f * s, z);
             for (int i = 0; i < N; i++) {
@@ -709,7 +711,7 @@ struct World {
     // Grass: is this spot grass (not road, shoulder, paving, sand, rock or water)? col: the ground's colour there.
     // mow: 1 in the fields, about half on the verge between the kerb and the promenade in town (kept short)
     bool grassAt(float x, float z, V3& col, float& y, float* mow = nullptr) const {
-        if (flat || space || desert() || fabsf(x) > HALF - 8 || fabsf(z) > HALF - 8) return false;
+        if (flat || space || desert() || icy() || fabsf(x) > HALF - 8 || fabsf(z) > HALF - 8) return false;
         y = H(x, z); float d = RD(x, z); if (y < 2.3f || d < ROADW + 1.3f || excluded(x, z, 3) || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 3)) return false;
         bool verge = false;
         if (city(x, z)) { if (d > 13.4f || !pavedGround(x, z) || !openStrip(x, z)) return false; verge = true; }   // in town: only the verge along the main road
@@ -1473,7 +1475,7 @@ struct World {
         kinds[kind]++;
         float vs = 1; { float hg = top - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; } const float FL = 3.3f / vs;   // (the floor height the window shader will draw)
         auto block = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, float uScale) {
-            mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, c * 0.45f, 3, ref, uOff, uScale); addBox(cx, cz, bx, bz, 0, y0, b1); };
+            mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, icy() ? V3(0.86f, 0.89f, 0.94f) : c * 0.45f, 3, ref, uOff, uScale); addBox(cx, cz, bx, bz, 0, y0, b1); };   // (2.9.9.19 ice: snow on the roofs)
         // a low wall round the edge of a roof
         auto parapet = [&](float cx, float cz, float bx, float bz, float y, V3 c) {
             if (!rich && bx < 7) return; V3 pc = c * 0.75f, tc = c * 0.55f;   // (its outer face and a band on top: 16 triangles)
@@ -1784,11 +1786,12 @@ struct World {
             float hh = h[j * GN + i], d = rd[j * GN + i], slope = 1 - nrm.y; bool paved = pavedGround(x, z), open = paved && openStrip(x, z); float nz = fbm(x * 0.02f, z * 0.02f, 3);
             V3 c = V3(0.20f, 0.36f, 0.12f) * (1 - nz) + V3(0.42f, 0.40f, 0.18f) * nz;
             if (desert()) { float dn = fbm(x * 0.006f + 3.1f, z * 0.006f, 3); c = V3(0.74f, 0.58f, 0.38f) * (1 - nz) + V3(0.62f, 0.45f, 0.28f) * nz; c = c * (0.9f + 0.2f * dn); }   // (2.9.9.17 sand)
-            if (city(x, z) && !open && !beach(x, z)) c = desert() ? V3(0.36f, 0.32f, 0.27f) : V3(0.21f, 0.21f, 0.225f);
+            if (icy()) { c = V3(0.84f, 0.87f, 0.92f) * (0.93f + 0.1f * nz); }   // (2.9.9.19 snow)
+            if (city(x, z) && !open && !beach(x, z)) c = desert() ? V3(0.36f, 0.32f, 0.27f) : icy() ? V3(0.52f, 0.54f, 0.58f) : V3(0.21f, 0.21f, 0.225f);
             float sw = open ? 0.0f : 1 - smooth(ROADW + 3, ROADW + 7, d); c = c * (1 - sw) + V3(0.27f, 0.265f, 0.26f) * sw;
-            float rk = smooth(0.10f, 0.22f, slope) * (1 - sw); c = c * (1 - rk) + (desert() ? V3(0.55f, 0.30f, 0.18f) : V3(0.36f, 0.33f, 0.30f)) * rk;
+            float rk = smooth(0.10f, 0.22f, slope) * (1 - sw); c = c * (1 - rk) + (desert() ? V3(0.55f, 0.30f, 0.18f) : icy() ? V3(0.42f, 0.45f, 0.52f) : V3(0.36f, 0.33f, 0.30f)) * rk;
             float sn = 1 - smooth(0.8f, 2.0f, hh); if (!shoreD.empty() && d > ROADW + 3) sn = std::max(sn, 1 - smooth(BEACH - 5, BEACH + 2, shoreD[j * GN + i]));   // (custom tracks: a beach along every shore)
-            c = c * (1 - sn) + V3(0.52f, 0.45f, 0.31f) * sn;
+            c = c * (1 - sn) + (icy() ? V3(0.80f, 0.85f, 0.90f) : V3(0.52f, 0.45f, 0.31f)) * sn;   // (2.9.9.19 on ice: the shore is snow too)
             if (hh < 0) c = c * clampf(1 + hh * 0.12f, 0.35f, 1);
             t.add(V3(x, space ? -20000.0f : hr[j * GN + i], z), nrm, c, open ? 2.0f : paved ? 1.0f : 0.0f, std::min(d, 60.0f), 0);   // u: 1 town, 2 the open strip along the road; v = metres to the road
         }
