@@ -92,14 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.19
+## What's new in 2.9.9.20
 
-- **The ice.** A new track, **Frostbite**: two snowbound islands and a frozen channel, snowy pines, snow on the roofs
-  and snow falling.
-- **Polar bears.** They lumber out beside the road ahead of you and lob big ice cubes at where you'll be. One that
-  hits spins you out (a shield takes it); about a quarter land. A rocket knocks a bear out, and so does driving into
-  one, though that costs you most of your speed.
-- **Any track can be ice:** a track file's `theme ice` line does it.
+- **The Sand Elemental.** On a desert track (Dust Bowl), a giant of packed sand and grey rock rises out of the sand
+  beside the road ahead of you, waist-deep, dust pouring off it. It smashes the ruins beside it down with both
+  fists, and hurls grey boulders at where you'll be: one that lands takes a quarter of your car and most of your
+  speed (a shield takes it). Rockets wear it down until it crumbles back into the sand; leave it behind and it sinks
+  away, to rise again further on.
+- **Sand minis.** The desert's minis are small sand elementals with rock heads and glowing eyes. They come out by the
+  road and throw rocks that dent your car. Rockets or your bumper put them down.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

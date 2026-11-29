@@ -46,6 +46,15 @@ Every release's "What's new", newest first. The latest is also at the top of the
   the **CUBANO GT** (the big smoke: a giant cigar, its tip glowing). Both original, made for the game.
 - Their tyres have proper sidewalls.
 
+## What's new in 2.9.9.19
+
+- **The ice.** A new track, **Frostbite**: two snowbound islands and a frozen channel, snowy pines, snow on the roofs
+  and snow falling.
+- **Polar bears.** They lumber out beside the road ahead of you and lob big ice cubes at where you'll be. One that
+  hits spins you out (a shield takes it); about a quarter land. A rocket knocks a bear out, and so does driving into
+  one, though that costs you most of your speed.
+- **Any track can be ice:** a track file's `theme ice` line does it.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

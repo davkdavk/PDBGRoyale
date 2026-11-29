@@ -244,12 +244,13 @@ static bool miniNear(V3 p, float r) {
     for (int i = 1; i < NSLOT; i++) { const Fighter& f = fighters[i]; if (f.on && f.mini && f.alive && len(f.pos + V3(0, 1.1f, 0) - p) < r + 0.5f) return true; }
     for (int k = 0; k < jetdrop::count(); k++) if (len(jetdrop::posOf(k) + V3(0, 1.1f, 0) - p) < r + 0.5f) return true;
     for (int k = 0; k < polar::count(); k++) if (len(polar::posOf(k) + V3(0, 1.3f, 0) - p) < r + 1.0f) return true;   // (2.9.9.19 a polar bear)
+    for (int k = 0; k < sandel::count(); k++) if (len(sandel::posOf(k) - p) < r + 5.0f) return true;   // (2.9.9.20 the Sand Elemental: a big target)
     return false;
 }
 static void blastMinis(V3 p, float r, float dmg, int by) {   // (by: 0 ours, -1 a bot's: 2.9.9.15)
     for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.alive || (f.remote && by != 0)) continue; V3 d = f.pos + V3(0, 1.0f, 0) - p; float L = len(d); if (L > r) continue;
         V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0); bool was = f.alive; damageFighter(f, dmg * (1 - 0.6f * L / r), by, dir); if (was && !f.alive && by != 0) tm.aiMiniKills++; if (!f.alive && !f.remote && L < r * 0.5f) gibFighter(f, p); }
-    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r);
+    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r); sandel::blastAt(p, r);
 }
 // 2.9.9.12 the nearest mini Warden within range of p (a rocket locked on to minis), and the nearest in the half ahead of
 // `from` facing f (what a rocket of ours locks on to first)
@@ -258,6 +259,7 @@ static bool miniNearest(V3 p, float range, V3& at) {
     for (int i = 1; i < NSLOT; i++) { const Fighter& f = fighters[i]; if (f.on && f.mini && f.alive) look(f.pos + V3(0, 1.1f, 0)); }
     for (int k = 0; k < jetdrop::count(); k++) look(jetdrop::posOf(k) + V3(0, 1.1f, 0));
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
+    for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     return any;
 }
 static bool miniInFront(V3 from, V3 f, float range, V3& at) {
@@ -265,6 +267,7 @@ static bool miniInFront(V3 from, V3 f, float range, V3& at) {
     for (int i = 1; i < NSLOT; i++) { const Fighter& g = fighters[i]; if (g.on && g.mini && g.alive) look(g.pos + V3(0, 1.1f, 0)); }
     for (int k = 0; k < jetdrop::count(); k++) look(jetdrop::posOf(k) + V3(0, 1.1f, 0));
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
+    for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     return any;
 }
 static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden within 120 m and 35 degrees of where a rocket of ours is heading
@@ -272,5 +275,6 @@ static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden withi
     for (int i = 1; i < NSLOT; i++) { const Fighter& f = fighters[i]; if (f.on && f.mini && f.alive) look(f.pos + V3(0, 1.1f, 0)); }
     for (int k = 0; k < jetdrop::count(); k++) look(jetdrop::posOf(k) + V3(0, 1.1f, 0));
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
+    for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     return any;
 }

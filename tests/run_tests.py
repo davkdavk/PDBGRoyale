@@ -2345,6 +2345,22 @@ def some_ufos_come_down_in_the_sea():
 
 
 @test
+def the_sand_elemental():
+    """2.9.9.20: on a desert track the Sand Elemental rises from the sand beside the road ahead, smashes ruins down and
+    hurls boulders at you; rockets wear it down (eight bring it down) and it crumbles back into the sand. Small sand
+    elementals are the desert's minis: they throw rocks that dent the car. None of it on other tracks."""
+    f = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
+    d = sim("--trackfile", f, "--state", 3, "--auto", seconds=330)
+    check(d["finished"] == 1 and d["elemRises"] >= 3, "it rises, again and again, and the race still finishes", (d["finished"], d["elemRises"]))
+    check(d["elemPunches"] >= 1 and d["fallen"] >= 1 and d["elemThrows"] >= 1, "it smashes ruins and throws boulders", (d["elemPunches"], d["fallen"], d["elemThrows"]))
+    check(d["bearsMade"] >= 5 and d["cubesThrown"] >= 8 and d["cubeHits"] <= d["cubesThrown"] * 0.6, "sand minis come out and throw rocks", (d["bearsMade"], d["cubesThrown"], d["cubeHits"]))
+    k = sim("--trackfile", f, "--state", 3, "--auto", "--nobotguns", "--xp", 99, "--rockets", 10, *sum([["--fire", t] for t in range(19, 27)], []), seconds=32)
+    check(k["elemDowned"] == 1, "rockets bring it down", (k["elemDowned"], k["elemHp"]))
+    n = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--auto", seconds=60)
+    check(n["elemRises"] == 0, "no Sand Elemental on the ice", n["elemRises"])
+
+
+@test
 def the_ice_and_its_polar_bears():
     """2.9.9.19: a track file's "theme ice": snow, snowy pines, snow on the roofs, snow falling. Polar bears lumber out
     beside the road ahead of you and lob ice cubes where you'll be; a hit spins you out (not every throw lands). A
