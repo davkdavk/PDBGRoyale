@@ -92,12 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.25
+## What's new in 2.9.9.26
 
-- **Real guns.** On foot you carry real-looking guns now, not boxes: a Makarov pistol, an AK-47 with its wooden
-  furniture and curved magazine, a Suomi KP submachine gun and a pump shotgun. Your right hand on the grip, your left
-  under the AK's handguard, on the Suomi's stock and on the shotgun's pump. Models from the Free CC0 Guns &
-  Explosives Pack by 3dmodelscc0 (3dmodelscc0.itch.io), public domain. (The rocket launcher is as it was.)
+- **Crouching fixed.** Going down into a crouch (or getting up), a leg could swing a whole turn round at the hip. It
+  was the sum that finds where the foot goes: with the foot right under the hip it could answer a full turn instead
+  of none. It always could; the smooth bodies made it plain to see.
+- **Stand on either side of the screen.** Options, CONTROLS: ON FOOT, YOU STAND: LEFT OF SCREEN (the camera over your
+  right shoulder, as it was) or RIGHT OF SCREEN (over your left). You still hold the gun right-handed; aiming down the
+  sights follows the side you pick.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

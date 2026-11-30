@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 2.9.9.26 | ik2: the thigh's angle wrapped to +-pi (a foot under the hip gave a whole turn, and the crouch swung the leg round); optShoulder (Options, CONTROLS: ON FOOT, YOU STAND), saved as the shoulder line, --shoulder | character_model_poses_are_sound: poseLegTurn < 3.2 (5.2 without the fix) |
 | 2.9.9.25 | Real gun models (src/model_guns.h from tools/blender/fcf_guns.py; CC0 pack): pistol, rifle, SMG, shotgun in place of boxes; gunFore from the models | people_on_foot_bend_like_skin: gunModelTris; character_model_poses_are_sound still holds |
 | 2.9.9.24 | Eyeball Nate in free roam (src/eyeball.h, src/model_eyeball.h from tools/blender/fcf_eyeball.py): rises from sand with a puff and a growl, watches you, writhes (CPU), sinks; rocket target | test eyeball_nate_comes_up_out_of_the_sand |
 | 2.9.9.23 | The Sand Elemental skinned (elemental.h, skin::Body): seven bones, one body (sand tube, arm tubes, rock pieces), postures for rising, wading, punching, throwing; wades to its ruin; 360 keeps the boxes | the_sand_elemental: elemBodyVerts, elemWaded |

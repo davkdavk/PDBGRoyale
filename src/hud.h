@@ -167,16 +167,16 @@ static void drawHUD() {
             if (!radio::status.empty()) { snprintf(b, sizeof b, "RADIO: %s", radio::status.c_str()); ui.text(Wd / 2, 560, 2, dim, b, 1); }
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE    TAB: CONTROLS    ESC: BACK", "{DPAD} PICK AND CHANGE    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         } else if (optPage == 2) {   // 2.9.5 the sticks: a pad's, and the touch screen's steering
-            static const char* nm[NSTICKROWS] = { "STEERING SENSITIVITY", "AIM STICK (ON FOOT)", "TOUCH STEERING", "TOUCH STICK WIDTH", "AI DRIVERS" };
+            static const char* nm[NSTICKROWS] = { "STEERING SENSITIVITY", "AIM STICK (ON FOOT)", "TOUCH STEERING", "TOUCH STICK WIDTH", "AI DRIVERS", "ON FOOT, YOU STAND" };
             static const char* help[NSTICKROWS] = { "HIGHER: MORE TURN FOR A SMALL PUSH. LOWER: FINER IN THE MIDDLE. FULL PUSH: FULL LOCK",
                     "HOW FAST THE RIGHT STICK TURNS YOU ON FOOT", "STICK: SLIDE YOUR LEFT THUMB WHERE IT LANDS. BUTTONS: THE OLD < AND >", "HOW FAR YOUR THUMB SLIDES FOR FULL LOCK",
-                    "HOW FAST THE COMPUTER CARS DRIVE: EASY, MEDIUM OR HARD" };
+                    "HOW FAST THE COMPUTER CARS DRIVE: EASY, MEDIUM OR HARD", "WHERE YOU ARE ON THE SCREEN ON FOOT: THE CAMERA OVER YOUR RIGHT SHOULDER, OR YOUR LEFT" };
             char v[NSTICKROWS][48]; static const char* wide[3] = { "NARROW", "MEDIUM", "WIDE" };
-            snprintf(v[0], 48, "%d%%", optSteerSens); snprintf(v[1], 48, "%d%%", optAimSens); snprintf(v[2], 48, "%s", optTouchSteer ? "BUTTONS" : "STICK"); snprintf(v[3], 48, "%s", wide[std::max(0, std::min(2, optTouchWide))]); snprintf(v[4], 48, "%s", AI_NAME[std::max(0, std::min(2, optAI))]);
+            snprintf(v[0], 48, "%d%%", optSteerSens); snprintf(v[1], 48, "%d%%", optAimSens); snprintf(v[2], 48, "%s", optTouchSteer ? "BUTTONS" : "STICK"); snprintf(v[3], 48, "%s", wide[std::max(0, std::min(2, optTouchWide))]); snprintf(v[4], 48, "%s", AI_NAME[std::max(0, std::min(2, optAI))]); snprintf(v[5], 48, "%s", optShoulder ? "RIGHT OF SCREEN" : "LEFT OF SCREEN");
             for (int i = 0; i < NSTICKROWS; i++) {
                 float y = 170 + i * 52.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 6, 1000, 40, sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.9f : 0.5f);
                 ui.text(Wd / 2 - 470, y + 5, 3, sel ? white : V3(0.8f, 0.82f, 0.86f), nm[i]); snprintf(b, sizeof b, "%s %.47s %s", sel ? "<" : " ", v[i], sel ? ">" : " "); ui.text(Wd / 2 + 300, y + 5, 3, sel ? yel : V3(0.75f, 0.85f, 1), b, 1);
-                if (sel) ui.text(Wd / 2, 438, 2.0f, dim, help[i], 1);
+                if (sel) ui.text(Wd / 2, 170 + NSTICKROWS * 52.0f + 6, 2.0f, dim, help[i], 1);
             }
             {   // the curve: how much the car turns for each push of the stick
                 float gx = Wd / 2 - 160, gy = 560, gw = 320, gh = 100; ui.rect(gx, gy - gh, gw, gh, V3(0.06f, 0.07f, 0.10f), 0.6f); ui.rect(gx, gy, gw, 2, dim, 0.8f); ui.rect(gx, gy - gh, 2, gh, dim, 0.8f);

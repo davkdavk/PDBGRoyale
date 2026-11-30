@@ -50,6 +50,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             if (optRow == 0) optSteerSens = std::max(50, std::min(200, optSteerSens + d * 10)); if (optRow == 1) optAimSens = std::max(25, std::min(300, optAimSens + d * 25));
             if (optRow == 2) { optTouchSteer ^= 1; touchLaid = -1; } if (optRow == 3) optTouchWide = std::max(0, std::min(2, optTouchWide + d));
             if (optRow == 4) optAI = std::max(0, std::min(2, optAI + d));
+            if (optRow == 5) optShoulder ^= 1;   // (2.9.9.26)
             saveCfg();
         } else if (optPage == 3 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {   // 2.9.9.9 the sound
             int d = k == SDLK_RIGHT ? 1 : -1; blip();
@@ -292,9 +293,9 @@ static void printJSON(FILE* o) {
             (int)me.on, (int)me.alive, me.hp, me.pos.x, me.pos.y, me.pos.z, townDrops, jetdrop::downed, (int)jetdrop::ms.size(), jetdrop::snipes, jetdrop::snipeHits, dolphin::laughs, footAdsK, footAimPt.x, footAimPt.y, footAimPt.z,
             [] { int n = 0; for (int g = 0; g < NGUNS; g++) n += me.ammo[g]; return n; }(), drops.empty() ? 0.0f : drops[0].p.x, drops.empty() ? 0.0f : drops[0].p.z, drops.empty() ? -1 : drops[0].kind, (int)trialMode, [] { static std::string o; o.clear(); char q[24]; for (size_t k = 0; k < trialLaps.size(); k++) { snprintf(q, sizeof q, "%s%.2f", k ? "," : "", trialLaps[k]); o += q; } return o.c_str(); }(), trialRecord, (int)trialNewRecord, nShieldPU, ammo, (int)crates.size(), headshots, dmgNumCount, me.bloom, (int)ghostBest.size(), ghostBestT, [] { float m = 0; for (int k = 0; k < NAI; k++) m = std::max(m, hypotf(ai[k].pos.x - aiGrid[k].x, ai[k].pos.z - aiGrid[k].z)); return m; }());
     runPoseAudit();
-    fprintf(o, "\"fJumps\":%d,\"fPeak\":%.3f,\"fAirT\":%.3f,\"fLands\":%d,\"fSlides\":%d,\"fSlideDist\":%.2f,\"fSlideT\":%.2f,\"fMantles\":%d,\"fMantleRise\":%.2f,\"fHeadY\":%.2f,\"fMinHead\":%.2f,\"fCrouchK\":%.2f,\"fAir\":%d,\"fGround\":%.2f,\"poseParts\":%d,\"poseTris\":%d,\"poseBad\":%d,\"poseHandErr\":%.3f,\"poseChecked\":%d,",
+    fprintf(o, "\"fJumps\":%d,\"fPeak\":%.3f,\"fAirT\":%.3f,\"fLands\":%d,\"fSlides\":%d,\"fSlideDist\":%.2f,\"fSlideT\":%.2f,\"fMantles\":%d,\"fMantleRise\":%.2f,\"fHeadY\":%.2f,\"fMinHead\":%.2f,\"fCrouchK\":%.2f,\"fAir\":%d,\"fGround\":%.2f,\"poseParts\":%d,\"poseTris\":%d,\"poseBad\":%d,\"footCamSide\":%.3f,\"poseLegTurn\":%.3f,\"poseHandErr\":%.3f,\"poseChecked\":%d,",
             fmv.jumps, fmv.peak, fmv.airT, fmv.lands, fmv.slides, fmv.slideDist, fmv.slideT, fmv.mantles, fmv.mantleRise, headY(me), fmv.minHead, me.crouchK, (int)me.air, W.ground(me.pos.x, me.pos.z, me.pos.y + 0.6f),
-            poseAudit.parts, poseAudit.tris, poseAudit.bad, poseAudit.handErr, poseAudit.checked);
+            poseAudit.parts, poseAudit.tris, poseAudit.bad, footCamSideNow(), poseAudit.legTurn, poseAudit.handErr, poseAudit.checked);
     fprintf(o, "\"loadingNotices\":%d,", loadingNotices);
     fprintf(o, "\"votesSeen\":%d,\"votesPassed\":%d,\"kept\":%d,", votesSeen, votesPassed, keptCount);
     fprintf(o, "\"shared\":%d,\"autoCutRuns\":%d,\"autoCutMinY\":%.1f,", sharedCount, autoCutRuns, autoCutMinY < 1e8f ? autoCutMinY : 99.0f);

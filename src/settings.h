@@ -47,10 +47,11 @@ static const float MIST_GAIN = 1.5f;
 static const float MIST_GAIN = 3.0f;
 #endif
 static int optRadio = 1;   // 2.9.9.6 the races' music: 0 your own (songs, mp3s), 1 the radio (music/radio.txt) when there is one
+static int optShoulder = 0;   // 2.9.9.26 on foot, the camera over your right shoulder (0: you on the left of the screen) or your left (1: you on the right)
 static int optAI = 1;   // 2.9.9.3 the AI drivers: 0 easy, 1 medium, 2 hard (how they drove before); their speed x AI_PACE
 static const float AI_PACE[3] = { 0.84f, 0.92f, 1.0f }; static const char* AI_NAME[3] = { "EASY", "MEDIUM", "HARD" };
 static int optSteerSens = 100, optAimSens = 100, optTouchSteer = 0, optTouchWide = 1;   // 2.9.5 the STICKS page: steering sensitivity (50-200 %: the curve of the stick, pad and touch), aim stick speed on foot (25-300 %), touch steering (0 a thumb-stick, 1 the < > buttons) and how wide the touch stick is (0-2)
-static const int NSTICKROWS = 5;
+static const int NSTICKROWS = 6;   // (2.9.9.26 + ON FOOT, YOU STAND)
 // 2.9.9.9 the AUDIO page: master, music, engines, effects, weather (0-150 %), where the races' music comes from, and the
 // races' song picked from the mp3s in music/ ("" each track's own)
 static const int NAUDROWS = 7; static int optVol[5] = { 100, 100, 100, 100, 100 }; static std::string optSong;
@@ -286,7 +287,8 @@ static void loadCfg() {
         { int a = 1; if (fscanf(f, " radio %d", &a) == 1) optRadio = a ? 1 : 0; }
         { int a = 0; if (fscanf(f, " gfunk %d", &a) == 1) mus::songsOn = a != 0; }
         { int v[6]; if (fscanf(f, " audio %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { for (int q = 0; q < 5; q++) optVol[q] = std::max(0, std::min(150, v[q])); snd.musicOn = v[5] != 0; } }
-        { char nm[200]; if (fscanf(f, " song %199s", nm) == 1) optSong = strcmp(nm, "-") ? nm : ""; }   // (" CUBANO ...": the codes typed)
+        { char nm[200]; if (fscanf(f, " song %199s", nm) == 1) optSong = strcmp(nm, "-") ? nm : ""; }
+        { int a = 0; if (fscanf(f, " shoulder %d", &a) == 1) optShoulder = a ? 1 : 0; }   // (2.9.9.26, after the song line)   // (" CUBANO ...": the codes typed)
     }
     fclose(f);
     if (lobbiesAdd) {   // the lobbies a list saved before them lacks, after what is there (the list holds MAX_SERVERS)
@@ -340,7 +342,8 @@ static void saveCfg() {
     fprintf(f, "radio %d\n", optRadio);   // (2.9.9.6, after the ai line)
     fprintf(f, "gfunk %d\n", mus::songsOn ? 1 : 0);
     fprintf(f, "audio %d %d %d %d %d %d\n", optVol[0], optVol[1], optVol[2], optVol[3], optVol[4], snd.musicOn ? 1 : 0);   // (2.9.9.9)
-    fprintf(f, "song %s\n", optSong.empty() ? "-" : optSong.c_str());   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
+    fprintf(f, "song %s\n", optSong.empty() ? "-" : optSong.c_str());
+    fprintf(f, "shoulder %d\n", optShoulder);   // (2.9.9.26, after the song line)   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
     fclose(f);
 }
 // make the window, the swap interval and the texture filter match the settings. Anti-aliasing and the

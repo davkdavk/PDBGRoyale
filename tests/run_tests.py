@@ -2012,6 +2012,7 @@ def character_model_poses_are_sound():
     check(d["poseParts"] == 6 and d["poseTris"] < 4000, "the body: six rigid parts, well inside the 360's budget", (d["poseParts"], d["poseTris"]))
     check(d["poseChecked"] >= 1000 and d["poseBad"] == 0, "every pose (each gun; stand, run, sprint, crouch, air, land, slide, mantle, roll, down, cheer, ADS) has sound numbers", (d["poseChecked"], d["poseBad"]))
     check(d["poseHandErr"] < 0.05, "the hands are on the gun in every two-handed pose (m)", d["poseHandErr"])
+    check(d["poseLegTurn"] < 3.2, "2.9.9.26 no leg turned more than half round (a crouch swung one a whole turn)", d["poseLegTurn"])
 
 
 @test
@@ -2368,6 +2369,9 @@ def people_on_foot_bend_like_skin():
     check(d["skinBad"] == 0 and 0.003 < d["skinStray"] < 0.12, "through every pose: nothing broken, and the joints bend (a few cm), not tear", (d["skinBad"], d["skinStray"]))
     n = sim("--state", 3, "--track", 1, "--noskin", seconds=0.2)
     check(n["skinOn"] == 0, "--noskin: the rigid parts", n["skinOn"])
+    check(d["footCamSide"] > 0.3, "2.9.9.26 on foot the camera is over your right shoulder (you on the left of the screen)", d["footCamSide"])
+    l = sim("--state", 3, "--track", 1, "--shoulder", 1, seconds=0.2)
+    check(l["footCamSide"] < -0.3, "--shoulder 1 (the Options page): over your left (you on the right)", l["footCamSide"])
     check(d["gunModelTris"] > 8000, "2.9.9.25 the guns are the real models (CC0 pack), not boxes", d["gunModelTris"])
 
 

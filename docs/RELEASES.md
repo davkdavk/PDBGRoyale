@@ -101,6 +101,13 @@ Every release's "What's new", newest first. The latest is also at the top of the
   else. A rocket pops it; drive into it and it ducks back under. (Xbox 360: its tentacles hold still.)
   Eyeball Monster model by Nate_003 (nate-003.itch.io).
 
+## What's new in 2.9.9.25
+
+- **Real guns.** On foot you carry real-looking guns now, not boxes: a Makarov pistol, an AK-47 with its wooden
+  furniture and curved magazine, a Suomi KP submachine gun and a pump shotgun. Your right hand on the grip, your left
+  under the AK's handguard, on the Suomi's stock and on the shotgun's pump. Models from the Free CC0 Guns &
+  Explosives Pack by 3dmodelscc0 (3dmodelscc0.itch.io), public domain. (The rocket launcher is as it was.)
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

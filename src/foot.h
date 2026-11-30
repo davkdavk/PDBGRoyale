@@ -657,7 +657,7 @@ static float ik2(float ty, float tz, float L1, V3 tip, float lo, float hi, float
     auto end = [&](float a) { return V3(0, -L1, 0) + rotXv(tip, a); };
     float d = sqrtf(ty * ty + tz * tz), dLo = len(end(lo)), dHi = len(end(hi)); bool grow = dHi > dLo; float mn = std::min(dLo, dHi), mx = std::max(dLo, dHi), want = clampf(d, mn, mx);
     float a = lo, b = hi; for (int k = 0; k < 18; k++) { float m = (a + b) * 0.5f; if ((len(end(m)) < want) == grow) a = m; else b = m; }
-    a2 = (a + b) * 0.5f; V3 e = end(a2); a1 = atan2f(tz, ty) - atan2f(e.z, e.y); return fabsf(d - want);
+    a2 = (a + b) * 0.5f; V3 e = end(a2); a1 = wrapPi(atan2f(tz, ty) - atan2f(e.z, e.y)); return fabsf(d - want);   // (2.9.9.26 wrapped: the two angles both near +-pi, a foot right under the hip, gave 0 or a whole turn, and the crouch swung the leg round to it)
 }
 // an arm reaching for v (from its shoulder, in the chest's frame): swings round (shY), then forward or up (shX), elbow bent
 static float ikArm(V3 v, float& shY, float& shX, float& el) {
@@ -797,7 +797,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
 }
 // 2.8 tests: every pose the body can take (each gun, standing to sprinting, crouched, in the air, landing, sliding, mantling,
 // rolling, cheering, down, down the sights), checked for broken numbers, and how far each hand is from where it holds the gun
-static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0; float handErr = 0; } poseAudit;
+static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0; float handErr = 0, legTurn = 0; } poseAudit;   // (legTurn: the most a thigh or knee is turned, radians)
 static void runPoseAudit() {
     PoseAudit& R = poseAudit; R = PoseAudit(); R.parts = FB_PARTS;
     for (int k = 0; k < FB_PARTS; k++) { MB m; bodyMB(k, m); R.tris += (int)m.idx.size() / 3; }
@@ -819,7 +819,7 @@ static void runPoseAudit() {
         case 10: q.cheer = u; q.hurtT = 0.25f * u; break;
         case 11: q.crouchK = u; q.slideK = u * 0.5f; q.air = i & 1; q.airT = 0.1f; q.landK = 0.5f; break;
         }
-        Pose P = poseOf(q, ads); BodyMats B; bodyMats(q, P, B); R.checked++; bool bad = !std::isfinite(P.hipY) || !std::isfinite(P.handErr);
+        Pose P = poseOf(q, ads); BodyMats B; bodyMats(q, P, B); R.checked++; for (int k = 0; k < 2; k++) R.legTurn = std::max(R.legTurn, std::max(fabsf(P.thigh[k]), fabsf(P.knee[k]))); bool bad = !std::isfinite(P.hipY) || !std::isfinite(P.handErr);
         for (int k = 0; k < B.n; k++) for (int e = 0; e < 16; e++) if (!std::isfinite(B.m[k].m[e])) bad = true;
         for (int e = 0; e < 16; e++) if (!std::isfinite(B.gun.m[e])) bad = true;
         if (bad) { R.bad++; continue; }
