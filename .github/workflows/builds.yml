@@ -1,6 +1,7 @@
-# Builds Pub Dick's BG for Linux and Windows on every push to main (download them from the run's Artifacts), and
-# publishes both as a GitHub Release when a version tag (v1.0 or 1.0) is pushed.
-# The Xbox 360 XEX is built locally with xsdk: xenon/build_game.sh (see README.md).
+# Builds Pub Dick's BG for Linux, Windows and the Xbox 360 on every push to main (download them from the run's
+# Artifacts), and publishes them as a GitHub Release when a version tag (v1.0 or 1.0) is pushed.
+# The 360 build uses xsdk (never Microsoft's leaked XDK). Its compiler (GCC 15 for powerpc-xsdk-elf) takes the best part
+# of an hour to build, so it is cached: only the first run, or a new XSDK_REF, builds it.
 name: Pub Dick's BG builds
 
 on:
@@ -48,11 +49,64 @@ jobs:
           name: PubDicksBG-Windows
           path: pubdicksbg.exe
 
+  xbox360:
+    name: Xbox 360 (xsdk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      XSDK_REF: 9e6de98f6b5d737bce0fecd2864edae94bdd2637   # xenosworks/xsdk, 2026-11-16: the version the 360 port is built and tested against
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch \
+            python3 cmake ninja-build git glslang-tools
+      - name: Fetch xsdk
+        run: |
+          git init -q ~/xsdk && cd ~/xsdk
+          git remote add origin https://github.com/xenosworks/xsdk.git
+          git fetch -q --depth 1 origin "$XSDK_REF" && git checkout -q FETCH_HEAD
+      - name: The toolchain, from the cache
+        id: tc
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}-ubuntu-24.04
+      - name: Build the toolchain (first run only)
+        if: steps.tc.outputs.cache-hit != 'true'
+        run: cd ~/xsdk && PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) tools/toolchain/build.sh
+      - name: Keep the toolchain for next time (saved now, even if the game's build fails after)
+        if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ env.XSDK_REF }}-ubuntu-24.04
+      - name: Toolchain logs, if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xsdk-toolchain-logs
+          path: ~/xsdk-gcc-work/logs
+          if-no-files-found: ignore
+      - name: Build xsdk
+        run: cd ~/xsdk && make -j"$(nproc)" build/libxsdk.a build/host/libxsc.so
+      - name: Build the XEX
+        run: XSDK=$HOME/xsdk XSDK_TOOLCHAIN=$HOME/xsdk-gcc xenon/build_game.sh
+      - name: Package (a folder with default.xex, as the dashboards and launchers expect)
+        run: |
+          mkdir -p xbox/PubDicksBG && cp xenon/build/game/pubdicksbg.xex xbox/PubDicksBG/default.xex
+          cd xbox && zip -r ../PubDicksBG-Xbox360.zip PubDicksBG && cd .. && ls -la PubDicksBG-Xbox360.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PubDicksBG-Xbox360
+          path: PubDicksBG-Xbox360.zip
+
   release:
     name: Publish release
     runs-on: ubuntu-22.04
-    needs: [linux, windows]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows, xbox360]
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.linux.result == 'success' && needs.windows.result == 'success'   # (the 360 build is added when it worked)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -64,6 +118,7 @@ jobs:
           cp artifacts/PubDicksBG-Linux/pubdicksbg       release/PubDicksBG-Linux
           cp artifacts/PubDicksBG-Windows/pubdicksbg.exe release/PubDicksBG-Windows.exe
           chmod +x release/PubDicksBG-Linux
+          if [ -f artifacts/PubDicksBG-Xbox360/PubDicksBG-Xbox360.zip ]; then cp artifacts/PubDicksBG-Xbox360/PubDicksBG-Xbox360.zip release/; else echo "::warning::no Xbox 360 build: the release goes out without it"; fi
           ls -la release/
       - name: Create or update the release for this tag
         env:
@@ -71,7 +126,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="$GITHUB_REF_NAME"
-          printf "Pub Dick's BG %s, built from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n" "$TAG" "$GITHUB_SHA" > notes.md
+          printf "Pub Dick's BG %s, built from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n- **Xbox 360 (RGH/JTAG):** PubDicksBG-Xbox360.zip, a PubDicksBG folder with default.xex: copy it to the console and launch it\n" "$TAG" "$GITHUB_SHA" > notes.md
           gh release view "$TAG" >/dev/null 2>&1 \
             && gh release upload "$TAG" release/* --clobber \
             || gh release create "$TAG" release/* --title "Pub Dick's BG $TAG" --notes-file notes.md

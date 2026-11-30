@@ -20,9 +20,10 @@ and keeps its guns, its people on foot and its islands.
 
 ## Download
 
-Every push to `main` builds Linux and Windows versions: open the newest run under
-[Actions](https://github.com/davkdavk/PDBGRoyale/actions) and download **PubDicksBG-Windows** or **PubDicksBG-Linux**
-from its Artifacts. Pushing a version tag (`git tag v1.0 && git push origin v1.0`) publishes both as a Release.
+Every push to `main` builds Linux, Windows and Xbox 360 versions: open the newest run under
+[Actions](https://github.com/davkdavk/PDBGRoyale/actions) and download **PubDicksBG-Windows**, **PubDicksBG-Linux** or
+**PubDicksBG-Xbox360** from its Artifacts. The 360 one is a `PubDicksBG` folder with `default.xex` in it, for an RGH or
+JTAG console. Pushing a version tag (`git tag v1.0 && git push origin v1.0`) publishes both as a Release.
 
 ## Build
 
