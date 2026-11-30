@@ -71,6 +71,7 @@ uniform mat4 uVP, uModel;
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos; uniform float uFogDen, uWet, uOvercast;
 uniform float uHideN; uniform vec4 uHide0, uHide1, uHide2, uHide3;   // fallen buildings (collapse.h): x, z, half sizes; ground in uHideY
 uniform vec4 uHideY;
+uniform float uSkin; uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5, uB6, uB7, uB8, uB9, uB10, uB11, uB12, uB13, uB14, uB15, uB16, uB17, uB18, uB19, uB20, uB21, uB22, uB23, uB24, uB25, uB26, uB27, uB28, uB29;   // (2.9.9.29 skin.h: ten bones, three rows each)
 out vec3 vP, vL, vC; out vec2 vUV; out float vMat; out vec2 vFx; out vec4 vFog;
 // a fallen building: whatever stood on its lot (above its ground) is flattened onto the ground; its rubble is drawn apart
 float hideAt(vec3 p, vec4 b, float gy){ vec2 d = abs(p.xz - b.xy); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
@@ -81,12 +82,29 @@ void hide(inout vec4 w){
   g = mix(g, uHideY.x + 0.05, h0); g = mix(g, uHideY.y + 0.05, h1); g = mix(g, uHideY.z + 0.05, h2); g = mix(g, uHideY.w + 0.05, h3);
   w.y = g;
 }
-void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vec3 n = normalize(mat3(uModel)*aN);
+void main(){
+  vec3 sP = aP, sN = aN; float sM = aM;   // 2.9.9.29 skinned (skin.h): aM = material + 8*bone0 + 128*bone1 + 0.9*weight1;
+  if(uSkin > 0.5){                        //  the bones matched by comparing, not indexing (the 360 has no uniform arrays)
+    float q = floor(aM + 0.00001), w = (aM - q)/0.9, b1 = floor(q/128.0), r = q - b1*128.0, b0 = floor(r/8.0); sM = r - b0*8.0;
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0); float k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 0.0))) + w*(1.0 - step(0.5, abs(b1 - 0.0))); r0 += uB0*k; r1 += uB1*k; r2 += uB2*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 1.0))) + w*(1.0 - step(0.5, abs(b1 - 1.0))); r0 += uB3*k; r1 += uB4*k; r2 += uB5*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 2.0))) + w*(1.0 - step(0.5, abs(b1 - 2.0))); r0 += uB6*k; r1 += uB7*k; r2 += uB8*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 3.0))) + w*(1.0 - step(0.5, abs(b1 - 3.0))); r0 += uB9*k; r1 += uB10*k; r2 += uB11*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 4.0))) + w*(1.0 - step(0.5, abs(b1 - 4.0))); r0 += uB12*k; r1 += uB13*k; r2 += uB14*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 5.0))) + w*(1.0 - step(0.5, abs(b1 - 5.0))); r0 += uB15*k; r1 += uB16*k; r2 += uB17*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 6.0))) + w*(1.0 - step(0.5, abs(b1 - 6.0))); r0 += uB18*k; r1 += uB19*k; r2 += uB20*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 7.0))) + w*(1.0 - step(0.5, abs(b1 - 7.0))); r0 += uB21*k; r1 += uB22*k; r2 += uB23*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 8.0))) + w*(1.0 - step(0.5, abs(b1 - 8.0))); r0 += uB24*k; r1 += uB25*k; r2 += uB26*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 9.0))) + w*(1.0 - step(0.5, abs(b1 - 9.0))); r0 += uB27*k; r1 += uB28*k; r2 += uB29*k;
+    vec4 p4 = vec4(aP, 1.0); sP = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4)); sN = vec3(dot(r0.xyz, aN), dot(r1.xyz, aN), dot(r2.xyz, aN));
+  }
+  vec4 w = uModel*vec4(sP,1.0); hide(w); vP = w.xyz; vec3 n = normalize(mat3(uModel)*sN);
   float clear = 1.0 - 0.92*uOvercast, up = max(uSunDir.y, 0.0);
   // sky light from above, the sun, and sunlight bounced warm off the ground onto whatever faces down or sideways
   vL = (mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5) + uSunCol*max(dot(n, uSunDir), 0.0)
         + uSunCol*vec3(0.10,0.085,0.06)*((0.5 - 0.5*n.y)*up))*(1.0 - 0.3*uWet);
-  float wall = step(1.5, aM)*step(aM, 2.5);
+  float wall = step(1.5, sM)*step(sM, 2.5);
   vL *= mix(1.0, clamp(0.66 + aUV.y*0.04, 0.66, 1.0), wall);                    // buildings darken towards the street
   vec3 toCam = uCamPos - w.xyz; float d = length(toCam); vec3 V = toCam/max(d, 0.001);
   vFx = vec2(exp(-d*uFogDen), clamp(1.0 - d*0.007, 0.0, 1.0));
@@ -94,7 +112,7 @@ void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vec3 n = normali
   float sd = max(-dot(V, uSunDir), 0.0), s4 = sd*sd; s4 *= s4;
   float nh = max(dot(n, normalize(V + uSunDir)), 0.0), g = nh*nh; g *= g; g *= g;
   vFog = vec4(uSkyHor + uSunCol*(s4*0.10*clear), g*wall*clear*up*dot(uSunCol, vec3(0.3)));
-  vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
+  vC = aC; vUV = aUV; vMat = sM; gl_Position = uVP*w; }
 '''
 WORLD_LOC = {'vP':0, 'vL':1, 'vC':2, 'vUV':3, 'vMat':4, 'vFx':5, 'vFog':6}
 

@@ -13,6 +13,7 @@ static float scopeK(); static V3 scopeEye(); static bool scopeWanted(); static f
 static const float SH_PREP_LEN = net::SD_PREP_LEN, SH_DRIVE_MAX = net::SD_DRIVE_MAX, SH_RESPAWN = net::SD_RESPAWN;   // the countdown; the longest the drive may take; seconds before a pick-up comes back
 static const float SH_RING0 = net::SD_RING0, SH_RING_MID = net::SD_RING_MID, SH_RING_END = net::SD_RING_END, SH_SHRINK = net::SD_SHRINK;      // ring radius: at first, after SH_SHRINK seconds of fighting, once two are left
 static const float SH_BURN = 6, SH_BURN_EVERY = 0.5f;                                      // health lost each half second outside the ring
+static void nadeStep(float dt); static int nadeMax();   // (grenade.h, 2.9.9.29)
 static_assert(G_LAUNCHER == net::SD_SLOW_KIND, "the server slows the grenade launcher's return by its number");
 enum { D_MED = NGUNS, D_ARMOUR, D_AMMO };   // (D_AMMO: 2.4, out in the town: a box of rounds for every gun you have)                                                          // pick-ups: a gun (its Gun number), a medkit, body armour
 struct Drop { V3 p; int kind; int idx = -1; float back = 0; int rar = 0; };   // rar: a gun's rarity (2.7, dropRar)   // idx: its number (online, on the server); back: seconds until it is there again (0: it is there)
@@ -48,12 +49,12 @@ static V3 shdSpot(float lo, float hi) {
 }
 static void shdDrops() {
     drops.clear();
-    for (int kind : { (int)G_RIFLE, (int)G_RIFLE, (int)G_SMG, (int)G_SMG, (int)G_SHOTGUN, (int)G_SHOTGUN, (int)G_LAUNCHER, (int)D_MED, (int)D_MED, (int)D_ARMOUR, (int)D_ARMOUR }) {
+    for (int kind : { (int)G_RIFLE, (int)G_RIFLE, (int)G_SMG, (int)G_SMG, (int)G_SHOTGUN, (int)G_SHOTGUN, (int)G_LAUNCHER, (int)G_SNIPER, (int)D_MED, (int)D_MED, (int)D_ARMOUR, (int)D_ARMOUR }) {
         Drop d = { shdSpot(kind == G_LAUNCHER ? 3.0f : 8.0f, 36), kind }; d.idx = (int)drops.size(); d.rar = dropRar(d); drops.push_back(d);
     }
 }
 // may this fighter take this pick-up? A gun needs its keys; a medkit or armour is only for someone who needs it
-static bool ammoRoom(const Fighter& f) { for (int g = 0; g < NGUNS; g++) if (GUNS[g].clip && (gunUnlocked(g) || f.ammo[g] > 0) && f.ammo[g] < GUNS[g].clip * 3) return true; return false; }
+static bool ammoRoom(const Fighter& f) { if (f.on && &f == &me && f.nades < nadeMax()) return true; for (int g = 0; g < NGUNS; g++) if (GUNS[g].clip && (gunUnlocked(g) || f.ammo[g] > 0) && f.ammo[g] < GUNS[g].clip * 3) return true; return false; }
 static bool canTake(const Fighter& f, const Drop& d) { return d.back <= 0 && (d.kind == D_MED ? f.hp < 100 : d.kind == D_ARMOUR ? f.armour < 50 : d.kind == D_AMMO ? ammoRoom(f) : gunUnlocked(d.kind)); }
 // 2.4: pick-ups out in the town, for when you are on foot in a race or free roam: ammunition and medkits on the paths
 // between the buildings (beside a building, off the road, on dry ground, 40 m or more apart), two boxes of rounds to
@@ -298,7 +299,7 @@ static bool showdownStart(int racePlace) {   // called as you cross the line. Th
         int car = watch ? order[i] : i ? order[i - 1] : -1;   // -1: the player's own car
         Fighter& f = fighters[i]; f = Fighter(); f.id = i; f.car = car; f.name = car >= 0 ? DRIVER[car] : "YOU"; f.paint = car >= 0 ? ai[car].paint : player.paint; f.bot = car >= 0 || footAuto;
         int rp; if (watch) rp = i + 1; else if (i == 0) rp = shdRacePlace; else { if (place == shdRacePlace) place++; rp = place++; }
-        f.armour = std::max(0, 3 - rp) * 25.0f; f.strafe = (i % 2) ? 1.0f : -1.0f;
+        f.armour = std::max(0, 3 - rp) * 25.0f; f.strafe = (i % 2) ? 1.0f : -1.0f; if (i == 0) f.nades = 2;   // (2.9.9.29 you start a showdown with two grenades)
         if (car >= 0) shdPlanBot(f);
     }
     shdDrops();
@@ -364,13 +365,13 @@ static Q3Bot& q3bot(const Fighter& f) {
 // BotAggression: how much it wants the fight, 0..100, from its health, armour and best gun (Quake's numbers, scaled to this game's health and guns)
 static float q3Aggression(const Fighter& f) {
     if (f.hp < 35) return 0; if (f.hp < 55 && f.armour < 20) return 0;
-    switch (bestGun(f)) { case G_RIFLE: return 95; case G_SMG: return 85; case G_LAUNCHER: return 80; case G_SHOTGUN: return 60; default: return f.hp > 80 ? 55.0f : 40.0f; }   // (a pistol: up for it only while whole)
+    switch (bestGun(f)) { case G_SNIPER: return 90; case G_RIFLE: return 95; case G_SMG: return 85; case G_LAUNCHER: return 80; case G_SHOTGUN: return 60; default: return f.hp > 80 ? 55.0f : 40.0f; }   // (a pistol: up for it only while whole)
 }
 // BotAttackMove: circle-strafe at the range the gun likes, changing direction now and then (more unpredictably the
 // better the bot), a step back at random, sometimes a jump or a crouch. A strafe that would run into something, or out
 // of the ring, flips. Quake thinks ten times a second: the chances are scaled to this step.
 static V3 q3AttackMove(Fighter& f, Q3Bot& q, int tg, float dist, FootIn& in, float dt) {
-    static const float IDEAL[NGUNS] = { 1.0f, 14, 24, 11, 6, 20 }; float k = dt * 10.0f, attackDist = IDEAL[f.gun], range = f.gun == G_FISTS ? 0.3f : 3.0f;
+    static const float IDEAL[NGUNS] = { 1.0f, 14, 24, 11, 6, 20, 34 }; float k = dt * 10.0f, attackDist = IDEAL[f.gun], range = f.gun == G_FISTS ? 0.3f : 3.0f;
     V3 fw(fighters[tg].pos.x - f.pos.x, 0, fighters[tg].pos.z - f.pos.z); float L = len(fw); fw = L > 0.01f ? fw * (1 / L) : yawDir(f.yaw); V3 back = fw * -1.0f;
     if (q.crouchUntil < T - 1 && f.gun != G_FISTS) {   // walk, crouch or jump
         if (grng.f() < q.jumper * k) { if (q.jumpUntil < T) { in.jump = true; q.jumpUntil = T + 1; } }
@@ -583,7 +584,8 @@ static void stepShowdown(float dt) {
 // a fighter takes a pick-up: what it gives them, and the burst of sparks (a remote fighter's own game does the giving)
 static void takeDrop(Fighter& f, const Drop& d) {
     if (!f.remote) { if (d.kind == D_MED) f.hp = std::min(100.0f, f.hp + 50); else if (d.kind == D_ARMOUR) f.armour = 50;
-        else if (d.kind == D_AMMO) { for (int g = 0; g < NGUNS; g++) if (GUNS[g].clip && (gunUnlocked(g) || f.ammo[g] > 0)) f.ammo[g] = std::min(GUNS[g].clip * 3, f.ammo[g] + GUNS[g].clip); }
+        else if (d.kind == D_AMMO) { if (f.nades < nadeMax()) f.nades++;   // (2.9.9.29 and a grenade)
+            for (int g = 0; g < NGUNS; g++) if (GUNS[g].clip && (gunUnlocked(g) || f.ammo[g] > 0)) f.ammo[g] = std::min(GUNS[g].clip * 3, f.ammo[g] + GUNS[g].clip); }
         else { bool had = f.ammo[d.kind] > 0; f.ammo[d.kind] += GUNS[d.kind].clip; f.rar[d.kind] = std::max(f.rar[d.kind], d.rar); if (!had) fillMag(f, d.kind); if (d.kind > f.gun) selectGun(f, d.kind); } }   // (a gun comes loaded; the better rarity is kept)
     for (int k = 0; k < 16; k++) { V3 dd = norm(V3(grng.r(-1, 1), grng.r(0, 1), grng.r(-1, 1))); spawn(d.p + V3(0, 0.8f, 0), dd * grng.r(1, 5), grng.r(0.3f, 0.6f), 0.14f, 0, d.kind == D_MED ? V3(1, 4, 1.4f) : d.kind == D_ARMOUR ? V3(1, 2.4f, 4) : V3(4, 2.6f, 0.8f), 1, 1, -3); }
     if (mine(f) && !f.remote) { footPickups++; char nm[48]; snprintf(nm, sizeof nm, "%s%s%s", d.kind < NGUNS && d.rar ? RAR[d.rar].name : "", d.kind < NGUNS && d.rar ? " " : "", d.kind == D_MED ? "MEDKIT  +50" : d.kind == D_ARMOUR ? "BODY ARMOUR" : d.kind == D_AMMO ? "AMMO" : GUNS[d.kind].name);
@@ -600,7 +602,7 @@ static void footFrame(float dt) {
     for (size_t i = 0; i < dmgNums.size();) { dmgNums[i].age += dt; dmgNums[i].p.y += dt * (1.4f - dmgNums[i].age); if (dmgNums[i].age > 0.95f) dmgNums.erase(dmgNums.begin() + i); else i++; }
     if (sdNow && netRace && state == RACE && countdown <= 0 && !showdownOn) { sdNow = false; netRush = true; player.lap = raceLaps + 1; finishRace(false); }   // tests, online: as if we had just crossed the line
     if (sdNow && !netRace && state == RACE && countdown <= 0 && !showdownOn && !shdResult) { sdNow = false; finalPlace = sdPlace; champRaceEnd(); if (!showdownStart(sdPlace)) { state = RESULTS; resultsT = 0; } }   // tests: as if you had just finished the race in that place
-    stepShowdown(dt); mini::step(dt); stepShells(dt); stepBlood(dt);
+    stepShowdown(dt); mini::step(dt); stepShells(dt); nadeStep(dt); stepBlood(dt);
     if (testStick) { tstick.on = me.on; tstick.ox = 170; tstick.oy = 560; tstick.x = 170 + stickX * 70; tstick.y = 560 - stickY * 70; }   // --stick X,Y (tests): a thumb held on the stick
     bool act = state == RACE, canFire = !showdownOn || shdPhase == SH_FIGHT, canMove = act && (!showdownOn || shdPhase != SH_OVER);
     footTurn = 0;
@@ -691,15 +693,15 @@ static void footReset() {
     showdownOn = false; shdPhase = SH_OFF; shdCut = false; shdResult = false; shdWinner = -1; shdRacePlace = 0; drops.clear(); splats.clear(); gibs.clear(); shells.clear(); footMouseFire = footMouseAds = footAdsNow = false; footAdsK = 0;
     dmgNums.clear(); headFlash = killFlash = footRecoil = 0; headshots = 0; tstick.on = false; hitFlash = hurtFlash = footKick = 0;
     layTownDrops();   // (2.4: ammunition and medkits about the town)
-    roamHp = footMaxHp; roamCarTarget = false; for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = gunUnlocked(g) ? GUNS[g].clip * (g == G_SMG ? 2 : 1) : 0; roamRar[g] = 0; }
+    roamHp = footMaxHp; roamCarTarget = false; for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = gunUnlocked(g) ? GUNS[g].clip * (g == G_SMG ? 2 : 1) : 0; roamRar[g] = 0; } roamNades = gunUnlocked(G_PISTOL) ? 2 : 0;   // (2.9.9.29 and two grenades, once you have a gun at all)
     reloadTook = swapTook = -1; swapClock = -1; reloadsDone = botReloads = swapsDone = dryClicks = 0; magFlash = 0;
 }
 
 // ---- the camera on foot: over the right shoulder, pulled in by walls; from above for the intro; round the winner at the end ----
 // 2.9.9.27 the AK's scope: with it raised (down the sights), you look through it from your eye. scopeK: how far into
 // the scope (0 out, 1 in); scopeEye: where your eye is
-static bool scopeWanted() { return me.on && me.alive && !shdSpectate && gunInHand(me) == G_RIFLE && gunScoped(G_RIFLE) && footAdsNow; }
-static float scopeK() { if (!me.on || !me.alive || shdSpectate || gunInHand(me) != G_RIFLE) return 0; float u = clampf(scopeEase, 0, 1); return u * u * (3 - 2 * u); }
+static bool scopeWanted() { return me.on && me.alive && !shdSpectate && gunScoped(gunInHand(me)) && footAdsNow; }
+static float scopeK() { if (!me.on || !me.alive || shdSpectate || !gunScoped(gunInHand(me))) return 0; float u = clampf(scopeEase, 0, 1); return u * u * (3 - 2 * u); }
 static V3 scopeEye() { V3 D(sinf(footYaw) * cosf(footPitch), -sinf(footPitch), cosf(footYaw) * cosf(footPitch)); return me.pos + V3(0, footEyeY(me), 0) + D * 0.2f; }
 static bool scopeSeen() { return scopeK() > 0.62f; }   // (your own body hidden once the camera is up at your head)
 // where your eye sits off the scope's axis (in the scope's radii, 0 on it): it lags as you turn, bobs as you move and
@@ -713,7 +715,7 @@ static V3 scopeEyeOff() {
     float tx = clampf(-vy * 0.05f, -0.09f, 0.09f) + 0.012f * sinf(T * 0.9f) + mv * 0.03f * sinf(T * 7.5f), ty = clampf(vp * 0.05f, -0.09f, 0.09f) + 0.01f * sinf(T * 0.6f + 1) + mv * 0.03f * fabsf(cosf(T * 7.5f));
     float a = 1 - expf(-6 * dt); ex += (tx - ex) * a; ey += (ty - ey) * a; return V3(ex, ey, 0);
 }
-static const float SCOPE_FOV = 9;   // (degrees: some six and a half times closer than the usual 60)
+static const float SCOPE_FOV = 9;   // (degrees: some six and a half times closer than the usual 60; 2.9.9.29 the sniper's: scopeFovOf)
 static float footCamSideNow() {   // (tests: where the on-foot camera sits across you: + over your right shoulder, - your left)
     float sh = 0.55f * (optShoulder ? -1.0f : 1.0f); return sh; }
 static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt);
@@ -733,7 +735,7 @@ static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     eyeS = eyeS + (want - eyeS) * (1 - expf(-22 * dt)); eye = eyeS; tgt = pivot + D * 12.0f; up = V3(0, 1, 0); fov = 60 + (me.sprinting ? 5.0f : 0.0f) + 6 * me.slideK - 6 * me.aim * (1 - footAdsK) - 24 * footAdsK + fovKick;
     if (float k = scopeK(); k > 0.0f) {   // (2.9.9.27 the camera glides from over the shoulder up into your eye, and the zoom follows it in)
         V3 se = scopeEye(); eye = eye + (se - eye) * k; tgt = eye + D * 12.0f;
-        float kz = clampf((k - 0.25f) / 0.75f, 0, 1); kz = kz * kz * (3 - 2 * kz); fov = expf(logf(std::max(fov, 1.0f)) + (logf(SCOPE_FOV + fovKick * 0.2f) - logf(std::max(fov, 1.0f))) * kz);
+        float kz = clampf((k - 0.25f) / 0.75f, 0, 1); kz = kz * kz * (3 - 2 * kz); fov = expf(logf(std::max(fov, 1.0f)) + (logf(scopeFovOf(gunInHand(me)) + fovKick * 0.2f) - logf(std::max(fov, 1.0f))) * kz);
     }   // (2.9.9.27 through the AK's scope: from your eye, close in)   // (and zoomed)
 }
 
@@ -869,10 +871,11 @@ static void drawFootHUD(float Hb) {
       float gx = x + 12;
       for (int s2 = 1; s2 <= NGSLOT; s2++) {
           int k = s2 == 1 ? baseGun() : s2; bool have = haveGun(me, k), locked = k != G_FISTS && !gunUnlocked(k), cur = k == me.gun; V3 kc = have && me.rar[k] ? RAR[me.rar[k]].col : white;
-          ui.rect(gx, y + 60, 50, 6, cur ? yel : locked ? red : have ? kc : dim, have ? 0.9f : 0.35f);
-          snprintf(b, sizeof b, "%d %s", s2, GUNS[k].name); ui.text(gx + 25, y + 72, 0.95f, cur ? yel : have ? kc : dim, b, 1, have ? 0.9f : 0.4f);
-          gx += 52;
+          ui.rect(gx, y + 60, 42, 6, cur ? yel : locked ? red : have ? kc : dim, have ? 0.9f : 0.35f);   // (2.9.9.29 six slots now: a little narrower)
+          snprintf(b, sizeof b, "%d %s", s2, GUNS[k].name); ui.text(gx + 21, y + 72, 0.85f, cur ? yel : have ? kc : dim, b, 1, have ? 0.9f : 0.4f);
+          gx += 44;
       }
+      { snprintf(b, sizeof b, "%s GRENADES %d", touchOn ? "" : padUI ? "{DPAD}" : "G:", me.nades); ui.text(x + 12, y - 18, 1.6f, me.nades ? white : dim, b, 0, me.nades ? 0.9f : 0.5f); }   // (2.9.9.29)
       // the same ring round the crosshair (or the target), where your eyes are
       if (rel) { float cx = Wd / 2, cy = Hd / 2; if (footAdsK > 0.3f && project(footAimPt, sx, sy, cw)) { cx = sx; cy = sy; } else if (me.target >= 0 && tgtAlive(me.target) && project(tgtPos(me.target), sx, sy, cw)) { cx = sx; cy = sy; }
           float R = 26; for (int i = 0; i < 32; i++) { float a0 = 2 * (float)M_PI * i / 32, a1 = a0 + 2 * (float)M_PI / 32; if (i >= prog * 32) break; ui.line(cx + sinf(a0) * R, cy - cosf(a0) * R, cx + sinf(a1) * R, cy - cosf(a1) * R, 3, white, 0.8f); } }
@@ -882,7 +885,7 @@ static void drawFootHUD(float Hb) {
       ui.rect(x, y, w * clampf(me.hp / 100, 0, 1), 16, hpCol(me.hp), 0.95f); if (me.armour > 0) ui.rect(x, y - 7, w * clampf(me.armour / 50, 0, 1) * 0.5f, 5, V3(0.35f, 0.7f, 1), 0.95f);
       ui.rect(x, y + 19, w * me.stamina, 4, V3(0.4f, 0.9f, 1), me.stamina < 0.25f ? 0.5f + 0.5f * sinf(T * 16) : 0.8f);
       snprintf(b, sizeof b, "%d", (int)ceilf(me.hp)); ui.text(x - 12, y - 2, 3, white, b, 2); }
-    if (!arena) { if (me.alive && !touchOn) { snprintf(b, sizeof b, pad ? "%s: BACK IN THE CAR    %s: FIRE    LT / {LB}: AIM    {X}: RELOAD    {RB}: NEXT GUN    {Y}: LAST%s%s" : "%s: BACK IN THE CAR    %s: FIRE    RIGHT MOUSE: AIM    %s: RELOAD    1-5, WHEEL: GUNS    %s: LAST", keyName(binds[B_EXIT][0]), keyName(binds[B_FIRE][0]), pad ? "" : keyName(binds[B_RELOAD][0]), pad ? "" : keyName(binds[B_WEAPON][0])); ui.text(Wd / 2, Hb - 84, 1.8f, dim, b, 1);
+    if (!arena) { if (me.alive && !touchOn) { snprintf(b, sizeof b, pad ? "%s: BACK IN THE CAR    %s: FIRE    LT / {LB}: AIM    {X}: RELOAD    {RB}: NEXT GUN    {Y}: LAST%s%s" : "%s: BACK IN THE CAR    %s: FIRE    RIGHT MOUSE: AIM    %s: RELOAD    1-6, WHEEL: GUNS    %s: LAST", keyName(binds[B_EXIT][0]), keyName(binds[B_FIRE][0]), pad ? "" : keyName(binds[B_RELOAD][0]), pad ? "" : keyName(binds[B_WEAPON][0])); ui.text(Wd / 2, Hb - 84, 1.8f, dim, b, 1);
         snprintf(b, sizeof b, pad ? "{A}: JUMP    {B}: CROUCH (SLIDE WHEN SPRINTING)    RIGHT STICK: ROLL" : "%s: JUMP    %s: CROUCH (SLIDE WHEN SPRINTING)    V: ROLL", keyName(binds[B_HB][0]), keyName(binds[B_CAM][0])); ui.text(Wd / 2, Hb - 60, 1.8f, dim, b, 1); } return; }
     // radar: the ring, the fighters and the pick-ups, turned so that up is the way the camera looks
     { float cx = 125, cy = Hb - 125, sc = 92.0f / SH_RING0; V3 F = yawDir(footYaw), R = yawRight(footYaw); panel(20, Hb - 230, 210, 210, 0.45f);

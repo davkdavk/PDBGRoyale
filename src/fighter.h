@@ -2,7 +2,7 @@
 // the showdown match itself is in showdown.h.) Included early by game.cpp so the menus and touch code can see who is on foot.
 #pragma once
 
-enum Gun { G_FISTS, G_PISTOL, G_RIFLE, G_SMG, G_SHOTGUN, G_LAUNCHER, NGUNS };
+enum Gun { G_FISTS, G_PISTOL, G_RIFLE, G_SMG, G_SHOTGUN, G_LAUNCHER, G_SNIPER, NGUNS };   // (G_SNIPER 2.9.9.29: last, so the others keep their numbers)
 // cd: seconds between shots. dmg: health per hit (per pellet). spread: radians, standing still. clip: rounds in one pick-up
 // (0 = never runs out). keys: hidden keys found, over all levels, before you can use this gun: one key for the pistol,
 // two for the rifle, and so on. With no keys at all you fight with your fists. carDmg: against a racer's car.
@@ -11,23 +11,25 @@ struct GunSpec { const char* name; float cd, dmg, range, spread; int pellets, cl
 // a shot throws the view up (radians, it drifts back) and sideways (alternating, so a burst wanders); full damage out
 // to falloff metres, down to fallMin of it at the gun's range
 struct GunFeel { float bloomAdd, bloomBack, climb, side, falloff, fallMin; };
-static const GunFeel FEEL[6] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.35f, 2.2f, 0.045f, 0.010f, 90, 1.0f },
-                                 { 0.10f, 2.6f, 0.012f, 0.009f, 18, 0.55f }, { 0.45f, 2.0f, 0.060f, 0.012f, 9, 0.35f }, { 0.3f, 2, 0.05f, 0, 99, 1 } };
+static const GunFeel FEEL[NGUNS] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.35f, 2.2f, 0.045f, 0.010f, 90, 1.0f },
+                                 { 0.10f, 2.6f, 0.012f, 0.009f, 18, 0.55f }, { 0.45f, 2.0f, 0.060f, 0.012f, 9, 0.35f }, { 0.3f, 2, 0.05f, 0, 99, 1 },
+                                 { 0.60f, 1.5f, 0.090f, 0.004f, 240, 1.0f } };   // (2.9.9.29 the sniper: a big kick, full damage all the way)
 static const GunSpec GUNS[NGUNS] = {
     { "FISTS",    0.45f,  14, 1.9f, 0,     1,  0,  0, 0.6f,   3 },
     { "PISTOL",   0.30f,  15, 60, 0.012f, 1,  0,  1, 0.5f,  34 },
     { "RIFLE",    0.42f,  30, 90, 0.004f, 1, 12,  2, 0.8f,  40 },
     { "SMG",      0.085f,  7, 50, 0.030f, 1, 45,  3, 0.3f,  12 },
     { "SHOTGUN",  0.85f,   9, 24, 0.075f, 8,  8,  4, 1.0f,  12 },
-    { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 } };   // a grenade launcher: anyone within GIB_R of the burst is killed outright; dmg is for those further out
+    { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 },
+    { "SNIPER",   1.35f,  85, 240, 0.0012f, 1, 5,  7, 1.4f,  60 } };   // 2.9.9.29 a bolt-action sniper rifle with a strong scope: a body shot nearly kills, the head does   // a grenade launcher: anyone within GIB_R of the burst is killed outright; dmg is for those further out
 
 // 2.7 handling: each gun's magazine (rounds in it; 0 = fists, nothing to load), how long a reload takes (a shotgun's is
 // per shell: they go in one at a time and a shot stops it), and the swap: the gun in hand drops away and the next comes
 // up. Only the raise holds the trigger back. A gun's rounds are ammo[g] in all (the magazine's included); mag[g] are loaded
 struct GunMag { int size; float reload; bool shells; };
-static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 8, 1.45f, false }, { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false } };
+static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 8, 1.45f, false }, { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false }, { 5, 2.2f, false } };
 static const float SWAP_DOWN = 0.08f, SWAP_UP = 0.17f, SWAP_LEN = SWAP_DOWN + SWAP_UP;
-static const int NGSLOT = 5;   // weapon slots: keys 1-5 are the pistol (or fists, before the first key), rifle, SMG, shotgun, launcher
+static const int NGSLOT = 6;   // weapon slots: keys 1-6 are the pistol (or fists, before the first key), rifle, SMG, shotgun, launcher, sniper (2.9.9.29)
 // 2.7 rarity, for a gun lying on the ground: common to legendary (grey, green, blue, purple, gold). A better one hits a
 // little harder, kicks about a little less and reloads a little quicker. Rolled from a hash of where it lies, so it is the
 // same for every game (online too) and draws nothing from the race's random numbers
@@ -49,7 +51,7 @@ struct Fighter {
     float jetT = 0, jetCD = 0;   // a mini Warden's jetpack: seconds of burst left; seconds till it can fire again
     bool on = false, alive = true, bot = false, mini = false;   // mini: a mini Warden (free roam, minis.h)
     int id = 0, paint = 0, car = -1; const char* name = "";   // car: -1 the player's, else ai[car]
-    V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1;
+    V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1; int nades = 0;   // (nades: hand grenades, 2.9.9.29)
     int gun = G_PISTOL, ammo[NGUNS] = {}; float cd = 0;
     // 2.7: rounds loaded in each gun, and each gun's rarity (the best picked up); a reload under way (reloadT counts down
     // reloadLen: the whole of it, or one shell); a swap (swapT counts down from SWAP_LEN; prevGun is the one going away);
@@ -102,6 +104,7 @@ static float footYaw = 0, footPitch = 0.20f, footMouseX = 0, footMouseY = 0; sta
 // Aiming down the sights (2.4: the right mouse button, the left trigger): the camera comes in over the shoulder and
 // zooms, you face where it looks and strafe, and a shot goes exactly to the middle of the screen (footAimPt: what the
 // view's centre line meets), high or low: rooftops too. footAdsK: how far in it is (for the camera and the HUD)
+static bool touchAds = false;   // 2.9.9.29 the AIM touch button: aiming down the sights, toggled
 static bool footMouseAds = false, footAdsNow = false, footAimHot = false; static V3 footAimPt; static float footAdsK = 0;
 static bool cliHip = false, cliOnFoot = false, cliAds = false, cliAim = false, cliAimMini = false, cliAimDol = false, cliAimHead = false; static V3 cliAimAt;   // tests: --onfoot, --ads, --aimat X Y Z
 // a thumb-stick drawn where the left thumb lands (touch screens)

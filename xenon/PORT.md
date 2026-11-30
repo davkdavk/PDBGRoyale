@@ -369,8 +369,10 @@ Each program's vertex layout now comes from the shader table (transform.py -> pa
 
 **Models.** A new model (a gun, a monster, a car part) needs no shader work. It is converted to a C header by a
 `tools/blender/fcf_*.py` script (textures baked to vertex colours, quantised arrays) and drawn with the existing
-mesh programs (`misc` on the 360), which every platform already compiles. Moving parts are CPU skinned
-(`src/skin.h`); on the 360 they are drawn as rigid parts. Keep to that and a model can't break the 360 build.
+mesh programs (`misc` on the 360), which every platform already compiles. Moving parts are skinned on the
+graphics card (2.9.9.29, `src/skin.h`): up to ten bones, each vertex's two bones and weight packed into its material
+number, the bones' rows as uniforms `uB0`..`uB29` read by `VS_MESH` and the 360's `WORLD_VS` with `uSkin` on. A new
+skinned model uses `skin::Body` and needs no shader work either. Keep to that and a model can't break the 360 build.
 
 **Shaders.** The 360 compiles `xenon/lean_shaders.py` (its own lean programs) and the game's `FS_POST` (through
 `fix_post` in `xenon/transform.py`) with xsdk's xsc. Its limits, which the PC's compiler doesn't have:

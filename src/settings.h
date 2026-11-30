@@ -9,7 +9,7 @@ static const int BIND_DEF[NBIND][2] = { { SDL_SCANCODE_LEFT, SDL_SCANCODE_A }, {
     { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT }, { SDL_SCANCODE_F, SDL_SCANCODE_E }, { SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE }, { SDL_SCANCODE_C, 0 }, { SDL_SCANCODE_G, 0 }, { SDL_SCANCODE_Q, 0 }, { SDL_SCANCODE_R, 0 }, { SDL_SCANCODE_X, 0 }, { SDL_SCANCODE_Z, 0 } };   // (R: on foot it reloads, in the car it is BACK ON TRACK)
 static std::vector<int> heldKeys; static int binds[NBIND][2];
 // ---- touch screens: on-screen buttons. Shown once a finger touches the screen (always on Android), or with --touch ----
-enum TouchAct { TA_KEY, TA_RESET, TA_FIRE, TA_CAM, TA_EXIT, TA_WEAPON, TA_RELOAD, TA_GUNSEL, TA_ITEM, TA_ITEMSEL };   // (2.9.8.3 TA_ITEM uses the shield or ghost you hold, TA_ITEMSEL switches)   // TA_GUNSEL: a gun in the weapon menu (key = which)
+enum TouchAct { TA_KEY, TA_RESET, TA_FIRE, TA_CAM, TA_EXIT, TA_WEAPON, TA_RELOAD, TA_GUNSEL, TA_ITEM, TA_ITEMSEL, TA_AIM, TA_NADE };   // (2.9.9.29 TA_AIM toggles aiming down the sights, TA_NADE throws a grenade)   // (2.9.8.3 TA_ITEM uses the shield or ghost you hold, TA_ITEMSEL switches)   // TA_GUNSEL: a gun in the weapon menu (key = which)
 // hold: a Bind held while a finger is on it (-1: a tap button). Drawn round (pill false: x, y, w, h is the circle's box) or as a pill;
 // icon: a symbol instead of the label (the label still names it, for tests); style: its colour
 enum TouchIcon { IC_NONE, IC_LEFT, IC_RIGHT, IC_UP, IC_DOWN, IC_PAUSE, IC_CAM, IC_RESET, IC_GUN };   // IC_GUN: the gun in hand (GUN) or the one in key (the menu)
@@ -149,6 +149,8 @@ static void touchLayout() {
             cHold("JUMP", W - 150, H - 292, 50, B_HB); cHold("CROUCH", W - 296, H - 200, 44, H_DUCK);   // 2.8 (CROUCH toggles: tap it while running to slide)
             cAct("GUN", W - 465, H - 80, 52, TA_WEAPON, IC_GUN);   // 2.9.1 the gun in hand; a tap opens the weapon menu
             cAct("RELOAD", W - 270, H - 330, 44, TA_RELOAD); if (!showdownOn) cAct("CAR", W - 420, 56, 36, TA_EXIT);
+            { size_t a0 = tbtn.size(); cAct("AIM", W - 58, H - 300, 44, TA_AIM); if (touchAds && tbtn.size() > a0) tbtn.back().style = TS_FIRE; }   // 2.9.9.29 aim down the sights (a toggle: lit while on)
+            cAct("NADE", W - 400, H - 340, 40, TA_NADE);   // 2.9.9.29 a grenade
             if (showdownOn) pKey("SKIP", 390, topY - 30, 120, SDLK_RETURN, TS_PLAIN, 60);
             break;
         }

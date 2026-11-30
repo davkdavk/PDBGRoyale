@@ -130,6 +130,22 @@ Every release's "What's new", newest first. The latest is also at the top of the
   On the 360 the scope is plainer (the bent glass, its rim light, the eye's shadow and a lit eyepiece; no colour
   fringes, ghosts or blurred world round it), as the full one is too much for its pixel shaders.
 
+## What's new in 2.9.9.28
+
+- **Snipers on the roofs in free roam.** Now and then (the first after about half a minute, then a minute or so
+  apart) one or two mini Wardens turn up on a roof near you, mostly the way you're looking: "SNIPER ON A ROOF".
+  On foot, a red laser finds you before each shot. Break their line of sight or run across it and the round
+  misses. Shoot them off the roof, or leave: they jet away after a couple of minutes, after a minute if you stay in
+  the car, or once you're 200 m off. Three at most at once. Offline, on the town tracks, and not where a track turns its roaming minis off.
+- **Look up.** On foot you can look up to about 83 degrees, nearly straight up (a controller could only look a
+  few degrees up before, a mouse 60). The camera moves out over your shoulder as you look up, so it stays above
+  the ground and you see the sky, not your arm. On a touch screen, hold your aiming finger near the top or bottom
+  of the screen to tilt the view.
+- **360 shaders are checked before they reach the 360.** The tests now run the 360's own shader compiler (xsdk's
+  xsc) on every 360 shader and print each one's registers out of 64. The AK's scope on the 360 now bends the
+  picture without an extra texture read, so its post shader is back to 58 registers, the same as 2.9.9.25. New
+  models need no shader work. `xenon/PORT.md` has the rules.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

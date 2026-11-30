@@ -20,6 +20,7 @@ static void dmgNum(V3 at, float v, int kind, int who) {
     dmgNums.push_back({ at + V3(0, 0.3f, 0), v, 0, kind, who }); dmgNumCount++; if (dmgNums.size() > 24) dmgNums.erase(dmgNums.begin());
 }
 static int footPickups = 0, forceGun = -1;                                    // forceGun: --gun N (tests): you step out holding it
+static void nadeDraw(Prog& p);   // (grenade.h, 2.9.9.29)
 struct Shell { V3 p, v; float life, age; int by; bool fake = false; };     // a launcher round in flight (fake: somebody else's online, drawn but harmless here)
 static std::vector<Shell> shells;
 // blood: a spray where a shot lands, splats on the ground that fade, and (after a grenade) the pieces
@@ -40,6 +41,7 @@ static void gunSound(int g, V3 at) {
     else if (g == G_RIFLE) { sfx(at, 3000, 0.16f, 0.60f, 1, -2300); sfx(at, 130, 0.12f, 0.55f, 0, -50); }
     else if (g == G_SMG) { sfx(at, 3400, 0.06f, 0.32f, 1, -1500); sfx(at, 210, 0.05f, 0.25f, 0, -80); }
     else if (g == G_SHOTGUN) { sfx(at, 1500, 0.28f, 0.75f, 1, -900); sfx(at, 90, 0.20f, 0.6f, 0, -30); }
+    else if (g == G_SNIPER) { sfx(at, 2400, 0.22f, 0.8f, 1, -2000); sfx(at, 95, 0.30f, 0.7f, 0, -25); sfx(at, 600, 0.6f, 0.12f, 1, -500); }   // (2.9.9.29 a crack, a boom, a long tail)
     else { sfx(at, 700, 0.5f, 0.5f, 1, 1500); sfx(at, 120, 0.25f, 0.5f, 0, -50); }
 }
 static int fakeKeys = -1;                                                    // --keys N (tests): as if that many keys had been found
@@ -528,7 +530,8 @@ static FootIn readFootInput(float& turn, float dt) {
     in.crouch = dn(B_CAM) || key(SDL_SCANCODE_LCTRL) || key(SDL_SCANCODE_RCTRL);
     { bool d = touchHolds(H_DUCK); if (d && !prevDuck) duckTog = !duckTog; prevDuck = d; }
     if (tstick.on) { fwd = clampf((tstick.oy - tstick.y) / 70, -1, 1); str = clampf((tstick.x - tstick.ox) / 70, -1, 1); }
-    footTouchAim = taim.on && !in.ads; if (taim.on) in.fire = true;   // 2.9.1 a finger on the screen: the trigger, and where the shot goes
+    if (!me.on || !me.alive) touchAds = false; in.ads = in.ads || touchAds;   // (2.9.9.29 the AIM button, a toggle)
+    footTouchAim = taim.on && !in.ads; if (taim.on && !touchAds) in.fire = true;   // 2.9.1 a finger on the screen: the trigger, and where the shot goes (2.9.9.29 not while aiming: then it looks round, and FIRE fires)
     if (pad) {
         auto ax = [&](plat::PadAxis a) { float v = plat::padAxisRaw(pad, a) / 32767.f; return fabsf(v) > 0.16f ? v : 0.0f; };
         float lx = ax(plat::AX_LX), ly = ax(plat::AX_LY); if (lx != 0 || ly != 0) { str = lx; fwd = -ly; }
@@ -611,8 +614,11 @@ static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13
 #include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
 // 2.9.9.27 where each gun's sight line runs (its height above the grip, in the gun's frame): the top of its front sight;
 // the AK's, its scope's axis. Down the sights, your eye is on this line
-static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f };
-static bool gunScoped(int g) { return g == G_RIFLE; }   // (the AK wears a scope)
+static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f, 0.12f };
+static bool gunScoped(int g) { return g == G_RIFLE || g == G_SNIPER; }   // (the AK wears a scope; 2.9.9.29 the sniper has its own)
+static float scopeFovOf(int g) { return g == G_SNIPER ? 4.5f : 9.0f; }  // (degrees through it: the sniper's is twice the AK's power)
+// 2.9.9.29 a model's own scope (the sniper's): its axis, a little under the scope's top over the stretch z0..z1
+static void noteScope(int g, const MB& m, float z0, float z1, float r) { float top = -9; for (const Vtx& v : m.v) if (v.pz > z0 && v.pz < z1) top = std::max(top, v.py); if (top > -9) gunSightY[g] = top - r; }
 static void noteSight(int g, const MB& m) {
     float zmax = -9, zmin = 9; for (const Vtx& v : m.v) { zmax = std::max(zmax, v.pz); zmin = std::min(zmin, v.pz); }
     float win = 0.1f * (zmax - zmin) + 0.02f, y = -9; for (const Vtx& v : m.v) if (v.pz > zmax - win) y = std::max(y, v.py);
@@ -660,6 +666,7 @@ static void buildFighter() {
     { MB m; gunModelMB(gun_models::rifle, m); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
     { MB m; gunModelMB(gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
     { MB m; gunModelMB(gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
+    { MB m; gunModelMB(gun_models::sniper, m); noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -688,7 +695,8 @@ static float ikArm(V3 v, float& shY, float& shX, float& el) {
 // where each hand holds each gun, in the gun's own frame (grip at the origin, barrel along +z)
 static V3 gunGrip(int) { return V3(0, -0.025f, -0.005f); }
 static V3 gunFore(int g) {   // (2.9.9.25 the rifle, SMG and shotgun: their models' fore-ends; the pistol: the other hand on the grip, as it was)
-    static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f) };
+    static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f), V3() };
+    if (g == G_SNIPER) return V3(gun_models::sniper.fx, gun_models::sniper.fy, gun_models::sniper.fz);
     if (g == G_RIFLE) return V3(gun_models::rifle.fx, gun_models::rifle.fy, gun_models::rifle.fz); if (g == G_SMG) return V3(gun_models::smg.fx, gun_models::smg.fy, gun_models::smg.fz);
     if (g == G_SHOTGUN) return V3(gun_models::shotgun.fx, gun_models::shotgun.fy, gun_models::shotgun.fz); return F[g]; }
 static Pose poseOf(const Fighter& f, float adsK = -1) {
@@ -862,6 +870,7 @@ static void drawFighters(Prog& p, bool lit) {
     }
     if (lit) p.f1("uGone", 0);
     if (lit) { p.f1("uChrome", 0); p.f1("uBrake", 0); }
+    nadeDraw(p);   // (2.9.9.29 grenades in flight)
     for (auto& s : shells) { float hl = sqrtf(s.v.x * s.v.x + s.v.z * s.v.z); p.m4("uModel", mul(translate(s.p), mul(rotY(atan2f(s.v.x, s.v.z)), mul(rotX(-atan2f(s.v.y, hl)), scale(1.2f, 1.2f, 1.2f))))); rocketMesh.draw(); }
 }
 // the soft dark patch where each fighter stands (same batch as the cars' contact shadows)
@@ -881,16 +890,16 @@ static void footShadows(std::vector<float>& ao) {
 static void footSpawn(Fighter& f, int id, V3 pos, float yaw) {
     f = Fighter(); f.id = id; f.on = true; f.gun = baseGun(); f.pos = pos; f.pos.y = W.ground(pos.x, pos.z, pos.y + 1.0f); f.yaw = yaw; f.lastPos = f.pos;
 }
-static int roamAmmo[NGUNS] = {}, roamRar[NGUNS] = {}; static float roamHp = 100;   // what you carry on foot in a race or free roam: handed out once per race (see footReset)
+static int roamAmmo[NGUNS] = {}, roamRar[NGUNS] = {}, roamNades = 0; static float roamHp = 100;   // what you carry on foot in a race or free roam: handed out once per race (see footReset)
 static void footLeaveCar() {
     footSpawn(me, 0, player.pos - yawRight(player.yaw) * 2.2f, player.yaw); me.name = "YOU"; me.paint = player.paint; me.hp = std::min(roamHp, footMaxHp); me.armour = footStartArmour; me.bot = footAuto;
-    for (int g = 0; g < NGUNS; g++) { me.ammo[g] = roamAmmo[g]; me.rar[g] = roamRar[g]; } me.gun = bestGun(me);
+    for (int g = 0; g < NGUNS; g++) { me.ammo[g] = roamAmmo[g]; me.rar[g] = roamRar[g]; } me.gun = bestGun(me); me.nades = roamNades;   // (2.9.9.29 grenades too)
     if (forceGun >= 0) { me.ammo[forceGun] = GUNS[forceGun].clip * 20; me.gun = forceGun; }
     fillMags(me);
     footYaw = player.yaw; footPitch = 0.20f; player.vel = V3(); player.vf = 0; player.yawRate = 0; player.steer = 0;
     if (faceAi) { float best = 1e9f; for (auto& a : ai) { float d = flatDist(a.pos, me.pos); if (d < best) { best = d; footYaw = me.yaw = atan2f(a.pos.x - me.pos.x, a.pos.z - me.pos.z); } } }
 }
-static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
+static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)

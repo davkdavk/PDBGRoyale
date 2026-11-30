@@ -124,6 +124,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (bindHit(B_EXIT, sc)) footToggle();
         if (bindHit(B_WEAPON, sc)) lastGunToggle();   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
         if (me.on && k >= SDLK_1 && k < SDLK_1 + NGSLOT) slotGun((int)(k - SDLK_1) + 1);
+        if (me.on && k == SDLK_g) throwGrenade(); if (me.on && k == SDLK_h) swapShoulder();   // (2.9.9.29 on foot: G throws a grenade, H moves you to the other side of the screen)
         if (me.on && me.alive && bindHit(B_RELOAD, sc)) reloadMe();   // on foot R reloads; in the car it is still BACK ON TRACK
         else if (bindHit(B_RESET, sc)) doReset();
         if (bindHit(B_ITEM, sc) && !me.on) useItem(); if (bindHit(B_ITEMSEL, sc) && !me.on) switchItem();   // 2.9.8.3 the shield or ghost you hold
@@ -289,8 +290,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"fallen\":%d,\"lots\":%d,\"leaps\":%d,\"dolphinSplashes\":%d,\"dolphinRings\":%d,", fall::fallenTotal, (int)W.lots.size(), dolphin::leaps, dolphin::splashesIn, dolphin::ringsOut);
     fprintf(o, "\"podDolphins\":%d,\"dolphinsNow\":%d,\"podLeaps\":%d,\"swum\":%.0f,\"dolphinMinDepth\":%.2f,\"jetDrops\":%d,\"jetLanded\":%d,\"jetShots\":%d,\"wxNow\":%d,\"wxTurns\":%d,\"wxMix\":%.2f,\"sea\":%.2f,\"pods\":%d,\"drift\":%.0f,\"eventsFrom\":\"%s\",\"netEventFiles\":%d,",
             dolphin::poddies, (int)dolphin::dols.size(), dolphin::fromPod, dolphin::swum, dolphin::minDepth, jetdrop::drops, jetdrop::landed, jetdrop::shots, weather, director::turns, wxMixK, seaNow(), (int)director::pods.size(), director::drift, director::loadedFrom.c_str(), netEventFiles);
-    fprintf(o, "\"meOn\":%d,\"meAlive\":%d,\"meHp\":%.1f,\"mePos\":[%.1f,%.1f,%.1f],\"townDrops\":%d,\"jetDowned\":%d,\"jetNow\":%d,\"roofSnipers\":%d,\"footPitch\":%.3f,\"footCamAbove\":%.2f,\"snipes\":%d,\"snipeHits\":%d,\"laughs\":%d,\"adsK\":%.2f,\"aimPt\":[%.1f,%.1f,%.1f],\"meAmmoTotal\":%d,\"drop0\":[%.1f,%.1f,%d],\"manic\":%d,\"manicLaps\":[%s],\"manicRecord\":%.2f,\"manicNew\":%d,\"shieldPUs\":%d,\"ammo\":%d,\"crateCount\":%d,\"headshots\":%d,\"dmgNums\":%d,\"meBloom\":%.2f,\"ghostN\":%d,\"ghostT\":%.2f,\"aiMoved\":%.1f,",
-            (int)me.on, (int)me.alive, me.hp, me.pos.x, me.pos.y, me.pos.z, townDrops, jetdrop::downed, (int)jetdrop::ms.size(), mini::roofSnipers, footPitch, me.on ? footCamAboveNow() : 0.0f, jetdrop::snipes, jetdrop::snipeHits, dolphin::laughs, footAdsK, footAimPt.x, footAimPt.y, footAimPt.z,
+    fprintf(o, "\"meOn\":%d,\"meAlive\":%d,\"meHp\":%.1f,\"mePos\":[%.1f,%.1f,%.1f],\"townDrops\":%d,\"jetDowned\":%d,\"jetNow\":%d,\"nadesThrown\":%d,\"nadeBooms\":%d,\"nadeBounces\":%d,\"meNades\":%d,\"gpuSkin\":%d,\"gpuSkinDraws\":%d,\"gpuSkinUploads\":%d,\"bearVerts\":%d,\"roofSnipers\":%d,\"footPitch\":%.3f,\"footCamAbove\":%.2f,\"snipes\":%d,\"snipeHits\":%d,\"laughs\":%d,\"adsK\":%.2f,\"aimPt\":[%.1f,%.1f,%.1f],\"meAmmoTotal\":%d,\"drop0\":[%.1f,%.1f,%d],\"manic\":%d,\"manicLaps\":[%s],\"manicRecord\":%.2f,\"manicNew\":%d,\"shieldPUs\":%d,\"ammo\":%d,\"crateCount\":%d,\"headshots\":%d,\"dmgNums\":%d,\"meBloom\":%.2f,\"ghostN\":%d,\"ghostT\":%.2f,\"aiMoved\":%.1f,",
+            (int)me.on, (int)me.alive, me.hp, me.pos.x, me.pos.y, me.pos.z, townDrops, jetdrop::downed, (int)jetdrop::ms.size(), nade::thrown, nade::booms, nade::bounces, me.nades, (int)skin::gpu, skin::gpuDraws, skin::gpuUploads, (polar::buildBear(), polar::bearVerts), mini::roofSnipers, footPitch, me.on ? footCamAboveNow() : 0.0f, jetdrop::snipes, jetdrop::snipeHits, dolphin::laughs, footAdsK, footAimPt.x, footAimPt.y, footAimPt.z,
             [] { int n = 0; for (int g = 0; g < NGUNS; g++) n += me.ammo[g]; return n; }(), drops.empty() ? 0.0f : drops[0].p.x, drops.empty() ? 0.0f : drops[0].p.z, drops.empty() ? -1 : drops[0].kind, (int)trialMode, [] { static std::string o; o.clear(); char q[24]; for (size_t k = 0; k < trialLaps.size(); k++) { snprintf(q, sizeof q, "%s%.2f", k ? "," : "", trialLaps[k]); o += q; } return o.c_str(); }(), trialRecord, (int)trialNewRecord, nShieldPU, ammo, (int)crates.size(), headshots, dmgNumCount, me.bloom, (int)ghostBest.size(), ghostBestT, [] { float m = 0; for (int k = 0; k < NAI; k++) m = std::max(m, hypotf(ai[k].pos.x - aiGrid[k].x, ai[k].pos.z - aiGrid[k].z)); return m; }());
     runPoseAudit();
     fprintf(o, "\"fJumps\":%d,\"fPeak\":%.3f,\"fAirT\":%.3f,\"fLands\":%d,\"fSlides\":%d,\"fSlideDist\":%.2f,\"fSlideT\":%.2f,\"fMantles\":%d,\"fMantleRise\":%.2f,\"fHeadY\":%.2f,\"fMinHead\":%.2f,\"fCrouchK\":%.2f,\"fAir\":%d,\"fGround\":%.2f,\"poseParts\":%d,\"poseTris\":%d,\"poseBad\":%d,\"scopeK\":%.3f,\"footCamSide\":%.3f,\"poseLegTurn\":%.3f,\"poseHandErr\":%.3f,\"poseChecked\":%d,",
@@ -394,6 +395,7 @@ static void touchPress(int b) {
     const TouchBtn t = tbtn[b];
     if (t.act == TA_RESET) { if (state == PAUSED) state = RACE; doReset(); } else if (t.act == TA_FIRE) { if (!me.on) fireRocket(); } else if (t.act == TA_ITEM) useItem(); else if (t.act == TA_ITEMSEL) switchItem(); else if (t.act == TA_CAM) camMode = (camMode + 1) % 3;
     else if (t.act == TA_EXIT) footToggle(); else if (t.act == TA_RELOAD) reloadMe();
+    else if (t.act == TA_AIM) { if (me.on && me.alive) { touchAds = !touchAds; tone(touchAds ? 760 : 520, 0.05f, 0.25f, 2); } } else if (t.act == TA_NADE) throwGrenade();   // (2.9.9.29)
     else if (t.act == TA_GUNSEL) { if (me.on && me.alive && haveGun(me, (int)t.key)) selectGun(me, (int)t.key); touchGunMenu = false; touchLaid = -1; tone(900, 0.05f, 0.25f, 2); }   // 2.9.1 a gun picked from the menu   // (TA_WEAPON acts when the finger lifts: touchUp)
     else if (t.key) handleKey(t.key, t.key == SDLK_RETURN ? SDL_SCANCODE_RETURN : 0);
 }
@@ -429,7 +431,8 @@ static void touchMove(SDL_FingerID id, float x, float y) {   // sliding a thumb 
 #endif
     if (tsteer.on && tsteer.id == id) { float R = touchSteerR(); tsteer.x = x; if (x - tsteer.ox > R) tsteer.ox = x - R; if (tsteer.ox - x > R) tsteer.ox = x + R; return; }   // (past full lock the middle follows, so the way back is short)
     if (tstick.on && tstick.id == id) { tstick.x = x; tstick.y = y; return; }
-    if (taim.on && taim.id == id) { taim.x = x; taim.y = y; return; }
+    if (taim.on && taim.id == id) { if (touchAds && me.on) { float k = 0.0042f * (optAimSens / 100.0f) * (1 - 0.85f * scopeK()); footYaw -= (x - taim.x) * k; footPitch = clampf(footPitch + (y - taim.y) * k, FOOT_PITCH_UP, 0.9f); }   // (2.9.9.29 aiming: the finger turns the view)
+        taim.x = x; taim.y = y; return; }
     // 2.9.9.10 a thumb on GAS stays on GAS (it slid onto DRIFT or BRAKE and let go of the throttle: the flaky GAS); from GAS it
     // can still slide onto NITRO, which accelerates too
     for (auto& f : fingers) if (f.id == id && f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].hold >= 0) { int b = touchHit(x, y);

@@ -761,7 +761,7 @@ def ammo_and_medkits_lie_about_the_town():
         d = sim("--track", t, "--state", 3, seconds=0.3)
         check(d["townDrops"] >= 20, "track %d has its pick-ups" % t, d["townDrops"])
     d = sim("--track", 0, "--state", 3, seconds=0.3); x, z, kind = d["drop0"]
-    check(kind == 8, "the first is a box of rounds", kind)
+    check(kind == 9, "the first is a box of rounds", kind)   # (D_AMMO: NGUNS + 2; 9 since 2.9.9.29's sniper)
     far = sim("--track", 0, "--state", 3, "--pos", x - 4.2, z, 0, "--onfoot", "--keys", 6, seconds=4)
     on = sim("--track", 0, "--state", 3, "--pos", x - 2.2, z, 0, "--onfoot", "--keys", 6, seconds=4)
     check(far["footPickups"] == 0 and on["footPickups"] == 1 and on["meAmmoTotal"] > far["meAmmoTotal"], "walk over it: more rounds", (far["meAmmoTotal"], on["meAmmoTotal"], on["footPickups"]))
@@ -1510,7 +1510,7 @@ def net_showdown_game_client_fights_a_remote_fighter():
             else:   # still "driving": reported as in the ring, but not out of the car yet
                 f.sock.sendto(f.hdr(C_FOOT) + struct.pack("<I", 1) + struct.pack(FOOTSTATE, 0, 0, 0, 0, 0, 0, 100, 0, 0, FF_ALIVE | FF_ARRIVED, 0, NOBODY, NOBODY, 0, 0, 0, 0, 0, 0, 0), f.addr)
         check(m is not None and m["fighter"][0] != f.id and m["fighter"][1] == f.id and m["fighter"][2] == NOBODY, "two finishers: a two-way showdown, the game in slot 0", m and m["fighter"])
-        check(len(m["drops"]) == 11 and took, "the game laid out eleven pick-ups and took at least one through the server", (len(m["drops"]), took))
+        check(len(m["drops"]) == 12 and took, "the game laid out twelve pick-ups (2.9.9.29 with the sniper) and took at least one through the server", (len(m["drops"]), took))
         check(hp <= 0 and m["winner"] == 0 and m["place"][:2] == [1, 2] and m["kills"][0] == 1, "its shots brought the other fighter down and the server gave it the win", (hp, m["winner"], m["place"], m["kills"]))
         d = json.loads(game.communicate(timeout=60)[0].strip().splitlines()[-1])
     fs = fighters(d)
@@ -1618,7 +1618,7 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--tap", "0.3:OPTIONS", "--tap", "0.6:VIDEO", "--tap", "0.9:DOWN", "--tap", "1.2:DOWN", "--tap", "1.5:<", seconds=2)
     check(d["state"] == 8 and d["aa"] == 2, "so can the options", (d["state"], d["aa"]))
     d = sim("--touch", "--state", 3, "--mode", 0, "--track", 0, "--faceai", "--tap", "0.2:OUT", "--touchhold", "FIRE", seconds=2)
-    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "CAR", "II", "JUMP", "CROUCH"}, "OUT gets out of the car, and the buttons change to the fighter's", d["touchBtns"])
+    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "CAR", "II", "JUMP", "CROUCH", "AIM", "NADE"}, "OUT gets out of the car, and the buttons change to the fighter's (2.9.9.29 AIM and NADE)", d["touchBtns"])
     check(d["footShots"] >= 3, "a thumb held on FIRE shoots", d["footShots"])
     out = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", seconds=1)
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", "--stick", "0,1", seconds=3)
@@ -1626,7 +1626,7 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", "--tap", "0.8:CAR", seconds=1.2)
     check(d["onFoot"] == 0 and "GAS" in d["touchBtns"].split(","), "CAR gets back in", (d["onFoot"], d["touchBtns"]))
     d = sim("--touch", *SHOW, seconds=prep_at() + 2)
-    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "II", "SKIP", "JUMP", "CROUCH"}, "in the showdown there is no car to go back to", d["touchBtns"])
+    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "II", "SKIP", "JUMP", "CROUCH", "AIM", "NADE"}, "in the showdown there is no car to go back to", d["touchBtns"])
 
 
 # ----------------------------------------------------------------------------- nitro
@@ -1750,6 +1750,15 @@ def _shot(name, *args, dark_ok=False, binary=None):
     check(var > 300, "%s: image has detail (variance)" % name, round(var))
 
 
+def render_skinned_on_the_gpu_matches_the_cpu():
+    """2.9.9.29: someone on foot, bent on the graphics card, looks as they did bent on the CPU (a few edge pixels apart)."""
+    args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -512.9, 3.55, -355.0, -514.0, 3.0, -355.45, "--shotpose", 3, 0.4, "--skip", 120)
+    _shot("skin_gpu", *args); a = _shot.last[0]
+    _shot("skin_cpu", *(args + ("--cpuskin",))); b = _shot.last[0]
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    check(diff < 0.01, "GPU and CPU skinning: the same picture (share of pixels apart)", round(diff, 4))
+
+
 def render_title_and_race():
     _shot("title", "--state", 0, "--skip", 120)
     _shot("carsel", "--state", 1)
@@ -1844,6 +1853,7 @@ def main():
             tests.append(render_title_and_race)
             tests.append(render_video_settings_change_the_picture)
             tests.append(render_gles_build_draws_everything)
+            tests.append(render_skinned_on_the_gpu_matches_the_cpu)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:
@@ -2081,7 +2091,7 @@ def rarity_tiers_on_the_guns_lying_about():
     check(all(spread[i] > spread[i + 1] for i in range(4)) and all(rel[i] > rel[i + 1] for i in range(4)), "and is steadier and quicker to reload", (spread, rel))
     a = sim(*SHOW, "--seed", 7, seconds=3); b = sim(*SHOW, "--seed", 7, seconds=3); c = sim(*SHOW, "--seed", 8, seconds=3)
     tiers = lambda d: [tuple(int(v) for v in x.split(":")) for x in d["dropRar"].split(";")]
-    check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 11, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
+    check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 12, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
     check(all(r == 0 for k, r in tiers(a) if k >= 6), "medkits and armour have no tier", a["dropRar"])
     check(a["x"] == b["x"] and a["z"] == b["z"], "and the same drive", (a["x"], b["x"]))
     allt = set()
@@ -2134,7 +2144,7 @@ def showdown_without_you_is_fought_by_the_five_who_beat_you():
 def showdown_drive_to_the_ring_then_countdown_then_fight():
     t = prep_at()
     d = sim(*SHOW, seconds=3)
-    check(d["shdPhase"] == 1 and d["onFoot"] == 0 and d["drops"] == 11 and d["aiDead"] == 5, "over the line: still driving, the pick-ups are down, the five who missed the cut are gone", (d["shdPhase"], d["onFoot"], d["drops"], d["aiDead"]))
+    check(d["shdPhase"] == 1 and d["onFoot"] == 0 and d["drops"] == 12 and d["aiDead"] == 5, "over the line: still driving, the pick-ups are down, the five who missed the cut are gone", (d["shdPhase"], d["onFoot"], d["drops"], d["aiDead"]))
     start = (d["x"], d["z"])
     d = sim(*SHOW, "--hold", "F", "--faceai", seconds=t + 19)
     fs = fighters(d)
@@ -2390,6 +2400,41 @@ def eyeball_nate_comes_up_out_of_the_sand():
     check(l["eyesMade"] >= 2, "they keep coming up", l["eyesMade"])
     r = sim("--trackfile", f, "--state", 3, "--auto", seconds=60)
     check(r["eyesMade"] == 0, "not in a race", r["eyesMade"])
+
+
+@test
+def the_sniper_rifle():
+    """2.9.9.29: a sniper rifle (the CC0 pack's), weapon 6: its own scope, twice the AK's power, a big round. Through it
+    you can take a rooftop sniper off its roof from the street."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 6, "--ads", seconds=1.5)
+    check(d["scopeK"] > 0.95, "down its sights: through its scope", d["scopeK"])
+    check(d["poseHandErr"] < 0.05 and d["poseBad"] == 0, "both hands on it, in every pose", (d["poseHandErr"], d["poseBad"]))
+    k = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--roofnow", "--gun", 6, "--ads", "--aimmini", *sum([["--fire", t] for t in (5, 7, 9, 11)], []), seconds=14)
+    check(k["jetDowned"] == 1 and k["meHp"] > 0, "a rooftop sniper dropped from the street", (k["jetDowned"], k["meHp"]))
+
+
+@test
+def hand_grenades():
+    """2.9.9.29: G (the D-pad's up) throws a grenade where you look. It bounces and goes off 2.4 s later with the
+    launcher's blast. Free roam hands you two once you've a gun; you carry three at most."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--nade", 2, seconds=6)
+    check(d["nadesThrown"] == 1 and d["nadeBooms"] == 1, "thrown, and it goes off", (d["nadesThrown"], d["nadeBooms"]))
+    check(d["nadeBounces"] >= 1, "it bounces on the ground", d["nadeBounces"])
+    e = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--keys", 9, seconds=2)
+    check(e["meNades"] == 2, "free roam: two to start with", e["meNades"])
+    n = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--keys", 0, seconds=2)
+    check(n["meNades"] == 0, "none before your first gun", n["meNades"])
+
+
+@test
+def skinning_on_the_graphics_card():
+    """2.9.9.29: bodies are bent on the graphics card (one mesh sent once, only the bones each frame): the people on
+    foot, the Sand Elemental and now the polar bear, a skinned body of its own. --cpuskin is the old way."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=1)
+    check(d["gpuSkin"] == 1, "on the graphics card by default", d["gpuSkin"])
+    c = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--cpuskin", seconds=1)
+    check(c["gpuSkin"] == 0, "--cpuskin: the old way", c["gpuSkin"])
+    check(d["bearVerts"] > 1500, "the polar bear is one skinned body", d["bearVerts"])
 
 
 @test

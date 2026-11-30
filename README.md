@@ -92,21 +92,25 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.28
+## What's new in 2.9.9.29
 
-- **Snipers on the roofs in free roam.** Now and then (the first after about half a minute, then a minute or so
-  apart) one or two mini Wardens turn up on a roof near you, mostly the way you're looking: "SNIPER ON A ROOF".
-  On foot, a red laser finds you before each shot. Break their line of sight or run across it and the round
-  misses. Shoot them off the roof, or leave: they jet away after a couple of minutes, after a minute if you stay in
-  the car, or once you're 200 m off. Three at most at once. Offline, on the town tracks, and not where a track turns its roaming minis off.
-- **Look up.** On foot you can look up to about 83 degrees, nearly straight up (a controller could only look a
-  few degrees up before, a mouse 60). The camera moves out over your shoulder as you look up, so it stays above
-  the ground and you see the sky, not your arm. On a touch screen, hold your aiming finger near the top or bottom
-  of the screen to tilt the view.
-- **360 shaders are checked before they reach the 360.** The tests now run the 360's own shader compiler (xsdk's
-  xsc) on every 360 shader and print each one's registers out of 64. The AK's scope on the 360 now bends the
-  picture without an extra texture read, so its post shader is back to 58 registers, the same as 2.9.9.25. New
-  models need no shader work. `xenon/PORT.md` has the rules.
+- **A sniper rifle.** Weapon 6, from the CC0 guns pack: a bolt-action rifle with its own scope, twice the AK's power.
+  It hits hard (a body shot nearly kills, the head does), slowly, with a big kick, at full damage out to 240 m: take
+  a rooftop sniper off its roof from the street. It unlocks at seven keys; it's in a rampage's ring too; bots that
+  pick it up keep their distance. Key 6 picks it.
+- **Hand grenades.** G on a keyboard, the D-pad's up on a controller, NADE on a touch screen: a grenade (the pack's
+  frag grenade) thrown where you're looking. It bounces off the ground and walls and goes off 2.4 s later with the
+  grenade launcher's blast. Carry three at most; free roam gives you two once you've a gun, a box of rounds adds one,
+  and a showdown starts you with two. The count is on the weapon panel.
+- **A proper polar bear.** The ice tracks' bears are one smooth body now, not boxes: thick fur, a snout and black nose,
+  round ears, legs that bend. It walks on its diagonals and rears up on its hind legs to throw its ice cubes.
+- **Skinning on the graphics card.** People on foot, the Sand Elemental and the polar bear are each sent to the
+  graphics card once; each frame only their bones go, and the vertex shader bends them. So the 360 has the smooth
+  bodies now too, at any distance, and a crowd costs no more than rigid figures did. (`--cpuskin` is the old way.)
+- **Touch: AIM and NADE buttons.** AIM (beside JUMP) toggles aiming down the sights, so the AK and the sniper scope up
+  on a phone too; while aiming, your finger turns the view and FIRE fires. NADE throws a grenade.
+- **Switch shoulders as you play.** H on a keyboard, the D-pad's right on a controller: you to the other side of the
+  screen (saved, as the controls page's setting). On foot, the D-pad's up is now a grenade; RB still changes guns.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

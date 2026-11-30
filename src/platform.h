@@ -41,6 +41,8 @@ enum {
 #define SDLK_q 'q'
 #define SDLK_r 'r'
 #define SDLK_y 'y'
+#define SDLK_g 'g'
+#define SDLK_h 'h'   // (2.9.9.29 on foot: G a grenade, H the other shoulder)
 #define SDLK_s 's'
 #define SDLK_t 't'
 #define SDLK_w 'w'
