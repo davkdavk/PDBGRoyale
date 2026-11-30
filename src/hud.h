@@ -591,6 +591,7 @@ static void render(int fbw, int fbh) {
     }
     if (!chase) eye = camPos;
     camFovNow = fov; camAspNow = asp; M4 V = lookAt(eye, camTgt, debugTop ? V3(0, 0, -1) : upv), P = perspective(fov * M_PI / 180, asp, 0.3f, 6000); lastVP = mul(P, V);
+    scopeByPost = false;
     gfx::bind(0, shadowTex); gfx::bind(1, cubeTex); gfx::bind(2, W.htex);
 #ifdef FCF_GFX_XSDK
     if (xsdkPasses == 0) {
@@ -638,6 +639,20 @@ static void render(int fbw, int fbh) {
         gfx::Tex* tx[3] = { &resTex, &blTex[0], &blTex[1] }; gfx::Target* fb[3] = { &resFBO, &blFBO[0], &blFBO[1] };
         for (int i = 0; i < 3; i++) { gfx::tex2D(*tx[i], cf, i ? std::max(1, rw / 4) : rw, i ? std::max(1, rh / 4) : rh, nullptr, gfx::Sampler()); gfx::target(*fb[i], *tx[i], -1, 0); }
     }
+    // 2.9.9.27 through the AK's scope, the world round the scope as your eye sees it past the eyepiece: drawn again small
+    // at your eye's own width of view, then blurred (it's out of focus while you look down the scope)
+    bool wideOn = false; static gfx::Tex wideTex = 0;
+#ifndef FCF_GFX_XSDK
+    if (scopeK() > 0.55f) {
+        static gfx::Target wFBO[2]; static gfx::Tex wTex[2], wDep; static int ww0 = 0, wh0 = 0; int ww = std::max(8, rw / 5), wh = std::max(8, rh / 5);
+        if (ww != ww0 || wh != wh0) { ww0 = ww; wh0 = wh; gfx::Fmt cf = hdrOK ? gfx::RGBA16F : gfx::RGBA8; gfx::renderbuffer(wDep, gfx::DEPTH24, ww, wh, 0);
+            for (int i = 0; i < 2; i++) { gfx::tex2D(wTex[i], cf, ww, wh, nullptr, gfx::Sampler()); gfx::target(wFBO[i], wTex[i], -1, i ? 0 : wDep); } }
+        gfx::use(wFBO[0], ww, wh); gfx::clear(true, true); drawScene(V, perspective(62 * M_PI / 180, asp, 0.3f, 6000), eye, false);
+        gfx::depthTest(false); pPost.use(); pPost.i1("uTex", 4); pPost.i1("uMode", 1);
+        for (int it = 0; it < 3; it++) { gfx::use(wFBO[1], ww, wh); gfx::bind(4, wTex[0]); pPost.f2("uDir", (1.0f + it) / ww, 0); gfx::drawFull(); gfx::use(wFBO[0], ww, wh); gfx::bind(4, wTex[1]); pPost.f2("uDir", 0, (1.0f + it) / wh); gfx::drawFull(); }
+        gfx::depthTest(true); wideTex = wTex[0]; wideOn = true;
+    }
+#endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
     drawScene(V, P, eye, true);
     gfx::resolve(sceneFBO, resFBO, rw, rh);
@@ -654,6 +669,7 @@ static void render(int fbw, int fbh) {
     pPost.f1("uBright", vidBright * 0.01f); pPost.i1("uMode", 2); pPost.f1("uBlur", blur); pPost.f1("uCA", chase ? caT * 0.012f + blur * 0.04f : 0); pPost.f1("uFlash", clampf(flashT, 0, 1) * 0.55f); pPost.v3("uFlashCol", flashCol);
     pPost.f1("uRain", chase && !debugTop && state != CARSEL && state != TRACKSEL ? wx().rain : 0.0f); pPost.f1("uTime", T);
     pPost.f1("uFxaa", vidAA > 0 && !fxaaOff ? 1.0f : 0.0f); pPost.f2("uPx", 1.0f / rw, 1.0f / rh);   // (edge smoothing goes with the anti-aliasing setting)
+    { float sk = scopeK(); V3 se = scopeEyeOff(); pPost.f1("uScope", sk); pPost.f1("uAsp", (float)fbw / std::max(1, fbh)); pPost.f2("uScopeEye", se.x, se.y); if (wideOn) gfx::bind(10, wideTex); pPost.i1("uWide", 10); pPost.f1("uWideOn", wideOn ? 1.0f : 0.0f); scopeByPost = sk > 0.55f; }   // (2.9.9.27 the scope's optics)
     pPost.f1("uVig", 0.45f + blur * 5); pPost.f1("uSat", chase && player.dead && state != TITLE ? 0.5f : 1.0f); gfx::drawFull(); gfx::depthTest(true);
     }
     if (!hideUI && (DRAW_MASK & DM_UI)) { traceDraw("UI"); gfx::depthWrite(false); gfx::depthTest(false); gfx::blend(gfx::B_ALPHA); ui.H = 720; ui.W = 720 * asp; uiW = ui.W; drawHUD(); drawTouch(); ui.flush(pUI); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true); }

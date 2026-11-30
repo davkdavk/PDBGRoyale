@@ -92,14 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.26
+## What's new in 2.9.9.27
 
-- **Crouching fixed.** Going down into a crouch (or getting up), a leg could swing a whole turn round at the hip. It
-  was the sum that finds where the foot goes: with the foot right under the hip it could answer a full turn instead
-  of none. It always could; the smooth bodies made it plain to see.
-- **Stand on either side of the screen.** Options, CONTROLS: ON FOOT, YOU STAND: LEFT OF SCREEN (the camera over your
-  right shoulder, as it was) or RIGHT OF SCREEN (over your left). You still hold the gun right-handed; aiming down the
-  sights follows the side you pick.
+- **The AK has a scope.** Raise it (aim down the sights) and you look through it from your own eye, close in. The
+  glass bends the picture toward its edge, the colours part there, light catches in a thin bright ring at the rim, the
+  coatings tint it and throw faint ghosts, and the tube's shadow creeps in on one side as you turn, move and breathe.
+  Round it sits the eyepiece in 3D (a machined lip, the black body, a ridged rubber cup), and past that the world is
+  out of focus. A fine crosshair with thick posts, a red dot that brightens on something you'd hit, and the range.
+  Raising it is one smooth move: the camera glides from over your shoulder up into your eye as the zoom comes in
+  and the scope arrives at your eye; lowering it glides back.
+  The pistol, SMG and shotgun still aim over your shoulder.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

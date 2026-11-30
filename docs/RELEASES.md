@@ -108,6 +108,15 @@ Every release's "What's new", newest first. The latest is also at the top of the
   under the AK's handguard, on the Suomi's stock and on the shotgun's pump. Models from the Free CC0 Guns &
   Explosives Pack by 3dmodelscc0 (3dmodelscc0.itch.io), public domain. (The rocket launcher is as it was.)
 
+## What's new in 2.9.9.26
+
+- **Crouching fixed.** Going down into a crouch (or getting up), a leg could swing a whole turn round at the hip. It
+  was the sum that finds where the foot goes: with the foot right under the hip it could answer a full turn instead
+  of none. It always could; the smooth bodies made it plain to see.
+- **Stand on either side of the screen.** Options, CONTROLS: ON FOOT, YOU STAND: LEFT OF SCREEN (the camera over your
+  right shoulder, as it was) or RIGHT OF SCREEN (over your left). You still hold the gun right-handed; aiming down the
+  sights follows the side you pick.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -2393,6 +2393,19 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 
 @test
+def the_ak_has_a_scope():
+    """2.9.9.27: the AK wears a scope; aiming with it, you look through it from your eye (close in, a round view and a
+    reticle). The other guns aim over the shoulder, as they did."""
+    r = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--ads", seconds=1.5)
+    check(r["scopeK"] > 0.95, "the AK, down the sights: through its scope", r["scopeK"])
+    for g in (1, 3, 4):
+        o = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", g, "--ads", seconds=1.5)
+        check(o["scopeK"] == 0, "gun %d: over the shoulder" % g, o["scopeK"])
+    n = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, seconds=1.5)
+    check(n["scopeK"] == 0, "the AK not raised: no scope", n["scopeK"])
+
+
+@test
 def the_sand_elemental():
     """2.9.9.20: on a desert track the Sand Elemental rises from the sand beside the road ahead, smashes ruins down and
     hurls boulders at you; rockets wear it down (eight bring it down) and it crumbles back into the sand. Small sand

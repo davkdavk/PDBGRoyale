@@ -609,6 +609,28 @@ static void bodyMB(int part, MB& m) {
 }
 static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13, 21, 42, 88, 5, 99 }; return N[(f.id + 7) % 7]; }   // the race number on his back
 #include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
+// 2.9.9.27 where each gun's sight line runs (its height above the grip, in the gun's frame): the top of its front sight;
+// the AK's, its scope's axis. Down the sights, your eye is on this line
+static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f };
+static bool gunScoped(int g) { return g == G_RIFLE; }   // (the AK wears a scope)
+static void noteSight(int g, const MB& m) {
+    float zmax = -9, zmin = 9; for (const Vtx& v : m.v) { zmax = std::max(zmax, v.pz); zmin = std::min(zmin, v.pz); }
+    float win = 0.1f * (zmax - zmin) + 0.02f, y = -9; for (const Vtx& v : m.v) if (v.pz > zmax - win) y = std::max(y, v.py);
+    if (y > -9) gunSightY[g] = y;
+}
+// the AK's scope: a matte tube along the top of the receiver, its bells at either end, on two mounts
+static void addScope(MB& m) {
+    float top = -9; for (const Vtx& v : m.v) if (v.pz > -0.02f && v.pz < 0.22f) top = std::max(top, v.py);
+    const float ay = top + 0.048f, z0 = -0.03f; const V3 matte(0.05f, 0.05f, 0.055f), glass(0.10f, 0.22f, 0.32f);
+    MB t; loft(t, { { 0.0f, 0.004f, 0.004f, 0 }, { 0.002f, 0.021f, 0.021f, 0 }, { 0.05f, 0.022f, 0.022f, 0 }, { 0.075f, 0.016f, 0.016f, 0 }, { 0.20f, 0.016f, 0.016f, 0 },
+                   { 0.235f, 0.026f, 0.026f, 0 }, { 0.285f, 0.026f, 0.026f, 0 }, { 0.287f, 0.004f, 0.004f, 0 } }, 14,
+        [&](int i, float, V3& c, float& mat) { c = i == 0 || i == 6 ? glass : matte; mat = i == 0 || i == 6 ? 2.0f : 5.0f; });
+    for (auto& v : t.v) { float y = v.py, z = v.pz, ny = v.ny, nz = v.nz; v.py = z + ay; v.pz = y + z0; v.ny = nz; v.nz = ny; }   // (the loft runs up y: along z, on the axis)
+    for (size_t i = 0; i + 2 < t.idx.size(); i += 3) std::swap(t.idx[i + 1], t.idx[i + 2]);
+    unsigned base = (unsigned)m.v.size(); for (auto& v : t.v) m.v.push_back(v); for (uint32_t k : t.idx) m.idx.push_back(base + k);
+    for (float mz : { 0.03f, 0.16f }) m.abox(V3(0, (top + ay - 0.012f) * 0.5f, mz), V3(0.009f, (ay - 0.012f - top) * 0.5f + 0.004f, 0.012f), matte, 5);
+    gunSightY[G_RIFLE] = ay;
+}
 static void gunModelMB(const gun_models::GunModel& g, MB& m) {
     for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), 0, 0, 0); }
     for (int i = 0; i < g.ni; i++) m.idx.push_back((uint32_t)g.idx[i]);
@@ -634,10 +656,10 @@ static void buildFighter() {
       m.abox(V3(0, -0.02f, 0.0f), V3(0.014f, 0.05f, 0.022f), dark, 5); m.abox(V3(0, 0.17f, 0.12f), V3(0.012f, 0.025f, 0.05f), brass, 0); gunMesh[G_LAUNCHER].upload(m); }
     // 2.9.9.25 the pistol, rifle, SMG and shotgun: real models (a Makarov, an AK-47, a Suomi KP, a shotgun) from the CC0 pack,
     // in place of the boxes above (the launcher stays as it is)
-    { MB m; gunModelMB(gun_models::pistol, m); gunMesh[G_PISTOL].upload(m); }
-    { MB m; gunModelMB(gun_models::rifle, m); gunMesh[G_RIFLE].upload(m); }
-    { MB m; gunModelMB(gun_models::smg, m); gunMesh[G_SMG].upload(m); }
-    { MB m; gunModelMB(gun_models::shotgun, m); gunMesh[G_SHOTGUN].upload(m); }
+    { MB m; gunModelMB(gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
+    { MB m; gunModelMB(gun_models::rifle, m); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
+    { MB m; gunModelMB(gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
+    { MB m; gunModelMB(gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -777,6 +799,7 @@ static void holdPose(Fighter& q, int st, float u) {
     }
 }
 static void holdPoseFor(Fighter& q, int st, float u) { holdPose(q, st, u); }
+static bool scopeSeen();   // (showdown.h: looking through the AK's scope)
 #include "skin.h"   // 2.9.9.22 one smooth body, bent by the parts' matrices
 static int skinAuditN = -2; static float skinAuditS = 0;
 static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinAuditS); }
@@ -784,6 +807,7 @@ static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
 static float skinAuditStray() { skinAuditRun(); return skinAuditS; }
 static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     Fighter held; const Fighter* fp = &f0; if (shotPose >= 0 && &f0 == &fighters[0]) { held = f0; holdPose(held, shotPose, shotPoseU); fp = &held; }
+    if (lit && &f0 == &fighters[0] && scopeSeen()) return;   // (2.9.9.27 looking through the AK's scope: you aren't in your own view; your shadow still is)
     const Fighter& f = *fp;
     if (!f.on || f.gibbed) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;
     if (lit) { p.v3("uPaint", PAINTS[f.paint]); p.f1("uChrome", f.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", 0); p.f1("uGone", gone); }   // (a mini Warden: the Wardens' oxide red or deep teal)

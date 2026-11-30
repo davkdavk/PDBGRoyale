@@ -8,6 +8,7 @@
 // (fighter.h); with no keys at all it is fists. Race places matter: the winner starts with 50 armour, second with 25.
 // The bots are fighters like you (foot.h); only their FootIn comes from botThink instead of the controls.
 #pragma once
+static float scopeK(); static V3 scopeEye(); static bool scopeWanted(); static float scopeEase = 0;   // (scopeEase: eased in footFrame, about 0.45 s up to the eye, a quarter second back down)   // (2.9.9.27, below: the AK's scope)
 
 static const float SH_PREP_LEN = net::SD_PREP_LEN, SH_DRIVE_MAX = net::SD_DRIVE_MAX, SH_RESPAWN = net::SD_RESPAWN;   // the countdown; the longest the drive may take; seconds before a pick-up comes back
 static const float SH_RING0 = net::SD_RING0, SH_RING_MID = net::SD_RING_MID, SH_RING_END = net::SD_RING_END, SH_SHRINK = net::SD_SHRINK;      // ring radius: at first, after SH_SHRINK seconds of fighting, once two are left
@@ -653,7 +654,8 @@ static void footFrame(float dt) {
         if (!footAdsNow && footPitch < -0.15f) footPitch += (-0.15f - footPitch) * (1 - expf(-5 * dt));   // (out of the sights the view comes back down)
         if (cliAimMini) { V3 q; if (jetdrop::firstAt(q)) cliAimAt = q + V3(0, cliAimHead ? 1.75f : 1.1f, 0); }   // (--aimmini: at a rooftop mini Warden)
         if (cliAimDol) { V3 q; if (dolphin::firstAt(q)) cliAimAt = q; }   // (--aimdolphin)
-        if (cliAim && me.alive) { V3 d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0) + yawRight(footYaw) * (0.55f + 0.4f * footAdsK)); footYaw = atan2f(d.x, d.z); footPitch = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }   // (--aimat, tests)
+        if (cliAim && me.alive) { V3 d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0) + yawRight(footYaw) * (0.55f + 0.4f * footAdsK)); if (scopeK() > 0) d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0));   // (2.9.9.27 through the scope the line starts at your eye)
+            footYaw = atan2f(d.x, d.z); footPitch = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }   // (--aimat, tests)
         if (me.alive && me.target >= 0 && me.aim > 0.5f) { V3 d = tgtPos(me.target) - me.pos; footYaw += wrapPi(atan2f(d.x, d.z) - footYaw) * (1 - expf(-3.2f * dt)); }
         else if (me.alive) footYaw -= footTurn * 1.15f * dt * clampf(me.run / FOOT_RUN, 0, 1);
         else if (showdownOn) footYaw += 0.25f * dt;
@@ -662,7 +664,9 @@ static void footFrame(float dt) {
     footMouseX = footMouseY = 0;
     // down the sights: what the middle of the view rests on (the camera looks along this line), for the shot and the crosshair
     footAdsK += ((footAdsNow && me.on && me.alive ? 1.0f : 0.0f) - footAdsK) * (1 - expf(-12 * dt));
+    { if (scopeWanted()) scopeEase = std::min(1.0f, scopeEase + dt / 0.45f); else scopeEase = std::max(0.0f, scopeEase - dt / 0.25f); }   // (2.9.9.27 the scope comes up to your eye smoothly)
     if (me.on) { V3 D(sinf(footYaw) * cosf(footPitch), -sinf(footPitch), cosf(footYaw) * cosf(footPitch)), pv = me.pos + V3(0, footEyeY(me), 0) + yawRight(footYaw) * (0.55f + 0.4f * footAdsK);
+        if (scopeK() > 0.0f) pv = pv + (scopeEye() - pv) * scopeK();   // (2.9.9.27 scoped: the line runs from your eye)
         float t = rayWorld(pv, D, 250, false), t2; int k2; footAimHot = false;
         for (int i = 1; i < NSLOT; i++) { const Fighter& o = fighters[i]; if (!o.on || !o.alive) continue; for (float hh : { 0.5f, 1.0f, 1.5f }) { V3 q = o.pos + V3(0, hh * bodyK(o), 0) - pv; float tt = dot(q, D); if (tt > 0 && tt < t && len(q - D * tt) < 0.45f) { t = tt; footAimHot = true; } } }
         if (jetdrop::hitLine(pv, D, t, t2, k2)) { t = t2; footAimHot = true; } if (dolphin::hitLine(pv, D, t, t2, k2)) t = t2;
@@ -691,6 +695,24 @@ static void footReset() {
 }
 
 // ---- the camera on foot: over the right shoulder, pulled in by walls; from above for the intro; round the winner at the end ----
+// 2.9.9.27 the AK's scope: with it raised (down the sights), you look through it from your eye. scopeK: how far into
+// the scope (0 out, 1 in); scopeEye: where your eye is
+static bool scopeWanted() { return me.on && me.alive && !shdSpectate && gunInHand(me) == G_RIFLE && gunScoped(G_RIFLE) && footAdsNow; }
+static float scopeK() { if (!me.on || !me.alive || shdSpectate || gunInHand(me) != G_RIFLE) return 0; float u = clampf(scopeEase, 0, 1); return u * u * (3 - 2 * u); }
+static V3 scopeEye() { V3 D(sinf(footYaw) * cosf(footPitch), -sinf(footPitch), cosf(footYaw) * cosf(footPitch)); return me.pos + V3(0, footEyeY(me), 0) + D * 0.2f; }
+static bool scopeSeen() { return scopeK() > 0.62f; }   // (your own body hidden once the camera is up at your head)
+// where your eye sits off the scope's axis (in the scope's radii, 0 on it): it lags as you turn, bobs as you move and
+// drifts as you breathe, so the tube's shadow creeps in on that side. scopeByPost: the picture's last pass drew the
+// scope's glass and eyepiece (else the HUD draws a plain mask)
+static bool scopeByPost = false;
+static V3 scopeEyeOff() {
+    static float ly = 0, lp = 0, ex = 0, ey = 0, lt = -1; float dt = lt < 0 ? 0 : clampf(T - lt, 0, 0.1f); lt = T;
+    float vy = dt > 0 ? wrapPi(footYaw - ly) / dt : 0, vp = dt > 0 ? (footPitch - lp) / dt : 0; ly = footYaw; lp = footPitch;
+    float mv = clampf(sqrtf(me.vel.x * me.vel.x + me.vel.z * me.vel.z) / 4, 0, 1);
+    float tx = clampf(-vy * 0.05f, -0.09f, 0.09f) + 0.012f * sinf(T * 0.9f) + mv * 0.03f * sinf(T * 7.5f), ty = clampf(vp * 0.05f, -0.09f, 0.09f) + 0.01f * sinf(T * 0.6f + 1) + mv * 0.03f * fabsf(cosf(T * 7.5f));
+    float a = 1 - expf(-6 * dt); ex += (tx - ex) * a; ey += (ty - ey) * a; return V3(ex, ey, 0);
+}
+static const float SCOPE_FOV = 9;   // (degrees: some six and a half times closer than the usual 60)
 static float footCamSideNow() {   // (tests: where the on-foot camera sits across you: + over your right shoulder, - your left)
     float sh = 0.55f * (optShoulder ? -1.0f : 1.0f); return sh; }
 static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
@@ -703,7 +725,11 @@ static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     dist = clampf(rayWorld(pivot, D * -1.0f, dist + 0.4f, false) - 0.4f, 0.7f, dist);
     V3 want = pivot - D * dist; want.y = std::max(want.y, W.H(want.x, want.z) + 0.35f);
     if (!init || T - lastT > 0.25f || len(want - eyeS) > 8) { eyeS = want; init = true; } lastT = T;
-    eyeS = eyeS + (want - eyeS) * (1 - expf(-22 * dt)); eye = eyeS; tgt = pivot + D * 12.0f; up = V3(0, 1, 0); fov = 60 + (me.sprinting ? 5.0f : 0.0f) + 6 * me.slideK - 6 * me.aim * (1 - footAdsK) - 24 * footAdsK + fovKick;   // (and zoomed)
+    eyeS = eyeS + (want - eyeS) * (1 - expf(-22 * dt)); eye = eyeS; tgt = pivot + D * 12.0f; up = V3(0, 1, 0); fov = 60 + (me.sprinting ? 5.0f : 0.0f) + 6 * me.slideK - 6 * me.aim * (1 - footAdsK) - 24 * footAdsK + fovKick;
+    if (float k = scopeK(); k > 0.0f) {   // (2.9.9.27 the camera glides from over the shoulder up into your eye, and the zoom follows it in)
+        V3 se = scopeEye(); eye = eye + (se - eye) * k; tgt = eye + D * 12.0f;
+        float kz = clampf((k - 0.25f) / 0.75f, 0, 1); kz = kz * kz * (3 - 2 * kz); fov = expf(logf(std::max(fov, 1.0f)) + (logf(SCOPE_FOV + fovKick * 0.2f) - logf(std::max(fov, 1.0f))) * kz);
+    }   // (2.9.9.27 through the AK's scope: from your eye, close in)   // (and zoomed)
 }
 
 // ---- drawing ----
@@ -788,9 +814,22 @@ static void drawFootHUD(float Hb) {
         for (int a = -1; a <= 1; a += 2) for (int b2 = -1; b2 <= 1; b2 += 2) { ui.rect(a < 0 ? sx - r : sx + r - g, b2 < 0 ? sy - r : sy + r - t, g, t, lc, 0.95f); ui.rect(a < 0 ? sx - r : sx + r - t, b2 < 0 ? sy - r : sy + r - g, t, g, lc, 0.95f); }
         if (hitFlash > 0) { float k = 7 + 30 * hitFlash; for (int a = -1; a <= 1; a += 2) for (int b2 = -1; b2 <= 1; b2 += 2) ui.line(sx + a * k * 0.4f, sy + b2 * k * 0.4f, sx + a * k, sy + b2 * k, 3, white, 0.95f); }   // hit marker
     }
+    // 2.9.9.27 through the AK's scope: black all round a round view, a fine reticle across it, how far
+    if (scopeK() > 0.01f) {
+        float k = scopeK(), cx = Wd / 2, cy = Hd / 2, ks = clampf((k - 0.55f) / 0.45f, 0, 1), R = Hd * 0.46f * (2.6f - 1.6f * ks * ks * (3 - 2 * ks)); V3 blk(0, 0, 0), ret(0.02f, 0.02f, 0.02f);   // (R: the glass coming up to your eye, as the picture's last pass draws it)
+        if (!scopeByPost) for (float y = 0; y < Hd; y += 3) { float dy = y + 1.5f - cy; if (fabsf(dy) >= R) { ui.rect(0, y, Wd, 3, blk, k); continue; } float hw = sqrtf(R * R - dy * dy); ui.rect(0, y, cx - hw, 3, blk, k); ui.rect(cx + hw, y, Wd - cx - hw, 3, blk, k); }
+        if (!scopeByPost) for (int i = 0; i < 64; i++) { float a0 = i * 6.2832f / 64, a1 = (i + 1) * 6.2832f / 64; ui.line(cx + cosf(a0) * R, cy + sinf(a0) * R, cx + cosf(a1) * R, cy + sinf(a1) * R, 6, V3(0.05f, 0.05f, 0.05f), k); }   // (the tube's rim)
+        if (k > 0.75f) { float ka = clampf((k - 0.75f) / 0.25f, 0, 1);
+            ui.rect(cx - R, cy - 1, R - 14, 2, ret, 0.9f * ka); ui.rect(cx + 14, cy - 1, R - 14, 2, ret, 0.9f * ka); ui.rect(cx - 1, cy + 14, 2, R - 14, ret, 0.9f * ka); ui.rect(cx - 1, cy - R, 2, R - 14, ret, 0.9f * ka);   // (the crosshairs, open in the middle)
+            ui.rect(cx - R, cy - 3, R * 0.45f, 6, ret, 0.95f * ka); ui.rect(cx + R * 0.55f, cy - 3, R * 0.45f, 6, ret, 0.95f * ka); ui.rect(cx - 3, cy + R * 0.55f, 6, R * 0.45f, ret, 0.95f * ka);   // (thick posts in from the edge)
+            ui.disc(cx, cy, 2, footAimHot ? V3(1, 0.25f, 0.15f) : V3(0.9f, 0.15f, 0.1f), 0.95f * ka);   // (the dot: brighter on something it would hit)
+            for (int m = 1; m <= 4; m++) for (int s = -1; s <= 1; s += 2) { ui.disc(cx + s * m * 22.0f, cy, 1.6f, ret, 0.9f * ka); ui.disc(cx, cy + m * 22.0f, 1.6f, ret, 0.9f * ka); }   // (the mil dots)
+            snprintf(b, sizeof b, "%.0f M", len(footAimPt - me.pos)); ui.text(cx + R * 0.35f, cy + R * 0.35f, 1.6f, V3(0.75f, 0.9f, 0.75f), b, 0, ka);
+        }
+    }
     // down the sights: a crosshair in the middle (red over something it would hit), and how far
-    if (footAdsK > 0.3f && me.alive && !shdSpectate) {
-        float cx = Wd / 2, cy = Hd / 2, k = footAdsK, gap = 7 + 5 * me.run / FOOT_RUN + 26 * me.bloom; V3 c = footAimHot ? V3(1, 0.3f, 0.2f) : white;   // (it opens with the bloom)
+    if (footAdsK > 0.3f && me.alive && !shdSpectate && scopeK() < 0.4f) {
+        float cx = Wd / 2, cy = Hd / 2, k = footAdsK * (1 - scopeK() / 0.4f), gap = 7 + 5 * me.run / FOOT_RUN + 26 * me.bloom; V3 c = footAimHot ? V3(1, 0.3f, 0.2f) : white;   // (it opens with the bloom)
         if (project(footAimPt, sx, sy, cw)) { cx = sx; cy = sy; }
         for (int a = 0; a < 4; a++) { float dx = a == 0 ? 1 : a == 1 ? -1 : 0, dy = a == 2 ? 1 : a == 3 ? -1 : 0; ui.line(cx + dx * gap, cy + dy * gap, cx + dx * (gap + 11), cy + dy * (gap + 11), 2.5f, c, 0.9f * k); }
         ui.disc(cx, cy, 2.2f, c, k); if (hitFlash > 0) { float q = 6 + 22 * hitFlash; for (int a = -1; a <= 1; a += 2) for (int b2 = -1; b2 <= 1; b2 += 2) ui.line(cx + a * q * 0.4f, cy + b2 * q * 0.4f, cx + a * q, cy + b2 * q, 2.5f, white, 0.95f); }
