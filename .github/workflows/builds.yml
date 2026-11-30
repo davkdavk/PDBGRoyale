@@ -75,7 +75,7 @@ jobs:
           key: xsdk-gcc-${{ env.XSDK_REF }}-ubuntu-24.04
       - name: Build the toolchain (first run only)
         if: steps.tc.outputs.cache-hit != 'true'
-        run: cd ~/xsdk && PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) tools/toolchain/build.sh
+        run: cd ~/xsdk && PREFIX=$HOME/xsdk-gcc WORK=$HOME/xsdk-gcc-work JOBS=$(nproc) bash tools/toolchain/build.sh   # (not marked executable in xsdk)
       - name: Keep the toolchain for next time (saved now, even if the game's build fails after)
         if: steps.tc.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
