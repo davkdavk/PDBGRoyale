@@ -117,6 +117,19 @@ Every release's "What's new", newest first. The latest is also at the top of the
   right shoulder, as it was) or RIGHT OF SCREEN (over your left). You still hold the gun right-handed; aiming down the
   sights follows the side you pick.
 
+## What's new in 2.9.9.27
+
+- **The AK has a scope.** Raise it (aim down the sights) and you look through it from your own eye, close in. The
+  glass bends the picture toward its edge, the colours part there, light catches in a thin bright ring at the rim, the
+  coatings tint it and throw faint ghosts, and the tube's shadow creeps in on one side as you turn, move and breathe.
+  Round it sits the eyepiece in 3D (a machined lip, the black body, a ridged rubber cup), and past that the world is
+  out of focus. A fine crosshair with thick posts, a red dot that brightens on something you'd hit, and the range.
+  Raising it is one smooth move: the camera glides from over your shoulder up into your eye as the zoom comes in
+  and the scope arrives at your eye; lowering it glides back.
+  The pistol, SMG and shotgun still aim over your shoulder.
+  On the 360 the scope is plainer (the bent glass, its rim light, the eye's shadow and a lit eyepiece; no colour
+  fringes, ghosts or blurred world round it), as the full one is too much for its pixel shaders.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

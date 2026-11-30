@@ -570,6 +570,7 @@ int main(int argc, char** argv) {
         else if (a == "--connect") { snprintf(nc.host, sizeof nc.host, "%s", argv[++i]); netWanted = true; } else if (a == "--name") { snprintf(nc.name, sizeof nc.name, "%.16s", argv[++i]); for (char* c = nc.name; *c; c++) *c = (char)toupper((unsigned char)*c); }
         else if (a == "--ready") nc.autoReady = true;
         else if (a == "--minisnow") mini::now = true;
+        else if (a == "--roofnow") mini::roofNow = true;   // (2.9.9.28 tests: a free-roam roof sniper straight away)
         else if (a == "--minigroup") {
             mini::now = true;
             mini::group = atoi(argv[++i]);

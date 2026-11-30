@@ -92,18 +92,21 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.27
+## What's new in 2.9.9.28
 
-- **The AK has a scope.** Raise it (aim down the sights) and you look through it from your own eye, close in. The
-  glass bends the picture toward its edge, the colours part there, light catches in a thin bright ring at the rim, the
-  coatings tint it and throw faint ghosts, and the tube's shadow creeps in on one side as you turn, move and breathe.
-  Round it sits the eyepiece in 3D (a machined lip, the black body, a ridged rubber cup), and past that the world is
-  out of focus. A fine crosshair with thick posts, a red dot that brightens on something you'd hit, and the range.
-  Raising it is one smooth move: the camera glides from over your shoulder up into your eye as the zoom comes in
-  and the scope arrives at your eye; lowering it glides back.
-  The pistol, SMG and shotgun still aim over your shoulder.
-  On the 360 the scope is plainer (the bent glass, its rim light, the eye's shadow and a lit eyepiece; no colour
-  fringes, ghosts or blurred world round it), as the full one is too much for its pixel shaders.
+- **Snipers on the roofs in free roam.** Now and then (the first after about half a minute, then a minute or so
+  apart) one or two mini Wardens turn up on a roof near you, mostly the way you're looking: "SNIPER ON A ROOF".
+  On foot, a red laser finds you before each shot. Break their line of sight or run across it and the round
+  misses. Shoot them off the roof, or leave: they jet away after a couple of minutes, after a minute if you stay in
+  the car, or once you're 200 m off. Three at most at once. Offline, on the town tracks, and not where a track turns its roaming minis off.
+- **Look up.** On foot you can look up to about 83 degrees, nearly straight up (a controller could only look a
+  few degrees up before, a mouse 60). The camera moves out over your shoulder as you look up, so it stays above
+  the ground and you see the sky, not your arm. On a touch screen, hold your aiming finger near the top or bottom
+  of the screen to tilt the view.
+- **360 shaders are checked before they reach the 360.** The tests now run the 360's own shader compiler (xsdk's
+  xsc) on every 360 shader and print each one's registers out of 64. The AK's scope on the 360 now bends the
+  picture without an extra texture read, so its post shader is back to 58 registers, the same as 2.9.9.25. New
+  models need no shader work. `xenon/PORT.md` has the rules.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

@@ -650,12 +650,12 @@ static void footFrame(float dt) {
         if (!fighters[shdWatch].on || (!fighters[shdWatch].alive && fighters[shdWatch].deadT > 1.8f)) for (int i = 0; i < NFIGHT; i++) if (fighters[i].on && fighters[i].alive) { shdWatch = i; break; }
         const Fighter& w = fighters[shdWatch]; if (w.on && w.alive) footYaw = wrapPi(footYaw + wrapPi(w.yaw - footYaw) * (1 - expf(-2.5f * dt))); else if (w.on) footYaw = wrapPi(footYaw + 0.25f * dt);
     } else if (me.on) {
-        float sens = footAdsNow ? 0.55f : 1.0f; footYaw -= footMouseX * 0.0032f * sens; footPitch = clampf(footPitch + footMouseY * 0.0026f * sens, footAdsNow ? -1.05f : -1.05f, 0.9f);
+        float sens = footAdsNow ? 0.55f : 1.0f; footYaw -= footMouseX * 0.0032f * sens; footPitch = clampf(footPitch + footMouseY * 0.0026f * sens, FOOT_PITCH_UP, 0.9f);
         if (!footAdsNow && footPitch < -0.15f) footPitch += (-0.15f - footPitch) * (1 - expf(-5 * dt));   // (out of the sights the view comes back down)
         if (cliAimMini) { V3 q; if (jetdrop::firstAt(q)) cliAimAt = q + V3(0, cliAimHead ? 1.75f : 1.1f, 0); }   // (--aimmini: at a rooftop mini Warden)
         if (cliAimDol) { V3 q; if (dolphin::firstAt(q)) cliAimAt = q; }   // (--aimdolphin)
         if (cliAim && me.alive) { V3 d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0) + yawRight(footYaw) * (0.55f + 0.4f * footAdsK)); if (scopeK() > 0) d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0));   // (2.9.9.27 through the scope the line starts at your eye)
-            footYaw = atan2f(d.x, d.z); footPitch = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }   // (--aimat, tests)
+            footYaw = atan2f(d.x, d.z); footPitch = clampf(-atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)), FOOT_PITCH_UP, 0.9f); }   // (--aimat, tests: within the limits you have)
         if (me.alive && me.target >= 0 && me.aim > 0.5f) { V3 d = tgtPos(me.target) - me.pos; footYaw += wrapPi(atan2f(d.x, d.z) - footYaw) * (1 - expf(-3.2f * dt)); }
         else if (me.alive) footYaw -= footTurn * 1.15f * dt * clampf(me.run / FOOT_RUN, 0, 1);
         else if (showdownOn) footYaw += 0.25f * dt;
@@ -678,7 +678,8 @@ static void footFrame(float dt) {
             for (int i = 1; i < NSLOT; i++) { const Fighter& o = fighters[i]; if (!o.on || !o.alive) continue; for (float hh : { 0.5f, 1.0f, 1.5f }) { V3 q = o.pos + V3(0, hh * bodyK(o), 0) - ce; float u = dot(q, R); if (u > 0 && u < tt && len(q - R * u) < 0.5f) { tt = u; footAimHot = true; } } }
             if (jetdrop::hitLine(ce, R, tt, t2, k2)) { tt = t2; footAimHot = true; }
             footAimPt = ce + R * std::max(tt, 2.0f);
-            float fx = taim.x / uiW; if (fx > 0.9f) footYaw -= std::min(1.0f, (fx - 0.9f) / 0.07f) * 1.8f * dt; else if (fx < 0.57f) footYaw += std::min(1.0f, (0.57f - fx) / 0.06f) * 1.8f * dt;   // (held at the right edge, or the middle of the screen: the view turns that way)
+            float fx = taim.x / uiW; if (fx > 0.9f) footYaw -= std::min(1.0f, (fx - 0.9f) / 0.07f) * 1.8f * dt; else if (fx < 0.57f) footYaw += std::min(1.0f, (0.57f - fx) / 0.06f) * 1.8f * dt;
+            { float fy = taim.y / 720; if (fy < 0.16f) footPitch = std::max(FOOT_PITCH_UP, footPitch - std::min(1.0f, (0.16f - fy) / 0.1f) * 1.2f * dt); else if (fy > 0.9f) footPitch = std::min(0.9f, footPitch + std::min(1.0f, (fy - 0.9f) / 0.07f) * 1.2f * dt); }   // (2.9.9.28 held near the top or bottom: the view tilts up or down)   // (held at the right edge, or the middle of the screen: the view turns that way)
         } }
 }
 // a new race (or a trip back to the menus): everyone back in their cars, pockets refilled
@@ -715,12 +716,16 @@ static V3 scopeEyeOff() {
 static const float SCOPE_FOV = 9;   // (degrees: some six and a half times closer than the usual 60)
 static float footCamSideNow() {   // (tests: where the on-foot camera sits across you: + over your right shoulder, - your left)
     float sh = 0.55f * (optShoulder ? -1.0f : 1.0f); return sh; }
+static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt);
+static float footCamAboveNow() {   // (tests: how far the on-foot camera sits above the ground under it)
+    V3 e, t, u; float f; footCamera(e, t, u, f, 0.5f); return e.y - W.H(e.x, e.z); }
 static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     static V3 eyeS; static bool init = false; static float lastT = -1;
     const Fighter* s = shdSpectate ? &fighters[shdWatch] : &me; float yaw = footYaw, pitch = footPitch - footKick * 0.035f, dist = 4.6f - 0.9f * s->aim + (s->sprinting ? 0.5f : 0.0f), shoulder = s->alive ? 0.55f : 0.0f;
     if (!shdSpectate && footAdsK > 0.01f) { dist += (2.1f - dist) * footAdsK; shoulder += 0.4f * footAdsK; }   // down the sights: in close over the shoulder
     if (showdownOn && !shdSpectate && !me.alive && me.deadT > 1.8f) for (auto& f : fighters) if (f.on && f.alive) { s = &f; break; }            // you are out: watch the others
     if (showdownOn && shdPhase == SH_OVER && shdWinner >= 0) { s = &fighters[shdWinner]; yaw = s->yaw + (float)M_PI + 0.5f * sinf(shdOverT * 0.45f); pitch = 0.10f; dist = 4.4f; shoulder = 0; }
+    { float u = clampf((-pitch - 0.5f) / 0.95f, 0, 1); u = u * u * (3 - 2 * u); dist *= 1 - 0.3f * u; shoulder += 0.75f * u; }   // (2.9.9.28 looking up: the camera comes in a little and out to the side, so it stays over the ground and you see the sky past your shoulder, not your arm)
     V3 D(sinf(yaw) * cosf(pitch), -sinf(pitch), cosf(yaw) * cosf(pitch)), pivot = s->pos + V3(0, s->alive ? footEyeY(*s) : 0.8f, 0) + yawRight(yaw) * (shoulder * (optShoulder ? -1.0f : 1.0f));   // (2.9.9.26 the Options page can put the camera over your left shoulder: you on the right of the screen)
     dist = clampf(rayWorld(pivot, D * -1.0f, dist + 0.4f, false) - 0.4f, 0.7f, dist);
     V3 want = pivot - D * dist; want.y = std::max(want.y, W.H(want.x, want.z) + 0.35f);

@@ -2393,6 +2393,29 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 
 @test
+def free_roam_puts_snipers_on_the_roofs():
+    """2.9.9.28: in free roam (offline, in town) a sniper or two turns up on a roof near you now and then: the first
+    after about half a minute, then a minute or so apart, three at most. On foot, its red laser finds you before each
+    shot. It leaves you alone in the car, and jets off after a minute of that."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=45)
+    check(d["roofSnipers"] >= 1 and d["jetNow"] >= 1, "one turns up by itself within 45 s", (d["roofSnipers"], d["jetNow"]))
+    check(d["lasers"] >= 1, "and paints you with its laser", d["lasers"])
+    j = d["jetPos"]; m = d["mePos"]
+    check(j[1] - m[1] > 6, "up on a roof", j[1] - m[1])
+    c = sim("--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
+    check(c["roofSnipers"] == 1 and c["jetNow"] == 0 and c["snipes"] == 0, "you in the car: no shots, and it leaves", (c["roofSnipers"], c["jetNow"], c["snipes"]))
+
+
+@test
+def on_foot_you_can_look_nearly_straight_up():
+    """2.9.9.28: on foot you can look up to about 83 degrees (a stick could only look 9 degrees up before, a mouse 60).
+    The camera moves out to the side as you look up, so it stays over the ground."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--aimat", -514, 200, -350, seconds=1.5)
+    check(d["footPitch"] < -1.40, "looking almost straight up", d["footPitch"])
+    check(d["footCamAbove"] > 0.3, "the camera stays above the ground", d["footCamAbove"])
+
+
+@test
 def the_ak_has_a_scope():
     """2.9.9.27: the AK wears a scope; aiming with it, you look through it from your eye (close in, a round view and a
     reticle). The other guns aim over the shoulder, as they did."""
@@ -2758,6 +2781,41 @@ def every_xbox_program_gets_the_vertex_layout_of_its_vertex_shader():
     check(all(table.get(n) == l for n, l in made.items()), "each with its vertex shader's layout", {n: (l, table.get(n)) for n, l in made.items() if table.get(n) != l})
     src = open(os.path.join(root, "src", "gfx_xsdk.h")).read()
     check("switch(p.meta->layout)" in src and 'strcmp(name,"world")||!strcmp(name,"car")' not in src, "makeProg sets the layout from the table", None)
+
+
+def find_xsdk():
+    """xsdk (xenosworks/xsdk, the 360's SDK), with its shader compiler built for this PC: $XSDK, ~/xsdk or /tmp/xsdk_dl/xsdk.
+    Setting it up here: bash xenon/get_xsdk.sh"""
+    import os
+    for d in (os.environ.get("XSDK"), os.path.expanduser("~/xsdk"), "/tmp/xsdk_dl/xsdk"):
+        if d and os.path.isdir(os.path.join(d, "xenos-toolchain")) and os.path.exists(os.path.join(d, "build", "host", "libxsc.so")): return d
+    return None
+
+
+@test
+def every_360_shader_compiles_with_the_real_xsc():
+    """Every 360 shader, through the 360's own compiler (xsdk's xsc, exactly as the 360 build does it): any instruction it
+    can't lower, or a shader over its 64 registers (2.9.9.27's scope was 70), fails here, not on the 360 build. Each
+    stage's register use is printed, with a warning when one has 4 or fewer to spare."""
+    import os, re, subprocess, tempfile
+    x = find_xsdk()
+    if not x:
+        print("      (no xsdk with libxsc.so here: see find_xsdk in tests/run_tests.py; the 360 shaders were NOT checked)"); return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = tempfile.mkdtemp()
+    env = dict(os.environ, XSDK=x, FCF_SHADER_OUT=out)
+    r = subprocess.run(["bash", os.path.join(root, "xenon", "build_shaders.sh")], env=env, capture_output=True, text=True, timeout=1200)
+    fails = [l for l in r.stdout.splitlines() if "FAIL" in l]
+    check(not fails and "ALL STAGES COMPILED" in r.stdout, "every 360 shader stage compiles with xsc", fails[:4] or r.stdout[-300:])
+    tight = []
+    for p in open(os.path.join(out, "programs.txt")).read().split():
+        for st in ("vert", "frag"):
+            log = os.path.join(out, "%s.%s.xsc.log" % (p, st))
+            if not os.path.exists(log): continue
+            regs = [int(n) for n in re.findall(r"\br(\d+)\b", open(log).read())]
+            used = max(regs) + 1 if regs else 0
+            print("      %-8s %s  %2d of 64 registers" % (p, st, used))
+            if used > 60: tight.append("%s.%s %d" % (p, st, used))
+    if tight: print("      WARNING, near the 64-register limit: " + ", ".join(tight))
 
 
 @test

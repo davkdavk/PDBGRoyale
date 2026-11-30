@@ -25,6 +25,7 @@ struct Bloom { V3 p; int n; float age, yaw; int col; };
 static std::vector<Bloom> blooms;
 static int& flowers = roamFlowers; static int spawned = 0, killed = 0, picked = 0, rams = 0; static float spawnT = FIRST; static bool rammed[NSLOT] = {}; static int penalties = 0;   // rammed: this one was run down (no flowers; the Wardens fire on you)
 static int jets = 0, group = 0; static bool outcar = false, hold = false, now = false, counted[NSLOT] = {};   // now: --minisnow (tests)
+static float roofT = 35; static bool roofNow = false; static int roofSnipers = 0;   // 2.9.9.28 the next roof sniper; roofNow: --roofnow (tests)
 
 static int level() { int l = 0; for (const Perk& p : PERKS) if (flowers >= p.need) l++; return l; }
 static bool has(int k) { return !netRace && level() > k; }
@@ -166,7 +167,13 @@ static void step(float dt) {
         V3 hood = player.pos + yawDir(player.yaw) * 1.4f + V3(0, 0.9f, 0); float k = (50 - player.hp) / 50;
         spawn(hood, V3(grng.r(-0.6f, 0.6f), grng.r(1.5f, 3.0f), grng.r(-0.6f, 0.6f)) + player.vel * 0.3f, grng.r(0.9f, 1.6f), 0.35f + 0.4f * k, 1.6f + k, V3(0.30f, 0.30f, 0.32f) * (1 - 0.6f * k), 0.5f, 0, 0.4f);
     }
-    if (!active()) { if (state != RACE || !exploreMode) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !showdownOn) { fighters[i] = Fighter(); fighters[i].id = i; } return; }
+    if (!active()) { roofT = 35; if (state != RACE || !exploreMode) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !showdownOn) { fighters[i] = Fighter(); fighters[i].id = i; } return; }
+    if (!netRace && !nc.on && director::roamMinis) {   // 2.9.9.28 (not where the track's event file turned roaming minis off) now and then (a minute or so apart, the first after half a minute) a sniper or two on a roof near you; three at most
+        roofT -= dt; if (roofNow) { roofNow = false; roofT = 0; }
+        if (roofT <= 0) { roofT = 55 + jetdrop::hf(jetdrop::roamSpawned, 5) * 40;
+            if (jetdrop::roamCount() < 3) { V3 at = me.on ? me.pos : player.pos; float look = me.on ? footYaw : player.yaw; int n = jetdrop::spawnRoam(at, look);
+                if (n > 0) { roofSnipers += n; say(n > 1 ? "SNIPERS ON A ROOF" : "SNIPER ON A ROOF", SAY_WARN, 2.2f); } } }
+    }
     roamCarTarget = true; if (outcar && !me.on) { footLeaveCar(); outcar = false; }   // (--outcar, tests: on foot from the start)
     if (!authority()) {   // online, not the host: the host runs them; here only our bumper (reported to the host) and their jet flames
         for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.remote) continue;

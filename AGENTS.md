@@ -12,6 +12,10 @@ layout has grown); the docs in `docs/` cover each part.
 4. Never rewrite pushed history: no `reset --hard` on master, `rebase` or `push --force`. Undo with `git revert`.
 5. The Xenia gate (the new XEX runs 60 s in Xenia) must pass before anything is pushed.
 6. A test that fails is rerun once by itself; if it fails twice, stop and report.
+7. Any change to a shader (`src/shaders.h`, `xenon/lean_shaders.py`, `xenon/transform.py`) must pass
+   `python3 tests/run_tests.py every_360_shader` before it is pushed. It runs the 360's real shader compiler (xsdk's
+   xsc) on every 360 shader and prints each one's registers out of 64. See "Shaders and models on the 360" in
+   `xenon/PORT.md`. New models need no shader work: they go through the standard model path there.
 
 ## If you are applying patches (not writing code)
 

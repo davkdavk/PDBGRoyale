@@ -97,6 +97,7 @@ static bool mine(const Fighter& f) { return &f == &fighters[0] && !shdSpectate; 
 static bool footView() { return shdSpectate ? fighters[shdWatch].on : fighters[0].on; }   // is the view on somebody on foot (and not from a car)?
 
 // the camera on foot (kept in the simulation, not the renderer: running is relative to it)
+static const float FOOT_PITCH_UP = -1.45f;   // 2.9.9.28 on foot you can look up to about 83 degrees (it was 60 with a mouse, 9 with a stick)
 static float footYaw = 0, footPitch = 0.20f, footMouseX = 0, footMouseY = 0; static bool footMouseFire = false;
 // Aiming down the sights (2.4: the right mouse button, the left trigger): the camera comes in over the shoulder and
 // zooms, you face where it looks and strafe, and a shot goes exactly to the middle of the screen (footAimPt: what the
