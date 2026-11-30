@@ -20,7 +20,7 @@ static bool solidAt(V3 p) { int bi = director::boxAt(p.x, p.z); return bi >= 0 &
 static void throwFrom(Fighter& f, V3 dir) {
     V3 o = f.pos + V3(0, 1.45f, 0) + yawRight(f.yaw) * 0.22f + dir * 0.35f;
     N n; n.p = o; n.v = dir * 15.0f + V3(0, 3.5f, 0) + V3(f.vel.x, 0, f.vel.z) * 0.6f; n.by = f.id; n.spin = 0; live.push_back(n);
-    f.nades--; thrown++; sfx(o, 320, 0.12f, 0.35f, 2, 400); sfx(o, 2600, 0.03f, 0.2f, 2, -600, 0.18f);   // (a whoosh; the pin's tink)
+    f.nades--; thrown++; sfx(o, 320, 0.12f, 0.35f, 2, 400); placedSfx(gsfx::S_PIN, o, 0.7f);   // (a whoosh; the pin and the spoon)
 }
 static void step(float dt) {
     cd = std::max(0.0f, cd - dt);

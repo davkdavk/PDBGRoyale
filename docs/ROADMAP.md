@@ -2,19 +2,18 @@
 
 What's being built, in order. Each step is one patch and one release; tick it off here when it's out.
 
-## In flight
+## Out since the last update
 
-| Release | What | State |
-|---|---|---|
-| 2.9.9.13 | The editor in the downloads; rockets lock on only ahead, minis first | being applied |
-| 2.9.9.14 | Engine sounds: every car its own engine; the three nearest cars heard, panned, doppler | patch sent |
-| 2.9.9.15 | Combat: rockets 30%, crates back in 3 s, Wardens shoot buildings, bots fight minis and use shields, editor minis fix | patch sent |
-| 2.9.9.16 | The sea: real swells, growing out to sea, per-track size; race minis can be run down | patch sent |
-| 2.9.9.17 | The desert: Dust Bowl, sand, cacti, ruins, dust devils; any track by its theme line | patch sent |
-| 2.9.9.18 | Two new cars: Banana Racer, Cubano GT | patch sent |
-| 2.9.9.19 | The ice: Frostbite, snow, polar bears and their ice cubes | patch sent |
-| 2.9.9.20 | The Sand Elemental and the desert's sand minis | released |
-| 2.9.9.21 | Desert and ice tracks come with the game; the 360 has them and keeps online tracks; the banana sits right | patch sent |
+| Release | What |
+|---|---|
+| 2.9.9.22-23 | Skinned people on foot; the Sand Elemental as a skinned body with hands |
+| 2.9.9.24 | Eyeball Nate comes up out of the sand in free roam |
+| 2.9.9.25 | Real guns (the CC0 pack) |
+| 2.9.9.26 | Crouch fix; stand left or right of the screen |
+| 2.9.9.27 | The AK's scope |
+| 2.9.9.28 | Roof snipers in free roam; look up; the 360's shaders checked by its own compiler in the tests |
+| 2.9.9.29 | Sniper rifle, hand grenades, a skinned polar bear, skinning on the graphics card, touch AIM and NADE |
+| 2.9.9.30 | Harbour Deep off the track screen (Dust Bowl races its roads); the AK automatic; scopes 2.5x and 5x; proper gun sounds |
 
 ## 3.0: the world fights back
 
@@ -39,6 +38,6 @@ What's being built, in order. Each step is one patch and one release; tick it of
 
 ## Decisions waiting
 
-- Which track becomes the desert race (or a new one)?
+- ~~Which track becomes the desert race?~~ Dust Bowl on Harbour Deep's roads, which leaves the track screen (2.9.9.30).
 - Fewer release files: yes or no?
 - Shrink the history: yes or no?

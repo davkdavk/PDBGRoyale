@@ -146,6 +146,26 @@ Every release's "What's new", newest first. The latest is also at the top of the
   picture without an extra texture read, so its post shader is back to 58 registers, the same as 2.9.9.25. New
   models need no shader work. `xenon/PORT.md` has the rules.
 
+## What's new in 2.9.9.29
+
+- **A sniper rifle.** Weapon 6, from the CC0 guns pack: a bolt-action rifle with its own scope, twice the AK's power.
+  It hits hard (a body shot nearly kills, the head does), slowly, with a big kick, at full damage out to 240 m: take
+  a rooftop sniper off its roof from the street. It unlocks at seven keys; it's in a rampage's ring too; bots that
+  pick it up keep their distance. Key 6 picks it.
+- **Hand grenades.** G on a keyboard, the D-pad's up on a controller, NADE on a touch screen: a grenade (the pack's
+  frag grenade) thrown where you're looking. It bounces off the ground and walls and goes off 2.4 s later with the
+  grenade launcher's blast. Carry three at most; free roam gives you two once you've a gun, a box of rounds adds one,
+  and a showdown starts you with two. The count is on the weapon panel.
+- **A proper polar bear.** The ice tracks' bears are one smooth body now, not boxes: thick fur, a snout and black nose,
+  round ears, legs that bend. It walks on its diagonals and rears up on its hind legs to throw its ice cubes.
+- **Skinning on the graphics card.** People on foot, the Sand Elemental and the polar bear are each sent to the
+  graphics card once; each frame only their bones go, and the vertex shader bends them. So the 360 has the smooth
+  bodies now too, at any distance, and a crowd costs no more than rigid figures did. (`--cpuskin` is the old way.)
+- **Touch: AIM and NADE buttons.** AIM (beside JUMP) toggles aiming down the sights, so the AK and the sniper scope up
+  on a phone too; while aiming, your finger turns the view and FIRE fires. NADE throws a grenade.
+- **Switch shoulders as you play.** H on a keyboard, the D-pad's right on a controller: you to the other side of the
+  screen (saved, as the controls page's setting). On foot, the D-pad's up is now a grenade; RB still changes guns.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

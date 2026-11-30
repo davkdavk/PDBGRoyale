@@ -113,6 +113,7 @@ static void initTracks() {
     e.baseH = 8; e.noiseAmp = 2.4f; e.landR = 600; e.cityThr = 0.42f; e.night = 0;
     e.sun = norm(V3(0.30f, 0.66f, 0.55f)); e.sunCol = V3(2.6f, 2.35f, 1.95f);
     e.skyTop = V3(0.06f, 0.25f, 0.60f); e.skyHor = V3(0.45f, 0.62f, 0.82f); e.fogDen = 0.0008f; e.seed = 57;
+    e.deleted = true;   // 2.9.9.30 taken off the track screen (Dust Bowl races its roads now); kept in the list, hidden like Space Ring, so no other track moves and saves, events and keys stay put
     TRACKS.push_back(e);
     TrackDef f;
     f.name = "LAGOON LOOP"; f.sub = "TROPIC ISLAND - UNDER THE LAGOON";

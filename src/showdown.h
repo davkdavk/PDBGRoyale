@@ -715,7 +715,7 @@ static V3 scopeEyeOff() {
     float tx = clampf(-vy * 0.05f, -0.09f, 0.09f) + 0.012f * sinf(T * 0.9f) + mv * 0.03f * sinf(T * 7.5f), ty = clampf(vp * 0.05f, -0.09f, 0.09f) + 0.01f * sinf(T * 0.6f + 1) + mv * 0.03f * fabsf(cosf(T * 7.5f));
     float a = 1 - expf(-6 * dt); ex += (tx - ex) * a; ey += (ty - ey) * a; return V3(ex, ey, 0);
 }
-static const float SCOPE_FOV = 9;   // (degrees: some six and a half times closer than the usual 60; 2.9.9.29 the sniper's: scopeFovOf)
+// (2.9.9.30 how close each scope brings you: foot.h scopeFovOf)
 static float footCamSideNow() {   // (tests: where the on-foot camera sits across you: + over your right shoulder, - your left)
     float sh = 0.55f * (optShoulder ? -1.0f : 1.0f); return sh; }
 static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt);

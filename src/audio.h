@@ -248,6 +248,8 @@ static void render(float& L, float& Rr) {
 }
 }
 
+#include "gunsfx.h"   // 2.9.9.30 the guns' own sounds
+
 static void audioCB(void*, uint8_t* stream, int bytes) {
     float* o = (float*)stream; int n = bytes / 8; static double ph1 = 0, ph2 = 0, ph3 = 0, tp[12] = {}; static float lp = 0, s1 = 0, s2 = 0, wl = 0, f = 60, v = 0, sk = 0, wn = 0, nl = 0, mv = 0, nt = 0, j1 = 0, j2 = 0, rn = 0, r1 = 0, r2 = 0; static uint32_t rs = 1;
     for (int i = 0; i < n; i++) {
@@ -269,6 +271,7 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             float env = expf(-t.t / t.dur * 4) * (t.grp ? snd.vWx : snd.vFx); float fr = std::max(20.0f, t.f + t.slide * t.t);
             if (t.type == 1) { nl += (nz - nl) * clampf(fr / 8000, 0.01f, 1); out += nl * env * t.vol * 3; }
             else { tp[k] += fr / SR; if (tp[k] > 1) tp[k] -= 1; out += (t.type == 2 ? (tp[k] < 0.5 ? 0.5f : -0.5f) : sinf((float)tp[k] * 6.2832f)) * env * t.vol; } }
+        float gL = 0, gR = 0; gsfx::render(gL, gR); gL *= snd.vFx; gR *= snd.vFx;   // (2.9.9.30 the guns)
         float mL = 0, mR = 0;
         if (mv > 0.001f) {   // 2.9.9.5 the track's mp3 if it has one, cross-faded with the built-in song
             float aL, aR; mp3::render(aL, aR, SR);
@@ -276,7 +279,7 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             mL += aL; mR += aR;
             float rL, rR; radio::render(rL, rR, SR); mL = mL * (1 - radio::g) + rL; mR = mR * (1 - radio::g) + rR;   // (2.9.9.6 the radio over it)
         }
-        o[i * 2] = tanhf((out + eL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + mR * mv) * snd.master * 1.6f);
+        o[i * 2] = tanhf((out + eL + gL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + gR + mR * mv) * snd.master * 1.6f);
     }
 }
 

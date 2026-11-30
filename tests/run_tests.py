@@ -808,8 +808,9 @@ def headshots_numbers_bloom_and_recoil():
     open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
     body = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimmini", "--gun", 2, "--events", f, seconds=20)
     head = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimhead", "--gun", 2, "--events", f, seconds=20)
-    check(body["jetDowned"] == 2 and body["headshots"] == 0 and body["dmgNums"] == 4, "body shots: two each, a number each", (body["jetDowned"], body["headshots"], body["dmgNums"]))
-    check(head["jetDowned"] == 2 and head["headshots"] == 2 and head["dmgNums"] == 2, "headshots: one each", (head["jetDowned"], head["headshots"], head["dmgNums"]))
+    # (2.9.9.30 the AK is automatic: its quick hits run together into fewer numbers, so it's the rounds it took that tell)
+    check(body["jetDowned"] == 2 and body["headshots"] == 0 and body["dmgNums"] >= 2, "body shots: both down, numbers up", (body["jetDowned"], body["headshots"], body["dmgNums"]))
+    check(head["jetDowned"] == 2 and head["headshots"] >= 2, "headshots: both down by the head", (head["jetDowned"], head["headshots"]))
     smg = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimat", -400, 30, -100, "--gun", 3, seconds=6)
     check(smg["meBloom"] > 0.3, "holding the SMG's trigger opens the crosshair", smg["meBloom"])
 
@@ -2049,9 +2050,9 @@ def reloads_take_their_time_and_refill_the_magazine():
     aim = ("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimat", -400, 30, -100, "--gun", 2)
     d = sim(*aim, "--press", "1.5:R", seconds=3.4)
     check(d["reloadsDone"] == 1 and d["dryClicks"] == 0, "R reloads a rifle before it is empty", (d["reloadsDone"], d["dryClicks"]))
-    between(d["reloadTook"], 1.45, 1.5, "a rifle's reload")
+    between(d["reloadTook"], 1.6, 1.65, "a rifle's reload (2.9.9.30 the AK's, 1.6 s)")
     d = sim(*aim, seconds=1.0)
-    check(d["meMag"] < 8, "firing takes rounds out of the magazine", d["meMag"])
+    check(d["meMag"] < 30, "firing takes rounds out of the AK's 30-round magazine", d["meMag"])
     full = sim(*aim, "--press", "1.5:R", seconds=3.4)
     check(full["meMag"] + full["meReserve"] == d["meMag"] + d["meReserve"] - (full["footShots"] - d["footShots"]), "a reload moves rounds from what you carry into the gun, none lost", (full["meMag"], full["meReserve"], d["meMag"], d["meReserve"]))
     d = sim("--track", 0, "--state", 3, "--mode", 0, "--press", "0.05:G", "--hold", "F", "--faceai", "--gun", 4, seconds=9)
@@ -2400,6 +2401,38 @@ def eyeball_nate_comes_up_out_of_the_sand():
     check(l["eyesMade"] >= 2, "they keep coming up", l["eyesMade"])
     r = sim("--trackfile", f, "--state", 3, "--auto", seconds=60)
     check(r["eyesMade"] == 0, "not in a race", r["eyesMade"])
+
+
+@test
+def every_gun_has_its_own_sound():
+    """2.9.9.30: each gun's shot is a real recording (Snake's Authentic Gun Sounds, in the game as 4-bit ADPCM): loud at
+    once, then dying away; the sniper's rolls on longest, the SMG's is shortest. And each gun's reload and rack, the dry
+    click, a grenade's pin. --gunsounds dir writes them out (as the game unpacks them) as WAVs to listen to."""
+    import tempfile, wave, struct
+    d = tempfile.mkdtemp(); p = subprocess.run([BIN, "--gunsounds", d], capture_output=True, text=True, timeout=60)
+    check(p.returncode == 0, "--gunsounds runs", p.stderr[-200:])
+    lens = {}
+    for n in ("fists", "pistol", "rifle", "smg", "shotgun", "launcher", "sniper", "dry", "pin", "pistol_out", "pistol_in", "ak_out", "ak_in", "308_out", "308_in", "shell", "ak_rack", "pistol_rack", "pump", "bolt"):
+        f = os.path.join(d, n + ".wav")
+        if not os.path.exists(f): check(False, "%s.wav written" % n); continue
+        w = wave.open(f); sr = w.getframerate(); x = struct.unpack("<%dh" % w.getnframes(), w.readframes(w.getnframes())); lens[n] = len(x) / sr
+        pk = max(abs(v) for v in x) / 32000.0
+        check(pk > 0.4, "%s: loud" % n, round(pk, 2))
+        if n in ("pistol", "rifle", "smg", "shotgun", "sniper"):
+            at = max(range(len(x)), key=lambda i: abs(x[i])) / sr
+            q = len(x) // 10; head = sum(v * v for v in x[:q]) / q; tail = sum(v * v for v in x[-q:]) / q
+            check(at < 0.03 and tail < head * 0.05, "%s: a shot's shape (loudest at once, then dying away)" % n, (round(at, 3), round(tail / max(head, 1), 4)))
+    check(lens.get("sniper", 0) > lens.get("rifle", 9) > lens.get("smg", 9), "the sniper's rolls on longest, the SMG's is shortest", lens)
+
+
+@test
+def harbour_deep_is_off_the_track_screen():
+    """2.9.9.30: Harbour Deep left the track screen (Dust Bowl, the desert, races its roads). It stays in the list,
+    hidden as Space Ring is, so no other track moves: saved keys, laps and event files stay with their tracks."""
+    d = sim("--track", 0, seconds=0.5)
+    hid = d["hiddenTracks"].split(",")
+    check("HARBOUR DEEP" in hid, "hidden: Harbour Deep", d["hiddenTracks"])
+    check(not any(n in hid for n in ("LAGOON LOOP", "TWIN ISLES", "HILLTOP HEIGHTS")), "the others are all there", d["hiddenTracks"])
 
 
 @test

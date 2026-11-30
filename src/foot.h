@@ -35,7 +35,16 @@ static V3 yawRight(float yaw) { return V3(-cosf(yaw), 0, sinf(yaw)); }      // t
 static int shdAlive() { int n = 0; for (auto& f : fighters) if (f.on && f.alive) n++; return n; }
 static V3 earPos() { return me.on ? me.pos : player.pos; }                   // where sounds are heard from
 static void sfx(V3 at, float f, float dur, float vol, int type = 0, float slide = 0, float delay = 0) { float k = clampf(1.15f - len(at - earPos()) / 70, 0, 1); if (k > 0.03f) tone(f, dur, vol * k, type, slide, delay); }
+// 2.9.9.30 a sample from gunsfx.h, placed: by your ear, louder and on its side, duller further off (heard out to 180 m)
+static void placedSfx(int s, V3 at, float vol = 1) {
+    if (s < 0) return; V3 d = at - earPos(); float dist = len(d); if (dist > 180) return;
+    float g = vol / (1 + dist / 16), pan = dist > 0.8f ? dot(d * (1 / dist), yawRight(me.on ? footYaw : player.yaw)) : 0;
+    float lpK = clampf(1.05f - dist / 150, 0.10f, 1), rate = 0.96f + 0.08f * (float)(rand() % 1000) / 1000;
+    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate);
+}
 static void gunSound(int g, V3 at) {
+    static const int S[NGUNS] = { gsfx::S_FISTS, gsfx::S_PISTOL, gsfx::S_RIFLE, gsfx::S_SMG, gsfx::S_SHOTGUN, gsfx::S_LAUNCHER, gsfx::S_SNIPER };
+    if (!gsfx::smp[S[g]].empty()) { placedSfx(S[g], at); return; }   // (2.9.9.30 the guns' own sounds; below, the old tones, before they're made)
     if (g == G_FISTS) { sfx(at, 700, 0.09f, 0.30f, 1, -500); }
     else if (g == G_PISTOL) { sfx(at, 2600, 0.10f, 0.50f, 1, -1800); sfx(at, 160, 0.08f, 0.45f, 0, -60); }
     else if (g == G_RIFLE) { sfx(at, 3000, 0.16f, 0.60f, 1, -2300); sfx(at, 130, 0.12f, 0.55f, 0, -50); }
@@ -204,6 +213,7 @@ static float reloadTime(const Fighter& f, int g) { return MAG[g].reload * RAR[f.
 static bool usesMag(const Fighter& f) { return MAG[f.gun].size > 0 && !f.mini; }   // (a mini Warden's little gun is belt-fed)
 static bool startReload(Fighter& f) {
     int g = f.gun; if (!usesMag(f) || !f.alive || f.reloadT > 0 || f.swapT > 0 || f.mag[g] >= MAG[g].size || reserveOf(f, g) <= 0) return false;
+    placedSfx(gsfx::reloadOut(g), f.pos + V3(0, 1.3f, 0), 0.75f);   // (2.9.9.30 the magazine out; a shotgun's shell)
     f.reloadLen = f.reloadT = reloadTime(f, g) + (MAG[g].shells ? 0.15f : 0.0f); f.reloads++; if (f.bot) botReloads++; if (&f == &me) reloadClock = 0;
     sfx(f.pos, 520, 0.05f, 0.30f, 2, -260); if (!MAG[g].shells) sfx(f.pos, 300, 0.07f, 0.22f, 1, -120, 0.05f);   // the magazine comes out
     return true;
@@ -216,12 +226,13 @@ static void stepReload(Fighter& f, float dt) {
         if (f.mag[g] < MAG[g].size && reserveOf(f, g) > 0) { f.reloadLen = reloadTime(f, g); f.reloadT += f.reloadLen; return; }
         sfx(f.pos, 420, 0.06f, 0.35f, 1, -150, 0.04f); sfx(f.pos, 700, 0.05f, 0.30f, 1, 200, 0.12f);   // full: rack the pump
     } else { fillMag(f, g); sfx(f.pos, 900, 0.04f, 0.35f, 2, -300); sfx(f.pos, 1500, 0.035f, 0.30f, 2, -600, 0.07f); }   // in, and the slide goes home
-    f.reloadT = 0; if (&f == &me) { reloadTook = reloadClock; reloadsDone++; magFlash = 0.35f; rumble(0.2f, 50); }
+    f.reloadT = 0; placedSfx(gsfx::reloadIn(f.gun), f.pos + V3(0, 1.3f, 0), 0.8f); if (&f == &me) { reloadTook = reloadClock; reloadsDone++; magFlash = 0.35f; rumble(0.2f, 50); }   // (2.9.9.30 the magazine home)
 }
 // change to gun g: the one in hand goes down and g comes up (SWAP_LEN). A reload under way is dropped; each gun keeps its own wait between shots
 static void selectGun(Fighter& f, int g) {
     if (g == f.gun || g < 0 || g >= NGUNS) return;
     f.gunCd[f.gun] = f.cd; f.cd = f.gunCd[g]; f.lastGun = f.prevGun = f.gun; f.gun = g; f.swapT = SWAP_LEN; f.reloadT = 0;
+    if (&f == &me) placedSfx(gsfx::raiseOf(g), f.pos + V3(0, 1.3f, 0), 0.6f);   // (2.9.9.30 racked as it comes up)
     sfx(f.pos, 380, 0.05f, 0.22f, 1, 400); sfx(f.pos, 1100, 0.03f, 0.22f, 2, 0, SWAP_DOWN);   // away, and the new one clicks up
     if (&f == &me) { swapsDone++; swapClock = 0; }
 }
@@ -363,7 +374,7 @@ static void fireGun(Fighter& f, float aimYaw) {
         shells.push_back({ o, h * (26.0f / dist) + V3(0, (aimAt.y + 0.2f - o.y) / t + 0.5f * 14.0f * t, 0), 4.0f, 0, f.id });
     }
     else for (int k = 0; k < g.pellets; k++) shootLine(f, o, norm(d + rt * grng.r(-s, s) + V3(0, grng.r(-s, s) * 0.7f, 0)), g);
-    if (usesMag(f) && --f.mag[gi] <= 0) { f.mag[gi] = 0; sfx(o, 2100, 0.025f, 0.30f, 2, -700, 0.06f); if (&f == &me) dryClicks++; }   // the last round: a dry click (the reload follows by itself)
+    if (usesMag(f) && --f.mag[gi] <= 0) { f.mag[gi] = 0; if (!gsfx::smp[gsfx::S_DRY].empty()) placedSfx(gsfx::S_DRY, o, 0.8f); else sfx(o, 2100, 0.025f, 0.30f, 2, -700, 0.06f); if (&f == &me) dryClicks++; }   // the last round: a dry click (the reload follows by itself)
     if (g.clip && --f.ammo[gi] <= 0) { f.ammo[gi] = 0; f.mag[gi] = 0; selectGun(f, bestGun(f)); }
     gunSound(gi, o);
     spawn(o + fw * 0.25f, fw * 2.0f, 0.06f, 0.30f + 0.2f * g.kick, 0, V3(5, 3.6f, 1.4f), 1, 1, 0);                                            // muzzle flash
@@ -616,7 +627,7 @@ static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13
 // the AK's, its scope's axis. Down the sights, your eye is on this line
 static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f, 0.12f };
 static bool gunScoped(int g) { return g == G_RIFLE || g == G_SNIPER; }   // (the AK wears a scope; 2.9.9.29 the sniper has its own)
-static float scopeFovOf(int g) { return g == G_SNIPER ? 4.5f : 9.0f; }  // (degrees through it: the sniper's is twice the AK's power)
+static float scopeFovOf(int g) { return g == G_SNIPER ? 12.0f : 24.0f; }  // (degrees through it, of the usual 60: 2.9.9.30 the AK 2.5 times, the sniper 5)
 // 2.9.9.29 a model's own scope (the sniper's): its axis, a little under the scope's top over the stretch z0..z1
 static void noteScope(int g, const MB& m, float z0, float z1, float r) { float top = -9; for (const Vtx& v : m.v) if (v.pz > z0 && v.pz < z1) top = std::max(top, v.py); if (top > -9) gunSightY[g] = top - r; }
 static void noteSight(int g, const MB& m) {

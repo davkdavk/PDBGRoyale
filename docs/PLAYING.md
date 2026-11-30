@@ -91,8 +91,9 @@ Choose the mode on the track screen.
     total for each track and lap count is kept as the record.
 - **Online.** Race other people (see [Playing online](#playing-online)).
 
-There are seven tracks: Hilltop Heights, Bayside Breaker, Summit Switchbacks, Midnight Mile, Harbour Deep,
-Lagoon Loop and Twin Isles (an endurance track: races are twice the laps you pick). Four cars, each with its
+There are six tracks built in: Hilltop Heights, Bayside Breaker, Summit Switchbacks, Midnight Mile, Lagoon Loop and
+Twin Isles (an endurance track: races are twice the laps you pick). Two more come with the game: Dust Bowl, the desert,
+and Frostbite, the ice. (Harbour Deep left the track screen in 2.9.9.30; Dust Bowl races its roads.) Four cars, each with its
 own character: RipDog (quick off the line, good in the dirt), Stallion GT (all-rounder), Katana RS (fastest,
 poor off-road) and Bruiser 4x4 (slower, goes anywhere).
 

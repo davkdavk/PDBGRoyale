@@ -11,13 +11,13 @@ struct GunSpec { const char* name; float cd, dmg, range, spread; int pellets, cl
 // a shot throws the view up (radians, it drifts back) and sideways (alternating, so a burst wanders); full damage out
 // to falloff metres, down to fallMin of it at the gun's range
 struct GunFeel { float bloomAdd, bloomBack, climb, side, falloff, fallMin; };
-static const GunFeel FEEL[NGUNS] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.35f, 2.2f, 0.045f, 0.010f, 90, 1.0f },
+static const GunFeel FEEL[NGUNS] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.12f, 2.6f, 0.014f, 0.007f, 70, 0.8f },   /* (2.9.9.30 the AK: each round climbs a little and wanders, so a long burst walks up) */
                                  { 0.10f, 2.6f, 0.012f, 0.009f, 18, 0.55f }, { 0.45f, 2.0f, 0.060f, 0.012f, 9, 0.35f }, { 0.3f, 2, 0.05f, 0, 99, 1 },
                                  { 0.60f, 1.5f, 0.090f, 0.004f, 240, 1.0f } };   // (2.9.9.29 the sniper: a big kick, full damage all the way)
 static const GunSpec GUNS[NGUNS] = {
     { "FISTS",    0.45f,  14, 1.9f, 0,     1,  0,  0, 0.6f,   3 },
     { "PISTOL",   0.30f,  15, 60, 0.012f, 1,  0,  1, 0.5f,  34 },
-    { "RIFLE",    0.42f,  30, 90, 0.004f, 1, 12,  2, 0.8f,  40 },
+    { "RIFLE",    0.10f,  12, 90, 0.006f, 1, 60,  2, 0.35f,  9 },   // 2.9.9.30 the AK: automatic, about 600 a minute; less a round (it was 30, every 0.42 s)
     { "SMG",      0.085f,  7, 50, 0.030f, 1, 45,  3, 0.3f,  12 },
     { "SHOTGUN",  0.85f,   9, 24, 0.075f, 8,  8,  4, 1.0f,  12 },
     { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 },
@@ -27,7 +27,7 @@ static const GunSpec GUNS[NGUNS] = {
 // per shell: they go in one at a time and a shot stops it), and the swap: the gun in hand drops away and the next comes
 // up. Only the raise holds the trigger back. A gun's rounds are ammo[g] in all (the magazine's included); mag[g] are loaded
 struct GunMag { int size; float reload; bool shells; };
-static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 8, 1.45f, false }, { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false }, { 5, 2.2f, false } };
+static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 30, 1.6f, false },   /* (2.9.9.30 the AK: a 30-round magazine) */ { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false }, { 5, 2.2f, false } };
 static const float SWAP_DOWN = 0.08f, SWAP_UP = 0.17f, SWAP_LEN = SWAP_DOWN + SWAP_UP;
 static const int NGSLOT = 6;   // weapon slots: keys 1-6 are the pistol (or fists, before the first key), rifle, SMG, shotgun, launcher, sniper (2.9.9.29)
 // 2.7 rarity, for a gun lying on the ground: common to legendary (grey, green, blue, purple, gold). A better one hits a

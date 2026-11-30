@@ -92,25 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.29
+## What's new in 2.9.9.30
 
-- **A sniper rifle.** Weapon 6, from the CC0 guns pack: a bolt-action rifle with its own scope, twice the AK's power.
-  It hits hard (a body shot nearly kills, the head does), slowly, with a big kick, at full damage out to 240 m: take
-  a rooftop sniper off its roof from the street. It unlocks at seven keys; it's in a rampage's ring too; bots that
-  pick it up keep their distance. Key 6 picks it.
-- **Hand grenades.** G on a keyboard, the D-pad's up on a controller, NADE on a touch screen: a grenade (the pack's
-  frag grenade) thrown where you're looking. It bounces off the ground and walls and goes off 2.4 s later with the
-  grenade launcher's blast. Carry three at most; free roam gives you two once you've a gun, a box of rounds adds one,
-  and a showdown starts you with two. The count is on the weapon panel.
-- **A proper polar bear.** The ice tracks' bears are one smooth body now, not boxes: thick fur, a snout and black nose,
-  round ears, legs that bend. It walks on its diagonals and rears up on its hind legs to throw its ice cubes.
-- **Skinning on the graphics card.** People on foot, the Sand Elemental and the polar bear are each sent to the
-  graphics card once; each frame only their bones go, and the vertex shader bends them. So the 360 has the smooth
-  bodies now too, at any distance, and a crowd costs no more than rigid figures did. (`--cpuskin` is the old way.)
-- **Touch: AIM and NADE buttons.** AIM (beside JUMP) toggles aiming down the sights, so the AK and the sniper scope up
-  on a phone too; while aiming, your finger turns the view and FIRE fires. NADE throws a grenade.
-- **Switch shoulders as you play.** H on a keyboard, the D-pad's right on a controller: you to the other side of the
-  screen (saved, as the controls page's setting). On foot, the D-pad's up is now a grenade; RB still changes guns.
+- **Harbour Deep has left the track screen.** Dust Bowl, the desert, races its roads now. Your keys and best laps on
+  every other track stay where they were. (The Harbour Deep remix sample is gone from `tracks/` too.)
+- **The AK is automatic.** Hold the trigger: about 600 rounds a minute from a 30-round magazine (60 carried), each
+  round lighter than before. It kicks like an AK: every round climbs the view a little and wanders side to side, so a
+  long burst walks up off the target; short bursts, crouched or down the sights, stay on it.
+- **The scopes zoom less.** The AK's is 2.5 times, the sniper's 5 times (they were about 6.7 and 13).
+- **Proper gun sounds: real recordings.** Every gun fires its own recorded round, from Snake's Authentic Gun Sounds
+  packs (free, credited in `sounds/README.md`): the AK a 7.62x39, the sniper a 7.62x54R with the Mosin's bolt worked
+  after it, the pistol a 9mm, the SMG the same round dry, the shotgun a 20 gauge and its pump. Each gun's reload is its
+  own (the magazine out, and in), it racks as you bring it up, and an empty one clicks dry. They come from where the
+  shot was: louder and on that side, duller far off. Built into the game (all platforms, the 360 too); `--gunsounds dir`
+  writes them out as WAVs.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
