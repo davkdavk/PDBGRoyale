@@ -1,5 +1,5 @@
 # Builds Pub Dick's BG for Linux and Windows on every push to main (download them from the run's Artifacts), and
-# publishes both as a GitHub Release when a version tag (v1.0, v1.1, ...) is pushed.
+# publishes both as a GitHub Release when a version tag (v1.0 or 1.0) is pushed.
 # The Xbox 360 XEX is built locally with xsdk: xenon/build_game.sh (see README.md).
 name: Pub Dick's BG builds
 
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', '[0-9]*']   # (v0.5 or 0.5)
   pull_request:
 
 permissions:
@@ -52,7 +52,7 @@ jobs:
     name: Publish release
     runs-on: ubuntu-22.04
     needs: [linux, windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/')
     steps:
       - uses: actions/download-artifact@v4
         with:
