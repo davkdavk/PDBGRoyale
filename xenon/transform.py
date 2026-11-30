@@ -74,7 +74,29 @@ def ocol_loc(t): return t.replace('out vec4 oCol;', 'layout(location=0) out vec4
 from lean_shaders import LEAN, LEAN_VS, LEAN_EXTRA
 
 # post: xsc refuses integer equality (OpIEqual); use float comparisons instead.
+# 2.9.9.27 the AK's scope, plainer for the 360 (the full one is 6 registers over its pixel shader limit): the bent glass,
+# its rim light and the eye-relief shadow; round it the eyepiece, lit from above. No colour fringes, ghosts or wide view.
+SCOPE_360 = """    {
+      float ks = smoothstep(0.55, 1.0, uScope);
+      if(ks > 0.001){
+        float R = 0.46*mix(2.6, 1.0, ks); vec2 p = (uv - 0.5)*vec2(uAsp, 1.0); float rn = length(p)/R; vec3 s = vec3(0.0);
+        if(rn < 1.0){
+          s = tonemap(texture(uTex, 0.5 + (uv - 0.5)*(1.0 + 0.13*rn*rn*rn)).rgb)*vec3(0.95, 1.0, 0.97)*(1.0 - 0.35*smoothstep(0.55, 1.0, rn));
+          s += (smoothstep(0.955, 0.985, rn) - smoothstep(0.985, 1.0, rn))*vec3(0.5, 0.56, 0.68);
+          s *= 1.0 - 0.97*smoothstep(0.86, 1.0, length(p/R - uScopeEye*2.2));
+        } else {
+          float t = clamp((rn - 1.0)/0.24, 0.0, 1.0), lit = 0.6 + 0.4*p.y/max(rn*R, 1e-4);
+          float e = (t - 0.55)*7.0; s = (vec3(0.36, 0.36, 0.38)*exp(-t*12.0) + vec3(0.10, 0.10, 0.11)*(1.0 - smoothstep(0.3, 1.0, t)) + vec3(0.16)*exp(-e*e)*lit)*lit;
+        }
+        c = mix(c, s, smoothstep(0.0, 0.3, ks));
+      }
+    }
+"""
+
 def fix_post(f):
+    i, j = f.find('    // @scope-begin\n'), f.find('    // @scope-end\n')
+    if i < 0 or j < i: raise ValueError('FS_POST: no @scope-begin/@scope-end markers')
+    f = f[:i] + SCOPE_360 + f[j + len('    // @scope-end\n'):]
     f = f.replace('int uMode;', 'float uMode;')
     f = f.replace('if(uMode==0)', 'if(uMode<0.5)')
     f = f.replace('else if(uMode==1)', 'else if(uMode<1.5)')

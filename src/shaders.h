@@ -584,35 +584,6 @@ void main(){
         uv -= dd*k*0.55/sc; wetm += k*(1.0 - life);
       }
     }
-    // 2.9.9.27 through the AK's scope: the glass bends the picture (pulled in at its edge, the colours parting there),
-    // light breaks into a thin bright ring at the glass's rim, the coatings tint it and throw faint ghosts, and with your
-    // eye off the axis the tube's shadow eats in from one side. Round it, the eyepiece itself, in 3D.
-    float ks = smoothstep(0.55, 1.0, uScope);   // (the glass coming up to your eye, late in the move)
-    vec3 sc = vec3(0.0);   // (laid over the finished picture at the end; no early return, for the 360's compiler)
-    if(ks > 0.001){
-      float R = 0.46*mix(2.6, 1.0, ks); vec2 p = (uv - 0.5)*vec2(uAsp, 1.0); float r = length(p), rn = r/R;
-      if(rn < 1.0){
-        float bend = 1.0 + 0.13*rn*rn*rn + 0.04*rn*rn, ca = 0.014*rn*rn;
-        vec2 q = p*bend; vec2 uR = q*(1.0 + ca)/vec2(uAsp, 1.0) + 0.5, uG = q/vec2(uAsp, 1.0) + 0.5, uB = q*(1.0 - ca)/vec2(uAsp, 1.0) + 0.5;
-        sc = vec3(texture(uTex, uR).r, texture(uTex, uG).g, texture(uTex, uB).b);
-        sc = mix(sc, texture(uBloom, uG).rgb*1.6 + sc*0.3, smoothstep(0.80, 1.0, rn)*0.55);   // (softer toward the edge)
-        sc += texture(uBloom, uG).rgb*0.38;
-        sc = tonemap(sc)*vec3(0.95, 1.0, 0.97);   // (the coatings' green-blue cast)
-        sc *= 1.0 - 0.35*smoothstep(0.55, 1.0, rn);
-        float rim = smoothstep(0.955, 0.985, rn)*(1.0 - smoothstep(0.985, 1.0, rn));   // (light caught in the glass's edge)
-        sc += rim*vec3(0.55, 0.62, 0.75)*(0.6 + 0.4*dot(p/max(r, 1e-4), vec2(-0.45, 0.89)));
-        sc += vec3(0.0, 0.025, 0.0)*smoothstep(0.92, 0.98, rn);   // (a green fringe where the edge refracts)
-        vec2 g1 = p/R - vec2(-0.32, 0.38); float gh = exp(-dot(g1, g1)*55.0); sc += vec3(0.05, 0.025, 0.07)*gh;   // (a ghost off the coatings, purple)
-        float arc = exp(-pow((length(p/R - vec2(0.05, -0.08)) - 0.62)*22.0, 2.0))*smoothstep(0.1, 0.6, dot(normalize(p + 1e-5), vec2(-0.7, 0.7)));
-        sc += vec3(0.02, 0.045, 0.03)*arc;   // (and a green arc of reflected light)
-        float sh = length(p - uScopeEye*R*2.2)/R; sc *= 1.0 - smoothstep(0.86, 1.0, sh)*0.97;   // (the tube's shadow with your eye off the axis)
-        sc = mix(sc, vec3(0.0), smoothstep(0.995, 1.0, rn));
-      } else {
-        vec3 bg = texture(uBloom, uv).rgb*0.012; if(uWideOn > 0.5) bg = tonemap(texture(uWide, uv).rgb)*0.62*vec3(0.97, 0.98, 1.0);   // (the 360 has no wide view: never sample it there)   // (the world past the scope, out of focus; else just dark)
-        bg *= 1.0 - 0.35*smoothstep(0.3, 0.9, length(p)/max(uAsp*0.5, 0.5));   // (darker toward the screen's corners)
-        sc = scopeRing(p, r, R, bg);
-      }
-    }
     vec2 d = uv - vec2(0.5, 0.54); float m = smoothstep(0.10, 0.70, length(d)); vec3 c = vec3(0.0);
     const int N = 10;
     for(int i=0;i<N;i++){ vec2 o = d*uBlur*m*(float(i)/float(N-1));
@@ -634,7 +605,43 @@ void main(){
     }
     c *= 1.0 - uVig*dot(d,d)*1.5;
     c = mix(vec3(dot(c, vec3(0.3,0.59,0.11))), c, uSat);
-    oCol = vec4(mix(mix(c, uFlashCol, uFlash), sc, smoothstep(0.0, 0.3, ks)), 1.0);   // (2.9.9.27 the scope over it all)
+    // 2.9.9.27 through the AK's scope: the glass bends the picture (pulled in at its edge, the colours parting there),
+    // light breaks into a thin bright ring at the glass's rim, the coatings tint it and throw faint ghosts, and with your
+    // eye off the axis the tube's shadow eats in from one side. Round it, the eyepiece itself, in 3D.
+    // (last in main, so nothing of it is held through the blur above: the 360 has few registers. The 360 builds its own
+    //  plainer scope between these markers: xenon/transform.py SCOPE_360)
+    // @scope-begin
+    {
+      float ks = smoothstep(0.55, 1.0, uScope);   // (the glass coming up to your eye, late in the move)
+      vec3 sc = vec3(0.0);
+      if(ks > 0.001){
+        float R = 0.46*mix(2.6, 1.0, ks); vec2 p = (uv - 0.5)*vec2(uAsp, 1.0); float r = length(p), rn = r/R;
+        if(rn < 1.0){
+          float bend = 1.0 + 0.13*rn*rn*rn + 0.04*rn*rn, ca = 0.014*rn*rn;
+          vec2 q = p*bend; vec2 uR = q*(1.0 + ca)/vec2(uAsp, 1.0) + 0.5, uG = q/vec2(uAsp, 1.0) + 0.5, uB = q*(1.0 - ca)/vec2(uAsp, 1.0) + 0.5;
+          sc = vec3(texture(uTex, uR).r, texture(uTex, uG).g, texture(uTex, uB).b);
+          sc = mix(sc, texture(uBloom, uG).rgb*1.6 + sc*0.3, smoothstep(0.80, 1.0, rn)*0.55);   // (softer toward the edge)
+          sc += texture(uBloom, uG).rgb*0.38;
+          sc = tonemap(sc)*vec3(0.95, 1.0, 0.97);   // (the coatings' green-blue cast)
+          sc *= 1.0 - 0.35*smoothstep(0.55, 1.0, rn);
+          float rim = smoothstep(0.955, 0.985, rn)*(1.0 - smoothstep(0.985, 1.0, rn));   // (light caught in the glass's edge)
+          sc += rim*vec3(0.55, 0.62, 0.75)*(0.6 + 0.4*dot(p/max(r, 1e-4), vec2(-0.45, 0.89)));
+          sc += vec3(0.0, 0.025, 0.0)*smoothstep(0.92, 0.98, rn);   // (a green fringe where the edge refracts)
+          vec2 g1 = p/R - vec2(-0.32, 0.38); float gh = exp(-dot(g1, g1)*55.0); sc += vec3(0.05, 0.025, 0.07)*gh;   // (a ghost off the coatings, purple)
+          float arc = exp(-pow((length(p/R - vec2(0.05, -0.08)) - 0.62)*22.0, 2.0))*smoothstep(0.1, 0.6, dot(normalize(p + 1e-5), vec2(-0.7, 0.7)));
+          sc += vec3(0.02, 0.045, 0.03)*arc;   // (and a green arc of reflected light)
+          float sh = length(p - uScopeEye*R*2.2)/R; sc *= 1.0 - smoothstep(0.86, 1.0, sh)*0.97;   // (the tube's shadow with your eye off the axis)
+          sc = mix(sc, vec3(0.0), smoothstep(0.995, 1.0, rn));
+        } else {
+          vec3 bg = texture(uBloom, uv).rgb*0.012; if(uWideOn > 0.5) bg = tonemap(texture(uWide, uv).rgb)*0.62*vec3(0.97, 0.98, 1.0);   // (the 360 has no wide view: never sample it there)   // (the world past the scope, out of focus; else just dark)
+          bg *= 1.0 - 0.35*smoothstep(0.3, 0.9, length(p)/max(uAsp*0.5, 0.5));   // (darker toward the screen's corners)
+          sc = scopeRing(p, r, R, bg);
+        }
+      }
+      c = mix(c, sc, smoothstep(0.0, 0.3, ks));
+    }
+    // @scope-end
+    oCol = vec4(mix(c, uFlashCol, uFlash), 1.0);
   }
 }
 )";

@@ -102,6 +102,8 @@ in the options.
   Raising it is one smooth move: the camera glides from over your shoulder up into your eye as the zoom comes in
   and the scope arrives at your eye; lowering it glides back.
   The pistol, SMG and shotgun still aim over your shoulder.
+  On the 360 the scope is plainer (the bent glass, its rim light, the eye's shadow and a lit eyepiece; no colour
+  fringes, ghosts or blurred world round it), as the full one is too much for its pixel shaders.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
