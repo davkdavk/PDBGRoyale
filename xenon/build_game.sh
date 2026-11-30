@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the game for the Xbox 360 as build/game/lean.xex (with dbgprint.txt). Needs xsdk and its compiler:
+# Build Pub Dick's BG for the Xbox 360 as build/game/pubdicksbg.xex (with dbgprint.txt). Needs xsdk and its compiler:
 #   XSDK=~/xsdk XSDK_TOOLCHAIN=~/xsdk-gcc xenon/build_game.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,5 +29,5 @@ cmake --fresh -S "$HERE" -B "$BUILD_DIR" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DFCF_SHADER_DIR="$SHADER_DIR"
 cmake --build "$BUILD_DIR"
 mkdir -p "$HERE/build/game"
-cp "$BUILD_DIR/lean.xex" "$HERE/build/game/"
+cp "$BUILD_DIR/pubdicksbg.xex" "$HERE/build/game/"
 cp "$HERE/dbgprint.txt" "$HERE/build/game/dbgprint.txt"

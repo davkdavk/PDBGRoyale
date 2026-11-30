@@ -225,7 +225,7 @@ static void update(float dt) {
     lockTgt = state == RACE && ammo > 0 && !player.dead && !me.on ? pickTarget() : -1;
     netBotsFrame(dt);   // online, if the server has made us the host: the bots' cars
     if (driving) { stepRockets(dt); stepWreckage(dt, state != TITLE); footFrame(dt); }
-    if (state == RACE && countdown <= 0) director::step(dt);
+    if (state == RACE && countdown <= 0 && !br::on) director::step(dt);   // (Pub Dick's BG: no scripted events in a match)
     dust::step(dt);   // (2.9.9.17 a desert track's dust devils)
     polar::step(dt);   // (2.9.9.19 an ice track's snow and polar bears; 2.9.9.20 a desert's sand minis)
     sandel::step(dt);   // (2.9.9.20 a desert track's Sand Elemental)
@@ -329,6 +329,7 @@ static void update(float dt) {
         snd.skid = skid && !player.offroad ? clampf(0.25f + player.slip * 0.03f, 0, 0.9f) : (player.offroad && sp > 6 && player.grounded ? 0.18f : 0); snd.wind = clampf(sp / 75, 0, 1) * 0.6f + wx().wind * 0.45f; snd.nitro = player.boost * 0.5f; snd.rain = wx().rain * 0.3f;
         if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; }
         if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; }   // on foot: your engine idles behind you
+        br::sound();   // (Pub Dick's BG: the plane's drone, the wind as you fall)
     } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
     {   // 2.9.9.14 the engines: yours, and the three nearest other cars, where they are
         bool racing = state == RACE || state == RESULTS;

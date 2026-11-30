@@ -3,9 +3,9 @@ CXXFLAGS ?= -O2 -std=c++17 -Wall -Wno-unused-function -Wno-misleading-indentatio
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2)
 SDL_LIBS := $(shell pkg-config --libs sdl2)
 
-default: all
+default: pubdicksbg
 
-fogcityfury: src/game.cpp $(wildcard src/*.h)
+pubdicksbg: src/game.cpp $(wildcard src/*.h)
 	$(CXX) $(CXXFLAGS) $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGL -lm
 
 # the game in a web page (3.0): WebAssembly + WebGL2, built with Emscripten (emsdk). Puts web/fcf.js and web/fcf.wasm
@@ -30,14 +30,14 @@ fogcityfury-server: src/server.cpp src/net.h
 fcfedit: src/game.cpp $(wildcard src/*.h)
 	$(CXX) $(CXXFLAGS) -DFCF_EVEDIT_APP $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGL -lm
 
-all: fogcityfury fogcityfury-server fcfedit fogcityfury-wsbridge
+all: pubdicksbg
 
 # browser players into the lobbies: WebSocket <-> the lobbies' UDP (3.0; see docs/WEB.md)
 fogcityfury-wsbridge: src/wsbridge.cpp
 	$(CXX) -O2 -std=c++17 -Wall -o $@ src/wsbridge.cpp
 
-run: fogcityfury
-	./fogcityfury
+run: pubdicksbg
+	./pubdicksbg
 
 # ---- Windows (cross-compiled from Linux with MinGW-w64) ----
 # Needs: apt install g++-mingw-w64-x86-64, and SDL2's MinGW development archive unpacked somewhere:

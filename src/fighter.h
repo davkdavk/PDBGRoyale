@@ -39,7 +39,9 @@ static const RarSpec RAR[NRAR] = { { "COMMON", V3(0.72f, 0.73f, 0.76f), 1.00f, 1
 static int rarRoll(unsigned h) { h ^= h >> 16; h *= 0x7feb352dU; h ^= h >> 15; h *= 0x846ca68bU; h ^= h >> 16; int r = (int)(h % 100); for (int k = 0; k < NRAR; k++) if (r < RAR[k].odds) return k; return R_COMMON; }
 
 static const int NFIGHT = 5;                 // the top five of the race: you and four others (the showdown)
-static const int NSLOT = 7;                  // places for fighters: you, then the showdown's four or, in free roam, up to six mini Wardens (ids stay under 7: 7 means your car, 8+ a racer)
+static const int NSLOT = 25;                 // Pub Dick's BG: places for fighters: you and 24 others in the drop
+// targets that are not fighters: your car, then the racer ai[k] (FT_AI + k); 100+ a rooftop mini Warden (jetdrop.h)
+static const int FT_CAR = 60, FT_AI = FT_CAR + 1; static_assert(NSLOT <= FT_CAR, "fighter ids must stay under the car's");
 static const float ROLL_LEN = 0.55f;         // a dodge roll, seconds
 static const float SLIDE_LEN = 0.8f;         // 2.8 a slide, seconds
 static const float GIB_R = 3.5f, BLAST_R = 7.5f;   // a grenade: kills outright within GIB_R metres, hurts out to BLAST_R
@@ -77,6 +79,10 @@ struct Fighter {
     bool arrived = false, leftRoad = false; V3 park, drvAim; float stopS = 0, lockT = 0, drvT = 0;   // (a bot: leftRoad once it has turned off the road for the ring; park: where its car is to stop)   // lockT: seconds until "you cannot use that yet" may be said again
 };
 static Fighter fighters[NSLOT]; static Fighter& me = fighters[0];   // fighters[0] is always the player
+// Pub Dick's BG (br.h): the battle royale. hidden: still in the plane (not drawn, not a target); air: in the plane,
+// falling or under the canopy (br.h moves them, not stepFighter); killed: the kill feed and the placing
+namespace br { static bool on = false; static bool hidden(int i); static bool air(int i); static void killed(int victim, int by); static FootIn think(Fighter& f, float dt);
+               static void stepAir(Fighter& f, const FootIn& in, float dt); }
 // your attributes, from the levels earned in free roam (minis.h sets them every frame; online they stay at these)
 static float footMaxHp = 100, footLungs = 4.5f, footAimMul = 1, footStartArmour = 0, footDmgMul = 1, carArmourMul = 1, nitroMul = 1;
 static void netRoamHit(int slot, int kind, float dmg);   // (netroam.h) our punch or bumper on a mini Warden another game runs

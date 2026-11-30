@@ -254,13 +254,13 @@ static void addMark(int w, V3 p, float alpha) {
 
 #ifdef __ANDROID__
 // the app's own private folder: no permission needed, removed when the app is uninstalled
-static std::string savePath() { const char* h = plat::internalStorage(); return std::string(h ? h : ".") + "/fogcityfury.sav"; }
+static std::string savePath() { const char* h = plat::internalStorage(); return std::string(h ? h : ".") + "/pubdicksbg.sav"; }
 #elif defined(_WIN32)
-static std::string savePath() { const char* h = getenv("APPDATA"); if (!h) h = getenv("USERPROFILE"); return std::string(h ? h : ".") + "\\fogcityfury.sav"; }
+static std::string savePath() { const char* h = getenv("APPDATA"); if (!h) h = getenv("USERPROFILE"); return std::string(h ? h : ".") + "\\pubdicksbg.sav"; }
 // ask laptops with two GPUs for the fast one
 extern "C" { __declspec(dllexport) unsigned long NvOptimusEnablement = 1; __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1; }
 #else
-static std::string savePath() { const char* h = getenv("HOME"); return std::string(h ? h : ".") + "/.fogcityfury.sav"; }
+static std::string savePath() { const char* h = getenv("HOME"); return std::string(h ? h : ".") + "/.pubdicksbg.sav"; }
 #endif
 // ---- custom tracks: .fcft files (trackfile.h) in a folder next to the save file ----
 #include "trackfile.h"
@@ -272,9 +272,9 @@ static std::string tracksDir() {
 #elif defined(__ANDROID__)
     const char* h = plat::internalStorage(); return std::string(h ? h : ".") + "/tracks";
 #elif defined(_WIN32)
-    const char* h = getenv("APPDATA"); if (!h) h = getenv("USERPROFILE"); std::string d = std::string(h ? h : ".") + "\\fogcityfury"; trackMkdir(d); return d + "\\tracks";
+    const char* h = getenv("APPDATA"); if (!h) h = getenv("USERPROFILE"); std::string d = std::string(h ? h : ".") + "\\pubdicksbg"; trackMkdir(d); return d + "\\tracks";
 #else
-    const char* h = getenv("HOME"); std::string d = std::string(h ? h : ".") + "/.fogcityfury"; trackMkdir(d); return d + "/tracks";
+    const char* h = getenv("HOME"); std::string d = std::string(h ? h : ".") + "/.pubdicksbg"; trackMkdir(d); return d + "/tracks";
 #endif
 }
 #include "serverlist.h"   // the server list on the online screen: lookups, asking each server what it runs, joining
@@ -302,6 +302,7 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "showdown.h"
 #include "jetdrop.h"   // mini Wardens that jetpack down off a rooftop (after foot.h: you can shoot them, they shoot you)
 #include "minis.h"
+#include "br.h"      // Pub Dick's BG: the battle royale (the plane, the drop, the loot, the fog, the bots)
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental
 #include "eyeball.h"   // 2.9.9.24 Eyeball Nate, up out of the sand in free roam
@@ -478,7 +479,7 @@ int main(int argc, char** argv) {
     int keyrun = -1;
     const char* shot = nullptr;
     int shotEvery = 0;
-    bool sim = false, dump = false, speedSet = false;
+    bool sim = false, dump = false, speedSet = false; bool cliBr = false; int cliBrTrack = -1;   // --br [--brtrack N] [--brplayers N]: straight into a match (tests, shots)
     float speed0 = 0;
     int frames = 3, skip = 0, startState = 0, w = 1280, h = 720, cliAA = -1, cliAF = -1;
     bool sizeSet = false, fullSet = false;
@@ -642,6 +643,7 @@ int main(int argc, char** argv) {
             testStick = touchOn = true;
             sscanf(argv[++i], "%f,%f", &stickX, &stickY);
         } else if (a == "--footai") footAuto = true;
+        else if (a == "--br") cliBr = true; else if (a == "--brtrack" && i + 1 < argc) cliBrTrack = atoi(argv[++i]); else if (a == "--brplayers" && i + 1 < argc) br::players = std::max(1, std::min(NSLOT, atoi(argv[++i])));
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
         else if (a == "--noskin") skin::on = false; else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
@@ -707,12 +709,13 @@ int main(int argc, char** argv) {
         if (cliOverlap && state == RACE) { player.pos = ai[0].pos + V3(0, 0.05f, 0); player.yaw = ai[0].yaw; }
         if (wxSet) { weatherOf[selTrack] = selWeather; writeSave(); } else { selWeather = weatherOf[selTrack]; weather = selWeather; }   // remember the weather chosen for each track
         if (cliCareer >= 0) { if (cliQual > 0) career::qual[selTrack] = cliQual; career::enter(selTrack); if (cliCareer > 0) career::startRace_(std::min(cliCareer, 5) - 1); }
+        if (cliBr) br::start(cliBrTrack);
         if (netWanted) { nc.skipMenus = true; player.type = selCar; player.paint = selPaint; state = NETJOIN; netConnect(); }   // --connect: straight to the server's lobby
     };
     if (sim) {   // headless: no window, no GL, no audio device. Runs the simulation and prints one JSON line.
         g_noGL = true; startGame(); if (dump) { printDump(stdout); return 0; }
         for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }   // online: the server runs in real time, so must we
-        printJSON(stdout); netClose(""); return 0;
+        if (cliBr) br::printJSON(stdout); else printJSON(stdout); netClose(""); return 0;
     }
 #ifdef FCF_GLES
     const bool useGles = true;
@@ -724,14 +727,14 @@ int main(int argc, char** argv) {
 #else
     const int winMsaa = shot ? 0 : 4;
 #endif
-    if (!plat::openDisplay(display, "Fog City Fury", w, h, windowed, useGles, winMsaa)) { fprintf(stderr, "Could not open the display: %s\n", plat::displayError()); return 1; }
+    if (!plat::openDisplay(display, "Pub Dick's BG", w, h, windowed, useGles, winMsaa)) { fprintf(stderr, "Could not open the display: %s\n", plat::displayError()); return 1; }
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: game thread hardware_thread=%u", (unsigned)xsdk_thread_hardware_thread());
     xsdk_log_write("boot: openDisplay complete (%d x %d)", display.width, display.height);
     bootColor(0xFFFF0000);   // red: openDisplay returned
 #endif
 #ifndef FCF_GFX_XSDK
-    if (!loadGL()) { plat::errorBox("Fog City Fury", "This graphics driver does not provide OpenGL 3.3."); return 1; }
+    if (!loadGL()) { plat::errorBox("Pub Dick's BG", "This graphics driver does not provide OpenGL 3.3."); return 1; }
 #endif
     plat::setVsync(vidVsync);
 #ifdef FCF_GLES
@@ -870,7 +873,7 @@ int main(int argc, char** argv) {
     xsdk_log_write("boot: car meshes complete");
     bootColor(0xFF0000FF);   // blue: car meshes returned
 #endif
-    { MB m; buildWheel(m); wheelMesh.upload(m); } { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes();
+    { MB m; buildWheel(m); wheelMesh.upload(m); } { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes(); br::build();
     { MB m; V3 c(0.5f, 0.5f, 0.5f); m.box(0, 0, 1, 1, 0, -1, 1, c, 0, c, 0); boxMesh.upload(m); } polar::build(); sandel::build();
     { MB m; V3 g(0.16f, 0.30f, 0.14f), y(0.95f, 0.72f, 0.05f); m.box(0, 0, 1, 1, 0, -1, 1, g, 0, g, 0); m.box(0, 0, 1.04f, 0.16f, 0, -0.16f, 0.16f, y, 0, y, 0); m.box(0, 0, 0.16f, 1.04f, 0, -0.16f, 0.16f, y, 0, y, 0); crateMesh.upload(m); }
     { MB m; V3 w(0.85f, 0.85f, 0.88f), r(0.85f, 0.10f, 0.06f); m.box(0, 0, 0.085f, 0.42f, 0, -0.085f, 0.085f, w, 0, w, 0); m.box(0, 0.50f, 0.055f, 0.09f, 0, -0.055f, 0.055f, r, 0, r, 0);
@@ -885,6 +888,7 @@ int main(int argc, char** argv) {
         mech::cyl(m, V3(0, 0, 0.05f), V3(0, 0, -0.02f), 0.13f, 0.13f, 12, V3(0.9f, 0.6f, 0.3f), 3, false);  // the glowing nozzle lip
         jetMesh.upload(m, "jet");
     }
+    mech::on = false;   // (Pub Dick's BG: no Wardens)
     if (mech::on) { mech::build(); wfx::build(); }
     buildFish();
     startGame();

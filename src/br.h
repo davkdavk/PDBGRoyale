@@ -1,0 +1,513 @@
+// br.h - Pub Dick's BG: the battle royale, the game's only mode. Included by game.cpp after minis.h: it is built on the
+// showdown's fighters (fighter.h, foot.h), its guns and pick-ups and its ring (showdown.h), and the Quake bots' fight.
+//
+//   THE PLANE   a transport crosses the island on a line that is new every match. Everyone is aboard. The door opens
+//               once it is over land; jump when you like. At the far coast anyone still aboard is thrown out.
+//   THE DROP    freefall: steer, push forward to dive faster. The canopy opens by itself low down (or when you press
+//               jump again); under it you drift slowly and can steer a long way. Land, and you are on foot.
+//   THE LOOT    crates lie beside the buildings and out in the open. Walk into one and it bursts open: a gun (the
+//               rarer, the better), a box of rounds, sometimes a medkit or body armour. Twice a match a supply drop
+//               comes down on a parachute somewhere inside the safe zone, with the best of everything in it.
+//   THE FOG     the safe zone is a circle. Outside it is the fog, and the fog hurts, more each phase. The next
+//               circle is shown on the map; after a wait the fog closes in to it, then a new one is picked inside.
+//   THE END     last one standing shouts the bar.
+//
+// Everything that decides how a match goes uses grng and fixed steps, so a --sim run is the same every time.
+#pragma once
+static void drawMap(float cx, float cy, float sc, bool cars);   // (hud.h)
+namespace br {
+enum Ph { P_PLANE, P_FALL, P_CHUTE, P_GROUND };
+enum Stage { S_OFF, S_PLANE, S_FIGHT, S_OVER };
+#ifdef FCF_GFX_XSDK
+static const int PLAYERS_DEF = 16;   // the 360: fewer bots, for its CPU
+#else
+static const int PLAYERS_DEF = NSLOT;
+#endif
+static int players = PLAYERS_DEF;   // you and the bots (--brplayers N)
+static const float PLANE_V = 64, FALL_V = 46, DIVE_V = 64, FALL_H = 26, CHUTE_V = 6.0f, CHUTE_DIVE = 9.0f, CHUTE_H = 12, CHUTE_AUTO = 95, CHUTE_MIN = 22;
+static const float SIGHT = 75;   // how far a bot looks for someone to fight
+static const char* NAMES[NSLOT] = { "YOU", "BAZZA", "SHAZZA", "KEVO", "DAZZA", "TRACE", "MICK", "BRUCE", "SHEILA", "WAZZA", "GAZZA", "STEVO", "JONNO",
+                                    "THOMMO", "ROBBO", "NUGGET", "SKIP", "DIGGER", "CHOOK", "SPUD", "MACCA", "HAZZA", "TOFFY", "FITZY", "COOPS" };
+static_assert(NSLOT == 25, "a name for each fighter");
+
+struct Air { int ph = P_GROUND; float t = 0, jumpS = 0, chuteK = 0; V3 aim; bool prevJump = true; };
+static Air air_[NSLOT];
+struct Brain { int tg = -1, crate = -1, drop = -1; float scanT = 0, lootT = 0, stuckT = 0, sideT = 0, wanderT = 0, seenT = -99; V3 last, wander, lastSeen; };
+static Brain brain[NSLOT];
+struct Crate { V3 p; float yaw = 0, openT = -1; int tier = 0; bool supply = false, falling = false; };   // tier 0 a crate, 1 a better one; supply: a supply drop (falling: still on its way down)
+static std::vector<Crate> crates;
+struct Feed { char text[64]; float t; bool mine; };
+static std::vector<Feed> feed;
+struct Phase { float wait, shrink, r, dmg; };   // seconds before the fog moves, seconds it takes, the radius it closes to, health lost each half second in it
+static const Phase PHASES[] = { { 100, 60, 560, 2 }, { 55, 45, 330, 3 }, { 45, 40, 190, 4 }, { 35, 32, 105, 6 }, { 28, 26, 50, 8 }, { 22, 24, 18, 11 }, { 18, 30, 0, 15 } };
+static const int NPHASE = sizeof(PHASES) / sizeof(PHASES[0]);
+
+static int stage = S_OFF, phase = 0, track = 0, winner = -1, supplies = 0, cratesOpened = 0, fogDeaths = 0, landedN = 0, waterSaves = 0;
+static bool shrinking = false, finished = false;
+static float matchT = 0, phaseT = 0, overT = 0, fogTick = 0, planeS = 0, planeLen = 0, planeY = 300, myPlaceT = -1;
+static V3 planeA, planeDir(0, 0, 1), zoneC, zoneFromC, nextC; static float zoneR = 1150, zoneFromR = 1150, nextR = 560;
+static Mesh planeMesh, propMesh, chuteMesh, crateMesh, lidMesh, supplyMesh;
+static float planeYaw() { return atan2f(planeDir.x, planeDir.z); }
+static V3 planePos() { return planeA + planeDir * planeS + V3(0, planeY, 0); }
+static bool overMap(V3 p) { return fabsf(p.x) < HALF - 60 && fabsf(p.z) < HALF - 60; }
+static bool planeOverMap() { return overMap(planePos()); }
+
+static bool hidden(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph == P_PLANE; }
+static bool air(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph != P_GROUND; }
+static int alive() { int n = 0; for (int i = 0; i < players; i++) if (fighters[i].on && fighters[i].alive) n++; return n; }
+static bool land(V3 p) { return W.H(p.x, p.z) > 0.6f && !W.dry(p.x, p.z) && overMap(p); }   // dry ground a person can stand on, in the map
+
+static void addFeed(const char* t, bool mine) { if (feed.size() >= 6) feed.erase(feed.begin()); Feed f; snprintf(f.text, sizeof f.text, "%s", t); f.t = T; f.mine = mine; feed.push_back(f); }
+static void killed(int v, int by) {
+    if (!on) return; const Fighter& t = fighters[v]; char b[64]; static const char* GN[NGUNS] = { "FISTS", "PISTOL", "AK", "SMG", "SHOTGUN", "GRENADE" };
+    if (by >= 0 && by != v) snprintf(b, sizeof b, "%s  (%s)  %s", fighters[by].name, GN[fighters[by].gun % NGUNS], t.name);
+    else { snprintf(b, sizeof b, "%s WAS TAKEN BY THE FOG", t.name); fogDeaths++; }
+    addFeed(b, v == 0 || by == 0);
+    if (v == 0) { myPlaceT = T; tone(160, 0.6f, 0.5f, 2, -60); }
+    if (by == 0 && v != 0) { char k[48]; snprintf(k, sizeof k, "YOU DOWNED %s", t.name); say(k, SAY_GOOD, 1.6f); }
+}
+
+// ---- the loot ----
+// a crate's contents: a gun (the better crate, the better the odds of a good one), a box of rounds, maybe a medkit or armour
+static void openCrate(Crate& c) {
+    c.openT = T; cratesOpened++; sfx(c.p, 330, 0.12f, 0.5f, 2); sfx(c.p, 660, 0.18f, 0.4f, 2, 0, 0.07f);
+    std::vector<int> kinds; int r = (int)(grng.f() * 100);
+    int gun = c.supply ? (grng.f() < 0.5f ? G_RIFLE : grng.f() < 0.5f ? G_SMG : G_LAUNCHER)
+                       : r < 24 ? G_PISTOL : r < 48 ? G_SMG : r < 68 ? G_SHOTGUN : r < 92 ? G_RIFLE : G_LAUNCHER;
+    kinds.push_back(gun); kinds.push_back(D_AMMO);
+    if (c.supply) { kinds.push_back(D_ARMOUR); kinds.push_back(D_MED); kinds.push_back(D_AMMO); }
+    else { float u = grng.f(); if (u < 0.40f) kinds.push_back(D_MED); else if (u < 0.70f) kinds.push_back(D_ARMOUR); }
+    for (size_t k = 0; k < kinds.size(); k++) {
+        float a = c.yaw + 0.6f + k * (2 * (float)M_PI / kinds.size()); V3 p = c.p + V3(sinf(a), 0, cosf(a)) * 1.7f; p.y = W.ground(p.x, p.z, c.p.y + 1.0f);
+        if (fabsf(p.y - c.p.y) > 1.5f || solidAt(p + V3(0, 0.8f, 0), false)) { p = c.p; }
+        Drop d = { p, kinds[k] }; d.rar = dropRar(d);
+        if (kinds[k] < NGUNS) { if (c.supply) d.rar = grng.f() < 0.5f ? R_LEGEND : R_EPIC; else if (c.tier) d.rar = std::max(d.rar, (int)R_RARE); }
+        drops.push_back(d);
+    }
+    for (int k = 0; k < 18; k++) { V3 dd = norm(V3(grng.r(-1, 1), grng.r(0.3f, 1), grng.r(-1, 1))); spawn(c.p + V3(0, 0.8f, 0), dd * grng.r(2, 6), grng.r(0.4f, 0.8f), 0.12f, 0, c.supply ? V3(4, 1, 0.6f) : V3(3.5f, 2.8f, 0.8f), 1, 1, -4); }
+}
+static bool crateFree(V3 p, float gap) {
+    if (!land(p) || solidAt(p + V3(0, 1.0f, 0), false) || solidAt(p + V3(0, 0.3f, 0), false)) return false;
+    for (const Crate& c : crates) if (flatDist(c.p, p) < gap) return false;
+    return true;
+}
+static void layCrates() {
+    crates.clear(); int nb = (int)W.boxes.size();
+    // beside the buildings: one side of most of them, on the ground (a better crate now and then)
+    for (int k = 0; k < nb && (int)crates.size() < 230; k++) {
+        const Box& b = W.boxes[k]; if (b.top - b.y0 < 3.0f || grng.f() < 0.35f) continue;   // (not walls and kerbs: buildings)
+        int side = (int)(grng.f() * 4); float ox = side == 0 ? b.hx + 1.6f : side == 1 ? -b.hx - 1.6f : grng.r(-b.hx, b.hx) * 0.6f, oz = side == 2 ? b.hz + 1.6f : side == 3 ? -b.hz - 1.6f : grng.r(-b.hz, b.hz) * 0.6f;
+        if (side < 2) oz = grng.r(-b.hz, b.hz) * 0.6f;
+        V3 p(b.cx + ox * b.ca + oz * b.sa, 0, b.cz - ox * b.sa + oz * b.ca); p.y = W.ground(p.x, p.z, W.H(p.x, p.z) + 1.0f);
+        if (!crateFree(p, 12)) continue;
+        Crate c; c.p = p; c.yaw = atan2f(b.sa, b.ca) + (side < 2 ? 0 : (float)M_PI / 2); c.tier = grng.f() < 0.18f ? 1 : 0; crates.push_back(c);
+    }
+    // out in the open: the countryside has some too
+    for (int tries = 0; tries < 4000 && (int)crates.size() < 300; tries++) {
+        V3 p(grng.r(-HALF + 70, HALF - 70), 0, grng.r(-HALF + 70, HALF - 70)); p.y = W.ground(p.x, p.z, W.H(p.x, p.z) + 1.0f);
+        if (!crateFree(p, 45)) continue;
+        Crate c; c.p = p; c.yaw = grng.r(0, 6.28f); c.tier = grng.f() < 0.25f ? 1 : 0; crates.push_back(c);
+    }
+}
+// a supply drop: somewhere on land inside the next circle, coming down from the sky on its own canopy
+static void supplyDrop() {
+    for (int tries = 0; tries < 200; tries++) {
+        float a = grng.r(0, 6.2832f), r = sqrtf(grng.f()) * std::max(10.0f, nextR * 0.8f); V3 p = nextC + V3(cosf(a) * r, 0, sinf(a) * r);
+        p.y = W.ground(p.x, p.z, W.H(p.x, p.z) + 1.0f); if (!crateFree(p, 4)) continue;
+        Crate c; c.p = p + V3(0, 260, 0); c.yaw = grng.r(0, 6.28f); c.tier = 1; c.supply = c.falling = true; crates.push_back(c); supplies++;
+        say("SUPPLY DROP INCOMING", V3(1, 0.4f, 0.2f), 3); tone(392, 0.3f, 0.5f, 2); tone(523, 0.4f, 0.5f, 2, 0, 0.2f); return;
+    }
+}
+
+// ---- the zone ----
+static V3 pickNext(V3 c, float R, float r) {   // a centre for the next circle: inside the current one, its middle on land
+    for (int tries = 0; tries < 300; tries++) {
+        float a = grng.r(0, 6.2832f), d = sqrtf(grng.f()) * std::max(0.0f, R - r) * (phase == 0 ? 0.55f : 1.0f); V3 p = c + V3(cosf(a) * d, 0, sinf(a) * d);
+        if (land(p) && fabsf(p.x) < HALF - r * 0.5f - 40 && fabsf(p.z) < HALF - r * 0.5f - 40) return p;
+    }
+    return c;
+}
+static void beginPhase() {
+    const Phase& PH = PHASES[std::min(phase, NPHASE - 1)]; zoneFromC = zoneC; zoneFromR = zoneR; nextR = PH.r; nextC = pickNext(zoneC, zoneR, nextR); phaseT = 0; shrinking = false;
+    if (nextR <= 120) nav::build(V3(nextC.x, W.ground(nextC.x, nextC.z, W.H(nextC.x, nextC.z) + 1.0f), nextC.z));   // the last circles: the bots find their way round things
+    if (phase == 1 || phase == 3) supplyDrop();
+}
+static void stepZone(float dt) {
+    const Phase& PH = PHASES[std::min(phase, NPHASE - 1)]; phaseT += dt;
+    if (!shrinking && phaseT >= PH.wait) { shrinking = true; phaseT = 0; say("THE FOG IS CLOSING IN", V3(0.6f, 0.75f, 1), 2.5f); tone(196, 0.6f, 0.5f, 1, -30); }
+    if (shrinking) {
+        float u = clampf(phaseT / PH.shrink, 0, 1); zoneC = zoneFromC + (nextC - zoneFromC) * u; zoneR = zoneFromR + (nextR - zoneFromR) * u;
+        if (u >= 1 && phase < NPHASE - 1) { phase++; beginPhase(); }
+    }
+    fogTick += dt; bool tick = fogTick >= 0.5f; if (tick) fogTick = 0;
+    for (int i = 0; i < players; i++) {
+        Fighter& f = fighters[i]; if (!f.on || !f.alive || hidden(i) || flatDist(f.pos, zoneC) <= zoneR) { f.ringT = 0; continue; }
+        f.ringT += dt; if (tick) damageFighter(f, PH.dmg, -1, V3(), true);
+    }
+    shdSite = zoneC; shdRing = zoneR; shdRingTgt = shrinking ? nextR : zoneR;   // (the ring's wall and the map draw these)
+}
+
+// ---- the plane and the drop ----
+static void startPlane() {
+    float maxH = 0; for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) maxH = std::max(maxH, W.H(i * 60.0f, j * 60.0f));
+    planeY = std::max(320.0f, maxH + 230);
+    float a = grng.r(0, 6.2832f), off = grng.r(-260, 260); planeDir = V3(sinf(a), 0, cosf(a)); V3 side(planeDir.z, 0, -planeDir.x);
+    planeA = side * off - planeDir * 1180; planeLen = 2360; planeS = 0;
+    for (int i = 0; i < players; i++) {   // each bot picks a crate near enough the line to glide to, and jumps when the plane comes level with it
+        Air& a2 = air_[i]; a2 = Air(); a2.ph = P_PLANE;
+        if (i == 0 && !fighters[0].bot) continue;
+        V3 aim; float s = -1;
+        for (int tries = 0; tries < 60; tries++) {
+            const Crate& c = crates.empty() ? Crate() : crates[(int)(grng.f() * crates.size()) % std::max<size_t>(1, crates.size())];
+            V3 d = c.p - planeA; float along = dot(d, planeDir), lat = fabsf(dot(d, side));
+            if (lat < 250 && along > 200 && along < planeLen - 200 && overMap(planeA + planeDir * along)) { aim = c.p; s = along - lat * 0.25f - grng.r(0, 60); break; }
+        }
+        if (s < 0) { s = grng.r(500, planeLen - 500); aim = planeA + planeDir * (s + 80); }
+        a2.aim = aim; a2.jumpS = s;
+    }
+}
+static void jump(Fighter& f) {
+    Air& a = air_[f.id]; a.ph = P_FALL; a.t = 0; f.pos = planePos() - V3(0, 4.5f, 0) - planeDir * 6; f.vel = planeDir * (PLANE_V * 0.35f); f.yaw = planeYaw(); f.air = true;
+    if (mine(f)) { footPitch = 0.55f; footYaw = f.yaw; tone(240, 0.5f, 0.4f, 1, 500); rumble(0.3f, 150); }
+}
+// nearest dry land to p (for anyone who came down in deep water: washed ashore)
+static V3 ashore(V3 p) {
+    for (float r = 4; r < 400; r += 4) for (int k = 0; k < 24; k++) { float a = k * 0.2618f; V3 q = p + V3(cosf(a) * r, 0, sinf(a) * r); if (land(q) && !solidAt(V3(q.x, W.H(q.x, q.z) + 1, q.z), false)) { q.y = W.ground(q.x, q.z, W.H(q.x, q.z) + 1); return q; } }
+    return p;
+}
+static void stepAir(Fighter& f, const FootIn& in, float dt) {
+    Air& a = air_[f.id]; a.t += dt; bool jumpHit = in.jump && !a.prevJump; a.prevJump = in.jump;
+    if (a.ph == P_PLANE) {
+        f.pos = planePos(); f.vel = planeDir * PLANE_V; f.yaw = planeYaw();
+        bool want = f.bot ? planeS >= a.jumpS : jumpHit;
+        if ((want && planeOverMap() && planeS > 200) || planeS > planeLen - 150 || (planeS > planeLen * 0.5f && !planeOverMap())) jump(f);
+        return;
+    }
+    V3 m(in.mx, 0, in.mz); float ml = std::min(1.0f, len(m));
+    float g = W.ground(f.pos.x, f.pos.z, f.pos.y), h = f.pos.y - g;
+    if (a.ph == P_FALL) {
+        float wantVy = -(FALL_V + (DIVE_V - FALL_V) * ml); V3 wantH = m * FALL_H;
+        f.vel.y += (wantVy - f.vel.y) * (1 - expf(-1.6f * dt)); f.vel.x += (wantH.x - f.vel.x) * (1 - expf(-1.2f * dt)); f.vel.z += (wantH.z - f.vel.z) * (1 - expf(-1.2f * dt));
+        bool early = jumpHit && a.t > 1.0f && h < 650;
+        if (h < CHUTE_AUTO || early || (f.bot && h < CHUTE_AUTO + 40)) { a.ph = P_CHUTE; a.t = 0; a.chuteK = 0; sfx(f.pos, 140, 0.35f, 0.5f, 1, 200); if (mine(f)) { rumble(0.5f, 200); shake = std::max(shake, 0.3f); } }
+    } else {
+        a.chuteK = std::min(1.0f, a.chuteK + dt * 2.5f);
+        float wantVy = -(CHUTE_V + (CHUTE_DIVE - CHUTE_V) * ml); V3 wantH = m * CHUTE_H;
+        if (h < CHUTE_MIN && a.chuteK < 1) wantVy = -CHUTE_V;   // (opened late: it still slows you before the ground)
+        f.vel.y += (wantVy - f.vel.y) * (1 - expf(-3.0f * dt)); f.vel.x += (wantH.x - f.vel.x) * (1 - expf(-1.5f * dt)); f.vel.z += (wantH.z - f.vel.z) * (1 - expf(-1.5f * dt));
+    }
+    if (ml > 0.1f) { float want = atan2f(m.x, m.z); f.yaw = wrapPi(f.yaw + clampf(wrapPi(want - f.yaw), -2.5f * dt, 2.5f * dt)); }
+    V3 np = f.pos + f.vel * dt;
+    if (h < 40) { V3 hv(f.vel.x, 0, f.vel.z); float imp = 0; V3 q = np; if (W.collide(q, hv, FOOT_R, imp)) { np.x = q.x; np.z = q.z; f.vel.x = hv.x; f.vel.z = hv.z; } }   // walls, low down
+    np.x = clampf(np.x, -HALF + 20, HALF - 20); np.z = clampf(np.z, -HALF + 20, HALF - 20);
+    float ng = W.ground(np.x, np.z, f.pos.y + 0.5f); f.pos = np; f.stride += dt;
+    if (f.pos.y <= ng + 0.02f) {   // down
+        f.pos.y = ng; f.vel = V3(); a.ph = P_GROUND; f.air = false; f.landK = 1; f.lastPos = f.pos; landedN++;
+        if (W.HW(f.pos.x, f.pos.z) < -1.0f) { f.pos = ashore(f.pos); f.lastPos = f.pos; waterSaves++; if (mine(f)) say("WASHED ASHORE", V3(0.5f, 0.8f, 1), 2); }
+        sfx(f.pos, 90, 0.2f, 0.5f, 1); if (mine(f)) { rumble(0.4f, 120); footPitch = 0.2f; }
+    }
+}
+
+// ---- the bots ----
+static V3 toward(const Fighter& f, V3 p) { V3 d(p.x - f.pos.x, 0, p.z - f.pos.z); float L = len(d); return L > 0.01f ? d * (1 / L) : V3(); }
+static V3 goTo(Fighter& f, V3 p) {
+    V3 d; if (nav::ok && flatDist(f.pos, nav::site) < nav::HALF_SIZE - 4 && flatDist(p, nav::site) < nav::HALF_SIZE - 4 && nav::way(f.id, f.pos, p, d)) return d;
+    return toward(f, p);
+}
+static bool walkable(V3 from, V3 to) { return !solidAt(to + V3(0, 1.0f, 0), true) && W.HW(to.x, to.z) > -0.8f && flatDist(to, zoneC) < zoneR - 2 && fabsf(W.ground(to.x, to.z, from.y + 0.8f) - from.y) < 1.0f; }
+// the Quake bots' circle-strafe (showdown.h q3AttackMove), here kept to open ground inside the fog
+static V3 attackMove(Fighter& f, Q3Bot& q, int tg, float dist, FootIn& in, float dt) {
+    static const float IDEAL[NGUNS] = { 1.0f, 14, 26, 11, 6, 20 }; float k = dt * 10.0f, ideal = IDEAL[f.gun], range = f.gun == G_FISTS ? 0.3f : 3.0f;
+    V3 fw = toward(f, fighters[tg].pos), back = fw * -1.0f; if (len(fw) < 0.5f) fw = yawDir(f.yaw);
+    if (q.crouchUntil < T - 1 && f.gun != G_FISTS) { if (grng.f() < q.jumper * k) { if (q.jumpUntil < T) { in.jump = true; q.jumpUntil = T + 1; } } else if (grng.f() < q.croucher * k) q.crouchUntil = T + q.croucher * 5; }
+    if (q.crouchUntil > T) in.crouch = true;
+    if (q.skill <= 0.4f) return dist > ideal + range ? fw : dist < ideal - range ? back : V3();
+    q.strafeAcc += dt; float change = 0.4f + (1 - q.skill) * 0.2f;
+    if (q.strafeAcc > change && grng.f() < 0.065f * k) { f.strafe = -f.strafe; q.strafeAcc = 0; }
+    if (grng.f() < 0.1f * k) q.backUntil = T + 0.15f;
+    for (int i = 0; i < 2; i++) {
+        V3 mv = V3(fw.z, 0, -fw.x) * f.strafe;
+        if (q.backUntil > T) mv = mv + back; else if (dist > ideal + range) mv = mv + fw; else if (dist < ideal - range) mv = mv + back;
+        float ml = len(mv); if (ml > 0.01f) mv = mv * (1 / ml);
+        if (walkable(f.pos, f.pos + mv * 1.6f)) return mv * (f.gun == G_FISTS && dist < 1.6f ? 0.2f : 1.0f);
+        f.strafe = -f.strafe; q.strafeAcc = 0;
+    }
+    return dist > ideal + range ? fw : V3();
+}
+static float lootValue(const Fighter& f, const Drop& d) {
+    if (d.back > 0 || !canTake(f, d)) return 0;
+    if (d.kind == D_MED) return f.hp < 35 ? 5.0f : f.hp < 60 ? 3.0f : f.hp < 90 ? 0.8f : 0.0f;
+    if (d.kind == D_ARMOUR) return f.armour < 25 ? 1.5f : 0.0f;
+    if (d.kind == D_AMMO) { bool low = false; for (int g = G_RIFLE; g < NGUNS; g++) if (f.ammo[g] > 0 && f.ammo[g] < GUNS[g].clip) low = true; return low ? 1.2f : 0.2f; }
+    int best = bestGun(f); return f.ammo[d.kind] > 0 ? 0.3f : d.kind > best || best == G_FISTS ? 2.0f + 0.5f * d.kind : 0.4f;
+}
+static FootIn think(Fighter& f, float dt) {
+    FootIn in; Air& a = air_[f.id]; Brain& b = brain[f.id];
+    if (!on || stage == S_OVER || !f.alive || a.ph == P_PLANE) return in;
+    if (a.ph != P_GROUND) {   // gliding to the spot it chose
+        V3 d(a.aim.x - f.pos.x, 0, a.aim.z - f.pos.z); float L = len(d); if (L > 3) { d = d * (1 / L); float k = clampf(L / 25, 0, 1); in.mx = d.x * k; in.mz = d.z * k; }
+        return in;
+    }
+    V3 eye = f.pos + V3(0, 1.45f, 0);
+    b.stuckT += dt; if (b.stuckT > 0.6f) { if (f.wantMove && flatDist(f.pos, b.last) < 0.4f) { f.strafe = -f.strafe; b.sideT = 0.9f; } b.last = f.pos; b.stuckT = 0; }
+    b.sideT = std::max(0.0f, b.sideT - dt);
+    // who to fight: whoever is shooting at it, else the nearest in sight (looked for a few times a second, not every step)
+    b.scanT -= dt;
+    if (b.scanT <= 0) {
+        b.scanT = 0.22f + 0.03f * (f.id % 5); int best = -1; float bd = SIGHT;
+        for (int i = 0; i < players; i++) {
+            const Fighter& o = fighters[i]; if (i == f.id || !o.on || !o.alive || air(i)) continue; float d = flatDist(f.pos, o.pos);
+            if (d < bd && fabsf(o.pos.y - f.pos.y) < 30 && (d < 5 || canSee(eye, tgtPos(i), true))) { bd = d; best = i; }
+        }
+        if (f.hitBy >= 0 && f.hitBy < players && f.hitByT < 3 && fighters[f.hitBy].alive && !air(f.hitBy) && flatDist(f.pos, fighters[f.hitBy].pos) < SIGHT * 1.3f) best = f.hitBy;
+        if (best >= 0) { b.tg = best; b.seenT = T; b.lastSeen = fighters[best].pos; } else if (b.tg >= 0 && (!fighters[b.tg].alive || T - b.seenT > 6)) b.tg = -1;
+    }
+    int tg = b.tg; bool see = tg >= 0 && T - b.seenT < 0.5f && fighters[tg].alive; float td = tg >= 0 ? flatDist(f.pos, fighters[tg].pos) : 1e9f;
+    f.target = see ? tg : -1;
+    { int want = bestGun(f); if (want == G_LAUNCHER && see && td < 12) { for (int g = G_SHOTGUN; g >= G_PISTOL; g--) if (f.ammo[g] > 0) { want = g; break; } if (want == G_LAUNCHER) want = G_FISTS; }
+      if (want != f.gun && f.swapT <= 0) selectGun(f, want); }
+    if (!see && usesMag(f) && f.mag[f.gun] * 2 < MAG[f.gun].size) startReload(f);
+    Q3Bot& q = q3bot(f);
+    if (see) { if (T - q.visT > 1.0f) q.sightT = T; q.visT = T; }
+    float dNow = flatDist(f.pos, zoneC), dNext = flatDist(f.pos, nextC); const Phase& PH = PHASES[std::min(phase, NPHASE - 1)];
+    bool soon = shrinking || PH.wait - phaseT < 30, outside = dNow > zoneR - 4, needMove = outside || (soon && dNext > nextR - 8);
+    V3 mv;
+    if (needMove && !(see && td < 22 && !outside)) { mv = goTo(f, outside && !shrinking ? zoneC : nextC); in.sprint = true; }   // the fog comes first
+    else if (see) mv = attackMove(f, q, tg, td, in, dt);
+    else if (tg >= 0 && T - b.seenT < 6 && flatDist(f.pos, b.lastSeen) > 2) mv = goTo(f, b.lastSeen);   // where they were last seen
+    else {   // shopping: the crate or the pick-up most worth the run; else a wander about the safe part of the map
+        b.lootT -= dt;
+        if (b.lootT <= 0) {
+            b.lootT = 1.0f + 0.1f * (f.id % 4); b.crate = b.drop = -1; float bs = 0; bool armed = bestGun(f) != G_FISTS;
+            for (size_t i = 0; i < crates.size(); i++) { const Crate& c = crates[i]; if (c.openT >= 0 || c.falling) continue; float d = flatDist(f.pos, c.p); if (d > 160 || flatDist(c.p, nextC) > std::max(nextR, zoneR * 0.7f)) continue;
+                float sc = (c.supply ? 9.0f : armed ? 2.0f : 6.0f) * 14 - d; if (sc > bs) { bs = sc; b.crate = (int)i; } }
+            for (size_t i = 0; i < drops.size(); i++) { float v = lootValue(f, drops[i]); if (v <= 0) continue; float d = flatDist(f.pos, drops[i].p); if (d > 60) continue; float sc = v * 14 - d; if (sc > bs) { bs = sc; b.crate = -1; b.drop = (int)i; } }
+        }
+        if (b.crate >= 0 && b.crate < (int)crates.size() && crates[b.crate].openT < 0) { mv = goTo(f, crates[b.crate].p); in.sprint = flatDist(f.pos, crates[b.crate].p) > 12; }
+        else if (b.drop >= 0 && b.drop < (int)drops.size() && drops[b.drop].back <= 0) { mv = goTo(f, drops[b.drop].p); }
+        else {
+            b.wanderT -= dt;
+            if (b.wanderT <= 0 || flatDist(f.pos, b.wander) < 3) { b.wanderT = grng.r(12, 25); for (int k = 0; k < 20; k++) { float ang = grng.r(0, 6.2832f), r = sqrtf(grng.f()) * std::max(5.0f, nextR * 0.7f); V3 p = nextC + V3(cosf(ang) * r, 0, sinf(ang) * r); if (land(p)) { b.wander = p; break; } } }
+            mv = goTo(f, b.wander);
+        }
+    }
+    if (b.sideT > 0) mv = mv + V3(mv.z, 0, -mv.x) * (f.strafe * 1.3f);
+    float L = len(mv); f.wantMove = L > 0.1f; if (L > 1) mv = mv * (1 / L); in.mx = mv.x; in.mz = mv.z;
+    if (see && td < GUNS[f.gun].range * 0.9f && (f.gun != G_FISTS || td < 2.2f) && q3CheckAttack(f, q)) in.fire = f.gun == G_SMG ? fmodf(T + f.id * 0.37f, 1.2f) < 0.7f : true;
+    if (f.hurtT > 0 && !f.flinched) { f.flinched = true; if (f.rollCD <= 0 && grng.f() < 0.35f) in.roll = true; }
+    if (f.hurtT <= 0) f.flinched = false;
+    in.jump = in.jump || b.sideT > 0.78f;
+    return in;
+}
+
+// ---- the match ----
+static void stop() { on = false; stage = S_OFF; crates.clear(); feed.clear(); for (auto& a : air_) a = Air(); }
+static void start(int t = -1) {
+    static const int POOL[4] = { 0, 1, 5, 4 };   // day tracks with towns: Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour Deep
+    track = t >= 0 ? t : POOL[(int)(grng.f() * 4) % 4];
+    selMode = 0; exploreMode = false; rampage = trialMode = champOn = false; netRace = false;
+    loadTrack(track);   // (builds the world if it is a new one; setupCars: everything reset, footReset among it)
+    weather = grng.f() < 0.75f ? W_CLEAR : (int)(grng.f() * NWX) % NWX; settleWeather();
+    raceT = 0; countdown = 0; introT = 0; timeUp = false; wrongT = 0; sayClear(); state = RACE; mech::on = false;
+    for (auto& a : ai) { a.dead = true; a.deadT = 1e9f; }   // (no racers: an island of people)
+    player.pos = V3(HALF + 400, -50, HALF + 400); player.vel = V3(); carHidden = true;   // (your car is out of the way, out of sight)
+    showdownOn = true; shdCut = true; shdPhase = SH_FIGHT; shdResult = false; shdSpectate = false; drops.clear(); rockets.clear(); shells.clear();
+    q3Reset(); for (auto& b : brain) b = Brain(); feed.clear(); nav::clear();
+    on = true; stage = S_PLANE; phase = 0; winner = -1; supplies = cratesOpened = fogDeaths = landedN = waterSaves = 0; finished = false; matchT = 0; overT = 0; fogTick = 0; myPlaceT = -1;
+    layCrates();
+    for (int i = 0; i < NSLOT; i++) {
+        Fighter& f = fighters[i]; f = Fighter(); f.id = i; f.name = NAMES[i]; f.paint = i == 0 ? player.paint : (i * 3 + 1) % NPAINT; f.strafe = (i % 2) ? 1.0f : -1.0f;
+        f.on = i < players; f.alive = i < players; f.bot = i > 0 || footAuto; f.gun = G_FISTS; fillMags(f);
+    }
+    startPlane();
+    for (int i = 0; i < players; i++) { fighters[i].pos = planePos(); fighters[i].lastPos = fighters[i].pos; }
+    footYaw = planeYaw() + 0.6f; footPitch = 0.35f; camInit = false;
+    zoneC = V3(0, 0, 0); zoneR = 1150; beginPhase();
+    say("THE DOOR OPENS OVER LAND", SAY_INFO, 3);
+}
+static void finish() { if (state != RACE) return; finished = true; shdResult = true; state = RESULTS; resultsT = 0; footMouseFire = false; }
+static void skip() { if ((stage == S_OVER && overT > 1.5f) || (!me.alive && me.deadT > 1.5f)) finish(); }
+static void step(float dt) {
+    if (!on || state != RACE) return;
+    matchT += dt;
+    if (stage == S_PLANE) { planeS += PLANE_V * dt; bool any = false; for (int i = 0; i < players; i++) if (air_[i].ph == P_PLANE) any = true; if (!any) stage = S_FIGHT; }
+    else planeS += PLANE_V * dt;   // (it flies on out of sight)
+    if (stage != S_OVER) stepZone(dt);   // (the winner is not burned while they cheer)
+    // crates: walk into one and it bursts open; a supply drop comes down first
+    for (Crate& c : crates) {
+        if (c.falling) { float g = W.ground(c.p.x, c.p.z, c.p.y); c.p.y -= 11 * dt; if (c.p.y <= g) { c.p.y = g; c.falling = false; sfx(c.p, 80, 0.3f, 0.6f, 1); } continue; }
+        if (c.supply && c.openT < 0 && grng.f() < dt * 12) spawn(c.p + V3(0, 1.2f, 0), V3(grng.r(-0.5f, 0.5f), grng.r(3, 5), grng.r(-0.5f, 0.5f)), 3.5f, 0.9f, 2.5f, V3(1.6f, 0.15f, 0.1f), 0.6f, 0, 0.4f);   // red smoke
+        if (c.openT >= 0) continue;
+        for (int i = 0; i < players; i++) { const Fighter& f = fighters[i]; if (!f.on || !f.alive || air(i) || flatDist(f.pos, c.p) > 1.5f || fabsf(f.pos.y - c.p.y) > 1.6f) continue;
+            openCrate(c); if (i == 0) { say(c.supply ? "SUPPLY DROP!" : c.tier ? "A GOOD CRATE" : "CRATE", c.supply ? V3(1, 0.5f, 0.2f) : SAY_GOOD, 1.0f); rumble(0.3f, 90); } break; }
+    }
+    { size_t w = 0; for (size_t i = 0; i < drops.size(); i++) if (drops[i].back <= 0) drops[w++] = drops[i]; drops.resize(w); }   // (taken: gone for good)
+    for (auto& b : brain) { if (b.drop >= (int)drops.size()) b.drop = -1; }
+    int n = alive();
+    if (stage != S_OVER && n <= 1 && stage != S_PLANE) {
+        stage = S_OVER; overT = 0; winner = -1; for (int i = 0; i < players; i++) if (fighters[i].alive) { winner = i; fighters[i].place = 1; }
+        if (winner == 0) { say("WINNER WINNER, PUB DINNER!", SAY_GOOD, 6); for (int i = 0; i < 6; i++) tone(523 * powf(1.26f, (float)(i % 4)), 0.3f, 0.45f, 2, 0, i * 0.12f); }
+        else if (winner > 0) { char b[64]; snprintf(b, sizeof b, "%s SHOUTS THE BAR", fighters[winner].name); say(b, SAY_WARN, 5); }
+    }
+    if (stage == S_OVER) { overT += dt; if (winner >= 0) fighters[winner].cheer = std::min(1.0f, overT * 3); if (overT > 7) finish(); }
+    else if (!me.alive && me.deadT > 20 && !simMode) finish();   // you are out: the results, if you have not asked for them (tests watch on to the end)
+}
+
+// ---- the camera: in the plane, out behind it and a little above, turned with the stick or the mouse ----
+static bool camera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
+    if (!on || air_[0].ph != P_PLANE || !me.alive) return false;
+    V3 pp = planePos(); float yaw = footYaw, pitch = clampf(footPitch, -0.2f, 0.9f);
+    V3 D(sinf(yaw) * cosf(pitch), -sinf(pitch), cosf(yaw) * cosf(pitch)); eye = pp - D * 48 + V3(0, 6, 0); tgt = pp + V3(0, 2, 0); up = V3(0, 1, 0); fov = 58; (void)dt;
+    return true;
+}
+// the sound: the plane's four engines droning; the wind rushing as you fall
+static void sound() {
+    if (!on) return; float d = len(planePos() - earPos()), k = clampf(1.15f - d / 900, 0, 1); bool inside = air_[0].ph == P_PLANE && me.alive;
+    snd.engF = inside ? 58 : 66; snd.engV = (inside ? 0.85f : 0.6f) * k;
+    if (air_[0].ph == P_FALL) snd.wind = clampf(-me.vel.y / 60, 0, 1) * 0.95f; else if (air_[0].ph == P_CHUTE) snd.wind = 0.3f;
+}
+
+// ---- drawing ----
+static void build() {
+    { MB m; V3 body(0.30f, 0.34f, 0.25f), belly(0.22f, 0.24f, 0.20f), dark(0.05f, 0.05f, 0.06f), eng(0.18f, 0.19f, 0.17f);   // a big four-engined transport, built from boxes
+      m.abox(V3(0, 0, 0), V3(2.1f, 2.2f, 13.5f), body, 0); m.abox(V3(0, -1.7f, 0), V3(2.0f, 0.6f, 13.0f), belly, 0);
+      m.abox(V3(0, -0.2f, 14.6f), V3(1.7f, 1.8f, 1.4f), body, 0); m.abox(V3(0, -0.4f, 16.2f), V3(1.2f, 1.2f, 0.7f), body, 0); m.abox(V3(0, 0.8f, 15.3f), V3(1.35f, 0.45f, 0.75f), dark, 5);
+      m.abox(V3(0, 0.6f, -15.2f), V3(1.5f, 1.5f, 2.2f), body, 0); m.abox(V3(0, 1.3f, -18.4f), V3(0.8f, 0.8f, 1.6f), body, 0);
+      m.abox(V3(0, 1.9f, 1.5f), V3(19.0f, 0.32f, 3.0f), body, 0); m.abox(V3(0, 1.85f, 1.5f), V3(19.2f, 0.18f, 3.1f), belly, 0);
+      for (float x : { -11.5f, -5.8f, 5.8f, 11.5f }) { m.abox(V3(x, 1.0f, 3.2f), V3(0.85f, 0.85f, 2.4f), eng, 0); m.abox(V3(x, 1.0f, 5.75f), V3(0.35f, 0.35f, 0.2f), dark, 5); }
+      m.abox(V3(0, 4.4f, -18.2f), V3(0.22f, 3.0f, 1.9f), body, 0); m.abox(V3(0, 1.8f, -18.6f), V3(6.8f, 0.22f, 1.5f), body, 0);
+      for (int i = 0; i < 6; i++) m.abox(V3(2.12f, 0.6f, 9.0f - i * 3.2f), V3(0.02f, 0.3f, 0.35f), dark, 5), m.abox(V3(-2.12f, 0.6f, 9.0f - i * 3.2f), V3(0.02f, 0.3f, 0.35f), dark, 5);
+      planeMesh.upload(m); }
+    { MB m; V3 c(0.12f, 0.12f, 0.13f); m.abox(V3(0, 0, 0), V3(1.9f, 0.14f, 0.05f), c, 5); m.abox(V3(0, 0, 0), V3(0.14f, 1.9f, 0.05f), c, 5); propMesh.upload(m); }
+    { MB m; V3 a(0.95f, 0.45f, 0.08f), b(0.92f, 0.92f, 0.90f), line(0.15f, 0.15f, 0.15f);   // the canopy: seven panels in an arc, its lines down to the shoulders
+      const int N = 7; for (int i = 0; i < N; i++) { float u = (i - (N - 1) * 0.5f) / ((N - 1) * 0.5f), x = u * 2.7f, y = 4.6f - u * u * 0.9f; float tilt = -u * 0.45f;
+          V3 c = i % 2 ? b : a; V3 ax(cosf(tilt), sinf(tilt), 0), up(-sinf(tilt), cosf(tilt), 0), fw(0, 0, 1); V3 hx = ax * 0.42f, hy = up * 0.06f, hz = fw * 1.1f, o(x, y, 0.1f);
+          V3 p[8]; for (int k = 0; k < 8; k++) p[k] = o + hx * ((k & 1) ? 1.0f : -1.0f) + hy * ((k & 2) ? 1.0f : -1.0f) + hz * ((k & 4) ? 1.0f : -1.0f);
+          m.quad(p[2], p[3], p[7], p[6], c, 0); m.quad(p[4], p[5], p[1], p[0], c * 0.8f, 0); m.quad(p[0], p[1], p[3], p[2], c * 0.9f, 0); m.quad(p[6], p[7], p[5], p[4], c * 0.9f, 0);
+          if (i == 0 || i == N - 1 || i == N / 2) for (float z : { -0.9f, 0.9f }) { V3 top(x, y - 0.1f, z), bot(x * 0.08f, 1.5f, 0.0f); V3 mid = (top + bot) * 0.5f, d = top - bot; float L = len(d);
+              m.abox(mid, V3(0.012f, L * 0.5f, 0.012f), line, 5); (void)mid; } }
+      chuteMesh.upload(m); }
+    { MB m; V3 wood(0.36f, 0.28f, 0.14f), band(0.16f, 0.18f, 0.20f);   // a crate: timber, steel bands, a glowing strip that says it is still shut
+      m.abox(V3(0, 0.34f, 0), V3(0.55f, 0.34f, 0.40f), wood, 0); for (float x : { -0.42f, 0.42f }) m.abox(V3(x, 0.34f, 0), V3(0.05f, 0.35f, 0.41f), band, 5);
+      m.abox(V3(0, 0.34f, 0.405f), V3(0.30f, 0.05f, 0.01f), V3(1.0f, 0.75f, 0.2f), 3); crateMesh.upload(m); }
+    { MB m; V3 wood(0.40f, 0.31f, 0.16f); m.abox(V3(0, 0.04f, 0.40f), V3(0.56f, 0.04f, 0.41f), wood, 0); lidMesh.upload(m); }   // (the lid: hinged along its back edge, z = 0)
+    { MB m; V3 blu(0.12f, 0.22f, 0.55f), red(0.9f, 0.12f, 0.08f), band(0.15f, 0.15f, 0.16f);   // a supply drop: a big blue case, red stripes
+      m.abox(V3(0, 0.6f, 0), V3(0.8f, 0.6f, 0.8f), blu, 0); m.abox(V3(0, 0.6f, 0), V3(0.82f, 0.12f, 0.82f), red, 3); m.abox(V3(0, 1.22f, 0), V3(0.5f, 0.04f, 0.5f), band, 5); supplyMesh.upload(m); }
+}
+static bool near(V3 p, float r) { return flatDist(p, camPos) < r; }
+static void draw(Prog& p, bool lit) {
+    if (!on && state != TITLE) return;
+    if (lit) { p.f1("uChrome", 0); p.f1("uBrake", 0); p.f1("uGone", 0); p.v3("uPaint", V3(0.5f, 0.5f, 0.5f)); }
+    {   // the plane: on its line in a match; round the island on the title screen
+        V3 pp; float yaw;
+        if (on) { pp = planePos(); yaw = planeYaw(); } else { float a = T * 0.11f; pp = V3(cosf(a) * 520, 330, sinf(a) * 520); yaw = atan2f(-sinf(a), cosf(a)); }
+        if (!on || planeS < planeLen + 400) {
+            M4 M = mul(translate(pp), mul(rotY(yaw), rotZ(0.03f * sinf(T * 0.7f)))); p.m4("uModel", M); planeMesh.draw();
+            for (float x : { -11.5f, -5.8f, 5.8f, 11.5f }) { p.m4("uModel", mul(M, mul(translate(V3(x, 1.0f, 5.95f)), rotZ(T * 40 + x)))); propMesh.draw(); }
+        }
+    }
+    if (!on) return;
+    for (int i = 0; i < players; i++) {   // canopies over everyone under one
+        const Fighter& f = fighters[i]; const Air& a = air_[i]; if (!f.on || !f.alive || a.ph != P_CHUTE) continue;
+        float k = a.chuteK; k = k * k * (3 - 2 * k); p.m4("uModel", mul(translate(f.pos), mul(rotY(f.yaw), mul(rotX(-0.12f), scale(0.3f + 0.7f * k, 0.25f + 0.75f * k, 0.3f + 0.7f * k))))); chuteMesh.draw();
+    }
+    for (const Crate& c : crates) {
+        if (!near(c.p, c.supply ? 900 : 170)) continue;
+        M4 M = mul(translate(c.p), rotY(c.yaw));
+        if (c.supply) { p.m4("uModel", M); supplyMesh.draw(); if (c.falling) { p.m4("uModel", mul(translate(c.p + V3(0, -0.6f, 0)), scale(1.4f, 1.4f, 1.4f))); chuteMesh.draw(); } continue; }
+        p.m4("uModel", M); crateMesh.draw();
+        float open = c.openT < 0 ? 0.0f : clampf((T - c.openT) * 4, 0, 1); p.m4("uModel", mul(M, mul(translate(V3(0, 0.68f, -0.40f)), rotX(-1.9f * open)))); lidMesh.draw();
+    }
+}
+
+// ---- the HUD ----
+static void mmss(char* b, float t) { t = std::max(0.0f, t); snprintf(b, 16, "%d:%02d", (int)t / 60, (int)t % 60); }
+static void circle(float cx, float cy, float sc, V3 c, float r, V3 col, float w, float a) {
+    float px = 0, py = 0, lim = HALF * sc * 0.98f; auto in = [&](float x, float y) { return fabsf(x - cx) < lim && fabsf(y - cy) < lim; };   // (only what lies on the map's square)
+    for (int i = 0; i <= 64; i++) { float an = 2 * (float)M_PI * i / 64, qx = cx + (c.x + cosf(an) * r) * sc, qy = cy + (c.z + sinf(an) * r) * sc; if (i && in(px, py) && in(qx, qy)) ui.line(px, py, qx, qy, w, col, a); px = qx; py = qy; }
+}
+static void hud(float Hb) {
+    if (!on) return;
+    float Wd = ui.W, Hd = ui.H, sx, sy, cw; char b[96], t[16]; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), red(1, 0.25f, 0.15f), fog(0.6f, 0.75f, 1), dim(0.6f, 0.62f, 0.68f);
+    const Air& my = air_[0]; const Phase& PH = PHASES[std::min(phase, NPHASE - 1)];
+    bool inFog = me.alive && !hidden(0) && flatDist(me.pos, zoneC) > zoneR;
+    if (inFog) { float a = 0.22f + 0.06f * sinf(T * 5); ui.rect(0, 0, Wd, Hd, V3(0.55f, 0.62f, 0.75f), a); if (fmodf(T, 0.7f) < 0.45f) ui.text(Wd / 2, 300, 4.5f, fog, "YOU ARE IN THE FOG", 1, 1, 0.12f); }
+    // name tags: only on those you can see, close by
+    for (int i = 1; i < players; i++) {
+        const Fighter& f = fighters[i]; if (!f.on || !f.alive || hidden(i) || !project(f.pos + V3(0, 2.1f, 0), sx, sy, cw) || cw > 45) continue;
+        if (!canSee(camPos, f.pos + V3(0, 1.5f, 0), true)) continue;
+        float w = clampf(700 / cw, 34, 90), a = clampf(1.6f - cw / 30, 0.35f, 1); V3 c = PAINTS[f.paint] * 0.6f + V3(0.4f, 0.4f, 0.4f);
+        ui.text(sx, sy - 22, 1.8f, c, f.name, 1, a); ui.rect(sx - w / 2 - 1, sy - 6, w + 2, 7, V3(0, 0, 0), 0.6f * a); ui.rect(sx - w / 2, sy - 5, w * clampf(f.hp / 100, 0, 1), 5, hpCol(f.hp), a);
+    }
+    // supply drops: a marker you can see from afar
+    for (const Crate& c : crates) if (c.supply && c.openT < 0 && project(c.p + V3(0, 3, 0), sx, sy, cw)) { snprintf(b, sizeof b, "SUPPLY  %dM", (int)len(c.p - me.pos)); ui.text(sx, sy, 2, V3(1, 0.45f, 0.25f), b, 1, 0.9f); }
+    // the map: the roads, the fog's edge (orange), where it closes to next (white), the plane's line, you
+    { float cx = 125, cy = Hb - 125, sc = 0.128f; panel(20, Hb - 230, 210, 210, 0.55f); drawMap(cx, cy, sc, false);
+      circle(cx, cy, sc, zoneC, zoneR, V3(0.55f, 0.7f, 1), 2.5f, 0.95f); circle(cx, cy, sc, nextC, nextR, white, 2, 0.9f);
+      if (stage == S_PLANE) { float s0 = 0, s1 = planeLen; while (s0 < planeLen && !overMap(planeA + planeDir * s0)) s0 += 10; while (s1 > s0 && !overMap(planeA + planeDir * s1)) s1 -= 10;   // (the line over the map)
+          V3 a = planeA + planeDir * s0, e = planeA + planeDir * s1; ui.line(cx + a.x * sc, cy + a.z * sc, cx + e.x * sc, cy + e.z * sc, 1.5f, V3(0.6f, 0.9f, 1), 0.6f);
+          V3 pp = planePos(); ui.rect(cx + pp.x * sc - 3, cy + pp.z * sc - 3, 6, 6, V3(0.6f, 0.9f, 1)); }
+      for (const Crate& c : crates) if (c.supply && c.openT < 0) ui.rect(cx + c.p.x * sc - 3, cy + c.p.z * sc - 3, 6, 6, V3(1, 0.3f, 0.15f));
+      V3 mp = hidden(0) ? planePos() : me.pos, fw = yawDir(footYaw); float mx = cx + mp.x * sc, my2 = cy + mp.z * sc;
+      ui.line(mx, my2, mx + fw.x * 12, my2 + fw.z * 12, 2.5f, yel, 1); ui.rect(mx - 4, my2 - 4, 8, 8, V3(0, 0, 0)); ui.rect(mx - 3, my2 - 3, 6, 6, yel);
+      if (me.alive && !hidden(0) && flatDist(me.pos, nextC) > nextR) { snprintf(b, sizeof b, "SAFE ZONE %dM", (int)(flatDist(me.pos, nextC) - nextR)); ui.text(125, Hb - 254, 2.2f, white, b, 1); } }
+    // the count, and your kills
+    panel(Wd - 250, 20, 230, 72, 0.55f); snprintf(b, sizeof b, "%d", alive()); ui.text(Wd - 160, 32, 6, white, b, 2, 1, 0.12f); ui.text(Wd - 150, 40, 2.6f, dim, "ALIVE");
+    snprintf(b, sizeof b, "%d", me.kills); ui.text(Wd - 40, 32, 6, yel, b, 2, 1, 0.12f); ui.text(Wd - 92, 72, 1.8f, dim, "KILLS");
+    // the fog's clock
+    { if (!shrinking) { mmss(t, PH.wait - phaseT); snprintf(b, sizeof b, phase == 0 && stage == S_PLANE ? "THE FOG MOVES IN %s" : "THE FOG CLOSES IN %s", t); ui.text(Wd / 2, 22, 3, white, b, 1, 1, 0.12f); }
+      else { mmss(t, PH.shrink - phaseT); snprintf(b, sizeof b, "THE FOG IS CLOSING  %s", t); ui.text(Wd / 2, 22, 3, fmodf(T, 0.8f) < 0.5f ? fog : white, b, 1, 1, 0.12f); }
+      snprintf(b, sizeof b, "PHASE %d", phase + 1); ui.text(Wd / 2, 52, 1.8f, dim, b, 1); }
+    // the kill feed
+    for (size_t i = 0; i < feed.size(); i++) { float age = T - feed[i].t; if (age > 7) continue; float a = clampf((7 - age) * 2, 0, 1);
+        ui.text(Wd - 24, 110 + i * 24.0f, 2.0f, feed[i].mine ? yel : white, feed[i].text, 2, a); }
+    // the plane and the drop
+    if (me.alive && my.ph == P_PLANE) {
+        if (planeOverMap() && planeS > 200) { if (fmodf(T, 1.0f) < 0.7f) ui.text(Wd / 2, Hd - 190, 4, yel, P("SPACE: JUMP", "{A} JUMP"), 1, 1, 0.12f); }
+        else ui.text(Wd / 2, Hd - 190, 3, white, planeS < planeLen * 0.5f ? "THE DOOR OPENS OVER LAND" : "LAST CHANCE  -  OUT YOU GO", 1, 1, 0.12f);
+        snprintf(b, sizeof b, "%d STILL ABOARD", [] { int n = 0; for (int i = 0; i < players; i++) if (air_[i].ph == P_PLANE) n++; return n; }()); ui.text(Wd / 2, Hd - 140, 2.2f, dim, b, 1);
+    } else if (me.alive && (my.ph == P_FALL || my.ph == P_CHUTE)) {
+        float h = me.pos.y - W.ground(me.pos.x, me.pos.z, me.pos.y); snprintf(b, sizeof b, "%d M", (int)h); ui.text(Wd - 60, Hd / 2 - 20, 5, white, b, 2, 1, 0.12f);
+        ui.rect(Wd - 40, Hd / 2 - 160, 8, 320, V3(0, 0, 0), 0.5f); ui.rect(Wd - 40, Hd / 2 + 160 - 320 * clampf(h / planeY, 0, 1), 8, 4, yel, 1);
+        ui.text(Wd / 2, Hd - 190, 2.6f, white, my.ph == P_FALL ? P("STEER: WASD   FORWARD: DIVE   SPACE: OPEN THE CANOPY", "{LS} STEER   PUSH FORWARD TO DIVE   {A} OPEN THE CANOPY") : P("STEER: WASD   FORWARD: DROP FASTER", "{LS} STEER   PUSH FORWARD TO DROP FASTER"), 1);
+    }
+    if (!me.alive && myPlaceT >= 0 && T - myPlaceT > 1.5f && stage != S_OVER) {
+        snprintf(b, sizeof b, "#%d OF %d", std::max(1, me.place), players); ui.text(Wd / 2, 260, 9, red, b, 1, 1, 0.12f);
+        if (fmodf(T, 1.0f) < 0.65f) ui.text(Wd / 2, 360, 3, white, P("ENTER: RESULTS     (OR WATCH THEM FIGHT IT OUT)", "{A} RESULTS     (OR WATCH THEM FIGHT IT OUT)"), 1);
+    }
+}
+static void results() {
+    float Wd = ui.W, Hd = ui.H; char b[96], t[16]; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), dim(0.65f, 0.68f, 0.74f);
+    ui.rect(0, 0, Wd, Hd, V3(0, 0, 0), 0.5f); panel(Wd / 2 - 380, 70, 760, 580, 0.8f);
+    if (me.alive && winner == 0) { ui.text(Wd / 2, 100, 6.5f, yel, "WINNER WINNER", 1, 1, 0.12f); ui.text(Wd / 2, 170, 6.5f, yel, "PUB DINNER!", 1, 1, 0.12f); }
+    else { snprintf(b, sizeof b, "#%d", std::max(1, me.place ? me.place : 1)); ui.text(Wd / 2, 96, 12, white, b, 1, 1, 0.12f); snprintf(b, sizeof b, "OF %d", players); ui.text(Wd / 2, 200, 3, dim, b, 1); }
+    mmss(t, matchT); snprintf(b, sizeof b, "KILLS %d     HITS %d     HEADSHOTS %d     TIME %s", me.kills, me.hits, me.heads, t); ui.text(Wd / 2, 250, 2.6f, white, b, 1);
+    ui.text(Wd / 2, 300, 3, yel, "THE LAST ONES STANDING", 1);
+    for (int pl = 1, row = 0; pl <= players && row < 8; pl++) for (int i = 0; i < players; i++) {
+        const Fighter& f = fighters[i]; int fp = f.alive ? 1 : f.place; if (fp != pl) continue;
+        snprintf(b, sizeof b, "#%-3d %-8s %2d KILLS", pl, f.name, f.kills); ui.rect(Wd / 2 - 250, 342 + row * 30.0f, 10, 22, PAINTS[f.paint] * 0.8f + V3(0.2f, 0.2f, 0.2f));
+        ui.text(Wd / 2 - 230, 344 + row * 30.0f, 2.8f, i == 0 ? yel : white, b); row++;
+    }
+    if (fmodf(T, 1.0f) < 0.65f && !touchOn) ui.text(Wd / 2, 610, 3, white, P("ENTER: DROP AGAIN      ESC: TITLE", "{A} DROP AGAIN      {B} TITLE"), 1);
+}
+static void titleScreen() {
+    float Wd = ui.W; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), org(1, 0.5f, 0.1f);
+    ui.text(Wd / 2, 100, 12, yel, "PUB DICK'S", 1, 1, 0.12f); ui.text(Wd / 2, 210, 24, org, "BG", 1, 1, 0.12f);
+    ui.text(Wd / 2, 410, 3, white, "25 DROP IN.  LAST ONE STANDING SHOUTS THE BAR.", 1);
+    if (fmodf(T, 1.0f) < 0.65f && !touchOn) ui.text(Wd / 2, 520, 5, white, P("PRESS ENTER TO DROP IN", "PRESS {A} TO DROP IN"), 1);
+    if (!touchOn) ui.text(Wd / 2, 600, 2.6f, V3(0.5f, 0.9f, 1), P("F1: OPTIONS AND CONTROLS      M: MUSIC      ESC: QUIT", "{X} OPTIONS AND CONTROLS"), 1);
+}
+// the title screen's view: high over the island, turning slowly, the plane going round
+static void titleCam(V3& eye, V3& tgt, float& fov) { float a = T * 0.05f; eye = V3(cosf(a) * 700, 300, sinf(a) * 700); tgt = V3(0, 40, 0); fov = 55; }
+
+// the --sim report (tests)
+static void printJSON(FILE* o) {
+    int jumped = 0; for (int i = 0; i < players; i++) if (air_[i].ph != P_PLANE) jumped++;
+    int armed = 0; for (int i = 0; i < players; i++) if (bestGun(fighters[i]) != G_FISTS) armed++;
+    fprintf(o, "{\"br\":%d,\"stage\":%d,\"state\":%d,\"players\":%d,\"alive\":%d,\"jumped\":%d,\"landed\":%d,\"armed\":%d,\"crates\":%d,\"cratesOpened\":%d,\"drops\":%d,"
+               "\"phase\":%d,\"zoneR\":%.1f,\"nextR\":%.1f,\"fogDeaths\":%d,\"supplies\":%d,\"winner\":%d,\"myPlace\":%d,\"myKills\":%d,\"myHp\":%.1f,\"matchT\":%.1f,\"waterSaves\":%d,"
+               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d}\n",
+            (int)on, stage, (int)state, players, alive(), jumped, landedN, armed, (int)crates.size(), cratesOpened, (int)drops.size(), phase, zoneR, nextR, fogDeaths, supplies, winner, me.place, me.kills, me.hp, matchT, waterSaves,
+            me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok);
+}
+}

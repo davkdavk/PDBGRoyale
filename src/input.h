@@ -75,12 +75,12 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             applyVideo(); saveCfg();
         }
         break; }
-    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); selMode = 0; exploreMode = false; state = CARSEL; setupCars(false); } if (k == SDLK_ESCAPE) {
+    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); br::start(); } if (k == SDLK_ESCAPE) {   // (Pub Dick's BG: straight into a match)
 #ifndef __EMSCRIPTEN__
             quit = true;   // (in the browser there is nothing to quit to: the page stays)
 #endif
         }
-        if (k == SDLK_o) { blip(); nc.error[0] = 0; nc.skipMenus = false; nc.autoReady = false; state = NETJOIN; srvOpen(); } break;
+        break;   // (no online play in Pub Dick's BG yet)
     case CARSEL:
         if (k == SDLK_LEFT || k == SDLK_RIGHT) { int d = k == SDLK_LEFT ? NCARS - 1 : 1; do selCar = (selCar + d) % NCARS; while (!carOpen(selCar)); blip(); }   // (only the cars you have)
         if (k == SDLK_UP) { selPaint = (selPaint + np - 1) % np; blip(); } if (k == SDLK_DOWN) { selPaint = (selPaint + 1) % np; blip(); }
@@ -137,6 +137,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             state = RACE;
             doReset();
         }
+        if (k == SDLK_q && br::on) { writeSave(); br::stop(); footReset(); state = TITLE; setupCars(false); break; }   // (Pub Dick's BG: back to the title)
         if (k == SDLK_q) {
             writeSave();
             if (netRace) netLeave("");
@@ -153,6 +154,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         }
         break;
     case RESULTS:
+        if (br::on) { if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::start(); } else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); br::stop(); footReset(); state = TITLE; setupCars(false); } break; }
         if (netRace) {
             if (k == SDLK_ESCAPE) netLeave("");
         } else if ((k == SDLK_RETURN || k == SDLK_ESCAPE) && resultsT > 1) {

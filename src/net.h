@@ -30,7 +30,7 @@
 #endif
 
 namespace net {
-const uint32_t MAGIC = 0x59464346;   // bytes "FCFY"
+const uint32_t MAGIC = 0x47424450;   // bytes "PDBG" (Pub Dick's BG: never joins a Fog City Fury server)
 const uint16_t PROTO = 11;           // bump when any struct below changes, or a flag bit gains a meaning
 const int MAXP = 10, DEFPORT = 27015, NAMELEN = 16, TRACKS = 7, CARS = 32, PAINTS = 8;   // (CARS: the most car ids on the wire; a car this game does not have is shown as car 0. 2.9.8.6: 32, for cars added with fcf_car.py)
 // SPACE: the track id of the secret space track (every game builds it itself). A player who parks under the golden UFO

@@ -1,4 +1,10 @@
-# Fog City Fury: read this first (people and AI models)
+# Pub Dick's BG: read this first (people and AI models)
+
+Pub Dick's BG is a fork of Fog City Fury: a battle royale on the same A12 Engine. The game is `src/br.h` (the plane,
+the drop, the crates, the fog, the bots, its HUD); everything else is the engine and Fog City Fury's code it stands on
+(on foot: `fighter.h`, `foot.h`, `showdown.h`). Its own tests: `python3 tests/br_tests.py`. The Fog City Fury notes
+below still describe the engine.
+
 
 An arcade racer on the in-house A12 Engine: C++17, SDL2, OpenGL 3.3 / WebGL 2. Linux, Windows, Android, Xbox 360
 (xsdk) and the browser. The detailed developer guide is `docs/DEVELOPING.md` (parts of it predate 2.9: the source
