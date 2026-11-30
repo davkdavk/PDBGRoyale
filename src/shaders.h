@@ -540,14 +540,21 @@ uniform sampler2D uTex, uBloom; uniform int uMode; uniform vec2 uDir, uPx; unifo
 uniform float uScope, uAsp, uWideOn; uniform vec2 uScopeEye; uniform sampler2D uWide;   // (2.9.9.27 the AK's scope: how far in, the picture's width/height, where your eye sits off the scope's axis)
 // 2.9.9.27 the scope's eyepiece, seen from your eye: a 3D ring of black anodised metal round the glass (lit from above,
 // a bright machined lip at the glass, a knurled rubber cup beyond, all a touch out of focus as they're so close).
+// (only built-ins the 360's shader compiler takes: no atan, no cos; mix/step for choices)
+float scopeAng(vec2 p){   // the angle round the scope's axis, a polynomial (atan2 to about 0.01 rad)
+  float ax = abs(p.x), ay = abs(p.y), a = min(ax, ay)/max(max(ax, ay), 1e-5), s2 = a*a;
+  float r = ((-0.0464965*s2 + 0.1593142)*s2 - 0.3276228)*s2*a + a;
+  r = mix(r, 1.5707963 - r, step(ax, ay)); r = mix(r, 3.1415927 - r, step(p.x, 0.0)); return r*(1.0 - 2.0*step(p.y, 0.0));
+}
 vec3 scopeRing(vec2 p, float r, float R, vec3 bg){
   float t = clamp((r - R)/(R*0.24), 0.0, 1.0); vec2 rd = p/max(r, 1e-4);
-  float prof = t < 0.18 ? t/0.18*1.5708 : 1.5708 + (t - 0.18)/0.82*1.5708;   // (the lip rises steeply, then the body curves away)
-  vec3 n = normalize(vec3(-rd*cos(prof)*1.2, sin(prof) + 0.15)), L = normalize(vec3(-0.35, 0.75, 0.6)), H = normalize(L + vec3(0.0, 0.0, 1.0));
-  float dif = max(dot(n, L), 0.0), spc = pow(max(dot(n, H), 0.0), t < 0.18 ? 60.0 : 18.0);
-  float kn = t > 0.55 ? 0.65 + 0.35*smoothstep(-0.3, 0.3, sin(atan(p.y, p.x)*72.0)) : 1.0;   // (the rubber eye cup's ridges)
-  vec3 base = t < 0.18 ? vec3(0.16, 0.16, 0.17) : t < 0.55 ? vec3(0.045, 0.045, 0.05) : vec3(0.03, 0.03, 0.03);
-  vec3 c = (base*(0.25 + 1.1*dif) + vec3(0.9, 0.92, 1.0)*spc*(t < 0.18 ? 0.8 : t < 0.55 ? 0.35 : 0.08))*kn;
+  float lip = 1.0 - step(0.18, t), cup = step(0.55, t);
+  float prof = mix(1.5708 + (t - 0.18)/0.82*1.5708, t/0.18*1.5708, lip);   // (the lip rises steeply, then the body curves away)
+  vec3 n = normalize(vec3(-rd*sin(prof + 1.5708)*1.2, sin(prof) + 0.15)), L = normalize(vec3(-0.35, 0.75, 0.6)), H = normalize(L + vec3(0.0, 0.0, 1.0));
+  float dif = max(dot(n, L), 0.0), spc = pow(max(dot(n, H), 0.0), mix(18.0, 60.0, lip));
+  float kn = mix(1.0, 0.65 + 0.35*smoothstep(-0.3, 0.3, sin(scopeAng(p)*72.0)), cup);   // (the rubber eye cup's ridges)
+  vec3 base = mix(mix(vec3(0.045, 0.045, 0.05), vec3(0.03, 0.03, 0.03), cup), vec3(0.16, 0.16, 0.17), lip);
+  vec3 c = (base*(0.25 + 1.1*dif) + vec3(0.9, 0.92, 1.0)*spc*mix(mix(0.35, 0.08, cup), 0.8, lip))*kn;
   return mix(c, bg, smoothstep(0.75, 1.0, t));   // (the cup's edge, soft, into the blurred world beyond)
 }
 vec3 tonemap(vec3 c){ c *= 0.64*(uBright > 0.01 ? uBright : 1.0); c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0), vec3(1.0/2.2)); }
@@ -581,9 +588,9 @@ void main(){
     // light breaks into a thin bright ring at the glass's rim, the coatings tint it and throw faint ghosts, and with your
     // eye off the axis the tube's shadow eats in from one side. Round it, the eyepiece itself, in 3D.
     float ks = smoothstep(0.55, 1.0, uScope);   // (the glass coming up to your eye, late in the move)
+    vec3 sc = vec3(0.0);   // (laid over the finished picture at the end; no early return, for the 360's compiler)
     if(ks > 0.001){
       float R = 0.46*mix(2.6, 1.0, ks); vec2 p = (uv - 0.5)*vec2(uAsp, 1.0); float r = length(p), rn = r/R;
-      vec3 sc = vec3(0.0);
       if(rn < 1.0){
         float bend = 1.0 + 0.13*rn*rn*rn + 0.04*rn*rn, ca = 0.014*rn*rn;
         vec2 q = p*bend; vec2 uR = q*(1.0 + ca)/vec2(uAsp, 1.0) + 0.5, uG = q/vec2(uAsp, 1.0) + 0.5, uB = q*(1.0 - ca)/vec2(uAsp, 1.0) + 0.5;
@@ -601,13 +608,10 @@ void main(){
         float sh = length(p - uScopeEye*R*2.2)/R; sc *= 1.0 - smoothstep(0.86, 1.0, sh)*0.97;   // (the tube's shadow with your eye off the axis)
         sc = mix(sc, vec3(0.0), smoothstep(0.995, 1.0, rn));
       } else {
-        vec3 bg = uWideOn > 0.5 ? tonemap(texture(uWide, uv).rgb)*0.62*vec3(0.97, 0.98, 1.0) : texture(uBloom, uv).rgb*0.012;   // (the world past the scope, out of focus; else just dark)
+        vec3 bg = texture(uBloom, uv).rgb*0.012; if(uWideOn > 0.5) bg = tonemap(texture(uWide, uv).rgb)*0.62*vec3(0.97, 0.98, 1.0);   // (the 360 has no wide view: never sample it there)   // (the world past the scope, out of focus; else just dark)
         bg *= 1.0 - 0.35*smoothstep(0.3, 0.9, length(p)/max(uAsp*0.5, 0.5));   // (darker toward the screen's corners)
         sc = scopeRing(p, r, R, bg);
       }
-      if(ks > 0.999){ oCol = vec4(sc, 1.0); return; }
-      vec2 d0 = uv - vec2(0.5, 0.54); vec3 c0 = tonemap(texture(uTex, uv).rgb + texture(uBloom, uv).rgb*0.38); c0 *= 1.0 - uVig*dot(d0,d0)*1.5;
-      oCol = vec4(mix(c0, sc, smoothstep(0.0, 0.3, ks)), 1.0); return;
     }
     vec2 d = uv - vec2(0.5, 0.54); float m = smoothstep(0.10, 0.70, length(d)); vec3 c = vec3(0.0);
     const int N = 10;
@@ -630,7 +634,7 @@ void main(){
     }
     c *= 1.0 - uVig*dot(d,d)*1.5;
     c = mix(vec3(dot(c, vec3(0.3,0.59,0.11))), c, uSat);
-    oCol = vec4(mix(c, uFlashCol, uFlash), 1.0);
+    oCol = vec4(mix(mix(c, uFlashCol, uFlash), sc, smoothstep(0.0, 0.3, ks)), 1.0);   // (2.9.9.27 the scope over it all)
   }
 }
 )";

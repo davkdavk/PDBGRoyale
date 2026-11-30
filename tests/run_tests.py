@@ -2761,6 +2761,24 @@ def every_xbox_program_gets_the_vertex_layout_of_its_vertex_shader():
 
 
 @test
+def the_360_post_shader_uses_only_what_its_compiler_takes():
+    """The 360 compiles the game's own post shader (FS_POST). Its compiler lowers only some GLSL.std.450 instructions;
+    2.9.9.27's scope first used atan(y, x) (#25 Atan2) and the 360 build failed. Every instruction post.frag uses must
+    be one the 360 already compiles (from its other shaders and the post shader before)."""
+    import os, re, subprocess, tempfile, shutil
+    if not (shutil.which("glslangValidator") and shutil.which("spirv-dis")): return   # (needs glslangValidator and spirv-dis)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = tempfile.mkdtemp()
+    subprocess.run(["python3", os.path.join(root, "xenon", "transform.py"), out], check=True, capture_output=True)
+    f = os.path.join(out, "post.frag"); spv = f + ".spv"
+    subprocess.run(["glslangValidator", "-V", "-S", "frag", f, "-o", spv], check=True, capture_output=True)
+    dis = subprocess.run(["spirv-dis", spv], check=True, capture_output=True, text=True).stdout
+    used = set(re.findall(r"ExtInst %\w+ %\w+ (\w+)", dis))
+    ok = {"Exp", "FAbs", "FClamp", "FMax", "FMin", "FMix", "Floor", "Fract", "Length", "Normalize", "Pow", "Sin", "SmoothStep", "Step", "Sqrt", "Reflect"}
+    check(used <= ok, "post.frag: only instructions the 360 compiles", sorted(used - ok))
+    check("return;" not in open(f).read().split("void main")[1], "post.frag: no early return from main", None)
+
+
+@test
 def the_town_has_all_kinds_of_buildings():
     """Every lot that had a building still has one, the same size: only the look changed. A city track has every kind
     (plain, stepped, podium, glass, round, flats, warehouse), and the props stay within budget."""
