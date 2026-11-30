@@ -18,11 +18,21 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## Download
+
+Every push to `main` builds Linux and Windows versions: open the newest run under
+[Actions](https://github.com/davkdavk/PDBGRoyale/actions) and download **PubDicksBG-Windows** or **PubDicksBG-Linux**
+from its Artifacts. Pushing a version tag (`git tag v1.0 && git push origin v1.0`) publishes both as a Release.
+
 ## Build
 
     sudo apt install g++ make pkg-config libsdl2-dev libgl1-mesa-dev
     make
     ./pubdicksbg                 # add --fullscreen, or --size 1920 1080
+
+**Windows** (cross-compiled from Linux with MinGW-w64, as `.github/workflows/builds.yml` does):
+
+    make windows SDL2_MINGW=/path/to/SDL2-2.30.9/x86_64-w64-mingw32   # -> pubdicksbg.exe
 
 **Xbox 360** (xsdk only, never the leaked XDK), with the same setup as Fog City Fury's 360 build:
 

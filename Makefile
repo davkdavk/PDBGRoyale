@@ -48,7 +48,7 @@ MINGW_CXX ?= x86_64-w64-mingw32-g++
 SDL2_MINGW ?= ../third_party/sdl2-mingw/SDL2-2.30.9/x86_64-w64-mingw32
 WIN_FLAGS = -O2 -std=gnu++17 -Wall -Wno-unused-function -Wno-misleading-indentation -D_USE_MATH_DEFINES -static -static-libgcc -static-libstdc++
 
-fogcityfury.exe: src/game.cpp $(wildcard src/*.h)
+pubdicksbg.exe: src/game.cpp $(wildcard src/*.h)
 	$(MINGW_CXX) $(WIN_FLAGS) -I$(SDL2_MINGW)/include -o $@ src/game.cpp -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
 	  -lopengl32 -lws2_32 -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8
 
@@ -59,7 +59,7 @@ fcfedit.exe: src/game.cpp $(wildcard src/*.h)
 fogcityfury-server.exe: src/server.cpp src/net.h
 	$(MINGW_CXX) $(WIN_FLAGS) -o $@ src/server.cpp -lws2_32
 
-windows: fogcityfury.exe fogcityfury-server.exe fcfedit.exe
+windows: pubdicksbg.exe
 
 # headless test suite (no display needed); see docs/TESTING.md
 test: fogcityfury fogcityfury-server
