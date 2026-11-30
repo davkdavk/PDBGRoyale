@@ -166,6 +166,21 @@ Every release's "What's new", newest first. The latest is also at the top of the
 - **Switch shoulders as you play.** H on a keyboard, the D-pad's right on a controller: you to the other side of the
   screen (saved, as the controls page's setting). On foot, the D-pad's up is now a grenade; RB still changes guns.
 
+## What's new in 2.9.9.30
+
+- **Harbour Deep has left the track screen.** Dust Bowl, the desert, races its roads now. Your keys and best laps on
+  every other track stay where they were. (The Harbour Deep remix sample is gone from `tracks/` too.)
+- **The AK is automatic.** Hold the trigger: about 600 rounds a minute from a 30-round magazine (60 carried), each
+  round lighter than before. It kicks like an AK: every round climbs the view a little and wanders side to side, so a
+  long burst walks up off the target; short bursts, crouched or down the sights, stay on it.
+- **The scopes zoom less.** The AK's is 2.5 times, the sniper's 5 times (they were about 6.7 and 13).
+- **Proper gun sounds: real recordings.** Every gun fires its own recorded round, from Snake's Authentic Gun Sounds
+  packs (free, credited in `sounds/README.md`): the AK a 7.62x39, the sniper a 7.62x54R with the Mosin's bolt worked
+  after it, the pistol a 9mm, the SMG the same round dry, the shotgun a 20 gauge and its pump. Each gun's reload is its
+  own (the magazine out, and in), it racks as you bring it up, and an empty one clicks dry. They come from where the
+  shot was: louder and on that side, duller far off. Built into the game (all platforms, the 360 too); `--gunsounds dir`
+  writes them out as WAVs.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

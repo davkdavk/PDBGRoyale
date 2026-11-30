@@ -92,20 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.30
+## What's new in 2.9.9.31
 
-- **Harbour Deep has left the track screen.** Dust Bowl, the desert, races its roads now. Your keys and best laps on
-  every other track stay where they were. (The Harbour Deep remix sample is gone from `tracks/` too.)
-- **The AK is automatic.** Hold the trigger: about 600 rounds a minute from a 30-round magazine (60 carried), each
-  round lighter than before. It kicks like an AK: every round climbs the view a little and wanders side to side, so a
-  long burst walks up off the target; short bursts, crouched or down the sights, stay on it.
-- **The scopes zoom less.** The AK's is 2.5 times, the sniper's 5 times (they were about 6.7 and 13).
-- **Proper gun sounds: real recordings.** Every gun fires its own recorded round, from Snake's Authentic Gun Sounds
-  packs (free, credited in `sounds/README.md`): the AK a 7.62x39, the sniper a 7.62x54R with the Mosin's bolt worked
-  after it, the pistol a 9mm, the SMG the same round dry, the shotgun a 20 gauge and its pump. Each gun's reload is its
-  own (the magazine out, and in), it racks as you bring it up, and an empty one clicks dry. They come from where the
-  shot was: louder and on that side, duller far off. Built into the game (all platforms, the 360 too); `--gunsounds dir`
-  writes them out as WAVs.
+- **No stray rockets in free roam.** The AI cars carry no rockets in free roam (they aren't racing you: bunched up at
+  the start, they fired at each other and the rockets flew on into empty buildings). In a race they still get theirs,
+  and now only fire with a clear line to the car they're after, not through a building.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

@@ -13,6 +13,7 @@ What's being built, in order. Each step is one patch and one release; tick it of
 | 2.9.9.27 | The AK's scope |
 | 2.9.9.28 | Roof snipers in free roam; look up; the 360's shaders checked by its own compiler in the tests |
 | 2.9.9.29 | Sniper rifle, hand grenades, a skinned polar bear, skinning on the graphics card, touch AIM and NADE |
+| 2.9.9.31 | No stray AI rockets in free roam; in races only with a clear line |
 | 2.9.9.30 | Harbour Deep off the track screen (Dust Bowl races its roads); the AK automatic; scopes 2.5x and 5x; proper gun sounds |
 
 ## 3.0: the world fights back

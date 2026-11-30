@@ -2404,6 +2404,16 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 
 @test
+def no_ai_rockets_in_free_roam():
+    """2.9.9.31: in free roam the AI cars carry no rockets (bunched on the grid at the start, they fired at each other
+    and the rockets flew on into empty buildings). In a race they still do, only with a clear line to the car."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=20)
+    check(d["aiRocketsFired"] == 0, "free roam: no AI rockets", d["aiRocketsFired"])
+    r = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", seconds=60)
+    check(r["aiRocketsFired"] >= 3 and r["aiRocketHits"] >= 1, "a race: they still fire, and hit", (r["aiRocketsFired"], r["aiRocketHits"]))
+
+
+@test
 def every_gun_has_its_own_sound():
     """2.9.9.30: each gun's shot is a real recording (Snake's Authentic Gun Sounds, in the game as 4-bit ADPCM): loud at
     once, then dying away; the sniper's rolls on longest, the SMG's is shortest. And each gun's reload and rack, the dry

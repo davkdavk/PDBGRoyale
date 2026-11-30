@@ -431,13 +431,15 @@ static void incoming() { incomingT = 1.6f; incomingSaid++; tone(1180, 0.09f, 0.4
 static int incomingNow() { int n = 0; for (const Rocket& r : rockets) if (r.target == TGT_ME) n++; return n; }
 static void incomingStep(float dt) { incomingT = std::max(0.0f, incomingT - dt); int n = state == RACE && !player.dead ? incomingNow() : 0; incomingMax = std::max(incomingMax, n); if (n) incomingFlight += dt; }
 // bots: one rocket each lap (2.9.9.3: given, not picked up; they take no crates, shields or ghosts), fired at a car
-// close ahead of them, us included
+// close ahead of them, us included. 2.9.9.31 none in free roam (they aren't racing anyone: bunched at the start they
+// fired at each other and the rockets flew on into buildings), and only with a clear line to the target, no wall between.
+static float rayWorld(V3 o, V3 d, float maxT, bool cars, int* what);   // (foot.h)
 static void botWeapons(float dt) {
     static float sparkAcc[NAI] = {};
     for (int k = 0; k < NAI; k++) {
         Car& c = ai[k]; if (c.dead || c.finishT >= 0) continue;
         int lap = carLap(k);
-        if (c.botRLap != lap) { c.botRLap = lap; c.botAmmo = 1; tm.aiCrates++; }   // a new lap: its one rocket (one unfired is not kept for later)
+        if (c.botRLap != lap) { c.botRLap = lap; c.botAmmo = exploreMode ? 0 : 1; if (!exploreMode) tm.aiCrates++; }   // a new lap: its one rocket (one unfired is not kept for later)
         if (c.botSLap != lap) { c.botSLap = lap; c.botShields = 1; }   // 2.9.9.15 and its one shield
         for (Rocket& r : rockets) if (r.target == k && r.owner != k && !r.shieldRoll && len(r.p - c.pos) < 30) {   // a rocket coming for it: about half the time it gets its shield up in time
             r.shieldRoll = true; if (c.botShields > 0 && c.shield <= 0 && grng.f() < 0.55f) { c.botShields--; c.shield = SHIELD_TIME; tm.aiShieldsUp++; float nk = clampf(1 - len(c.pos - player.pos) / 150, 0, 1); if (nk > 0) tone(523, 0.12f, 0.4f * nk, 2); }
@@ -450,6 +452,7 @@ static void botWeapons(float dt) {
         else for (int t = 0; t <= NAI; t++) {   // t == NAI: us
             Car* o = t == NAI ? (exploreMode || player.dead || me.on ? nullptr : &player) : t == k ? nullptr : &ai[t];
             if (!o || o->dead) continue; V3 d = o->pos - c.pos; float l = len(d); if (l < 4 || l > bd || dot(d, f) < 0.85f * l) continue;
+            if (rayWorld(c.pos + V3(0, 1.2f, 0), d * (1 / l), l, false, nullptr) < l - 3) continue;   // (2.9.9.31 a wall between: not this one)
             best = t == NAI ? TGT_ME : t; bd = l;
         }
         int wu = -1; V3 wa;   // 2.9.9.15 nothing else ahead: a Warden close by and ahead gets one (it bursts on it: nothing brings a Warden down)
