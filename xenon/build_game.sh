@@ -30,4 +30,4 @@ cmake --fresh -S "$HERE" -B "$BUILD_DIR" -G Ninja \
 cmake --build "$BUILD_DIR"
 mkdir -p "$HERE/build/game"
 cp "$BUILD_DIR/pubdicksbg.xex" "$HERE/build/game/"
-cp "$HERE/dbgprint.txt" "$HERE/build/game/dbgprint.txt"
+[ -f "$HERE/dbgprint.txt" ] && cp "$HERE/dbgprint.txt" "$HERE/build/game/dbgprint.txt" || true   # (the start-up breadcrumbs in Xenia's log, when you have one)
