@@ -1860,6 +1860,22 @@ def render_high_detail_puts_textures_on_the_guns():
     between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
 
 
+def render_high_detail_fog_carries_light():
+    """3.5: on HIGH the fog lies in the streets and the sun lights it (more where it is foggier; shadowed air stays dark);
+    at night the headlights' cone lights the air. LEAN draws the fog as before."""
+    sun = ("--cam", -512.04, 3.6, -354.36, -520.4, 4.7, -349.1)
+    _shot("vol_fog_high", "--track", 1, "--weather", 2, "--state", 3, "--mode", 1, "--detail", 1, *sun, "--skip", 120); a, ja = _shot.last
+    _shot("vol_fog_lean", "--track", 1, "--weather", 2, "--state", 3, "--mode", 1, "--detail", 0, *sun, "--skip", 120); b, jb = _shot.last
+    check(ja["volFog"] == 1 and jb["volFog"] == 0, "HIGH lights the fog, LEAN doesn't", (ja["volFog"], jb["volFog"]))
+    n = min(len(a), len(b)); m = lambda x: sum(x[i] for i in range(0, n, 3)) / (n / 3)
+    check(m(a) > m(b) + 4, "looking into the sun through fog, HIGH is brighter: the sunlit air (mean brightness)", (round(m(a), 1), round(m(b), 1)))
+    night = ("--track", 3, "--state", 3, "--mode", 1, "--skip", 120)
+    _shot("vol_night_high", *night, "--detail", 1, dark_ok=True); c = _shot.last[0]
+    _shot("vol_night_lean", *night, "--detail", 0, dark_ok=True); d = _shot.last[0]
+    n = min(len(c), len(d)); diff = sum(1 for i in range(0, n, 3) if c[i] > d[i] + 6) / (n / 3)
+    check(diff > 0.02, "at night the headlights light the air ahead on HIGH (share of pixels brighter)", round(diff, 4))
+
+
 
 def main():
     if not os.path.exists(BIN):
@@ -1873,6 +1889,7 @@ def main():
             tests.append(render_gles_build_draws_everything)
             tests.append(render_skinned_on_the_gpu_matches_the_cpu)
             tests.append(render_high_detail_puts_textures_on_the_guns)
+            tests.append(render_high_detail_fog_carries_light)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:

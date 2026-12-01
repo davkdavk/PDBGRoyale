@@ -92,18 +92,17 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.4
+## What's new in 3.5
 
-- **A DETAIL setting: HIGH or LEAN.** On the VIDEO page (the tenth row), kept in your settings. HIGH is where the
-  new graphics go from here on; LEAN is the game as it was, and is what the Xbox 360, phones and the web version
-  always use (they show "LEAN (THIS MACHINE)"). A desktop starts on HIGH.
-- **Real textures on the AK, the sniper rifle and the grenade (HIGH).** They were one flat colour a corner. Now each
-  wears its own maps from the CC0 guns pack: the colour (the AK's wood grain, worn metal, the grenade's lettering), a
-  normal map (the magazine's ribs catch the light) and how rough and how metal each part is, so the steel shines and
-  the wood doesn't. A 512 by 512 colour map and 256 by 256 for the others, packed (DXT) inside the program; no new files. Changing the
-  setting swaps the models at once.
-- The other guns, the cars, the people and the tracks are not textured yet; this is the pipeline's first use
-  (`docs/TEXTURES.md`). The 360 build leaves the texture data out altogether, so its size and speed don't change.
+- **Fog that lies in the streets (HIGH).** The fog is thickest at ground level where you are and thins as it rises
+  (half as thick every 17 m), so in fog weather the streets fill up and roofs and hills stand out of it.
+- **Light in the air (HIGH).** Along every pixel's line of sight the game checks, in 14 steps, whether the sun reaches
+  the air there (the same shadow map that shadows the ground). Sunlit air glows towards you, mostly when you look
+  towards the sun; air in a building's or a tree's shadow stays dark. On a clear day this is a soft glow round the
+  sun. In fog and rain it is much stronger: a low sun burns through the fog in a warm haze. At night your headlights'
+  beams show in the air ahead of the car.
+- LEAN (the Xbox 360, phones, the web, or DETAIL set to LEAN) draws the fog exactly as before. Fog in the 360's own
+  way (slices blended in its fast eDRAM) is still to come.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

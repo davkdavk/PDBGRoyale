@@ -215,6 +215,19 @@ faster, and the machinery for a streamed city is in.
   rate this buys on a console is not measured yet; your earlier test had the sky alone at about 20 frames a second.)
   The tests keep the plain sky short from now on.
 
+## What's new in 3.4
+
+- **A DETAIL setting: HIGH or LEAN.** On the VIDEO page (the tenth row), kept in your settings. HIGH is where the
+  new graphics go from here on; LEAN is the game as it was, and is what the Xbox 360, phones and the web version
+  always use (they show "LEAN (THIS MACHINE)"). A desktop starts on HIGH.
+- **Real textures on the AK, the sniper rifle and the grenade (HIGH).** They were one flat colour a corner. Now each
+  wears its own maps from the CC0 guns pack: the colour (the AK's wood grain, worn metal, the grenade's lettering), a
+  normal map (the magazine's ribs catch the light) and how rough and how metal each part is, so the steel shines and
+  the wood doesn't. A 512 by 512 colour map and 256 by 256 for the others, packed (DXT) inside the program; no new files. Changing the
+  setting swaps the models at once.
+- The other guns, the cars, the people and the tracks are not textured yet; this is the pipeline's first use
+  (`docs/TEXTURES.md`). The 360 build leaves the texture data out altogether, so its size and speed don't change.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

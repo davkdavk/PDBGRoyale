@@ -33,7 +33,7 @@ the city's streaming needs anyway), and the 360's frame rate gets a stage of its
 | 2 | 3.2 | Wide maths (`simd.h`): the terrain noise four octaves at a time, the same bytes as the plain maths | out |
 | 2b | 3.3 | The 360's frame rate: the sky's pixel shader cut to a quarter (the space sky split off). Still open: the headlights' branch in every world shader (about 20 instructions a pixel by day), and console measurements | sky out |
 | 3 | 3.4 | Renderer tiers (Lean: 360, phones, the web; High: desktop) and real textures (DXT, vertex colours as Lean). Out: the DETAIL setting, and the AK, sniper and grenade textured on High. Still open: the other three guns, cars, people and the tracks; textures kept as DXT on the card (they are unpacked to RGBA8 now); High on newer phones | first use out |
-| 4 | 3.5-3.6 | Lighting: volumetric fog, many lights and a real night, materials, AO, wet-road reflections; Lean: fog in blended slices (cheap in the 360's eDRAM) | |
+| 4 | 3.5-3.6 | Lighting: volumetric fog, many lights and a real night, materials, AO, wet-road reflections; Lean: fog in blended slices (cheap in the 360's eDRAM). Out in 3.5 (High): height fog, sunlit and shadowed air from the shadow map, headlight beams. Still open: street lights and other cars' lights at night, AO, wet-road reflections, the 360's slice fog | 3.5 out |
 | 5 | 3.7 | Changing geometry (ring buffers and fences), car damage you can see, a tyre and suspension model | |
 | 6 | 3.8 | Animation: CC0 motion capture, blend tree, upper-body layer, foot IK, ragdolls; more than 10 bones on the 360 | groundwork in progress |
 | X | alongside | xsdk: occlusion queries, XMA, MSAA and predicated tiling, memexport | |

@@ -33,6 +33,10 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.i1("uNoise", 7);
 #endif
     p.f1("uSpace", W.space ? 1.0f : 0.0f);
+    if (p.has("uVol")) {   // 3.5 HIGH: fog in the streets and light in it (needs this frame's shadow map; not in the cube's pass)
+        p.f1("uVol", detailHigh() && xsdkPasses >= 2 && !envPass && !debugTop ? 1.0f : 0.0f);
+        p.f1("uFogBase", footView() ? fighters[shdSpectate ? shdWatch : 0].pos.y : player.pos.y);
+    }
     p.f1("uNight", d.night); V3 hf(sinf(player.yaw), 0, cosf(player.yaw)); p.v3("uHeadPos", player.pos + V3(0, 0.75f, 0) + hf * 1.6f); p.v3("uHeadDir", norm(hf + V3(0, -0.07f + sinf(player.pitch), 0))); p.f1("uHeadOn", player.dead ? 0.0f : 1.0f);
 }
 // the nitro jets: glowing cones from both exhaust tips, flickering in length, added onto what is behind them.

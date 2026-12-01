@@ -101,7 +101,13 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 )";
 
 // shared by every lit fragment shader: sky model, fog, shadows, tonemapping
-static const char* FS_COMMON = R"(#version 330 core
+// 3.5 the HIGH tier's shader code (FCF_HIGH in GLSL): built in where HIGH can be picked (not the 360, phones or the web)
+#if defined(FCF_GFX_XSDK) || defined(FCF_MOBILE) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define FCF_GLSL_HIGH ""
+#else
+#define FCF_GLSL_HIGH "#define FCF_HIGH 1\n"
+#endif
+static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
 uniform float uTime, uFogDen, uHDR, uNight, uHeadOn, uWet, uRain, uOvercast, uFogNoise, uBoltI, uUseEnv, uBright, uSpace; uniform vec3 uHeadPos, uHeadDir, uBoltDir, uEnvPos;
 uniform samplerCube uEnv;   // reflection cubemap around the player's car (not bound while it is being rendered)
@@ -172,11 +178,52 @@ float shadow(vec3 wp, vec3 n){
   float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
   return mix(1.0, r/9.0, edge);
 }
+#ifdef FCF_HIGH
+// 3.5 HIGH: fog that lies in the streets and light in it. uVol is 1 when this frame drew the sun's shadow map.
+// The fog is thickest at the ground (uFogBase, where you are) and thins upwards (half as thick every 17 m), so roofs
+// and the hills stand out of it. Along each pixel's line of sight the air is walked in 14 steps (starting at a
+// different fraction of a step on neighbouring pixels, so the steps don't show as bands): where the sun reaches a
+// step, that air glows towards you, mostly when you look towards the sun; where a building's shadow falls it doesn't.
+// That is what makes shafts of light between buildings. At night the headlights' cone lights the air the same way.
+uniform float uVol, uFogBase;
+float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float sunVis(vec3 p){
+  vec4 lp = uLightVP*vec4(p, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
+  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
+  return texture(uShadow, vec3(s.xy, s.z-0.002));
+}
+float fogDepth(vec3 rd, float d, float bank){   // the fog's optical depth to d along rd, from the eye
+  const float H = 25.0;
+  float y0 = uCamPos.y - uFogBase, x = clamp(rd.y*d/H, -12.0, 60.0);
+  float F = abs(x) > 1e-3 ? (1.0 - exp(-x))/x : 1.0 - 0.5*x;
+  return d*uFogDen*bank*1.25*exp(-clamp(y0, -40.0, 200.0)/H)*F;
+}
+vec3 fogLight(vec3 rd, float d){
+  const int N = 14; float L = min(d, 150.0), dt = L/float(N), t = dt*ign(gl_FragCoord.xy);
+  float cs = dot(rd, uSunDir), g = 0.70, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
+  float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast);
+  float head = uNight*uHeadOn;
+  vec3 acc = vec3(0.0);
+  for(int i = 0; i < N; i++){
+    vec3 p = uCamPos + rd*t; float w = exp(-haze*t)*dt*haze;
+    acc += uSunCol*(ph*sunVis(p)*w);
+    if(head > 0.0){
+      vec3 Lh = p - uHeadPos; float dh = length(Lh);
+      acc += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*w*4.0);
+    }
+    t += dt;
+  }
+  return acc;
+}
+#endif
 vec3 applyFog(vec3 c, vec3 wp){
   float d = length(wp-uCamPos);
   float bank = uFogNoise > 0.0 ? 1.0 + uFogNoise*(fbm(wp.xz*0.011 + vec2(uTime*0.035, uTime*0.02)) - 0.45)*1.5 : 1.0;
-  float f = 1.0-exp(-d*uFogDen*bank);
   vec3 fc = uSkyHor + uSunCol*0.12*pow(max(dot(normalize(wp-uCamPos),uSunDir),0.0), 6.0);
+#ifdef FCF_HIGH
+  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); return mix(c, fc, 1.0-exp(-fogDepth(rd, d, bank))) + fogLight(rd, d); }
+#endif
+  float f = 1.0-exp(-d*uFogDen*bank);
   return mix(c, fc, f);
 }
 vec3 tonemap(vec3 c){ c *= 0.64*(uBright > 0.01 ? uBright : 1.0); c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0), vec3(1.0/2.2)); }
@@ -201,7 +248,11 @@ void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4
 static const char* FS_SKY = R"(
 in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan;
 void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
-  vec3 c = skyColor(d); if(d.y<0.0 && uSpace < 0.5) c = mix(c, uSkyHor*0.8, smoothstep(0.0,0.25,-d.y)); finish(c, 1.0);
+  vec3 c = skyColor(d); if(d.y<0.0 && uSpace < 0.5) c = mix(c, uSkyHor*0.8, smoothstep(0.0,0.25,-d.y));
+#ifdef FCF_HIGH
+  if(uVol > 0.5) c += fogLight(d, 150.0);   // (3.5 the air between you and the sky: shafts against it)
+#endif
+  finish(c, 1.0);
 }
 )";
 
