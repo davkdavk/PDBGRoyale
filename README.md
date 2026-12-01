@@ -105,6 +105,8 @@ faster, and the machinery for a streamed city is in.
 - **3.2: wide maths.** `src/simd.h`: four floats at a time from one source, which the compiler turns into SSE on a PC,
   NEON on a phone and VMX on the 360. First use: the terrain's noise, four octaves in one go. The same bytes as the
   plain maths (`--nosimd`); the same test checks it. Particles' drag is worked out once a frame, not once a particle.
+  On the 360 the noise's whole-number multiplies stay one at a time (VMX has no 32-bit multiply; what the compiler
+  built in its place stops the Xenia emulator).
 - On the two-core test machine a track's world builds roughly a quarter faster (about 145 ms, from about 190).
   Machines with more cores should gain more; the 360's gain is not measured yet. A frame's own CPU work was already tiny, so frame rates don't change: on the 360 that is the pixel shaders'
   job, next on the plan.
