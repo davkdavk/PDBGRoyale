@@ -92,26 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.4
+## What's new in 3.6.5
 
-- **The track select doesn't freeze any more.** Each track used to be built in full the moment you rested on it,
-  with the menu stopped until it was done (the console's log: 4 to 5 seconds a track). Now it is built in the
-  background on the worker threads while the menu keeps running, and you can flick through the tracks as fast as you
-  like: moving on stops the build in progress and starts the next.
-- **Only what the menu shows, first.** Resting on a track builds a preview: the whole map's plan (the ground, the
-  road, where every building and tree will go) but buildings, trees, lamps and ground only within about 300 m of the
-  start line. Because the plan is the whole map's, what the preview shows is exactly what the full map has there.
-  On a PC a preview takes a little over half the time of the full map.
-- **The rest during the fly-in.** Picking the track starts the race on the preview straight away; the full map is
-  built in the background during the fly-in and the countdown (seven seconds together) and swapped in when it is
-  ready. If it isn't ready by the end of the fly-in, the countdown waits for it. Distant buildings (and, at sunset,
-  their long shadows) appear when it comes in.
-- **Proof for the console.** dbgprint.txt gets a line from each worker thread as it starts (which hardware thread it
-  asked for and which it is on), and a `load:` line for every build: each part's time, the work each thread did
-  (`chunks main 519 w1 258 ...`: workers at 0 aren't working), and the 360's memory: what is free and what the game
-  holds. Free roam, the championship, the career and online races still build the full map before they start.
-
-Older releases: [docs/RELEASES.md](docs/RELEASES.md).
+- **The 360's track select stalls less.** 3.6.4's console log showed the previews building in the background as planned,
+  but each one then took 1 to 2 seconds on the game thread to hand over, and the full map 2.8 seconds: nearly all of
+  it putting the meshes into graphics memory. Two things made that slow, and both are fixed:
+  - **The log.** Every piece of graphics memory taken or given back wrote a line to the hard drive, and each line is
+    a write that waits for the drive. A mesh is cut into dozens of pieces, so that was about 115 lines a preview.
+    Those lines are gone; running out of memory and overlaps are still logged. Each mesh still gets its one line.
+  - **Cutting meshes into pieces the 360 can draw.** The 360 draws at most 5,461 points per piece, so every mesh is
+    cut up first. That used a hash table per index (about 2 million of them for a track's ground). It is now a flat
+    table, which gives exactly the same pieces (checked on 40 random meshes), and it runs on the background
+    thread as part of the build. Only copying into graphics memory is left for the game thread.
+- What to look for in the next console log: the "load: the preview ... on the game thread" figure should drop well
+  below a second. That's not proven yet: this machine can't time the 360's CPU.
 
 ## For developers and AI models
 

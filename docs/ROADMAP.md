@@ -27,10 +27,11 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 |---|---|---|---|
 | 3.6.3 | The 360's frame measured properly: perf-top's parts of a frame end with the frame (the HUD's ran on into the next one: the 5-8 ms was that), the particles' moving and drawing named apart, and timed on the CPU's time base (50 MHz) instead of a clock that moves once a millisecond | a console log with perf-top lines from 3.6.3 | done (released when tagged) |
 | 3.6.4 | Tracks built in the background: a preview of the track you rest on on the track select (meshes only round the start), stopped when you move on; the full map during the fly-in. And the console's proof: worker start lines, a load line with each thread's work and the 360's memory | the track select never freezes on the console, and its log shows the workers working | done (released when tagged) |
-| 3.6.5 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
-| 3.6.6 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
-| 3.6.7 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
-| 3.6.8 | The rest of the textures on HIGH: the other guns, the cars, the people | everything on HIGH is textured | not done |
+| 3.6.5 | Handing a built track to the game: the 360's log showed 1-2 s a preview and 2.8 s for the full map on the game thread, nearly all graphics uploads. The per-allocation log lines (a drive write each) gone; the chunk cutting on a flat table and on the build thread | the console's "load: ... on the game thread" line well under a second | done (released when tagged; waits for the console log) |
+| 3.6.6 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
+| 3.6.7 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
+| 3.6.8 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
+| 3.6.9 | The rest of the textures on HIGH: the other guns, the cars, the people | everything on HIGH is textured | not done |
 | 3.7 onwards | Car damage, animation, the streamed city (4.0) | only after everything above | not started |
 
 ## 3.0: the world fights back

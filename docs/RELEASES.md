@@ -305,6 +305,27 @@ Everything here is on HIGH (DETAIL on the VIDEO page); LEAN, the Xbox 360, phone
   unchanged: in a race the game thread spends 11 to 13 ms a frame building the drawing, which is what to cut next.
   A console log from this version says where those milliseconds really go.
 
+## What's new in 3.6.4
+
+- **The track select doesn't freeze any more.** Each track used to be built in full the moment you rested on it,
+  with the menu stopped until it was done (the console's log: 4 to 5 seconds a track). Now it is built in the
+  background on the worker threads while the menu keeps running, and you can flick through the tracks as fast as you
+  like: moving on stops the build in progress and starts the next.
+- **Only what the menu shows, first.** Resting on a track builds a preview: the whole map's plan (the ground, the
+  road, where every building and tree will go) but buildings, trees, lamps and ground only within about 300 m of the
+  start line. Because the plan is the whole map's, what the preview shows is exactly what the full map has there.
+  On a PC a preview takes a little over half the time of the full map.
+- **The rest during the fly-in.** Picking the track starts the race on the preview straight away; the full map is
+  built in the background during the fly-in and the countdown (seven seconds together) and swapped in when it is
+  ready. If it isn't ready by the end of the fly-in, the countdown waits for it. Distant buildings (and, at sunset,
+  their long shadows) appear when it comes in.
+- **Proof for the console.** dbgprint.txt gets a line from each worker thread as it starts (which hardware thread it
+  asked for and which it is on), and a `load:` line for every build: each part's time, the work each thread did
+  (`chunks main 519 w1 258 ...`: workers at 0 aren't working), and the 360's memory: what is free and what the game
+  holds. Free roam, the championship, the career and online races still build the full map before they start.
+
+Older releases: [docs/RELEASES.md](docs/RELEASES.md).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

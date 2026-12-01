@@ -143,6 +143,11 @@ static void mesh(Buf& b, const void* v, int nv, const uint32_t* idx, int ni) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, o.ebo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, (size_t)ni * 4, idx, GL_STATIC_DRAW);
     gl::attribs(L_MESH); glBindVertexArray(0);
 }
+// 3.6.5 a mesh in two steps, as on the 360 (its chunk cutting is CPU work the background build does off the game
+// thread). Here preparing is just keeping a copy; committing is the upload
+struct MeshPrep { std::vector<uint8_t> v; std::vector<uint32_t> i; int nv = 0, ni = 0; };
+static void meshPrepare(MeshPrep& out, const void* v, int nv, const uint32_t* idx, int ni) { out.nv = nv; out.ni = ni; out.v.assign((const uint8_t*)v, (const uint8_t*)v + (size_t)nv * 48); out.i.assign(idx, idx + ni); }
+static void meshCommit(Buf& b, MeshPrep& p) { mesh(b, p.v.data(), p.nv, p.i.data(), p.ni); p = MeshPrep(); }
 static void drawMeshRange(Buf b, int first, int ni) { if (ni <= 0) return; glBindVertexArray(gl::buf[b].vao); glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_INT, (void*)((size_t)first * sizeof(uint32_t))); }
 static void drawMesh(Buf b, int ni) { drawMeshRange(b, 0, ni); }
 static void drawFull() { glBindVertexArray(gl::emptyVAO); glDrawArrays(GL_TRIANGLES, 0, 3); }

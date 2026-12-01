@@ -85,17 +85,23 @@ static volatile uint32_t* gpuAlloc(uint32_t bytes,const char* tag) {
         if((uint64_t)address<ae && (uint64_t)a.address<end)
             xsdk_log_write("gpu_alloc OVERLAP tag=%s [0x%08X,0x%08llX) with %s [0x%08X,0x%08llX)",tag,(unsigned)address,(unsigned long long)end,a.tag,(unsigned)a.address,(unsigned long long)ae);
     }
-    allocations.push_back({p,address,rounded,tag}); allocatedBytes+=rounded;
+    allocations.push_back({p,address,rounded,tag}); allocatedBytes+=rounded; ++allocationCount;
+#ifdef FCF_GPU_LOG   // (3.6.5 a line for every allocation: each is a write to the hard drive, and a mesh is cut into dozens of
+                     // chunks, so ~115 of them a track took seconds. Now off; the mesh's summary says what it took)
     xsdk_log_write("gpu_alloc #%u tag=%s request=%u rounded=%u cpu=%p gpu=0x%08X total=%llu/536870912%s",
-        (unsigned)++allocationCount,tag,(unsigned)bytes,(unsigned)rounded,(const void*)p,(unsigned)address,
+        (unsigned)allocationCount,tag,(unsigned)bytes,(unsigned)rounded,(const void*)p,(unsigned)address,
         (unsigned long long)allocatedBytes,allocatedBytes>XBOX_RAM_BYTES?" EXCEEDS_512MiB":"");
+#endif
+    if(allocatedBytes>XBOX_RAM_BYTES) xsdk_log_write("gpu_alloc tag=%s total=%llu EXCEEDS_512MiB",tag,(unsigned long long)allocatedBytes);
     return p;
 }
 static void gpuFree(volatile uint32_t* p) {
     if(!p)return;
     for(size_t i=0;i<allocations.size();i++) if(allocations[i].memory==p){
         allocatedBytes-=allocations[i].bytes;
+#ifdef FCF_GPU_LOG
         xsdk_log_write("gpu_free tag=%s gpu=0x%08X bytes=%u total=%llu",allocations[i].tag,(unsigned)allocations[i].address,(unsigned)allocations[i].bytes,(unsigned long long)allocatedBytes);
+#endif
         allocations.erase(allocations.begin()+i); break;
     }
     xsdk_gpu_free(p);
@@ -417,49 +423,54 @@ static void draw(Buf b,int first,int n) {
         xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST,count); done+=(int)count;
     }
 }
-static void mesh(Buf& b,const void* v,int nv,const uint32_t* idx,int ni) {
-    if(!b){ b=(Buf)xs::buffers.size(); xs::buffers.push_back({}); }
-    auto& o=xs::buffers[b]; o.layout=L_MESH;
-    for(const auto& c:o.chunks){ if(c.vertices)xs::gpuFree(c.vertices); if(c.indices)xs::gpuFree(c.indices); }
-    o.chunks.clear();
+// 3.6.5 a mesh in two steps. meshPrepare cuts it into chunks the GPU can index (16-bit indices, at most
+// MAX_MESH_VERTICES each): pure CPU work, so the background build does it on its own thread. meshCommit puts the
+// chunks into graphics memory: only that is left for the game thread. (The cutting used a hash map per index: about a
+// second for a track's ground on the 360's CPU. A flat table gives the same chunks, numbered the same, far faster.)
+struct MeshPrep { struct C { std::vector<uint8_t> v; std::vector<uint32_t> i; uint32_t first; }; std::vector<C> chunks; uint32_t indexCount=0; };
+static void meshPrepare(MeshPrep& out,const void* v,int nv,const uint32_t* idx,int ni) {
+    out.chunks.clear(); out.indexCount=(uint32_t)std::max(ni,0);
     const uint8_t* source=(const uint8_t*)v;
-    // (2.9.8.4 reserved for this mesh's size, not always the most a chunk takes: a small mesh, like a fallen building's
-    // rubble mid-race, no longer allocates 3 MB and a 65535-bucket table)
-    const size_t cap=(size_t)std::min(std::max(nv,ni),65535);
-    std::unordered_map<uint32_t,uint32_t> remap; remap.reserve(cap);
-    std::vector<uint8_t> vertices; vertices.reserve(cap*48u);
-    std::vector<uint32_t> indices; indices.reserve(std::min(ni,65532));
-    uint32_t firstIndex=0;
+    std::vector<int32_t> local((size_t)std::max(nv,0),-1); std::vector<uint32_t> used; used.reserve(xs::MAX_MESH_VERTICES+3);
+    MeshPrep::C cur; cur.first=0; cur.v.reserve((size_t)xs::MAX_MESH_VERTICES*48u); cur.i.reserve(std::min(ni,65532));
     auto flush=[&] {
-        if(indices.empty()) return;
-        uint32_t vb=(uint32_t)vertices.size(), ib=(uint32_t)(indices.size()*4);
-        volatile uint32_t* vg=xs::gpuAlloc(vb,"mesh-chunk-vertices"); volatile uint32_t* ig=xs::gpuAlloc(ib,"mesh-chunk-indices");
-        if(!vg||!ig) { if(vg)xs::gpuFree(vg); if(ig)xs::gpuFree(ig); return; }
-        copyToGpu(vg,vertices.data(),vb); copyToGpu(ig,indices.data(),ib);
-        xsdk_gpu_invalidate(xsdk_gpu_address(vg),vb); xsdk_gpu_invalidate(xsdk_gpu_address(ig),ib);
-        o.chunks.push_back({vg,ig,vb,(uint32_t)indices.size(),firstIndex});
-        remap.clear(); vertices.clear(); indices.clear();
+        if(cur.i.empty()) return;
+        out.chunks.push_back(std::move(cur)); cur=MeshPrep::C(); cur.v.reserve((size_t)xs::MAX_MESH_VERTICES*48u); cur.i.reserve(std::min(ni,65532));
+        for(uint32_t u:used) local[u]=-1; used.clear();
     };
     for(int tri=0;tri+2<ni;tri+=3) {
         uint32_t add=0;
-        for(int k=0;k<3;k++) if(remap.find(idx[tri+k])==remap.end()) {
+        for(int k=0;k<3;k++) if(local[idx[tri+k]]<0) {
             bool duplicate=false; for(int j=0;j<k;j++) if(idx[tri+j]==idx[tri+k]) duplicate=true;
             if(!duplicate) add++;
         }
         // Xenos' max-index register is 16-bit; count limits alone don't constrain referenced vertex ids.
         // This loop advances per triangle and flushes before inserting it, keeping all three rebased indices together.
-        if(!indices.empty() && (remap.size()+add>xs::MAX_MESH_VERTICES || indices.size()+3>65532u)) { flush(); firstIndex=(uint32_t)tri; }
+        if(!cur.i.empty() && (used.size()+add>xs::MAX_MESH_VERTICES || cur.i.size()+3>65532u)) { flush(); cur.first=(uint32_t)tri; }
         for(int k=0;k<3;k++) {
-            uint32_t old=idx[tri+k]; auto it=remap.find(old);
-            if(it==remap.end()) {
-                uint32_t local=(uint32_t)remap.size(); remap.emplace(old,local);
-                size_t off=(size_t)old*48; vertices.insert(vertices.end(),source+off,source+off+48);
-                indices.push_back(local);
-            } else indices.push_back(it->second);
+            uint32_t old=idx[tri+k]; int32_t l=local[old];
+            if(l<0) { l=(int32_t)used.size(); local[old]=l; used.push_back(old); size_t off=(size_t)old*48; cur.v.insert(cur.v.end(),source+off,source+off+48); }
+            cur.i.push_back((uint32_t)l);
         }
     }
-    flush(); o.indexCount=(uint32_t)ni;
+    flush();
 }
+static void meshCommit(Buf& b,MeshPrep& p) {
+    if(!b){ b=(Buf)xs::buffers.size(); xs::buffers.push_back({}); }
+    auto& o=xs::buffers[b]; o.layout=L_MESH;
+    for(const auto& c:o.chunks){ if(c.vertices)xs::gpuFree(c.vertices); if(c.indices)xs::gpuFree(c.indices); }
+    o.chunks.clear();
+    for(auto& c:p.chunks) {
+        uint32_t vb=(uint32_t)c.v.size(), ib=(uint32_t)(c.i.size()*4);
+        volatile uint32_t* vg=xs::gpuAlloc(vb,"mesh-chunk-vertices"); volatile uint32_t* ig=xs::gpuAlloc(ib,"mesh-chunk-indices");
+        if(!vg||!ig) { if(vg)xs::gpuFree(vg); if(ig)xs::gpuFree(ig); continue; }
+        copyToGpu(vg,c.v.data(),vb); copyToGpu(ig,c.i.data(),ib);
+        xsdk_gpu_invalidate(xsdk_gpu_address(vg),vb); xsdk_gpu_invalidate(xsdk_gpu_address(ig),ib);
+        o.chunks.push_back({vg,ig,vb,(uint32_t)c.i.size(),c.first});
+    }
+    o.indexCount=p.indexCount; p=MeshPrep();
+}
+static void mesh(Buf& b,const void* v,int nv,const uint32_t* idx,int ni) { MeshPrep p; meshPrepare(p,v,nv,idx,ni); meshCommit(b,p); }
 static void drawMeshRange(Buf b,int first,int ni) {
     auto& o=xs::buffers[b]; if(ni<=0)return; uint32_t end=(uint32_t)first+(uint32_t)ni;
     for(const auto& c:o.chunks) {

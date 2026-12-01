@@ -256,10 +256,18 @@ struct World {
     bool preview = false; float pvX = 0, pvZ = 0, pvR = 320; const std::atomic<bool>* stopFlag = nullptr;
     bool stopNow() const { return stopFlag && stopFlag->load(); }
     bool inWin(float x, float z, float margin = 0) const { if (!preview) return true; float dx = x - pvX, dz = z - pvZ, r = pvR + margin; return dx * dx + dz * dz < r * r; }
-    bool deferGPU = false; struct PendingUp { Mesh* m; MB data; const char* label; }; std::vector<PendingUp> pendingUp; bool pendingH = false;
-    void upMesh(Mesh& m, const MB& b, const char* label = nullptr) { if (deferGPU) { m.n = (int)b.idx.size(); pendingUp.push_back({ &m, b, label }); } else m.upload(b, label); }
+    bool deferGPU = false; struct PendingUp { Mesh* m; gfx::MeshPrep prep; const char* label; int n; }; std::vector<PendingUp> pendingUp; bool pendingH = false;
+    void upMesh(Mesh& m, const MB& b, const char* label = nullptr) {   // (3.6.5 off the main thread: the mesh is prepared (on the 360: cut into chunks) here, committed in finishGPU)
+        if (!deferGPU) { m.upload(b, label); return; }
+        m.n = (int)b.idx.size(); pendingUp.push_back({ &m, gfx::MeshPrep(), label, m.n });
+        if (!g_noGL) gfx::meshPrepare(pendingUp.back().prep, b.v.data(), (int)b.v.size(), b.idx.data(), m.n);
+    }
     void finishGPU() {
-        for (PendingUp& p : pendingUp) p.m->upload(p.data, p.label);
+        for (PendingUp& p : pendingUp) { p.m->n = p.n; if (g_noGL) continue; gfx::meshCommit(p.m->buf, p.prep);
+#ifdef FCF_GFX_XSDK
+            if (p.label) gfx::meshChunkCheck(p.m->buf, p.label, p.n);
+#endif
+        }
         pendingUp.clear(); pendingUp.shrink_to_fit();
         if (pendingH && !g_noGL) gfx::tex2D(htex, gfx::R16F, GN, GN, h.data(), gfx::Sampler());
         pendingH = false; deferGPU = false;
