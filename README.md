@@ -92,26 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.2 (3.1 and 3.2 finished: a track load on every core)
+## What's new in 3.6.3
 
-- **A track loads on all of the machine's threads, not just its ground.** 3.1 put the ground on the worker threads;
-  now the rest of a load is there too: every building (its random numbers drawn in order first, then all the
-  buildings made at once and joined back in order), the trees, the street lamps, the sea, the 360's grass, the 360's
-  sorting of the town into cells for culling, the Wardens' routes, and joining it all together. The 360 has five
-  workers besides the game's own thread; your console's log showed a track taking 4.7 seconds to load.
-- **The showdown's walking map builds on all threads.** It was built in one go as the showdown began (about 70 to 90 ms
-  on a PC, far more on the 360: a stall mid-game). It is now built as 16 tiles at once. On two threads it takes about
-  half as long.
-- **Wide maths where loading does its heaviest sums.** Stamping the road into the ground now tests four squares at a
-  time (no square roots), only working a square out exactly when the road might be nearer to it: a third faster on its
-  own, on top of the threads.
-- **The same world, byte for byte.** Every track's buildings, props, collision boxes, sea and (in the 360's cell
-  layout) terrain cells were checked against the previous build on 1, 2, 6 and 8 threads, and whole races play the
-  same. The walking map is the one thing that changed shape (16 tiles instead of one piece); it covers the same ground
-  and is the same on any number of threads.
-- Measured on the two-core test machine, the biggest city track's world (fastest of seven): 224 to 194 ms on one
-  thread, 155 to 128 ms on two. About 70% of the build now spreads over the threads (it was 60%). How much the 360 gains
-  with its six hardware threads, its log will show: the load is the `update` spike in a `perf:` line.
+- **The 360's frame, measured properly.** 3.6.1's `perf-top:` lines (in dbgprint.txt) named the HUD as 5 to 8 ms a
+  frame and particles as 3 to 4.5. Both were wrong: the HUD is drawn last, and its timer only stopped when the next
+  frame's first part began, so it took in the wait for the screen; and the particles' moving and drawing shared one
+  name. Every part now stops in the function that started it, the two particle parts have their own names, and on the
+  360 the parts are timed on the CPU's time base (about 50 MHz) instead of a clock that moves once a millisecond
+  (the log says the rate it measured: `prof: time base ... Hz`). The `perf:` line's totals were right and are
+  unchanged: in a race the game thread spends 11 to 13 ms a frame building the drawing, which is what to cut next.
+  A console log from this version says where those milliseconds really go.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
