@@ -2404,6 +2404,25 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 
 @test
+def the_world_is_the_same_on_any_number_of_threads():
+    """3.1 and 3.2: the world is built on all the machine's cores (jobs.h) with its noise four octaves at a time (simd.h).
+    Whatever the threads, and with the plain maths (--nosimd), it comes out the same bytes: the ground's heights, the
+    distance-to-road map and the terrain mesh, by checksum. On every kind of track."""
+    for tr in (0, 1, 6):
+        one = sim("--track", tr, "--threads", 1, "--nosimd", seconds=0.5)
+        check(one["threads"] == 1 and one["jobRuns"] == 0, "track %d, --threads 1: no workers" % tr, (one["threads"], one["jobRuns"]))
+        for args in (("--threads", 1), ("--threads", 4), ("--threads", 8), ("--threads", 3, "--nosimd")):
+            d = sim("--track", tr, *args, seconds=0.5)
+            check(d["worldSum"] == one["worldSum"] and d["worldSum"] != 0, "track %d %s: the same world" % (tr, " ".join(map(str, args))), (d["worldSum"], one["worldSum"]))
+        many = sim("--track", tr, "--threads", 4, seconds=0.5)
+        check(many["threads"] == 4 and many["jobRuns"] >= 3, "track %d, --threads 4: the build ran as jobs" % tr, (many["threads"], many["jobRuns"]))
+    a = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 1, "--nosimd", seconds=20)
+    b = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 4, seconds=20)
+    ka = tuple(a[k] for k in ("x", "z", "dist", "heading", "maxSpeed")); kb = tuple(b[k] for k in ("x", "z", "dist", "heading", "maxSpeed"))
+    check(ka == kb, "and a race on it runs the same", (ka, kb))
+
+
+@test
 def no_ai_rockets_in_free_roam():
     """2.9.9.31: in free roam the AI cars carry no rockets (bunched on the grid at the start, they fired at each other
     and the rockets flew on into empty buildings). In a race they still do, only with a clear line to the car."""

@@ -16,6 +16,9 @@
 #define FCF_MOBILE 1
 #endif
 #include "platform.h"
+#include "jobs.h"   // 3.1 the job system
+#include "simd.h"   // 3.2 wide maths
+static bool cliBuildMs = false;   // (--buildms: the report gives how long the world took to build)
 #ifndef FCF_GFX_XSDK
 #include "glload.h"
 #endif
@@ -91,7 +94,15 @@ static float vnoise(float x, float y) {
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
     return lerpf(lerpf(hash2(xi, yi), hash2(xi + 1, yi), fx), lerpf(hash2(xi, yi + 1), hash2(xi + 1, yi + 1), fx), fy);
 }
-static float fbm(float x, float y, int oct) { float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * vnoise(x, y); x *= 2.03f; y *= 2.03f; a *= .5f; } return s; }
+static float fbmPlain(float x, float y, int oct) { float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * vnoise(x, y); x *= 2.03f; y *= 2.03f; a *= .5f; } return s; }
+// 3.2 the octaves side by side (simd.h): up to four in one vnoise4, each lane the point the plain loop would reach,
+// summed in the plain loop's order, so the same bits
+static float fbm(float x, float y, int oct) {
+    if (!simdOn || oct < 2 || oct > 4) return fbmPlain(x, y, oct);
+    float xs[4], ys[4]; for (int i = 0; i < 4; i++) { xs[i] = x; ys[i] = y; x *= 2.03f; y *= 2.03f; }
+    F4 v = vnoise4(F4{ xs[0], xs[1], xs[2], xs[3] }, F4{ ys[0], ys[1], ys[2], ys[3] });
+    float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * v[i]; a *= .5f; } return s;
+}
 
 // A problem the game cannot continue from. On a phone there is no console, so say it in a dialog (and in the system log).
 static void fatal(const char* what, const char* detail) {

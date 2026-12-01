@@ -392,10 +392,11 @@ static void update(float dt) {
         }
     }
     boltFlash = std::max(0.0f, boltFlash - dt * 3.0f);
+    const float partDrag = expf(-1.6f * dt);   // (3.2 once a frame, not once a particle)
     for (size_t i = 0; i < parts.size();) {
         Particle& p = parts[i]; p.life -= dt; if (p.life <= 0) { parts[i] = parts.back(); parts.pop_back(); continue; }
         if (p.stretch > 0) p.p = p.p + p.v * dt;                                   // rain falls straight, no drag
-        else { p.v = p.v * expf(-1.6f * dt); p.v.y += p.buoy * dt; p.p = p.p + p.v * dt; p.size += p.grow * dt; }
+        else { p.v = p.v * partDrag; p.v.y += p.buoy * dt; p.p = p.p + p.v * dt; p.size += p.grow * dt; }
         i++;
     }
     if (driving && dt > 0) {   // test metrics, including a model of the chase-camera heading

@@ -92,11 +92,22 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 2.9.9.31
+## What's new in 3.2
 
-- **No stray rockets in free roam.** The AI cars carry no rockets in free roam (they aren't racing you: bunched up at
-  the start, they fired at each other and the rockets flew on into empty buildings). In a race they still get theirs,
-  and now only fire with a clear line to the car they're after, not through a building.
+The first two stages on the road to 4.0 (the plan is in `docs/ROADMAP.md`). Nothing looks different; tracks load
+faster, and the machinery for a streamed city is in.
+
+- **3.1: a job system.** The game can spread work over all the machine's cores (`src/jobs.h`): one worker a hardware
+  thread, on the Xbox 360 five workers each pinned to its own. First use: building the world when a track loads (the
+  island's shape, the road stamped into it, the ground's mesh, the ground texture) runs in bands on every core. The
+  world comes out the same bytes on one thread or eight; a test checks that on three kinds of track, and that a race
+  on it runs the same. `--threads N` sets how many (1: none).
+- **3.2: wide maths.** `src/simd.h`: four floats at a time from one source, which the compiler turns into SSE on a PC,
+  NEON on a phone and VMX on the 360. First use: the terrain's noise, four octaves in one go. The same bytes as the
+  plain maths (`--nosimd`); the same test checks it. Particles' drag is worked out once a frame, not once a particle.
+- On the two-core test machine a track's world builds roughly a quarter faster (about 145 ms, from about 190).
+  Machines with more cores should gain more; the 360's gain is not measured yet. A frame's own CPU work was already tiny, so frame rates don't change: on the 360 that is the pixel shaders'
+  job, next on the plan.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

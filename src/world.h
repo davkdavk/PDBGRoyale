@@ -1589,6 +1589,7 @@ struct World {
         mb.cellTag = oldTag; smallMb.cellTag = oldSmall;
 #endif
     }
+    uint64_t buildT0 = 0; float buildMs = 0; unsigned buildSum = 0;   // (3.1 how long the last build took; a checksum of its ground: tests)
     void build(int id_) {
         id = id_; gen++; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         tidyTown();
@@ -1598,7 +1599,8 @@ struct World {
 #endif
         smallMb = MB();
         h.assign(GN * GN, 0); hr.assign(GN * GN, 0); rd.assign(GN * GN, 999); rdi.assign(GN * GN, -1);
-        for (int j = 0; j < GN; j++) for (int i = 0; i < GN; i++) h[j * GN + i] = baseHeight(-HALF + i * CELL, -HALF + j * CELL);
+        buildT0 = plat::ticks();
+        jobs::parallelFor(GN, 8, [&](int j0, int j1) { for (int j = j0; j < j1; j++) for (int i = 0; i < GN; i++) h[j * GN + i] = baseHeight(-HALF + i * CELL, -HALF + j * CELL); });   // (3.1 the island's shape, a band of rows a job)
         // --- centre line: closed Catmull-Rom, resampled at 1 m ---
         std::vector<V3> dense; int m = (int)def->ctrl.size() / 2;
         auto C = [&](int k) { k = ((k % m) + m) % m; return V3(def->ctrl[k * 2], 0, def->ctrl[k * 2 + 1]); };
@@ -1658,16 +1660,17 @@ struct World {
         std::vector<const TS*> all; for (const TS& t : ts) all.push_back(&t); for (const Branch& br : brs) for (const TS& t : br.ts) all.push_back(&t);
         std::vector<int> allCode; for (int i = 0; i < n; i++) allCode.push_back(i); for (int b = 0; b < (int)brs.size(); b++) for (int i = 0; i < (int)brs[b].ts.size(); i++) allCode.push_back((b + 1) * 1000000 + i);
         std::vector<float> tubeY(GN * GN, 0), tubeD(GN * GN, 999);   // the tunnel: its floor is dug (and under the sea, banked up) to the road, nothing more
+        jobs::parallelFor(GN, 16, [&](int jA, int jB) {   // (3.1 a band of rows a job; each still takes the road's points in their order, so every square comes out as it did)
         for (size_t k = 0; k < all.size(); k++) {   // the loop, then the alternate routes
             const TS& sk = *all[k];
             int ci = (int)((sk.x + HALF) / CELL), cj = (int)((sk.z + HALF) / CELL);
-            for (int j = std::max(0, cj - R); j <= std::min(GN - 1, cj + R); j++) for (int i = std::max(0, ci - R); i <= std::min(GN - 1, ci + R); i++) {
+            for (int j = std::max(jA, cj - R); j <= std::min(jB - 1, cj + R); j++) for (int i = std::max(0, ci - R); i <= std::min(GN - 1, ci + R); i++) {
                 float dx = -HALF + i * CELL - sk.x, dz = -HALF + j * CELL - sk.z, d = sqrtf(dx * dx + dz * dz);
                 if (d < rd[j * GN + i]) rd[j * GN + i] = d;
                 if (sk.tun) { if (d < tubeD[j * GN + i]) { tubeD[j * GN + i] = d; tubeY[j * GN + i] = sk.y; } }
                 else if (!sk.br && d < rdh[j * GN + i]) { rdh[j * GN + i] = d; by[j * GN + i] = sk.y; rdi[j * GN + i] = allCode[k]; }
             }
-        }
+        } });
         for (int q = 0; q < GN * GN; q++) {
             if (rdh[q] < ROADW + 34) h[q] = lerpf(h[q], by[q], 1 - smooth(ROADW + 2.5f, ROADW + 34, rdh[q]));
             // the drawn terrain dips under the road ribbon so the two never fight (ground() knows about the dip just outside the ribbon's edge)
@@ -1780,8 +1783,8 @@ struct World {
         }
         mb = MB(); smallMb = MB();
         // --- terrain mesh ---
-        MB t; t.v.reserve(GN * GN);
-        for (int j = 0; j < GN; j++) for (int i = 0; i < GN; i++) {
+        MB t; t.v.resize(GN * GN);
+        jobs::parallelFor(GN, 8, [&](int jA, int jB) { for (int j = jA; j < jB; j++) for (int i = 0; i < GN; i++) {   // (3.1 the ground's mesh: each vertex to its own slot, a band of rows a job)
             float x = -HALF + i * CELL, z = -HALF + j * CELL; int i0 = std::max(i - 1, 0), i1 = std::min(i + 1, GN - 1), j0 = std::max(j - 1, 0), j1 = std::min(j + 1, GN - 1);
             V3 nrm = norm(V3(-(hr[j * GN + i1] - hr[j * GN + i0]) / ((i1 - i0) * CELL), 1, -(hr[j1 * GN + i] - hr[j0 * GN + i]) / ((j1 - j0) * CELL)));
             float hh = h[j * GN + i], d = rd[j * GN + i], slope = 1 - nrm.y; bool paved = pavedGround(x, z), open = paved && openStrip(x, z); float nz = fbm(x * 0.02f, z * 0.02f, 3);
@@ -1794,8 +1797,10 @@ struct World {
             float sn = 1 - smooth(0.8f, 2.0f, hh); if (!shoreD.empty() && d > ROADW + 3) sn = std::max(sn, 1 - smooth(BEACH - 5, BEACH + 2, shoreD[j * GN + i]));   // (custom tracks: a beach along every shore)
             c = c * (1 - sn) + (icy() ? V3(0.80f, 0.85f, 0.90f) : V3(0.52f, 0.45f, 0.31f)) * sn;   // (2.9.9.19 on ice: the shore is snow too)
             if (hh < 0) c = c * clampf(1 + hh * 0.12f, 0.35f, 1);
-            t.add(V3(x, space ? -20000.0f : hr[j * GN + i], z), nrm, c, open ? 2.0f : paved ? 1.0f : 0.0f, std::min(d, 60.0f), 0);   // u: 1 town, 2 the open strip along the road; v = metres to the road
-        }
+            t.v[j * GN + i] = { x, space ? -20000.0f : hr[j * GN + i], z, nrm.x, nrm.y, nrm.z, c.x, c.y, c.z, open ? 2.0f : paved ? 1.0f : 0.0f, std::min(d, 60.0f), 0 };   // u: 1 town, 2 the open strip along the road; v = metres to the road
+        } });
+        { unsigned k = 2166136261u; auto mixIn = [&](const void* p, size_t n) { const unsigned char* b = (const unsigned char*)p; for (size_t q = 0; q < n; q++) k = (k ^ b[q]) * 16777619u; };   // (3.1 tests: the same world whatever the threads)
+          mixIn(h.data(), h.size() * sizeof(float)); mixIn(hr.data(), hr.size() * sizeof(float)); mixIn(rd.data(), rd.size() * sizeof(float)); mixIn(rdi.data(), rdi.size() * sizeof(int)); mixIn(t.v.data(), t.v.size() * sizeof(Vtx)); buildSum = k; }
 #ifdef FCF_XENOS_CULL
         buildTerrainCells(t);
 #else
@@ -1807,6 +1812,7 @@ struct World {
         terrain.upload(t);
 #endif
         MB w; seaSurface(w); if (space) for (Vtx& q : w.v) q.py = -20000; water.upload(w);   // (space: no sea, no ground: both far out of sight)
+        buildMs = (float)((plat::ticks() - buildT0) * 1000.0 / plat::tickFreq());
         if (g_noGL) return;
         gfx::tex2D(htex, gfx::R16F, GN, GN, h.data(), gfx::Sampler());   // half float: linear filtering of it is guaranteed on GLES 3 too
     }

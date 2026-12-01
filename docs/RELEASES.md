@@ -181,6 +181,12 @@ Every release's "What's new", newest first. The latest is also at the top of the
   shot was: louder and on that side, duller far off. Built into the game (all platforms, the 360 too); `--gunsounds dir`
   writes them out as WAVs.
 
+## What's new in 2.9.9.31
+
+- **No stray rockets in free roam.** The AI cars carry no rockets in free roam (they aren't racing you: bunched up at
+  the start, they fired at each other and the rockets flew on into empty buildings). In a race they still get theirs,
+  and now only fire with a clear line to the car they're after, not through a building.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

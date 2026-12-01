@@ -13,8 +13,34 @@ What's being built, in order. Each step is one patch and one release; tick it of
 | 2.9.9.27 | The AK's scope |
 | 2.9.9.28 | Roof snipers in free roam; look up; the 360's shaders checked by its own compiler in the tests |
 | 2.9.9.29 | Sniper rifle, hand grenades, a skinned polar bear, skinning on the graphics card, touch AIM and NADE |
+| 3.2 | The world built on all cores (3.1) with wide maths (3.2); `--threads`, `--nosimd` |
 | 2.9.9.31 | No stray AI rockets in free roam; in races only with a clear line |
 | 2.9.9.30 | Harbour Deep off the track screen (Dust Bowl races its roads); the AK automatic; scopes 2.5x and 5x; proper gun sounds |
+
+## The road to 4.0: one living, foggy city
+
+4.0 is one continuous, streamed city (downtown, the harbour, Dust Bowl at the desert's edge, Frostbite in the
+mountains) that runs on everything, the 360 included. Each stage is a release of its own.
+
+What a profile of a frame showed (3.1): the game's own CPU work a frame is tiny (the whole update is a fraction of a
+millisecond on a PC); frame rate is the graphics card's on every platform, and on the 360 the sky's and terrain's pixel
+shaders. The one CPU-heavy thing is building the world. So threads and wide maths go first to world building (which
+the city's streaming needs anyway), and the 360's frame rate gets a stage of its own.
+
+| Stage | Release | What | State |
+|---|---|---|---|
+| 1 | 3.1 | Job system (`jobs.h`): the world built on all cores, the same bytes on any number of threads | out (in 3.2) |
+| 2 | 3.2 | Wide maths (`simd.h`): the terrain noise four octaves at a time, the same bytes as the plain maths | out |
+| 2b | 3.3 | The 360's frame rate: cheaper sky and terrain pixel shaders (noise from textures, not computed a pixel) | |
+| 3 | 3.4 | Renderer tiers (Lean: 360, low phones; High: PC, new devices) and real textures (DXT, vertex colours as Lean) | groundwork on branch `stage-3.3-textures` |
+| 4 | 3.5-3.6 | Lighting: volumetric fog, many lights and a real night, materials, AO, wet-road reflections; Lean: fog in blended slices (cheap in the 360's eDRAM) | |
+| 5 | 3.7 | Changing geometry (ring buffers and fences), car damage you can see, a tyre and suspension model | |
+| 6 | 3.8 | Animation: CC0 motion capture, blend tree, upper-body layer, foot IK, ragdolls; more than 10 bones on the 360 | groundwork in progress |
+| X | alongside | xsdk: occlusion queries, XMA, MSAA and predicated tiling, memexport | |
+| 7 | 4.0 | The city: streaming cells on worker threads, districts, races on its streets, traffic, pedestrians, patrols, a shared online city | |
+
+The critical path is 1, 3, 4, 7. The city's layout can be drawn in the editor from now on; its art is the long pole.
+The old 3.0 items (a track editor in the browser, a faster web game) ride along: the web's speed with stage 3's tiers.
 
 ## 3.0: the world fights back
 
