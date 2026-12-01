@@ -30,17 +30,28 @@ struct Mx { void lock() {} void unlock() {} }; struct Cv { void wait(Mx&) {} voi
 #endif
 static int want = -1, nWorkers = -1;   // want: --threads N (all told, the caller included; -1: by the machine). nWorkers: -1 until first use
 static int runs = 0, serialRuns = 0;   // (tests)
-struct Pool { Mx mx; Cv wake, done; int gen = 0, running = 0; const std::function<void(int, int)>* fn = nullptr; std::atomic<int> next{0}; int total = 0, grain = 1; bool busy = false; };
+struct Pool { Mx mx; Cv wake, done; int gen = 0, running = 0; const std::function<void(int, int)>* fn = nullptr; std::atomic<int> next{0}; int total = 0, grain = 1; std::atomic<bool> busy{false}; };
 static Pool* pool = nullptr;
-static void work() { Pool& P = *pool; for (;;) { int a = P.next.fetch_add(P.grain); if (a >= P.total) break; (*P.fn)(a, std::min(P.total, a + P.grain)); } }
+// 3.6.4 proof that the workers work: chunks done by each thread (0: the caller; 1..: the workers), counted until read
+static std::atomic<int> chunks[8];
+static void work(int who) { Pool& P = *pool; for (;;) { int a = P.next.fetch_add(P.grain); if (a >= P.total) break; (*P.fn)(a, std::min(P.total, a + P.grain)); chunks[who].fetch_add(1, std::memory_order_relaxed); } }
+static void chunkReport(char* out, size_t cap) {   // "main 12 w1 9 w2 11 ...", then the counts start again
+    size_t p = 0; out[0] = 0;
+    for (int i = 0; i <= std::max(nWorkers, 0) && i < 8 && p + 1 < cap; i++) {
+        int w = i ? snprintf(out + p, cap - p, " w%d %d", i, chunks[i].load()) : snprintf(out + p, cap - p, "main %d", chunks[0].load());
+        if (w > 0) p += (size_t)w;
+    }
+    for (auto& c : chunks) c.store(0);
+}
 static void workerMain(int idx) {
 #ifdef FCF_GFX_XSDK
-    xsdk_thread_move((uint32_t)(idx + 1));   // (its own hardware thread: 1 to 5; the game's is 0)
+    { NTSTATUS mv = xsdk_thread_move((uint32_t)(idx + 1));   // (its own hardware thread: 1 to 5; the game's is 0)
+      xsdk_log_write("jobs: worker %d started, move to hardware thread %d %s (0x%08X), now on %u", idx + 1, idx + 1, mv == 0 ? "ok" : "FAILED", (unsigned)mv, (unsigned)xsdk_thread_hardware_thread()); }   // (3.6.4 proof in dbgprint.txt)
 #endif
     (void)idx; Pool& P = *pool; int seen = 0;
     for (;;) {
         P.mx.lock(); while (P.gen == seen) P.wake.wait(P.mx); seen = P.gen; P.mx.unlock();
-        work();
+        work(idx + 1);
         P.mx.lock(); if (--P.running == 0) P.done.all(); P.mx.unlock();
     }
 }
@@ -66,6 +77,7 @@ static void start() {
     for (int i = 0; i < n; i++) {
 #ifdef FCF_GFX_XSDK
         std::thread([i] { workerMain(i); }).detach(); nWorkers++;
+        xsdk_log_write("jobs: starting worker %d of %d", i + 1, n);
 #else
         SDL_Thread* t = SDL_CreateThread(sdlWorker, "fcf-job", (void*)(intptr_t)i); if (!t) break; SDL_DetachThread(t); nWorkers++;
 #endif
@@ -75,10 +87,10 @@ static void start() {
 static int threads() { if (nWorkers < 0) start(); return nWorkers + 1; }
 static void parallelFor(int n, int grain, const std::function<void(int, int)>& fn) {
     if (n <= 0) return; if (nWorkers < 0) start(); grain = std::max(1, grain);
-    if (nWorkers == 0 || n <= grain || pool->busy) { serialRuns++; fn(0, n); return; }
-    Pool& P = *pool; P.busy = true; runs++;
+    if (nWorkers == 0 || n <= grain || pool->busy.exchange(true)) { serialRuns++; fn(0, n); return; }   // (3.6.4 two callers at once, the game and the background build: the second runs its own share alone)
+    Pool& P = *pool; runs++;
     P.mx.lock(); P.fn = &fn; P.total = n; P.grain = grain; P.next.store(0); P.running = nWorkers; P.gen++; P.wake.all(); P.mx.unlock();
-    work();
+    work(0);
     P.mx.lock(); while (P.running > 0) P.done.wait(P.mx); P.mx.unlock();
     P.busy = false;
 }

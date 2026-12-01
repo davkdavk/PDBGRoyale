@@ -83,6 +83,7 @@ static void placeOnGrid(Car& c, float s, float lat) {
     c.bu = 0;
 }
 static void footReset();
+static void setupWorldSide();
 static void setupCars(bool race) {
     footReset();
     for (int k = 0; k < NAI; k++) { ai[k].type = (selCar + 1 + k) % NBASECARS; ai[k].paint = (selPaint + 1 + k) % 7; placeOnGrid(ai[k], gridS(k), gridLat(k)); aiGrid[k] = ai[k].pos; ai[k].aiTop = SPECS[selCar].top * (0.995f - 0.014f * k); }
@@ -91,6 +92,11 @@ static void setupCars(bool race) {
     heldShields = heldGhosts = cliHeld > 0 ? std::min(MAXHELD, cliHeld) : 0; itemSel = 0; ghostT = 0; ghostsUsed = shieldsUsed = 0;   // (2.9.8.3 nothing held at the start)
     wrecks.clear(); debris.clear(); rockets.clear(); crates.clear(); ammo = std::min(startAmmo, rocketCap()); lockTgt = -1; resetHint = 0; rocketLap = -1;
     player.shield = startShield ? SHIELD_TIME : 0; shieldPopT = 0; for (auto& a : ai) { a.shield = 0; a.botAmmo = startBotAmmo; a.botRLap = -99; a.botSLap = -99; a.botShields = 0; a.botFireCD = 3; }
+    setupWorldSide();
+}
+// 3.6.4 the parts of a race's setup that need the whole map (the Wardens' routes, the pick-ups round the lap, the track's
+// events): done again when the full world takes over from a preview during the intro, without touching the cars
+static void setupWorldSide() {
     nShieldPU = W.hasBranch() && !trialMode ? 2 : 0;   // (time trial: no shields on the track)
     if (trialMode) { ammo = 0; for (auto& a : ai) a.botAmmo = 0; }
     for (int k = 0; k < nShieldPU; k++) {
@@ -109,14 +115,137 @@ static void setupCars(bool race) {
 }
 static void netLoadingNotice();   // (netclient.h) online: tell the server we are about to go quiet while the track builds
 static float loadStall = 0;   // --loadstall S (tests): online, each track build takes S seconds longer, as on a slow machine
-static void loadTrack(int t) { if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ if (W.id != t) { netLoadingNotice(); W.build(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } setupCars(false); }
+// 3.6.4 one line a track load: the total, each part of the world's build, the cars, and how many chunks of work each
+// thread did (main, w1..w5): workers at 0 are not working. On the 360 in dbgprint.txt; on a PC with --loadlog
+static bool cliLoadLog = false;
+static void logLoad(int track, uint64_t t0, uint64_t tWorld, uint64_t tEnd, bool built) {
+    if (!cliLoadLog
+#ifdef FCF_GFX_XSDK
+        && false
+#endif
+        ) { char ck[160]; jobs::chunkReport(ck, sizeof ck); return; }
+    const double ms = 1000.0 / prof::freq(); char line[1024]; size_t p = 0;
+    p += snprintf(line + p, sizeof line - p, "load: track %d %.0f ms: world %.0f", track, (tEnd - t0) * ms, (tWorld - t0) * ms);
+    if (built) {
+        p += snprintf(line + p, sizeof line - p, " (");
+        const auto& L = W.loadMarks;
+        for (size_t i = 1; i < L.size() && p + 40 < sizeof line; i++) { uint64_t next = i + 1 < L.size() ? L[i + 1].t : tWorld; p += snprintf(line + p, sizeof line - p, "%s%s %.0f", i > 1 ? ", " : "", L[i].name, (next - L[i].t) * ms); }
+        p += snprintf(line + p, sizeof line - p, ")");
+    }
+    char ck[160]; jobs::chunkReport(ck, sizeof ck);
+    p += snprintf(line + p, sizeof line - p, ", cars %.0f; threads %d, chunks %s", (tEnd - tWorld) * ms, jobs::threads(), ck);
+#ifdef FCF_GFX_XSDK
+    {   // the 360's memory (512 MB in all): what is free, and what the game holds (pages of 4 KB)
+        MM_QUERY_STATISTICS_RESULT st; memset(&st, 0, sizeof st); st.size = sizeof st;
+        if (MmQueryStatistics(&st) == 0) { const MM_QUERY_STATISTICS_SECTION& g = st.title; const double mb = 4096.0 / (1024 * 1024);
+            snprintf(line + p, sizeof line - p, "; memory free %.0f MB, game %.0f MB (code %.0f, heap %.0f, allocated %.0f, stacks %.0f)", g.available_pages * mb,
+                     (g.image_pages + g.heap_pages + g.virtual_pages + g.stack_pages + g.pool_pages) * mb, g.image_pages * mb, g.heap_pages * mb, g.virtual_pages * mb, g.stack_pages * mb); }
+    }
+#endif
+#ifdef FCF_GFX_XSDK
+    xsdk_log_write("%s", line);
+#else
+    fprintf(stderr, "%s\n", line);
+#endif
+}
+namespace bgbuild { static void settle(int t); }
+static void loadTrack(int t) { bgbuild::settle(t); if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ uint64_t t0 = prof::now(); bool built = W.id != t || W.preview; if (built) { netLoadingNotice(); W.build(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } uint64_t t1 = prof::now(); setupCars(false); if (built) logLoad(t, t0, t1, prof::now(), built); }
 // Track select builds the track you stop on, not every one you scroll past: building a city takes a moment (seconds on
 // the 360), so each left/right only marks it, and it is built once the choice has rested a moment, or at once on start.
 static const int TRACK_SONG[NTRACKS] = { 1, 2, 3, 4, 6, 7, 8 };
 static int trackSong(int t) { t = ((t % (int)TRACKS.size()) + (int)TRACKS.size()) % (int)TRACKS.size(); return TRACKS[t].song > 0 ? TRACKS[t].song : TRACK_SONG[t % NTRACKS]; }   // (a custom track can name its own)
 static const int TRACK_SONG_KEEP_ = 0;   // which song goes with each track (mus::SONGS)
 static int pendingTrack = -1; static float pendingT = 0;
-static void flushPendingTrack() { if (pendingTrack >= 0) { int t = pendingTrack; pendingTrack = -1; loadTrack(t); } }
+// 3.6.4 tracks built in the background, so the track select never freezes. Resting on a track starts a preview: the
+// whole map's plan (ground, road, where every building and tree goes) but meshes only round the start line, about half
+// the work. Moving on stops it at its next step and starts the next. Picking the track starts the race on the preview
+// and builds the full map during the fly-in and countdown; the fly-in waits for it if it has to. A second world object
+// is built on a thread of its own (with the workers), its uploads left for the main thread, then swapped in.
+namespace bgbuild {
+static World* spare = nullptr; static std::atomic<int> st{ 0 };   // 0 idle, 1 building, 2 built (or stopped)
+static std::atomic<bool> stop{ false };
+static int bTrack = -1; static bool bPreview = false;   // what the thread is building
+static int wTrack = -1; static bool wPreview = false;   // what is wanted
+static bool fullPending = false;   // a race started on a preview: the full map comes in when it is built
+static uint64_t t0 = 0, t1 = 0;
+static void body() {
+#ifdef FCF_GFX_XSDK
+    xsdk_thread_move(2);   // (off the game's hardware thread)
+#endif
+    spare->build(bTrack); t1 = prof::now(); st = 2;
+}
+#if defined(FCF_GFX_XSDK)
+static std::thread th;
+#elif !defined(__EMSCRIPTEN__)
+static SDL_Thread* th = nullptr;
+static int run(void*) { body(); return 0; }
+#endif
+static bool usable() {
+#ifdef __EMSCRIPTEN__
+    return false;   // (no threads on the web)
+#else
+    return !simMode && !g_noGL && jobs::threads() > 1;
+#endif
+}
+static void join() {
+#if defined(FCF_GFX_XSDK)
+    if (th.joinable()) th.join();
+#elif !defined(__EMSCRIPTEN__)
+    if (th) { SDL_WaitThread(th, nullptr); th = nullptr; }
+#endif
+}
+static bool have(int t, bool preview) { return W.id == t && (!W.preview || preview); }   // (a full world will do for a preview)
+static void launch(int t, bool preview) {
+    if (!spare) spare = new World();
+    bTrack = t; bPreview = preview; spare->preview = preview; spare->stopFlag = &stop; stop = false; spare->deferGPU = true; st = 1; t0 = prof::now();
+#if defined(FCF_GFX_XSDK)
+    th = std::thread(body);
+#elif !defined(__EMSCRIPTEN__)
+    th = SDL_CreateThread(run, "fcf-build", nullptr); if (!th) body();
+#endif
+}
+static void want(int t, bool preview) {   // what the player wants now; a build of anything else is stopped
+    wTrack = t; wPreview = preview;
+    if (st == 1) { if (bTrack != t || bPreview != preview) stop = true; return; }
+    if (st == 0 && !have(t, preview)) launch(t, preview);
+}
+static bool builtWanted() { return st == 2 && !stop && bTrack == wTrack && bPreview == wPreview; }
+// the built world in: its uploads, then the swap (the old one becomes the spare for next time)
+static void adopt() {
+    join(); uint64_t a = prof::now(); spare->finishGPU(); std::swap(W, *spare); st = 0;
+    uint64_t b = prof::now();
+    if (!W.preview && fullPending && state == RACE) setupWorldSide(); else setupCars(false);
+    if (!W.preview) fullPending = false;
+    logLoad(W.id, t0, t1, t1 + (prof::now() - b), true);
+    char msg[160]; snprintf(msg, sizeof msg, "load: %s of track %d built in the background; on the game thread %.0f ms (uploads %.0f)", W.preview ? "the preview" : "the full map", W.id, (prof::now() - a) * 1000.0 / prof::freq(), (b - a) * 1000.0 / prof::freq());
+#ifdef FCF_GFX_XSDK
+    xsdk_log_write("%s", msg);
+#else
+    if (cliLoadLog) fprintf(stderr, "%s\n", msg);
+#endif
+}
+static void poll() {   // each frame: take a finished build in, or start the one wanted since
+    if (st != 2) return;
+    if (builtWanted()) { adopt(); return; }
+    join(); st = 0; if (wTrack >= 0 && !have(wTrack, wPreview)) launch(wTrack, wPreview);
+}
+static void settle(int t) {   // before track t is needed in full now: take its full build in, or stop what is building
+    if (st == 0) return;
+    if (st == 1 && !(bTrack == t && !bPreview)) stop = true;
+    join();
+    if (st == 2 && !stop && bTrack == t && !bPreview) { wTrack = t; wPreview = false; adopt(); } else st = 0;
+}
+// the race start from the track select: on the preview, with the full map built meanwhile
+static bool raceOnPreview(int t) {
+    if (!usable()) return false;
+    if (st != 0 && bTrack == t && bPreview) { join(); if (builtWanted() || (st == 2 && !stop)) { wTrack = t; wPreview = true; adopt(); } else st = 0; }
+    else if (st != 0) { stop = true; join(); st = 0; }
+    if (W.id != t) { launch(t, true); join(); wTrack = t; wPreview = true; adopt(); }   // (no preview yet: one now, the short way)
+    if (W.preview) { fullPending = true; want(t, false); }
+    return true;
+}
+}  // namespace bgbuild
+static void flushPendingTrack() { int t = pendingTrack >= 0 ? pendingTrack : bgbuild::st != 0 ? bgbuild::wTrack : W.preview ? W.id : -1; pendingTrack = -1; if (t >= 0) loadTrack(t); }
 static void startRace() {
     netRace = false;
     raceLaps = champOn ? CHAMP_LAPS[champRound] : selLaps * std::max(1, W.def->lapMul);

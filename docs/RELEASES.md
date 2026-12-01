@@ -294,6 +294,17 @@ Everything here is on HIGH (DETAIL on the VIDEO page); LEAN, the Xbox 360, phone
   thread, 155 to 128 ms on two. About 70% of the build now spreads over the threads (it was 60%). How much the 360 gains
   with its six hardware threads, its log will show: the load is the `update` spike in a `perf:` line.
 
+## What's new in 3.6.3
+
+- **The 360's frame, measured properly.** 3.6.1's `perf-top:` lines (in dbgprint.txt) named the HUD as 5 to 8 ms a
+  frame and particles as 3 to 4.5. Both were wrong: the HUD is drawn last, and its timer only stopped when the next
+  frame's first part began, so it took in the wait for the screen; and the particles' moving and drawing shared one
+  name. Every part now stops in the function that started it, the two particle parts have their own names, and on the
+  360 the parts are timed on the CPU's time base (about 50 MHz) instead of a clock that moves once a millisecond
+  (the log says the rate it measured: `prof: time base ... Hz`). The `perf:` line's totals were right and are
+  unchanged: in a race the game thread spends 11 to 13 ms a frame building the drawing, which is what to cut next.
+  A console log from this version says where those milliseconds really go.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

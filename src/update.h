@@ -19,7 +19,8 @@ static void update(float dt) {
     rippleWakes();
     T += dt; frameNo++;
     if (logoT >= 0) { float t0 = logoT; logoT += dt; logoSounds(t0, logoT); if (logoT >= LOGO_LEN) logoT = -1; }
-    if (pendingTrack >= 0 && (pendingT -= dt) <= 0) flushPendingTrack();
+    bgbuild::poll();   // (3.6.4 a track built in the background: swapped in when it is ready)
+    if (pendingTrack >= 0 && (pendingT -= dt) <= 0) { if (bgbuild::usable()) { bgbuild::want(pendingTrack, true); pendingTrack = -1; } else flushPendingTrack(); }
     netPump(dt, state == NETLOBBY); netTrackPieces(); netEventPieces(); netShareFrame(dt); netVoteFrame(dt); netReact(); netRoamFrame(dt);
     if (state == NETJOIN && !nc.on) srvPump(dt);
     if (wxMixK < 1) { wxMixK = std::min(1.0f, wxMixK + dt / wxTurn); if (wxMixK >= 1) wxFrom = weather; }   // (weather turning mid-race)
@@ -51,7 +52,7 @@ static void update(float dt) {
     evx::tape::stepBegins();   // (fcfedit's preview: a step on its tape)
 #endif
     Input in; bool go = true; career::step(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
-    if (state == RACE && introT > 0) introT = std::max(0.0f, introT - dt);
+    if (state == RACE && introT > 0) introT = std::max(bgbuild::fullPending ? 0.3f : 0.0f, introT - dt);   // (3.6.4 the fly-in waits at its end for the full map: the countdown waits for the fly-in)
     if (state == RACE) { if (countdown > 0) { float c0 = countdown; countdown -= ((introT > 0 && !netRace) || career::toGrid) ? 0 : dt;   // offline the countdown waits for the fly-in; online the server's clock runs on
         go = false; for (int k = 3; k >= 1; k--) if (c0 > k - 0.4f + 0.0f && countdown <= k - 0.4f) tone(440, 0.25f, 0.5f, 2); if (countdown <= 0) { tone(880, 0.6f, 0.6f, 2); say("GO!", SAY_GOOD, 1.2f);
             if (gasHold > 0.01f && gasHold < 0.4f) {

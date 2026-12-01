@@ -1897,6 +1897,23 @@ def render_high_detail_lights_the_night_town():
     check(darker > 0.01, "by day: ambient occlusion darkens the walls' feet and the pavement along them (share of pixels darker)", round(darker, 4))
 
 
+def render_the_track_select_builds_in_the_background():
+    """3.6.4: on the track select the track you rest on is built in the background as a preview (the whole map's plan,
+    meshes only round the start line), so the menu never freezes; moving on stops it. Picking it starts the race on the
+    preview and the full map comes in during the fly-in. Whatever the flicking, the race ends up on the track picked,
+    and on its full map."""
+    full = {t: sim("--track", t, seconds=0.05)["propTris"] for t in (1, 5)}
+    for name, presses, want in (("rest", ("0.3:RIGHT", "3.0:RETURN"), 1),
+                                ("flick", ("0.3:RIGHT", "0.5:RIGHT", "0.7:RIGHT", "0.9:RIGHT", "1.1:RIGHT", "1.3:LEFT", "4.0:RETURN"), 5),
+                                ("at-once", ("0.3:RIGHT", "0.4:RETURN"), 1)):
+        args = ["--state", 2]
+        for p in presses: args += ["--press", p]
+        _shot("bg_" + name, *args, "--skip", 6000, dark_ok=True); d = _shot.last[1]
+        check(d["track"] == want and d["worldPreview"] == 0 and d["fullPending"] == 0 and d["propTris"] == full[want],
+              "%s: the race is on track %d, on its full map (%d triangles, as built at once)" % (name, want, full[want]), (d["track"], d["worldPreview"], d["fullPending"], d["propTris"]))
+        check(d["state"] in (3, 5) and d["raceT"] > 5, "%s: and the race went on (the fly-in waited for the map, then the countdown)" % name, (d["state"], d["raceT"]))
+
+
 
 def main():
     if not os.path.exists(BIN):
@@ -1912,6 +1929,7 @@ def main():
             tests.append(render_high_detail_puts_textures_on_the_guns)
             tests.append(render_high_detail_fog_carries_light)
             tests.append(render_high_detail_lights_the_night_town)
+            tests.append(render_the_track_select_builds_in_the_background)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:
