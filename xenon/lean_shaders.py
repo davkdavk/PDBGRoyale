@@ -146,10 +146,17 @@ void main(){
   float nz = texture(uNoise, vP.xz*0.026).r;
   vec3 alb = vC, lit = vL; vec3 glow = vec3(0.0);
 '''
-_TAIL = '''  if (uNight*uHeadOn > 0.01) {   // the player's headlights at night: the PC's cone and fall-off, without the surface's angle (no normal here)
-    vec3 L = vP - uHeadPos; float d = length(L); float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir)/max(d, 0.001));
-    lit += vec3(1.0,0.93,0.78)*(uNight*uHeadOn*cone*13.0/(1.0 + 0.012*d*d)); }
+_TAIL = '''  {   // the player's headlights at night: the PC's cone and fall-off, without the surface's angle (no normal here). (3.3 no
+    // if: only night programs have this, and a branch the compiler flattens costs more than the sum it guards)
+    vec3 L = vP - uHeadPos; float d2 = dot(L, L), ri = inversesqrt(max(d2, 1e-6)); float c = clamp((dot(L, uHeadDir)*ri - 0.78)*5.263, 0.0, 1.0);
+    lit += vec3(1.0,0.93,0.78)*(uNight*uHeadOn*c*c*(3.0 - 2.0*c)*13.0/(1.0 + 0.012*d2)); }
   oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
+}
+'''
+# 3.3 by day the tail is just the fog and the tone map. The headlights' block costs about as much as everything else in
+# a world shader (xsc runs both sides of an if on every pixel: ground 113 instructions with it, 49 without), so only
+# the night programs (ground_n, road_n, ...: chosen in scene.h on a night track) carry it.
+_TAIL_DAY = '''  oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
 }
 '''
 _GROUND = '''  alb *= (0.72 + 0.56*nz)*(0.8 + 0.4*det);                    // grass, sand, rock; in town, paving with a backstreet every 27 m
@@ -200,12 +207,17 @@ _ROAD_WET = '''  {
     alb *= 1.0 - (0.40 + 0.28*pud)*wk;
     glow = sky*wk*mix(0.03 + 0.30*F, 0.06 + 0.80*F, pud); }
 '''
-GROUND = _HEAD + _GROUND + _TAIL
-ROAD = _HEAD + _ROAD + _TAIL
-ROAD_WET = (_HEAD.replace('uniform vec3 uSkyHor, uHeadPos, uHeadDir;', 'uniform vec3 uSkyHor, uHeadPos, uHeadDir, uSkyTop, uCamPos; uniform float uRain, uTime; uniform sampler2D uHash;')
-            + _ROAD + _ROAD_WET + _TAIL)
-WALL = _HEAD + _WALL + _TAIL
-MISC = _HEAD + _MISC + _TAIL
+_HEAD_WET = _HEAD.replace('uniform vec3 uSkyHor, uHeadPos, uHeadDir;', 'uniform vec3 uSkyHor, uHeadPos, uHeadDir, uSkyTop, uCamPos; uniform float uRain, uTime; uniform sampler2D uHash;')
+GROUND = _HEAD + _GROUND + _TAIL_DAY
+ROAD = _HEAD + _ROAD + _TAIL_DAY
+ROAD_WET = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL_DAY
+WALL = _HEAD + _WALL + _TAIL_DAY
+MISC = _HEAD + _MISC + _TAIL_DAY
+GROUND_N = _HEAD + _GROUND + _TAIL   # (3.3 the night programs: with the headlights)
+ROAD_N = _HEAD + _ROAD + _TAIL
+ROAD_WET_N = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL
+WALL_N = _HEAD + _WALL + _TAIL
+MISC_N = _HEAD + _MISC + _TAIL
 WORLD = (_HEAD + '  vec3 base = alb, g0 = glow;\n' + _ROAD + '  vec3 aRoad = alb, lRoad = lit; alb = base; lit = vL;\n' + _WALL
          + '  vec3 aWall = alb, gWall = glow; alb = base; glow = g0;\n' + _MISC
          + '  alb = vMat < 1.5 ? aRoad : vMat < 2.5 ? aWall : alb; lit = vMat < 1.5 ? lRoad : vL; glow = vMat < 1.5 ? g0 : vMat < 2.5 ? gWall : glow;\n' + _TAIL)
@@ -378,7 +390,7 @@ void main(){
 }
 '''
 
-LEAN_VS = {n: (WORLD_VS, WORLD_LOC) for n in ('world', 'ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet')}
+LEAN_VS = {n: (WORLD_VS, WORLD_LOC) for n in ('world', 'ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet', 'ground_n', 'road_n', 'roadwet_n', 'wall_n', 'misc_n')}
 LEAN_VS['sky'] = (SKY_VS, {'vNdc': 0})
 LEAN_VS['skyspace'] = (SKY_VS, {'vNdc': 0})
 # The depth pre-pass must place every vertex exactly where the colour pass does, or the colour pass's depth test
@@ -389,7 +401,7 @@ DEPTH = '''#version 330 core
 out vec4 oCol;
 void main(){ oCol = vec4(1.0); }
 '''
-LEAN_EXTRA = ('ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet')   # programs only the lean build has
+LEAN_EXTRA = ('ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet', 'ground_n', 'road_n', 'roadwet_n', 'wall_n', 'misc_n')   # programs only the lean build has
 # Text: the font texture holds, for the 5x7 pixel font, the signed distance to each glyph's edge in font pixels
 # (base.h, UI::init under FCF_XENOS_LEAN), sampled linearly. Each font pixel comes out as a square with a smooth
 # one-screen-pixel edge at any text size, where point sampling at sizes like 1.8 or 3.2 gave pixels of uneven widths.
@@ -406,4 +418,4 @@ void main(){
 }
 '''
 
-LEAN = {'ui': UI, 'depth': DEPTH, 'sky': SKY, 'skyspace': SKY_SPACE, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}
+LEAN = {'ground_n': GROUND_N, 'road_n': ROAD_N, 'roadwet_n': ROAD_WET_N, 'wall_n': WALL_N, 'misc_n': MISC_N, 'ui': UI, 'depth': DEPTH, 'sky': SKY, 'skyspace': SKY_SPACE, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}

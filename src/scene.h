@@ -193,9 +193,9 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !ca
 
 #ifdef FCF_GFX_XSDK
 static bool traceDrawGroups = false;
-static void traceDraw(const char* group) { if (traceDrawGroups) xsdk_log_write("draw: %s queued", group); }
+static void traceDraw(const char* group) { prof::mark(group); if (traceDrawGroups) xsdk_log_write("draw: %s queued", group); }
 #else
-static void traceDraw(const char*) {}
+static void traceDraw(const char* group) { prof::mark(group); }
 #endif
 
 // burnt shells, loose parts, rockets in flight and the pick-up crates
@@ -337,7 +337,11 @@ static int grassTufts() { return grass::tufts; }
 #else
 static int grassTufts() { return 0; }
 #endif
-static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
+static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass);
+static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3.7 the profiler's marks name its parts; scene.h traceDraw)
+    prof::mark("scene: cells, sky"); drawSceneBody(V, P, cam, mainPass); prof::mark(nullptr);
+}
+static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
     M4 VP = mul(P, V); float hdr = 1;
 #ifdef FCF_XENOS_CULL
     selectWorldCells(VP, cam);
@@ -378,11 +382,12 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
         int terrainIndices = 0, propIndices = 0;
 #ifdef FCF_XENOS_LEAN
         // back faces are dropped on the terrain and on building walls (both wound one way throughout; the road and the other props are not)
-        if (DRAW_MASK & DM_TERRAIN) { setCommon(pGround, VP, cam, hdr); gfx::cull(true); drawWorldCells(true, false, cam, &terrainIndices, nullptr); gfx::cull(false); }
+        const bool nightP = W.def->night > 0.5f;   // (3.3 by day, the programs without the headlights: half the cost a pixel)
+        if (DRAW_MASK & DM_TERRAIN) { setCommon(nightP ? pGroundN : pGround, VP, cam, hdr); gfx::cull(true); drawWorldCells(true, false, cam, &terrainIndices, nullptr); gfx::cull(false); }
         if (DRAW_MASK & DM_PROPS) {   // a program per material class: each pixel pays only for its own material (pWorld paid for all three)
-            setCommon(wx().wet > 0.01f ? pRoadWet : pRoad, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 0);
-            setCommon(pWall, VP, cam, hdr); gfx::cull(true); drawWorldCells(false, true, cam, nullptr, &propIndices, 1); gfx::cull(false);
-            setCommon(pMisc, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 2);
+            setCommon(wx().wet > 0.01f ? (nightP ? pRoadWetN : pRoadWet) : (nightP ? pRoadN : pRoad), VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 0);
+            setCommon(nightP ? pWallN : pWall, VP, cam, hdr); gfx::cull(true); drawWorldCells(false, true, cam, nullptr, &propIndices, 1); gfx::cull(false);
+            setCommon(nightP ? pMiscN : pMisc, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 2);
         }
 #else
         setCommon(pWorld, VP, cam, hdr);
@@ -431,7 +436,7 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
     if ((DRAW_MASK & DM_PROPS) && fall::n) {   // fallen buildings (collapse.h): the block sinking into its dust, then the rubble
         traceDraw("fallen buildings"); gfx::depthWrite(true);
 #ifdef FCF_XENOS_LEAN
-        setCommon(pWall, VP, cam, hdr); setCommon(pMisc, VP, cam, hdr); fall::draw(pWall, pMisc);
+        { Prog& fw = W.def->night > 0.5f ? pWallN : pWall; Prog& fm = W.def->night > 0.5f ? pMiscN : pMisc; setCommon(fw, VP, cam, hdr); setCommon(fm, VP, cam, hdr); fall::draw(fw, fm); }
 #else
         setCommon(pWorld, VP, cam, hdr); fall::draw(pWorld, pWorld);
 #endif

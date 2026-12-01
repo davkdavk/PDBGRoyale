@@ -92,19 +92,24 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6
+## What's new in 3.6.1 (3.3 finished)
 
-Everything here is on HIGH (DETAIL on the VIDEO page); LEAN, the Xbox 360, phones and the web look as before.
+- **The 360's world shaders cost half what they did.** Every world shader on the 360 (ground, road, walls, the rest)
+  carried the player's headlights inside an `if`. The 360's shader compiler runs both sides of an `if` on every pixel,
+  so by day every pixel of the world paid for headlights that were off: about as much again as everything else in the
+  shader. Now each has a day program without them and a night program with them, picked by the track, and the night
+  ones work out the headlights without the `if`. Instructions a pixel, from xsc itself:
 
-- **The town lights up at night.** The street lamps on the city's corners now really light what is near them: the
-  street, the pavement, the walls and your car, with a soft cone of light in the air under each. The four nearest
-  other cars' headlights light the road ahead of them, and their beams show in fog and rain like yours. (The old
-  painted-on pools of lamp light on the pavement are gone on HIGH; they appeared even where no lamp stood.)
-- **Wet roads at night.** In the rain, the lamps and oncoming headlights leave long streaks of reflected light down
-  the wet tarmac. Wet pavements in town now reflect the buildings and their windows, not only the sky.
-- **Ambient occlusion.** The sky's light no longer reaches every corner equally. The feet of the walls and the
-  pavement along them are darker, and corners darkest, so buildings sit on the ground instead of floating on it.
-  Worked out once when a track loads, from a map of where the buildings stand.
+  | | ground | road | walls | the rest | wet road | space planet |
+  |---|---|---|---|---|---|---|
+  | 3.6 | 113 | 117 | 99 | 88 | 219 | 163 |
+  | by day now | **49** | **53** | **40** | **36** | **109** | |
+  | by night now | 64 | 67 | 55 | 50 | 123 | **86** |
+
+  With 3.3's sky (215 to 56), every full-screen surface the 360 draws is now well under half its 3.2 cost. Nothing
+  looks different. The tests hold these numbers from now on.
+- **The real console's own breakdown.** The 360's perf log (dbgprint.txt) gets a second line each second,
+  `perf-top:`, naming the game thread's six slowest parts of a frame in ms. On a PC, `--prof N` prints the whole table.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

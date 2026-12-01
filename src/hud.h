@@ -553,6 +553,7 @@ static void drawHUD() {
 
 static Rng camRng;   // the camera's shake: its own dice, so drawing a frame never changes the race's (fcfedit's preview tape replays it exactly)
 static void render(int fbw, int fbh) {
+    PROF("render (all)");
 #ifdef FCF_GFX_XSDK
     static int traceFrames = 0; traceDrawGroups = traceFrames++ == 0;
 #endif
@@ -605,7 +606,7 @@ static void render(int fbw, int fbh) {
 #endif
     {
     // ---- shadow map ----
-    if (xsdkPasses >= 2) {
+    if (xsdkPasses >= 2) { PROF("shadow map");
         V3 focus = debugTop ? camTgt : footView() ? fighters[shdSpectate ? shdWatch : 0].pos + yawDir(footYaw) * 14 : player.pos + f * 25; float R = debugTop ? 520 : footView() ? 46 : 105;   // on foot the shadow map is drawn tighter: a person needs finer shadows than a car
         lightVP = mul(ortho(-R, R, -R, R, 1, 900), lookAt(focus + W.def->sun * 400, focus, V3(0, 1, 0)));
         gfx::use(shadowFBO, SHADOW, SHADOW); gfx::clear(false, true);
@@ -624,7 +625,7 @@ static void render(int fbw, int fbh) {
     // ---- dynamic environment cubemap around the player's car (2 faces per frame) ----
     static const V3 dirs[6] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} }, ups[6] = { {0,-1,0},{0,-1,0},{0,0,1},{0,0,-1},{0,-1,0},{0,-1,0} };
     V3 cc = player.pos + V3(0, 1.0f, 0); M4 CP = perspective(M_PI / 2, 1, 0.3f, 3000);
-    if (xsdkPasses >= 3) {
+    if (xsdkPasses >= 3) { PROF("cube map");
         gfx::use(cubeFBO, CUBE, CUBE);
         int nf = frameNo < 4 || fixedCam || debugTop ? 6 : CUBE_FACES;
         for (int k = 0; k < nf; k++) { int face = cubeFace++ % 6; gfx::target(cubeFBO, cubeTex, face, cubeDepth); gfx::clear(true, true); envPass = true; drawScene(lookAt(cc, cc + dirs[face], ups[face]), CP, cc, false); envPass = false; }

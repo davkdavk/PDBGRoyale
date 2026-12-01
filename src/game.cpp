@@ -138,7 +138,8 @@ static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] 
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
 #ifdef FCF_XENOS_LEAN
-static Prog pGround, pRoad, pRoadWet, pWall, pMisc;   // the 360's own world shaders, one per kind of surface (xenon/lean_shaders.py)
+static Prog pGround, pRoad, pRoadWet, pWall, pMisc, pGroundN, pRoadN, pRoadWetN, pWallN, pMiscN;   // (3.3 ...N: the night programs, with the headlights)
+// (the 360's own world shaders, one per kind of surface: xenon/lean_shaders.py)
 static Prog pSkySpace;   // 3.3 the space sky
 static Prog pSlime, pPlanet;   // the space track's see-through road and its planet (xenon/lean_shaders.py)
 #endif
@@ -482,6 +483,7 @@ int main(int argc, char** argv) {
     int shotEvery = 0;
     bool sim = false, dump = false, speedSet = false;
     float speed0 = 0;
+    int profFrames = 0;   // 3.7 --prof N: time N frames and print where the CPU time went
     int frames = 3, skip = 0, startState = 0, w = 1280, h = 720, cliAA = -1, cliAF = -1;
     bool sizeSet = false, fullSet = false;
     bool posSet = false;
@@ -647,7 +649,7 @@ int main(int argc, char** argv) {
         } else if (a == "--footai") footAuto = true;
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
-        else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
+        else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
         else if (a == "--script") { const char* p = argv[++i]; while (*p) { ScriptKey k = {}; int hb = 0, nos = 0, used = 0, u2 = 0; if (sscanf(p, "%f:%f,%f,%f,%d%n", &k.t, &k.steer, &k.gas, &k.brake, &hb, &used) < 5) break; k.hb = hb;
@@ -802,6 +804,11 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pRoadWet, "roadwet", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pWall, "wall", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pMisc, "misc", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pGroundN, "ground_n", VS_MESH, FS_COMMON, FS_WORLD);   // (3.3 by night: the same with the headlights)
+    FCF_MAKE_PROG(pRoadN, "road_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pRoadWetN, "roadwet_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pWallN, "wall_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pMiscN, "misc_n", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pSlime, "slime", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pPlanet, "planet", VS_MESH, FS_COMMON, FS_WORLD);
 #endif
@@ -915,6 +922,17 @@ int main(int argc, char** argv) {
         plat::beginFrame(display, fw, fh);
         render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout);
         plat::endFrame(display);
+        return 0;
+    }
+    if (profFrames > 0) {   // 3.7 --prof N: N frames, as played, then the table of where the game thread's time went
+        int fw, fh; for (int i = 0; i < skip; i++) stepFixed();
+        for (auto& s : prof::slot) { s.t = s.tAll = 0; s.n = s.nAll = 0; } prof::framesAll = prof::frames = 0;
+        uint64_t cpu = 0;
+        for (int i = 0; i < profFrames; i++) {
+            uint64_t t0 = plat::ticks(); stepFixed(); plat::beginFrame(display, fw, fh); render(fw, fh); cpu += plat::ticks() - t0;
+            plat::endFrame(display); prof::frameDone();
+        }
+        prof::print(cpu * 1000.0 / plat::tickFreq() / profFrames); printf("threads %d\n", jobs::threads());
         return 0;
     }
     if (!simMode && !grngSeeded) grng.s = (uint32_t)plat::ticks() * 2654435761u + 1u;
@@ -1090,10 +1108,11 @@ int main(int argc, char** argv) {
                 runtimeFrames / elapsed,(unsigned)runtimeSlowFrames,(unsigned)runtimeFrames,
                 runtimeUpdateTicks * ms / n, runtimeMaxUpdate * ms, runtimeDrawTicks * ms / n, runtimeMaxDraw * ms,
                 runtimeBeginTicks * ms / n, runtimeEndTicks * ms / n, runtimeMaxFrame * ms, (int)state);
+            { char top[256]; prof::top(top, sizeof top, 6); xsdk_log_write("perf-top: %s", top); }   // (3.7 the game thread's slowest parts, ms a frame)
             if (adev) { XsdkAudioStats a; xsdk_audio_stats(&a); xsdk_log_write("audio: played=%u silent=%u",(unsigned)a.played,(unsigned)a.silent); }
             lastRuntimeLog = plat::ticks(); runtimeFrames = runtimeSlowFrames = runtimeUpdateTicks = runtimeDrawTicks = runtimeBeginTicks = runtimeEndTicks = runtimeMaxFrame = runtimeMaxUpdate = runtimeMaxDraw = 0;
         }
-        lastFrameDone = frameDone;
+        lastFrameDone = frameDone; prof::frameDone();
         static int bootFrames = 0;
         if (bootFrames < 3) xsdk_log_write("boot: frame %d complete", ++bootFrames);
 #endif

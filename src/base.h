@@ -18,6 +18,7 @@
 #include "platform.h"
 #include "jobs.h"   // 3.1 the job system
 #include "simd.h"   // 3.2 wide maths
+#include "prof.h"   // 3.7 named timers round the parts of a frame (--prof; the 360's perf log)
 static bool cliBuildMs = false;   // (--buildms: the report gives how long the world took to build)
 #ifndef FCF_GFX_XSDK
 #include "glload.h"

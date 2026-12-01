@@ -2985,6 +2985,14 @@ def every_360_shader_compiles_with_the_real_xsc():
     sky = open(os.path.join(out, "sky.frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", sky)); tf = sky.count("tfetch")
     print("      sky frag: %d instructions, %d texture reads" % (n, tf))
     check(0 < n <= 70 and tf <= 1, "the 360's plain sky stays short", (n, tf))
+    # 3.3 the world by day: no headlights in its pixel shaders (the block, inside an if that xsc flattens, cost as much
+    # again: ground 113 with it, 49 without). The night programs (..._n) carry them without the if (ground 64)
+    for prog, cap in (("ground", 60), ("road", 64), ("wall", 50), ("misc", 46), ("roadwet", 120)):
+        src = open(os.path.join(out, prog + ".frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", src))
+        night = os.path.join(out, prog + "_n.frag.xsc.log"); nn = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", open(night).read())) if os.path.exists(night) else 0
+        print("      %-8s frag: %d instructions by day, %d by night" % (prog, n, nn))
+        check(0 < n <= cap, "the 360's %s shader by day stays short (no headlight branch)" % prog, n)
+        check(n < nn <= n + 20, "its night program (%s_n) has the headlights, and no branch round them (a few instructions more)" % prog, (n, nn))
 
 
 @test
