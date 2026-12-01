@@ -381,12 +381,31 @@ void main(){
 static const char* FS_CAR = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uCarTex;   // a Blender car's baked ambient occlusion (r; white for the others)
+#ifdef FCF_TEXMAT
+uniform sampler2D uBase, uNrm, uMR;
+#endif
+// 3.4 HIGH detail, material 6: a model's own base colour, normal (x in alpha, y in green) and roughness (g) / metal (b)
 uniform vec3 uPaint; uniform float uBrake, uChrome, uBurnt, uGone;   // uGone: 0 solid .. 1 faded away (wrecks dissolve through a dither pattern)
 void main(){
   vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+  // 3.4 material 6: the surface's own maps. Read for every pixel (a texture read inside a branch has no mip level to go
+  // by), used below only where the material is 6. The normal map bends n: its frame made from how the surface and its
+  // UVs change across the screen (no tangents are stored).
+#ifdef FCF_TEXMAT
+  vec3 tB = texture(uBase, vUV).rgb; vec2 tN = texture(uNrm, vUV).ag*2.0 - 1.0; vec2 tM = texture(uMR, vUV).gb;
+  vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 d1 = dFdx(vUV), d2 = dFdy(vUV);
+  bool tex = vMat > 5.5;
+  if(tex){
+    vec3 ta = cross(dp2, n), tb = cross(n, dp1); vec3 Tn = ta*d1.x + tb*d2.x, Bn = ta*d1.y + tb*d2.y;
+    float ts = inversesqrt(max(max(dot(Tn,Tn), dot(Bn,Bn)), 1e-12));
+    n = normalize(Tn*ts*tN.x + Bn*ts*tN.y + n*sqrt(max(0.0, 1.0 - dot(tN,tN))));
+  }
+#else
+  vec3 tB = vec3(0.5); vec2 tM = vec2(0.8, 0.0); bool tex = false;   // (builds without the textures: phones, the web)
+#endif
   vec3 V = normalize(uCamPos-vP); float ndv = max(dot(n,V),0.0);
   vec3 R = reflect(-V, n);
-  vec3 env = textureLod(uEnv, R, int(vMat+0.5)==1 ? 1.3 : 0.4).rgb;
+  vec3 env = textureLod(uEnv, R, tex ? 0.4 + 5.0*tM.x : int(vMat+0.5)==1 ? 1.3 : 0.4).rgb;
   float F = 0.05+0.95*pow(1.0-ndv, 5.0);
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir); float ndh = max(dot(n,H),0.0);
@@ -414,10 +433,15 @@ void main(){
     col = vC*(0.25*(amb+uSunCol*ndl*sh) + 0.25 + uNight*1.2 + uBrake*2.6);
   } else if(m==5){
     col = vC*(amb + uSunCol*ndl*sh);
+  } else if(m==6){   // 3.4 a textured model: its colour where it isn't metal, the sky in it where it is, a highlight as sharp as it is smooth
+    float rough = clamp(tM.x, 0.08, 1.0), metal = tM.y, a2 = rough*rough; a2 *= a2;
+    vec3 F0 = mix(vec3(0.04), tB, metal), Fs = F0 + (1.0 - F0)*pow(1.0 - ndv, 5.0)*(1.0 - rough);
+    float dn = ndh*ndh*(a2 - 1.0) + 1.0, spec = min(a2/(3.14159*dn*dn), 40.0);
+    col = tB*(1.0 - metal)*(amb + uSunCol*ndl*sh + headlights(vP, n)) + env*Fs*(1.0 - 0.6*rough) + uSunCol*sh*ndl*spec*Fs;
   } else {
     col = vC*(amb + uSunCol*ndl*sh)*(1.0-F*0.4) + env*F*0.4 + sunSpec*0.3;
   }
-  if(m != 3 && m != 4) col *= mix(0.45, 1.0, texture(uCarTex, vUV).r);
+  if(m != 3 && m != 4 && m != 6) col *= mix(0.45, 1.0, texture(uCarTex, vUV).r);
   finish(applyFog(col, vP), 1.0);
 }
 )";

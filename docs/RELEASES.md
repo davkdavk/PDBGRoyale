@@ -206,6 +206,15 @@ faster, and the machinery for a streamed city is in.
   Machines with more cores should gain more; the 360's gain is not measured yet. A frame's own CPU work was already tiny, so frame rates don't change: on the 360 that is the pixel shaders'
   job, next on the plan.
 
+## What's new in 3.3
+
+- **The 360's sky costs a quarter of what it did.** The sky is drawn over the whole screen every frame. The space
+  track's stars and nebula were a branch inside its pixel shader, and the 360 runs both sides of a branch on every
+  pixel, so every track paid for them: 215 instructions and 5 texture reads a pixel. The space sky is now a program of
+  its own (`skyspace`), and the plain sky is 56 instructions and 1 texture read. Nothing looks different. (The frame
+  rate this buys on a console is not measured yet; your earlier test had the sky alone at about 20 frames a second.)
+  The tests keep the plain sky short from now on.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

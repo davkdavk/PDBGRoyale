@@ -180,3 +180,17 @@ would cost double). The unpacked bytes are needed only during the upload.
 - The header compiles with g++, clang++ and MinGW g++ (syntax check), with and without `FCF_TEX_LEAN`.
 - **Not checked:** any GPU upload or GLSL; the game build with the header included; the 360; S3TC-less devices;
   the normal maps' green direction by eye.
+
+## In the game (3.4)
+
+- `settings.h`: `optDetail` (the VIDEO page's DETAIL row, the settings line `detail`, `--detail N`) and `detailHigh()`.
+  The 360, phones and the web define `FCF_TEX_LEAN`: the texture data is not compiled in and `detailHigh()` is false.
+- `foot.h` `gtex`: on High each texture's top level is unpacked (DXT1 / DXT5 to RGBA8, so no S3TC support is asked
+  of the driver) and uploaded with mips the card makes; bound on units 11 (base), 12 (normal), 13 (roughness, metal)
+  just before the gun is drawn. `gunTexMB` builds the mesh with its UVs and material 6.
+- `shaders.h` `FS_CAR`, under `FCF_TEXMAT` (defined in game.cpp where the textures exist): material 6 takes its colour,
+  normal, roughness and metal from the maps. No tangents are stored: the normal map's frame comes from the screen
+  derivatives of the position and the UV. The header's own mips (item above) are not used yet.
+- Checked by eye on the PC build (the AK and the sniper in hand: wood and worn metal in the right places) and by
+  the test `render_high_detail_puts_textures_on_the_guns`. Not checked: Windows drivers, the normal map's green
+  direction against a reference renderer, the grenade up close (it uses the same path).

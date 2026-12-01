@@ -623,6 +623,56 @@ static void bodyMB(int part, MB& m) {
 }
 static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13, 21, 42, 88, 5, 99 }; return N[(f.id + 7) % 7]; }   // the race number on his back
 #include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
+#include "model_guns_tex.h"   // 3.4 the AK, the sniper and the grenade with their real textures (tools/blender/fcf_textured.py)
+// 3.4 HIGH detail: a gun's own textures. They are kept as DXT in the header (what the 360 reads natively, for later);
+// here each is unpacked to plain RGBA once and sent with mipmaps, so no card needs to know DXT. Three maps a gun: base
+// colour, normal (x in alpha, y in green) and roughness (green) with metal (blue). In the car program (FS_CAR) a
+// vertex of material 6 is shaded from them; they sit on texture units 11, 12 and 13.
+namespace gtex {
+struct Set { gfx::Tex base = 0, nrm = 0, mr = 0; bool on = false; };
+static Set gun[NGUNS], nade; static gfx::Tex flatN = 0, flatMR = 0; static int made = 0;   // (made: tests)
+static void colourBlock(const uint8_t* s, uint8_t out[16][4], bool dxt1) {
+    unsigned c0 = s[0] | (s[1] << 8), c1 = s[2] | (s[3] << 8); int pal[4][4];
+    auto ex = [](unsigned c, int* o) { int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31; o[0] = (r << 3) | (r >> 2); o[1] = (g << 2) | (g >> 4); o[2] = (b << 3) | (b >> 2); o[3] = 255; };
+    ex(c0, pal[0]); ex(c1, pal[1]);
+    for (int k = 0; k < 3; k++) {
+        if (c0 > c1 || !dxt1) { pal[2][k] = (2 * pal[0][k] + pal[1][k] + 1) / 3; pal[3][k] = (pal[0][k] + 2 * pal[1][k] + 1) / 3; }
+        else { pal[2][k] = (pal[0][k] + pal[1][k]) / 2; pal[3][k] = 0; }
+    }
+    pal[2][3] = 255; pal[3][3] = (c0 > c1 || !dxt1) ? 255 : 0;
+    uint32_t bits = s[4] | (s[5] << 8) | (s[6] << 16) | ((uint32_t)s[7] << 24);
+    for (int i = 0; i < 16; i++) { const int* p = pal[(bits >> (2 * i)) & 3]; for (int k = 0; k < 4; k++) out[i][k] = (uint8_t)p[k]; }
+}
+static void alphaBlock(const uint8_t* s, uint8_t out[16][4]) {
+    int a[8]; a[0] = s[0]; a[1] = s[1];
+    if (a[0] > a[1]) for (int k = 1; k < 7; k++) a[1 + k] = ((7 - k) * a[0] + k * a[1] + 3) / 7;
+    else { for (int k = 1; k < 5; k++) a[1 + k] = ((5 - k) * a[0] + k * a[1] + 2) / 5; a[6] = 0; a[7] = 255; }
+    uint64_t bits = 0; for (int i = 0; i < 6; i++) bits |= (uint64_t)s[2 + i] << (8 * i);
+    for (int i = 0; i < 16; i++) out[i][3] = (uint8_t)a[(bits >> (3 * i)) & 7];
+}
+static gfx::Tex make(const texmodel::Tex& t) {   // the top mip to RGBA, then the card makes the smaller ones
+    if (!t.w || g_noGL) return 0;
+    std::vector<uint8_t> all((size_t)t.bytes); if (texmodel::unpack(t, all.data()) != t.bytes) return 0;
+    int w = t.w, h = t.h, bw = (w + 3) / 4, bh = (h + 3) / 4, bs = t.fmt == texmodel::DXT5 ? 16 : 8; std::vector<uint8_t> px((size_t)w * h * 4); const uint8_t* s = all.data();
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++, s += bs) {
+        uint8_t q[16][4];
+        if (t.fmt == texmodel::DXT5) { colourBlock(s + 8, q, false); alphaBlock(s, q); } else colourBlock(s, q, true);
+        for (int i = 0; i < 16; i++) { int x = bx * 4 + (i & 3), y = by * 4 + (i >> 2); if (x < w && y < h) memcpy(&px[((size_t)y * w + x) * 4], q[i], 4); }
+    }
+    gfx::Tex id = 0; gfx::Sampler sm; sm.mips = true; gfx::tex2D(id, gfx::RGBA8, w, h, px.data(), sm); made++; return id;
+}
+static void flats() {   // for a model without a map: a normal straight out, rough and not metal
+    if (flatN || g_noGL) return; const uint8_t n[4] = { 0, 128, 0, 128 }, m[4] = { 0, 200, 0, 255 };
+    gfx::tex2D(flatN, gfx::RGBA8, 1, 1, n, gfx::Sampler()); gfx::tex2D(flatMR, gfx::RGBA8, 1, 1, m, gfx::Sampler());
+}
+static void load(Set& s, const texmodel::Model& m) { flats(); if (!s.base) { s.base = make(m.base); s.nrm = make(m.normal); s.mr = make(m.mr); } s.on = s.base != 0; }
+static void bind(const Set& s) { if (g_noGL || !s.on) return; gfx::bind(11, s.base); gfx::bind(12, s.nrm ? s.nrm : flatN); gfx::bind(13, s.mr ? s.mr : flatMR); }
+}  // namespace gtex
+// a textured model's mesh: its UVs, and material 6 (FS_CAR shades it from the gun's textures)
+static void gunTexMB(const texmodel::Model& g, MB& m) {
+    for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), g.uv[i * 2] / 65535.0f, g.uv[i * 2 + 1] / 65535.0f, 6); }
+    unsigned base = (unsigned)m.v.size() - g.nv; for (int i = 0; i < g.ni; i++) m.idx.push_back(base + (uint32_t)g.idx[i]);
+}
 // 2.9.9.27 where each gun's sight line runs (its height above the grip, in the gun's frame): the top of its front sight;
 // the AK's, its scope's axis. Down the sights, your eye is on this line
 static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f, 0.12f };
@@ -674,10 +724,13 @@ static void buildFighter() {
     // 2.9.9.25 the pistol, rifle, SMG and shotgun: real models (a Makarov, an AK-47, a Suomi KP, a shotgun) from the CC0 pack,
     // in place of the boxes above (the launcher stays as it is)
     { MB m; gunModelMB(gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
-    { MB m; gunModelMB(gun_models::rifle, m); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
+    for (auto& s : gtex::gun) s.on = false;
+    { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::rifle, m); gtex::load(gtex::gun[G_RIFLE], gun_models_tex::rifle); } else gunModelMB(gun_models::rifle, m);   // (3.4 HIGH: its real textures)
+      noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
     { MB m; gunModelMB(gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
     { MB m; gunModelMB(gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
-    { MB m; gunModelMB(gun_models::sniper, m); noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
+    { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::sniper, m); gtex::load(gtex::gun[G_SNIPER], gun_models_tex::sniper); } else gunModelMB(gun_models::sniper, m);
+      noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -835,7 +888,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
     if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
-    if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     if (lit) p.f1("uGone", 0);
 }
 // 2.8 tests: every pose the body can take (each gun, standing to sprinting, crouched, in the air, landing, sliding, mantling,

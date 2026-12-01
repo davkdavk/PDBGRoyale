@@ -13,6 +13,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.v3("uSunDir", d.sun); p.v3("uSunCol", sunC * (1 - 0.35f * w.grey)); p.v3("uSkyTop", skyT + V3(0.25f, 0.25f, 0.32f) * bolt); p.v3("uSkyHor", skyH + V3(0.25f, 0.25f, 0.32f) * bolt);
     p.f1("uWet", w.wet); p.f1("uRain", w.rain); p.f1("uOvercast", w.grey); p.f1("uFogNoise", weather == W_FOG ? 1.0f : w.rain > 0 ? 0.4f : 0.0f); p.f1("uBoltI", bolt); p.v3("uBoltDir", boltDir);
     p.i1("uDetail", 6); if (p.has("uCarTex")) p.i1("uCarTex", 9);
+    if (p.has("uBase")) { p.i1("uBase", 11); p.i1("uNrm", 12); p.i1("uMR", 13); }   // (3.4 a HIGH-detail model's textures)
     // fallen buildings: the world's vertex shaders flatten what stood on their lots. Only the town: the car program
     // draws things that move over them (cars, the golden UFO, dolphins, Wardens), and those keep their shape (2.4)
     if (&p == &pCar || &p == &pGlass || &p == &pPart) { if (p.has("uHideN")) p.f1("uHideN", 0); } else fall::setHide(p);

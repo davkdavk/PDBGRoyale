@@ -1555,17 +1555,23 @@ def options_video_settings_change_and_are_remembered():
     d = run(*_presses("F1", "TAB", "RIGHT", "ESCAPE"))
     check(d["full"] == 1, "display toggles to full screen", d["full"])
     check(d["bright"] == 85, "brightness starts at 85%", d["bright"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.4: DETAIL is the last row now)
     check(d["bright"] == 75, "brightness: two steps down is 75%", d["bright"])
     d = run()
     check(d["bright"] == 75, "and it is remembered", d["bright"])
     check(d["fx"] == [100, 100, 100], "water rings, splash mist and grass start at 100%", d["fx"])
-    d = run(*_presses("F1", "TAB", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
     check(d["fx"] == [0, 125, 50], "grass two steps down, mist one up, rings off", d["fx"])
     d = run()
     check(d["fx"] == [0, 125, 50], "and they are remembered", d["fx"])
     d = run("--state", 3, "--mode", 1, *_presses("ESCAPE", "F1", "ESCAPE"))
     check(d["state"] == 4, "from the pause menu, options return to the pause menu", d["state"])
+    check(d["detail"] == 1 and d["gunTexVerts"] > 3000, "3.4 DETAIL starts at HIGH on a desktop: the AK, sniper and grenade wear their textures", (d["detail"], d["gunTexVerts"]))
+    d = run(*_presses("F1", "TAB", "UP", "RIGHT", "ESCAPE"))
+    check(d["detail"] == 0 and d["gunTexVerts"] == 0, "DETAIL to LEAN: the plain models (what the 360, phones and the web always use)", (d["detail"], d["gunTexVerts"]))
+    d = run()
+    check(d["detail"] == 0, "and it is remembered", d["detail"])
+    check(run("--detail", 1)["detail"] == 1, "--detail 1 asks for HIGH whatever the file says", None)
 
 
 @test
@@ -1843,6 +1849,17 @@ def windows_build_matches_linux():
     check(dw["netRemoteMoved"] > 150, "Windows client sees the Linux player move", dw["netRemoteMoved"])
     check(dl["netRemoteMoved"] > 150, "Linux client sees the Windows player move", dl["netRemoteMoved"])
 
+def render_high_detail_puts_textures_on_the_guns():
+    """3.4: on HIGH the AK in your hands is drawn from its own textures (colour, normal, metal and roughness); on LEAN it is
+    the plain model, and nothing else in the picture changes."""
+    args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -513.75, 3.5, -354.75, -514.45, 3.3, -355.3, "--skip", 120)
+    _shot("detail_high", *(args + ("--detail", 1))); a, ja = _shot.last
+    _shot("detail_lean", *(args + ("--detail", 0))); b, jb = _shot.last
+    check(ja["gunTexMade"] >= 6 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for the AK and the sniper); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
+
+
 
 def main():
     if not os.path.exists(BIN):
@@ -1855,6 +1872,7 @@ def main():
             tests.append(render_video_settings_change_the_picture)
             tests.append(render_gles_build_draws_everything)
             tests.append(render_skinned_on_the_gpu_matches_the_cpu)
+            tests.append(render_high_detail_puts_textures_on_the_guns)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:

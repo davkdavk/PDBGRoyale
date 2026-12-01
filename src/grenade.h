@@ -14,7 +14,7 @@ static const int MAX = 3; static const float FUSE = 2.4f, G_ACC = 14.0f;
 static int roam = 2, thrown = 0, booms = 0, bounces = 0;   // roam: what you carry in free roam between trips; the rest: tests
 static float cd = 0;
 
-static void build() { MB m; gunModelMB(gun_models::grenade, m); mesh.upload(m); }
+static void build() { MB m; gtex::nade.on = false; if (detailHigh()) { gunTexMB(gun_models_tex::grenade, m); gtex::load(gtex::nade, gun_models_tex::grenade); } else gunModelMB(gun_models::grenade, m); mesh.upload(m); }   // (3.4 HIGH: its real textures)
 static void reset() { live.clear(); cd = 0; }
 static bool solidAt(V3 p) { int bi = director::boxAt(p.x, p.z); return bi >= 0 && p.y < W.boxes[bi].top; }   // (inside a building)
 static void throwFrom(Fighter& f, V3 dir) {
@@ -39,6 +39,7 @@ static void step(float dt) {
     }
 }
 static void draw(Prog& p) {
+    gtex::bind(gtex::nade);
     for (const N& n : live) { p.m4("uModel", mul(translate(n.p), mul(rotY(n.spin), mul(rotX(n.spin * 0.7f), translate(V3(0, 0.025f, 0.005f)))))); mesh.draw(); }
 }
 }  // namespace nade
@@ -51,6 +52,7 @@ static void nadeStep(float dt) {
 }
 static void nadeDraw(Prog& p) { nade::draw(p); }
 static int nadeMax() { return nade::MAX; }
+static void detailChanged() { buildFighter(); nade::build(); }   // (3.4 the video page's DETAIL row)
 
 // G / the D-pad's up, on foot: a grenade where you're looking
 static void throwGrenade() {

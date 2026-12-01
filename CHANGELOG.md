@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 3.4 | DETAIL on the VIDEO page (HIGH / LEAN; settings line `detail`); on HIGH the AK, sniper and grenade wear their own textures (colour, normal, roughness and metal) | settings.h optDetail / detailHigh() / FCF_TEX_LEAN (360, phones, web: no texture data); foot.h gtex (DXT1/DXT5 decoded to RGBA8, units 11-13) and gunTexMB; FS_CAR material 6 under FCF_TEXMAT (normal map from screen derivatives, GGX highlight); `--detail N`; tests options_video (detail kept), render_high_detail_puts_textures_on_the_guns |
 | 3.3 | The 360's space sky a program of its own (lean_shaders SKY_SPACE, 'skyspace'; pSkySpace): the plain sky 215 to 56 instructions, 5 to 1 texture reads | test every_360_shader_compiles_with_the_real_xsc checks the sky stays short |
 | 3.2 | 3.1 jobs.h (parallelFor; SDL threads, std::thread pinned with xsdk_thread_move on the 360, none on the web): World::build's height field, road stamp and terrain mesh, and the detail texture, in row bands; buildMs, buildSum; --threads. 3.2 simd.h (vector_size F4/I4/U4, vnoise4), fbm with a lane an octave; --nosimd; particle drag hoisted. ROADMAP: the road to 4.0 | test the_world_is_the_same_on_any_number_of_threads |
 | 2.9.9.31 | No AI rockets in free roam (combat.h botWeapons: botAmmo 0 in exploreMode); in races, only with a clear line (rayWorld) | test no_ai_rockets_in_free_roam |
