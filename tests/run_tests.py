@@ -1850,14 +1850,20 @@ def windows_build_matches_linux():
     check(dl["netRemoteMoved"] > 150, "Linux client sees the Windows player move", dl["netRemoteMoved"])
 
 def render_high_detail_puts_textures_on_the_guns():
-    """3.4: on HIGH the AK in your hands is drawn from its own textures (colour, normal, metal and roughness); on LEAN it is
+    """3.4: on HIGH the AK in your hands is drawn from its own textures (3.6.7: and the Makarov, the Suomi and the shotgun) (colour, normal, metal and roughness); on LEAN it is
     the plain model, and nothing else in the picture changes."""
     args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -513.75, 3.5, -354.75, -514.45, 3.3, -355.3, "--skip", 120)
     _shot("detail_high", *(args + ("--detail", 1))); a, ja = _shot.last
     _shot("detail_lean", *(args + ("--detail", 0))); b, jb = _shot.last
-    check(ja["gunTexMade"] >= 6 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for the AK and the sniper); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
+    check(ja["gunTexMade"] >= 18 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for all six guns of the pack: 3.6.7); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
     n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
     between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
+    for g, name in ((1, "Makarov"), (3, "Suomi"), (4, "shotgun")):   # (3.6.7 the other three in your hands)
+        ga = args[:args.index("--gun") + 1] + (g,) + args[args.index("--gun") + 2:]
+        _shot("detail_high_%d" % g, *(ga + ("--detail", 1))); a = _shot.last[0]
+        _shot("detail_lean_%d" % g, *(ga + ("--detail", 0))); b = _shot.last[0]
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+        between(diff, 0.002, 0.12, "the %s looks different on HIGH, the rest of the picture does not" % name)
 
 
 def render_high_detail_fog_carries_light():

@@ -8,7 +8,7 @@ This is the converter, the header format and a checker. **Nothing in the game re
 |---|---|
 | `tools/blender/fcf_textured.py` | the converter (numpy DXT1/DXT5 encoder, mips, header writer) |
 | `tools/blender/fcf_textured_blender.py` | its Blender half: `fcf_guns_blender.py`'s walk, plus a UV per corner |
-| `src/model_guns_tex.h` | its output for the rifle (AK-47), sniper and frag grenade of the CC0 guns pack |
+| `src/model_guns_tex.h` | its output for all six guns of the CC0 guns pack (3.4: the rifle, sniper and grenade; 3.6.7: the pistol, SMG and shotgun too) |
 | `tools/blender/check_tex.cpp` | standalone: decodes the DXT on the CPU, writes PNGs to look at |
 
     python3 -I tools/blender/fcf_textured.py "/path/to/Guns&Explosives" --only rifle,sniper,grenade

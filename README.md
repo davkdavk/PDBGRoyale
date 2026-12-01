@@ -92,20 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.6
+## What's new in 3.6.7
 
-- **No hitch in the fly-in.** 3.6.5 made handing a built track to the game cheaper, but still did it all in one
-  frame: on the 360 the full map's upload landed mid-swoop as a pause of about 300 ms. Now the upload is spread
-  over many frames, about 3 ms each, while the menu or the fly-in carries on, and the track is swapped in only when
-  all of it is there.
-- **Flicking through tracks no longer piles up work.** A build stopped because you moved on kept its uploads queued,
-  and the next track's handover did them too. They are dropped now.
-- The console log's "load: ... built in the background" line now says how many frames the uploads were spread over,
-  the worst single frame, and the last frame (the swap). The worst frame is the number that shows whether
-  the hitch is gone.
-- On the 360 the copy into graphics memory writes whole words four at a time (it was a small copy of variable length
-  per word), and the log has a second line for each handover: how many MB were uploaded, and how long went on asking
-  the kernel for memory, copying, and flushing it for the GPU. The next log shows which of these is worth cutting.
+- **All six guns textured on HIGH.** The Makarov, the Suomi and the shotgun join the AK, the sniper and the grenade:
+  their own colour, normal and metal/roughness maps from the same CC0 pack, through the same converter. The three
+  already in the game came out byte for byte the same. LEAN (the 360, phones, the web) is unchanged.
 
 ## For developers and AI models
 

@@ -623,7 +623,7 @@ static void bodyMB(int part, MB& m) {
 }
 static int fighterNumber(const Fighter& f) { static const int N[NSLOT] = { 7, 13, 21, 42, 88, 5, 99 }; return N[(f.id + 7) % 7]; }   // the race number on his back
 #include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
-#include "model_guns_tex.h"   // 3.4 the AK, the sniper and the grenade with their real textures (tools/blender/fcf_textured.py)
+#include "model_guns_tex.h"   // 3.4 the AK, the sniper and the grenade with their real textures; 3.6.7 all six (tools/blender/fcf_textured.py)
 // 3.4 HIGH detail: a gun's own textures. They are kept as DXT in the header (what the 360 reads natively, for later);
 // here each is unpacked to plain RGBA once and sent with mipmaps, so no card needs to know DXT. Three maps a gun: base
 // colour, normal (x in alpha, y in green) and roughness (green) with metal (blue). In the car program (FS_CAR) a
@@ -723,12 +723,14 @@ static void buildFighter() {
       m.abox(V3(0, -0.02f, 0.0f), V3(0.014f, 0.05f, 0.022f), dark, 5); m.abox(V3(0, 0.17f, 0.12f), V3(0.012f, 0.025f, 0.05f), brass, 0); gunMesh[G_LAUNCHER].upload(m); }
     // 2.9.9.25 the pistol, rifle, SMG and shotgun: real models (a Makarov, an AK-47, a Suomi KP, a shotgun) from the CC0 pack,
     // in place of the boxes above (the launcher stays as it is)
-    { MB m; gunModelMB(gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
     for (auto& s : gtex::gun) s.on = false;
+    // 3.6.7 HIGH: the Makarov, the Suomi and the shotgun in their real textures too (the same converter, the same pack)
+    auto real = [](int g, const texmodel::Model& t, const gun_models::GunModel& lean, MB& m) { if (detailHigh()) { gunTexMB(t, m); gtex::load(gtex::gun[g], t); } else gunModelMB(lean, m); };
+    { MB m; real(G_PISTOL, gun_models_tex::pistol, gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
     { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::rifle, m); gtex::load(gtex::gun[G_RIFLE], gun_models_tex::rifle); } else gunModelMB(gun_models::rifle, m);   // (3.4 HIGH: its real textures)
       noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
-    { MB m; gunModelMB(gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
-    { MB m; gunModelMB(gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
+    { MB m; real(G_SMG, gun_models_tex::smg, gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
+    { MB m; real(G_SHOTGUN, gun_models_tex::shotgun, gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
     { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::sniper, m); gtex::load(gtex::gun[G_SNIPER], gun_models_tex::sniper); } else gunModelMB(gun_models::sniper, m);
       noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
 }
