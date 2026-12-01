@@ -139,6 +139,7 @@ static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
 #ifdef FCF_XENOS_LEAN
 static Prog pGround, pRoad, pRoadWet, pWall, pMisc;   // the 360's own world shaders, one per kind of surface (xenon/lean_shaders.py)
+static Prog pSkySpace;   // 3.3 the space sky
 static Prog pSlime, pPlanet;   // the space track's see-through road and its planet (xenon/lean_shaders.py)
 #endif
 static UI ui;
@@ -790,6 +791,7 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pGlass, "glass", VS_PART, FS_COMMON, FS_GLASS);
     FCF_MAKE_PROG(pPost, "post", VS_SKY, "", FS_POST);
 #ifdef FCF_XENOS_LEAN
+    FCF_MAKE_PROG(pSkySpace, "skyspace", VS_SKY, FS_COMMON, FS_SKY);   // (3.3 the space track's sky, a program of its own on the 360)
     FCF_MAKE_PROG(pGround, "ground", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pRoad, "road", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pRoadWet, "roadwet", VS_MESH, FS_COMMON, FS_WORLD);

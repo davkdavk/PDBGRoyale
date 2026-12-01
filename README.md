@@ -92,24 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.2
+## What's new in 3.3
 
-The first two stages on the road to 4.0 (the plan is in `docs/ROADMAP.md`). Nothing looks different; tracks load
-faster, and the machinery for a streamed city is in.
-
-- **3.1: a job system.** The game can spread work over all the machine's cores (`src/jobs.h`): one worker a hardware
-  thread, on the Xbox 360 five workers each pinned to its own. First use: building the world when a track loads (the
-  island's shape, the road stamped into it, the ground's mesh, the ground texture) runs in bands on every core. The
-  world comes out the same bytes on one thread or eight; a test checks that on three kinds of track, and that a race
-  on it runs the same. `--threads N` sets how many (1: none).
-- **3.2: wide maths.** `src/simd.h`: four floats at a time from one source, which the compiler turns into SSE on a PC,
-  NEON on a phone and VMX on the 360. First use: the terrain's noise, four octaves in one go. The same bytes as the
-  plain maths (`--nosimd`); the same test checks it. Particles' drag is worked out once a frame, not once a particle.
-  On the 360 the noise's whole-number multiplies stay one at a time (VMX has no 32-bit multiply; what the compiler
-  built in its place stops the Xenia emulator).
-- On the two-core test machine a track's world builds roughly a quarter faster (about 145 ms, from about 190).
-  Machines with more cores should gain more; the 360's gain is not measured yet. A frame's own CPU work was already tiny, so frame rates don't change: on the 360 that is the pixel shaders'
-  job, next on the plan.
+- **The 360's sky costs a quarter of what it did.** The sky is drawn over the whole screen every frame. The space
+  track's stars and nebula were a branch inside its pixel shader, and the 360 runs both sides of a branch on every
+  pixel, so every track paid for them: 215 instructions and 5 texture reads a pixel. The space sky is now a program of
+  its own (`skyspace`), and the plain sky is 56 instructions and 1 texture read. Nothing looks different. (The frame
+  rate this buys on a console is not measured yet; your earlier test had the sky alone at about 20 frames a second.)
+  The tests keep the plain sky short from now on.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

@@ -34,7 +34,7 @@ void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.0-1.0; vNdc = p;
 '''
 
 SKY = COMMON + '''
-in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan; uniform float uSpace; uniform sampler2D uHash;
+in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan;
 void main(){
   vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
   vec3 c = mix(uSkyHor, uSkyTop, sqrt(clamp(d.y, 0.0, 1.0)));
@@ -44,22 +44,33 @@ void main(){
   float cl = clamp((cn - 0.48 + 0.36*uOvercast)*3.3, 0.0, 1.0)*clamp(d.y*10.0, 0.0, 1.0)*(0.85 + 0.13*uOvercast);
   c = mix(c, mix(uSkyHor, vec3(1.0 - 0.5*uNight), 0.55 - 0.41*uOvercast), cl);
   c = mix(c, uSkyHor*0.8, clamp(-d.y*4.0, 0.0, 1.0));                                                         // below the horizon
-  if (uSpace > 0.5) {   // the space track: black all round, stars, a faint band of nebula, the sun as a hard disc (shaders.h spaceSky)
-    vec3 ad = abs(d); float big = max(ad.x, max(ad.y, ad.z));
-    // (a cube round the eye, each face its own part of the texture; picked with step and mix, no branches)
-    float fx = step(big, ad.x), fy = step(big, ad.y)*(1.0 - fx), fz = 1.0 - fx - fy;
-    vec3 sg = step(vec3(0.0), d)*2.0 - 1.0;
-    vec2 p = (d.yz/max(ad.x, 0.001) + vec2(sg.x*3.0, 0.0))*fx + (d.xz/max(ad.y, 0.001) + vec2(0.0, sg.y*3.0))*fy + (d.xy/max(ad.z, 0.001) + vec2(sg.z*7.0, 5.0))*fz;
-    vec4 h1 = texture(uHash, (floor(p*330.0) + 0.5)*0.00390625), h2 = texture(uHash, (floor(p*120.0) + 0.5)*0.00390625 + 0.37);
-    vec3 sc = mix(vec3(1.0, 0.82, 0.65), vec3(0.65, 0.78, 1.0), h1.g);
-    c = vec3(0.003, 0.004, 0.010) + sc*(step(0.994, h1.b)*(0.35 + 1.2*h1.r)) + vec3(1.0, 0.95, 0.9)*(step(0.997, h2.b)*(1.0 + 2.5*h2.r));
-    float band = clamp(1.0 - abs(dot(d, vec3(0.26, 0.92, 0.29)))*2.2, 0.0, 1.0), neb = texture(uNoise, p*0.35).r;
-    c += mix(vec3(0.10, 0.025, 0.16), vec3(0.015, 0.07, 0.15), texture(uNoise, p*0.6 + 0.5).g)*band*band*clamp((neb - 0.45)*3.0, 0.0, 1.0)*0.8;
-    c += uSunCol*(clamp(sd*4000.0 - 3997.6, 0.0, 1.0)*30.0 + s16*s16*0.4 + s4*0.03);
-  }
   oCol = vec4(tone(c), 1.0);
 }
 '''
+
+# 3.3 the space track's sky is a program of its own ('skyspace'). It was a branch in SKY, and the 360's compiler runs
+# both sides of a branch on every pixel: every sky pixel on every track paid for the stars and nebula (215 instructions
+# and 5 texture reads; now the plain sky is far shorter).
+SKY_SPACE = COMMON + '''
+in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan; uniform sampler2D uHash;
+void main(){   // the space track: black all round, stars, a faint band of nebula, the sun as a hard disc (shaders.h spaceSky)
+  vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
+  float sd = max(dot(d, uSunDir), 0.0), s4 = sd*sd; s4 *= s4; float s16 = s4*s4; s16 *= s16;
+  vec3 ad = abs(d); float big = max(ad.x, max(ad.y, ad.z));
+  // (a cube round the eye, each face its own part of the texture; picked with step and mix, no branches)
+  float fx = step(big, ad.x), fy = step(big, ad.y)*(1.0 - fx), fz = 1.0 - fx - fy;
+  vec3 sg = step(vec3(0.0), d)*2.0 - 1.0;
+  vec2 p = (d.yz/max(ad.x, 0.001) + vec2(sg.x*3.0, 0.0))*fx + (d.xz/max(ad.y, 0.001) + vec2(0.0, sg.y*3.0))*fy + (d.xy/max(ad.z, 0.001) + vec2(sg.z*7.0, 5.0))*fz;
+  vec4 h1 = texture(uHash, (floor(p*330.0) + 0.5)*0.00390625), h2 = texture(uHash, (floor(p*120.0) + 0.5)*0.00390625 + 0.37);
+  vec3 sc = mix(vec3(1.0, 0.82, 0.65), vec3(0.65, 0.78, 1.0), h1.g);
+  vec3 c = vec3(0.003, 0.004, 0.010) + sc*(step(0.994, h1.b)*(0.35 + 1.2*h1.r)) + vec3(1.0, 0.95, 0.9)*(step(0.997, h2.b)*(1.0 + 2.5*h2.r));
+  float band = clamp(1.0 - abs(dot(d, vec3(0.26, 0.92, 0.29)))*2.2, 0.0, 1.0), neb = texture(uNoise, p*0.35).r;
+  c += mix(vec3(0.10, 0.025, 0.16), vec3(0.015, 0.07, 0.15), texture(uNoise, p*0.6 + 0.5).g)*band*band*clamp((neb - 0.45)*3.0, 0.0, 1.0)*0.8;
+  c += uSunCol*(clamp(sd*4000.0 - 3997.6, 0.0, 1.0)*30.0 + s16*s16*0.4 + s4*0.03);
+  oCol = vec4(tone(c), 1.0);
+}
+'''
+
 
 # The world is lit and fogged per vertex (the terrain is a 3 m grid and walls are flat), which leaves
 # the pixel shader only the surface pattern. vL: light on the surface. vFx: x = how much shows through
@@ -369,6 +380,7 @@ void main(){
 
 LEAN_VS = {n: (WORLD_VS, WORLD_LOC) for n in ('world', 'ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet')}
 LEAN_VS['sky'] = (SKY_VS, {'vNdc': 0})
+LEAN_VS['skyspace'] = (SKY_VS, {'vNdc': 0})
 # The depth pre-pass must place every vertex exactly where the colour pass does, or the colour pass's depth test
 # (less-or-equal, depth writes off) fails on the ground and the road and leaves them black. So it runs the colour
 # pass's own vertex shader; its pixel shader writes nothing that is kept (colour writes are off).
@@ -394,4 +406,4 @@ void main(){
 }
 '''
 
-LEAN = {'ui': UI, 'depth': DEPTH, 'sky': SKY, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}
+LEAN = {'ui': UI, 'depth': DEPTH, 'sky': SKY, 'skyspace': SKY_SPACE, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}

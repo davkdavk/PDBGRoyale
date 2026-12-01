@@ -297,8 +297,13 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
     if (DRAW_MASK & DM_SKY) {
         traceDraw("sky");
         gfx::depthWrite(false); gfx::depthTest(false);
-        setCommon(pSky, VP, cam, hdr);
-        pSky.v3("uCamR", V3(V.m[0], V.m[4], V.m[8])); pSky.v3("uCamU", V3(V.m[1], V.m[5], V.m[9])); pSky.v3("uCamF", V3(-V.m[2], -V.m[6], -V.m[10])); pSky.f2("uTan", 1 / P.m[0], 1 / P.m[5]);
+#ifdef FCF_XENOS_LEAN
+        Prog& sky = W.space ? pSkySpace : pSky;   // (3.3 the 360: the space sky is its own program, so the plain sky doesn't carry its stars)
+#else
+        Prog& sky = pSky;
+#endif
+        setCommon(sky, VP, cam, hdr);
+        sky.v3("uCamR", V3(V.m[0], V.m[4], V.m[8])); sky.v3("uCamU", V3(V.m[1], V.m[5], V.m[9])); sky.v3("uCamF", V3(-V.m[2], -V.m[6], -V.m[10])); sky.f2("uTan", 1 / P.m[0], 1 / P.m[5]);
         gfx::drawFull(); gfx::depthTest(true); gfx::depthWrite(true);
     }
     if (DRAW_MASK & (DM_TERRAIN|DM_PROPS)) {

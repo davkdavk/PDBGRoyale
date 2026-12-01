@@ -2923,6 +2923,11 @@ def every_360_shader_compiles_with_the_real_xsc():
             print("      %-8s %s  %2d of 64 registers" % (p, st, used))
             if used > 60: tight.append("%s.%s %d" % (p, st, used))
     if tight: print("      WARNING, near the 64-register limit: " + ", ".join(tight))
+    # 3.3 the plain sky covers the whole screen every frame: it must stay short (it was 215 instructions and 5 texture
+    # reads while the space track's stars were a branch in it; the 360 runs both sides of a branch)
+    sky = open(os.path.join(out, "sky.frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", sky)); tf = sky.count("tfetch")
+    print("      sky frag: %d instructions, %d texture reads" % (n, tf))
+    check(0 < n <= 70 and tf <= 1, "the 360's plain sky stays short", (n, tf))
 
 
 @test

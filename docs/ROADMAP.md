@@ -31,7 +31,7 @@ the city's streaming needs anyway), and the 360's frame rate gets a stage of its
 |---|---|---|---|
 | 1 | 3.1 | Job system (`jobs.h`): the world built on all cores, the same bytes on any number of threads | out (in 3.2) |
 | 2 | 3.2 | Wide maths (`simd.h`): the terrain noise four octaves at a time, the same bytes as the plain maths | out |
-| 2b | 3.3 | The 360's frame rate: cheaper sky and terrain pixel shaders (noise from textures, not computed a pixel) | |
+| 2b | 3.3 | The 360's frame rate: the sky's pixel shader cut to a quarter (the space sky split off). Still open: the headlights' branch in every world shader (about 20 instructions a pixel by day), and console measurements | sky out |
 | 3 | 3.4 | Renderer tiers (Lean: 360, low phones; High: PC, new devices) and real textures (DXT, vertex colours as Lean) | groundwork on branch `stage-3.3-textures` |
 | 4 | 3.5-3.6 | Lighting: volumetric fog, many lights and a real night, materials, AO, wet-road reflections; Lean: fog in blended slices (cheap in the 360's eDRAM) | |
 | 5 | 3.7 | Changing geometry (ring buffers and fences), car damage you can see, a tyre and suspension model | |

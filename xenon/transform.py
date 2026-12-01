@@ -110,7 +110,7 @@ LAYOUT = {'VS_MESH': 'mesh', 'VS_WATER': 'mesh', 'VS_PART': 'part', 'VS_UI': 'ui
 progs = {n: ('VS_MESH', MESH) for n in ('world', 'car', 'depth')}
 progs['water'] = ('VS_WATER', MESH)   # (the swells: shaders.h VS_WATER)
 progs.update({n: ('VS_PART', PART) for n in ('part', 'mark', 'ring', 'glass')})
-progs.update({'sky': ('VS_SKY', SKY), 'ui': ('VS_UI', UI), 'post': ('VS_SKY', SKY)})
+progs.update({'sky': ('VS_SKY', SKY), 'skyspace': ('VS_SKY', SKY), 'ui': ('VS_UI', UI), 'post': ('VS_SKY', SKY)})
 progs.update({n: ('VS_MESH', MESH) for n in LEAN_EXTRA})
 missing = [n for n in progs if n != 'post' and n not in LEAN]
 if missing: raise ValueError('no lean fragment shader for %s' % missing)
