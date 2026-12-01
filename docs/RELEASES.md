@@ -228,6 +228,18 @@ faster, and the machinery for a streamed city is in.
 - The other guns, the cars, the people and the tracks are not textured yet; this is the pipeline's first use
   (`docs/TEXTURES.md`). The 360 build leaves the texture data out altogether, so its size and speed don't change.
 
+## What's new in 3.5
+
+- **Fog that lies in the streets (HIGH).** The fog is thickest at ground level where you are and thins as it rises
+  (half as thick every 17 m), so in fog weather the streets fill up and roofs and hills stand out of it.
+- **Light in the air (HIGH).** Along every pixel's line of sight the game checks, in 14 steps, whether the sun reaches
+  the air there (the same shadow map that shadows the ground). Sunlit air glows towards you, mostly when you look
+  towards the sun; air in a building's or a tree's shadow stays dark. On a clear day this is a soft glow round the
+  sun. In fog and rain it is much stronger: a low sun burns through the fog in a warm haze. At night your headlights'
+  beams show in the air ahead of the car.
+- LEAN (the Xbox 360, phones, the web, or DETAIL set to LEAN) draws the fog exactly as before. Fog in the 360's own
+  way (slices blended in its fast eDRAM) is still to come.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

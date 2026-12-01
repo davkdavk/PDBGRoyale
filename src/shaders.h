@@ -198,6 +198,56 @@ float fogDepth(vec3 rd, float d, float bank){   // the fog's optical depth to d 
   float F = abs(x) > 1e-3 ? (1.0 - exp(-x))/x : 1.0 - 0.5*x;
   return d*uFogDen*bank*1.25*exp(-clamp(y0, -40.0, 200.0)/H)*F;
 }
+// 3.6 HIGH at night: the city's street lamps (a 49 x 49 grid, every other crossing; uLamps holds 1 and the ground's
+// height where there is one) and the four nearest other cars' headlights light whatever is near them, and the fog
+const vec3 LAMPC = vec3(0.85, 0.92, 1.0);
+uniform sampler2D uLamps; uniform float uLampA; uniform vec4 uCarL[4]; uniform vec3 uCarLD[4];
+ivec2 lampCell(vec2 xz){ return ivec2(floor((xz - uLampA)/27.0 + 0.5)); }
+vec4 lampAt(ivec2 c){   // the lamp's head (xyz) and whether there is one (w)
+  if(c.x < 0 || c.y < 0 || c.x > 48 || c.y > 48) return vec4(0.0);
+  vec4 t = texelFetch(uLamps, c, 0);
+  return vec4(uLampA + 27.0*float(c.x) - 0.45, t.g + 5.05, uLampA + 27.0*float(c.y) - 0.45, t.r);
+}
+float lampGlow(vec3 L, float d2){ return smoothstep(0.05, 0.55, L.y*inversesqrt(d2))/(d2 + 4.0); }   // (it shines down)
+float carBeam(int k, vec3 p){   // other car k's headlights at p (a soft cone ahead of it)
+  vec3 L = p - uCarL[k].xyz; float d = length(L);
+  return uCarL[k].w*smoothstep(0.80, 0.97, dot(L/max(d, 0.01), uCarLD[k]))*22.0/(1.0 + 0.012*d*d);
+}
+vec3 nightLights(vec3 p, vec3 n){
+  vec3 r = vec3(0.0); ivec2 c = lampCell(p.xz);
+  for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
+    vec4 l = lampAt(c + ivec2(i, j)); if(l.w < 0.5) continue;
+    vec3 L = l.xyz - p; float d2 = max(dot(L, L), 1e-3);
+    r += LAMPC*(90.0*lampGlow(L, d2)*max(dot(n, L*inversesqrt(d2)), 0.0));
+  }
+  for(int k = 0; k < 4; k++) if(uCarL[k].w > 0.5) r += vec3(1.0, 0.93, 0.78)*carBeam(k, p)*max(dot(n, normalize(uCarL[k].xyz - p)), 0.15);
+  return r;
+}
+// 3.6 HIGH: the lights' reflections on wet ground at night: long streaks (a rough wet surface spreads a light's
+// reflection up and down the view far more than across it). R: the reflected view; V: towards the eye
+vec3 wetGlints(vec3 p, vec3 R, vec3 V, float pud){
+  vec3 side = normalize(cross(V, vec3(0.0, 1.0, 0.0)) + vec3(1e-4)), r = vec3(0.0);
+  float k1 = mix(900.0, 5000.0, pud), k2 = mix(14.0, 60.0, pud);
+  ivec2 c = lampCell(p.xz);
+  for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
+    vec4 l = lampAt(c + ivec2(i, j)); if(l.w < 0.5) continue;
+    vec3 Ld = l.xyz - p; float d2 = dot(Ld, Ld); vec3 e = R - Ld*inversesqrt(d2); float lat = dot(e, side), ver = length(e - side*lat);
+    r += LAMPC*(9.0*exp(-lat*lat*k1 - ver*ver*k2)/(1.0 + d2*0.004));
+  }
+  for(int k = 0; k < 4; k++) if(uCarL[k].w > 0.5){   // the other cars' headlights, where they point your way
+    vec3 Ld = uCarL[k].xyz - p; float d2 = dot(Ld, Ld); vec3 Ln = Ld*inversesqrt(d2); vec3 e = R - Ln; float lat = dot(e, side), ver = length(e - side*lat);
+    r += vec3(1.0, 0.93, 0.78)*(14.0*smoothstep(0.3, 0.9, dot(-Ln, uCarLD[k]))*exp(-lat*lat*k1 - ver*ver*k2)/(1.0 + d2*0.004));
+  }
+  return r;
+}
+// 3.6 HIGH: ambient occlusion. uAO is a map of the world from above (2 m a texel), blurred: r, how much of the
+// ground round a point is under a building; g, that building's foot height (times r). Near a wall, and most in a
+// corner, the sky's light is cut, for the ground and for the foot of the walls, fading out 3 to 4 m up
+uniform sampler2D uAO;
+float aoAt(vec3 p){
+  vec4 t = texture(uAO, (p.xz + 768.0)/1536.0);
+  return 1.0 - 0.95*t.r*exp(-max(p.y - t.g/max(t.r, 1e-3), 0.0)/4.0);
+}
 vec3 fogLight(vec3 rd, float d){
   const int N = 14; float L = min(d, 150.0), dt = L/float(N), t = dt*ign(gl_FragCoord.xy);
   float cs = dot(rd, uSunDir), g = 0.70, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
@@ -207,6 +257,11 @@ vec3 fogLight(vec3 rd, float d){
   for(int i = 0; i < N; i++){
     vec3 p = uCamPos + rd*t; float w = exp(-haze*t)*dt*haze;
     acc += uSunCol*(ph*sunVis(p)*w);
+    if(uNight > 0.5){   // (3.6 the nearest street lamp's cone, and the other cars' beams)
+      vec4 l = lampAt(lampCell(p.xz)); vec3 L = l.xyz - p;
+      acc += LAMPC*(l.w*90.0*lampGlow(L, max(dot(L, L), 1e-3))*w*1.5);
+      for(int k = 0; k < 4; k++) acc += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*w*4.0);
+    }
     if(head > 0.0){
       vec3 Lh = p - uHeadPos; float dh = length(Lh);
       acc += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*w*4.0);
@@ -226,6 +281,19 @@ vec3 applyFog(vec3 c, vec3 wp){
   float f = 1.0-exp(-d*uFogDen*bank);
   return mix(c, fc, f);
 }
+float aoHigh(vec3 p){   // (3.6 ambient occlusion on HIGH; 1 elsewhere)
+#ifdef FCF_HIGH
+  if(uVol > 0.5) return aoAt(p);
+#endif
+  return 1.0;
+}
+float highOn(){
+#ifdef FCF_HIGH
+  return uVol;
+#else
+  return 0.0;
+#endif
+}
 vec3 tonemap(vec3 c){ c *= 0.64*(uBright > 0.01 ? uBright : 1.0); c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0), vec3(1.0/2.2)); }
 float roadGrain(vec2 p){ return vnoise(p*6.5) + 0.5*vnoise(p*15.0); }
 // one raindrop ring per cell, expanding and fading; returns the surface slope it makes
@@ -240,7 +308,11 @@ vec2 ripple(vec2 p, float sc, float seed){
 vec3 headlights(vec3 wp, vec3 n){
   vec3 L = wp - uHeadPos; float d = length(L); L /= max(d, 0.001);
   float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir));
-  return vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);
+  vec3 r = vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);
+#ifdef FCF_HIGH
+  if(uVol > 0.5 && uNight > 0.5) r += nightLights(wp, n);   // (3.6)
+#endif
+  return r;
 }
 void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
 )";
@@ -350,14 +422,22 @@ void main(){
       if(uWet > 0.001){                                                                               // rain collects in the hollows of the street
         float F = 0.04 + 0.96*pow(1.0 - max(dot(n, V), 0.0), 5.0), pud = smoothstep(0.50, 0.58, fbm(vP.xz*0.13 + 1.3))*road*step(0.2, uRain);
         spec = mix(0.15, 0.6 + 0.8*pud, road)*uWet*clamp(vUV.x, 0.0, 1.0); gloss = mix(160.0, 600.0, pud);
-        vec3 Rw = reflect(-V, n); Rw.y = abs(Rw.y) + 0.02; refl += skyColor(normalize(Rw))*uWet*clamp(vUV.x, 0.0, 1.0)*road*(0.03 + 0.25*F + 0.6*pud*F); alb *= 1.0 - 0.4*pud*vUV.x;
+        vec3 Rw = reflect(-V, n); Rw.y = abs(Rw.y) + 0.02; Rw = normalize(Rw); vec3 rc = skyColor(Rw);
+#ifdef FCF_HIGH
+        if(uVol > 0.5 && uUseEnv > 0.5){   // 3.6 HIGH: the wet pavement reflects the town (the cube round your car), and at night its lights
+          vec3 ro = vP - uEnvPos; float bq = dot(ro, Rw), cq = dot(ro, ro) - 75.0*75.0;
+          rc = mix(rc, textureLod(uEnv, ro + Rw*(-bq + sqrt(max(bq*bq - cq, 0.0))), mix(3.5, 0.8, pud)).rgb, 1.0 - smoothstep(55.0, 140.0, length(ro)));
+          if(uNight > 0.5) rc += wetGlints(vP, Rw, V, pud)*mix(0.3, 1.0, pud)/max(0.03 + 0.25*F + 0.6*pud*F, 0.05);
+        }
+#endif
+        refl += rc*uWet*clamp(vUV.x, 0.0, 1.0)*road*(0.03 + 0.25*F + 0.6*pud*F); alb *= 1.0 - 0.4*pud*vUV.x;
       }
-      if(uNight > 0.5){                                                                               // pools of light under the street lamps
+      if(uNight > 0.5){                                                                               // pools of light under the street lamps (3.6: on HIGH the lamps light it themselves)
         vec2 id = floor((vP.xz + 646.5)/27.0 + 0.5), lp = id*27.0 - 646.5 + 3.15, dl = vP.xz - lp;
         float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0));
         vec2 ka = uKeySt.xy, kb = uKeySt.zw - ka; float kl = dot(kb, kb);                              // and the orange ones down the street to the warehouse
         if(kl > 1.0){ vec2 kd = vP.xz - ka - kb*clamp(dot(vP.xz - ka, kb)/kl, -0.4, 1.0); gl += 0.0; emis += cty*vec3(1.0,0.55,0.2)*exp(-dot(kd, kd)/20.0)*2.2*clamp(vUV.x, 0.0, 1.0); }
-        emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0);
+        emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0)*(1.0 - highOn());
       }
     }
   } else if(m==1){
@@ -396,6 +476,9 @@ void main(){
       }
       alb *= 1.0 - (0.40 + 0.28*pud)*wetR;
       refl += envc*wetR*mix(0.04 + 0.42*F, 0.08 + 0.92*F, pud);
+#ifdef FCF_HIGH
+      if(uVol > 0.5 && uNight > 0.5) refl += wetGlints(vP, Rw, V, pud)*wetR*mix(0.35, 1.0, pud);   // (3.6)
+#endif
       spec = mix(0.55, 1.5, pud)*wetR; gloss = mix(110.0, 800.0, pud); n = nb;
     }
   } else if(m==6){
@@ -423,7 +506,7 @@ void main(){
   }
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir);
-  vec3 col = alb*(ambient(n) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+  vec3 col = alb*(ambient(n)*aoHigh(vP) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
   finish(applyFog(col, vP), alpha);
 }
 )";
@@ -460,7 +543,7 @@ void main(){
   float F = 0.05+0.95*pow(1.0-ndv, 5.0);
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir); float ndh = max(dot(n,H),0.0);
-  vec3 amb = ambient(n); vec3 col; int m = int(vMat+0.5);
+  vec3 amb = ambient(n)*aoHigh(vP); vec3 col; int m = int(vMat+0.5);
   F = mix(F, min(1.0, F*1.5 + 0.04), uWet);                                   // rain makes everything glossier
   if(uGone > 0.001 && fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uGone) discard;
   if(uBurnt > 0.001){                                                        // a burnt-out wreck: soot, bare scorched metal, a few embers

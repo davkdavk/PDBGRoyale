@@ -92,17 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.5
+## What's new in 3.6
 
-- **Fog that lies in the streets (HIGH).** The fog is thickest at ground level where you are and thins as it rises
-  (half as thick every 17 m), so in fog weather the streets fill up and roofs and hills stand out of it.
-- **Light in the air (HIGH).** Along every pixel's line of sight the game checks, in 14 steps, whether the sun reaches
-  the air there (the same shadow map that shadows the ground). Sunlit air glows towards you, mostly when you look
-  towards the sun; air in a building's or a tree's shadow stays dark. On a clear day this is a soft glow round the
-  sun. In fog and rain it is much stronger: a low sun burns through the fog in a warm haze. At night your headlights'
-  beams show in the air ahead of the car.
-- LEAN (the Xbox 360, phones, the web, or DETAIL set to LEAN) draws the fog exactly as before. Fog in the 360's own
-  way (slices blended in its fast eDRAM) is still to come.
+Everything here is on HIGH (DETAIL on the VIDEO page); LEAN, the Xbox 360, phones and the web look as before.
+
+- **The town lights up at night.** The street lamps on the city's corners now really light what is near them: the
+  street, the pavement, the walls and your car, with a soft cone of light in the air under each. The four nearest
+  other cars' headlights light the road ahead of them, and their beams show in fog and rain like yours. (The old
+  painted-on pools of lamp light on the pavement are gone on HIGH; they appeared even where no lamp stood.)
+- **Wet roads at night.** In the rain, the lamps and oncoming headlights leave long streaks of reflected light down
+  the wet tarmac. Wet pavements in town now reflect the buildings and their windows, not only the sky.
+- **Ambient occlusion.** The sky's light no longer reaches every corner equally. The feet of the walls and the
+  pavement along them are darker, and corners darkest, so buildings sit on the ground instead of floating on it.
+  Worked out once when a track loads, from a map of where the buildings stand.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 

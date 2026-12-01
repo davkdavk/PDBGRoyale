@@ -161,6 +161,7 @@ static float distSeg(float x, float z, float x0, float z0, float x1, float z1) {
 }
 
 struct World {
+    std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
     std::vector<float> h, hr, rd; std::vector<TS> ts; int n = 0;
     std::vector<int> rdi;   // 2.9.9.3 each ground node's nearest road sample (route * 1000000 + index; route 0 the loop, b + 1 branch b; -1 none)
@@ -1743,9 +1744,10 @@ struct World {
                     smallMode = false; addBox(px, pz, bx, bz, 0, py - 0.6f, py + (bin ? 1.35f : 0.9f)); }
             }
         }
+        lampY.assign(49 * 49, NAN);   // (3.6 where the lamps are, for HIGH's lights: scene.h uLamps)
         for (int j = 0; j < 49; j++) for (int i = 0; i < 49; i++) if (((i + j) & 1) == 0) {   // street lamps (the terrain shader lights the ground under these at night)
             float x = alleyLine(i) + 3.6f, z = alleyLine(j) + 3.6f; if (!cityGround(x, z) || !cityGround(x - 3.6f, z - 3.6f)) continue;
-            float y = H(x, z); V3 pc(0.22f, 0.22f, 0.24f), lc(0.85f, 0.92f, 1.0f); smallMode = true;
+            float y = H(x, z); lampY[j * 49 + i] = y; V3 pc(0.22f, 0.22f, 0.24f), lc(0.85f, 0.92f, 1.0f); smallMode = true;
 #ifdef FCF_XENOS_CULL
             int oldTag = setCellTag(smallMb, x, z);
 #endif

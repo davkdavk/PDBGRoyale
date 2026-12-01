@@ -1876,6 +1876,27 @@ def render_high_detail_fog_carries_light():
     check(diff > 0.02, "at night the headlights light the air ahead on HIGH (share of pixels brighter)", round(diff, 4))
 
 
+def render_high_detail_lights_the_night_town():
+    """3.6 HIGH: at night the street lamps light the streets and the air under them, and leave long reflections on wet
+    ground; the other cars' headlights light the road. By day, ambient occlusion darkens the feet of the walls."""
+    al = lambda k: -660 + 27 * (k + 0.5)
+    street = ("--track", 3, "--state", 3, "--mode", 1, "--cam", al(8) + 1, 10.2, al(20) - 20, al(8) + 1, 8.6, al(20) + 20, "--skip", 120)
+    def pair(name, *args, dark=True):
+        _shot(name + "_high", *args, "--detail", 1, dark_ok=dark); a = _shot.last[0]
+        _shot(name + "_lean", *args, "--detail", 0, dark_ok=dark); b = _shot.last[0]
+        n = min(len(a), len(b)); return a, b, n
+    a, b, n = pair("night_street", *street, "--weather", 0)
+    lit = sum(1 for i in range(0, n, 3) if a[i] > b[i] + 10) / (n / 3)
+    check(lit > 0.03, "night: the lamps light the street and the air round them on HIGH (share of pixels brighter)", round(lit, 4))
+    a2, b2, n2 = pair("wet_street", *street, "--weather", 1)
+    hot = sum(1 for i in range(0, n2, 3) if a2[i] > 200) / (n2 / 3); hot0 = sum(1 for i in range(0, n2, 3) if b2[i] > 200) / (n2 / 3)
+    check(hot > hot0 + 0.003, "night rain: the lamps' reflections streak the wet ground (share of bright pixels, HIGH vs LEAN)", (round(hot, 4), round(hot0, 4)))
+    day = ("--track", 0, "--state", 3, "--mode", 1, "--weather", 0, "--cam", al(9) + 1, 12.5, al(10) - 15, al(9) + 1, 10, al(10) + 25, "--skip", 120)
+    a3, b3, n3 = pair("ao_street", *day, dark=False)
+    darker = sum(1 for i in range(0, n3, 3) if a3[i] + 6 < b3[i]) / (n3 / 3)
+    check(darker > 0.01, "by day: ambient occlusion darkens the walls' feet and the pavement along them (share of pixels darker)", round(darker, 4))
+
+
 
 def main():
     if not os.path.exists(BIN):
@@ -1890,6 +1911,7 @@ def main():
             tests.append(render_skinned_on_the_gpu_matches_the_cpu)
             tests.append(render_high_detail_puts_textures_on_the_guns)
             tests.append(render_high_detail_fog_carries_light)
+            tests.append(render_high_detail_lights_the_night_town)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:

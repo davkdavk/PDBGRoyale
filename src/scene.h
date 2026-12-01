@@ -4,6 +4,7 @@
 #pragma once
 // ------------------------------------------------------------------ rendering
 static bool envPass = false;
+static bool showAI();
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
@@ -36,6 +37,50 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     if (p.has("uVol")) {   // 3.5 HIGH: fog in the streets and light in it (needs this frame's shadow map; not in the cube's pass)
         p.f1("uVol", detailHigh() && xsdkPasses >= 2 && !envPass && !debugTop ? 1.0f : 0.0f);
         p.f1("uFogBase", footView() ? fighters[shdSpectate ? shdWatch : 0].pos.y : player.pos.y);
+    }
+    if (p.has("uAO")) {   // 3.6 HIGH: where buildings stand, blurred (ambient occlusion); made once a track
+        static gfx::Tex aoTex = 0; static unsigned aoGen = ~0u;
+        if (aoGen != W.gen && !g_noGL && detailHigh()) {   // (made when HIGH first needs it)
+            const int N = 768; std::vector<float> occ(N * N, 0.0f), foot(N * N, 0.0f), tmp(N * N);
+            for (const Box& b : W.boxes) {
+                if (b.top - b.y0 < 2.5f || b.hx < 1.0f || b.hz < 1.0f) continue;   // (buildings and walls, not posts or kerbs)
+                float r = sqrtf(b.hx * b.hx + b.hz * b.hz);
+                int i0 = std::max(0, (int)((b.cx - r + HALF) / 2)), i1 = std::min(N - 1, (int)((b.cx + r + HALF) / 2)), j0 = std::max(0, (int)((b.cz - r + HALF) / 2)), j1 = std::min(N - 1, (int)((b.cz + r + HALF) / 2));
+                for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+                    float x = i * 2 + 1 - HALF - b.cx, z = j * 2 + 1 - HALF - b.cz, lx = x * b.ca - z * b.sa, lz = x * b.sa + z * b.ca;
+                    if (fabsf(lx) <= b.hx && fabsf(lz) <= b.hz) { occ[j * N + i] = 1; foot[j * N + i] = b.y0 + 0.6f; }
+                }
+            }
+            auto blur = [&](std::vector<float>& v) {   // two box blurs, 5 texels (10 m) across, along x then z
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float s = 0; for (int k = -2; k <= 2; k++) s += v[j * N + std::min(N - 1, std::max(0, i + k))]; tmp[j * N + i] = s / 5; }
+                    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float s = 0; for (int k = -2; k <= 2; k++) s += tmp[std::min(N - 1, std::max(0, j + k)) * N + i]; v[j * N + i] = s / 5; }
+                }
+            };
+            blur(occ); blur(foot);
+            std::vector<float> t(N * N * 4, 0.0f); for (int k = 0; k < N * N; k++) { t[k * 4] = occ[k]; t[k * 4 + 1] = foot[k]; }
+            gfx::Sampler sm; gfx::tex2D(aoTex, gfx::RGBA16F, N, N, t.data(), sm); aoGen = W.gen;
+        }
+        if (!g_noGL) gfx::bind(15, aoTex);
+        p.i1("uAO", 15);
+    }
+    if (p.has("uLamps")) {   // 3.6 HIGH at night: the street lamps (a little table of where they are) and the nearest cars' headlights
+        static gfx::Tex lampTex = 0; static unsigned lampGen = ~0u;
+        if (lampGen != W.gen && !g_noGL) {
+            std::vector<float> t(49 * 49 * 4, 0.0f);
+            for (int k = 0; k < 49 * 49 && k < (int)W.lampY.size(); k++) if (!std::isnan(W.lampY[k])) { t[k * 4] = 1; t[k * 4 + 1] = W.lampY[k]; }
+            gfx::Sampler sm; sm.linear = false; gfx::tex2D(lampTex, gfx::RGBA16F, 49, 49, t.data(), sm); lampGen = W.gen;
+        }
+        if (!g_noGL) gfx::bind(14, lampTex);
+        p.i1("uLamps", 14); p.f1("uLampA", World::GRID0 + 3.6f + World::GRID * 0.5f);
+        int idx[NAI]; int n = 0; for (int k = 0; k < NAI; k++) if (!ai[k].dead && !ai[k].sunk) idx[n++] = k;
+        std::sort(idx, idx + n, [&](int a, int b) { return len(ai[a].pos - cam) < len(ai[b].pos - cam); });
+        for (int s = 0; s < 4; s++) {
+            char nm[16], nd[16]; snprintf(nm, sizeof nm, "uCarL[%d]", s); snprintf(nd, sizeof nd, "uCarLD[%d]", s);
+            if (s < n && showAI()) { const Car& c = ai[idx[s]]; V3 f(sinf(c.yaw), 0, cosf(c.yaw)); V3 o = c.pos + V3(0, 0.75f, 0) + f * 1.6f;
+                p.v4(nm, o.x, o.y, o.z, 1); p.v3(nd, norm(f + V3(0, -0.07f, 0))); }
+            else p.v4(nm, 0, 0, 0, 0);
+        }
     }
     p.f1("uNight", d.night); V3 hf(sinf(player.yaw), 0, cosf(player.yaw)); p.v3("uHeadPos", player.pos + V3(0, 0.75f, 0) + hf * 1.6f); p.v3("uHeadDir", norm(hf + V3(0, -0.07f + sinf(player.pitch), 0))); p.f1("uHeadOn", player.dead ? 0.0f : 1.0f);
 }
