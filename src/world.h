@@ -160,6 +160,14 @@ static float distSeg(float x, float z, float x0, float z0, float x1, float z1) {
     float px = x0 + dx * t - x, pz = z0 + dz * t - z; return sqrtf(px * px + pz * pz);
 }
 
+// 3.1 a checksum of what a build made (the tests: the same world on any number of threads). Only when asked (--sim):
+// it reads every byte of the world's meshes, which is time a player's load doesn't need
+static bool buildSumOn = false;
+static void sumIn(unsigned& k, const void* p, size_t n) {   // FNV-1a over 32-bit words (and the bytes left over)
+    const unsigned char* b = (const unsigned char*)p; size_t w = n / 4;
+    for (size_t q = 0; q < w; q++) { uint32_t x; memcpy(&x, b + q * 4, 4); k = (k ^ x) * 16777619u; }
+    for (size_t q = w * 4; q < n; q++) k = (k ^ b[q]) * 16777619u;
+}
 struct World {
     std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
@@ -337,59 +345,66 @@ struct World {
         int i = (int)clampf(floorf((x + HALF) / WCELL), 0, WCELLS - 1), j = (int)clampf(floorf((z + HALF) / WCELL), 0, WCELLS - 1); return j * WCELLS + i;
     }
     static int setCellTag(MB& m, float x, float z) { int old = m.cellTag; m.cellTag = worldCell(x, z); return old; }
+    // the props sorted into the world's cells (and within a cell by material class), for drawing and culling by cell.
+    // 3.1 on the workers, the same bytes as one triangle after another: each triangle's cell worked out in parallel; a
+    // counting sort that keeps their order; then each cell writes its own stretch of the index list and its own bounds
     void arrangeProps(MB& src, bool small) {
-        std::vector<unsigned> bins[NCELL];
-        for (size_t i = 0; i + 2 < src.idx.size(); i += 3) {
-            unsigned ia = src.idx[i], ib = src.idx[i + 1], ic = src.idx[i + 2]; const Vtx& a = src.v[ia], &b = src.v[ib], &c = src.v[ic];
-            int tag = i / 3 < src.triTags.size() ? src.triTags[i / 3] : -1;
-            int cellId = tag >= 0 ? tag : worldCell((a.px + b.px + c.px) / 3, (a.pz + b.pz + c.pz) / 3); bins[cellId].insert(bins[cellId].end(), { ia, ib, ic });
-            CellBounds& bounds = small ? worldCells[cellId].smallBounds : worldCells[cellId].bounds; bounds.include(a); bounds.include(b); bounds.include(c);
-        }
-        src.idx.clear();
+        const int nt = (int)(src.idx.size() / 3); std::vector<int> cellOf(nt);
+        jobs::parallelFor(nt, 4096, [&](int a, int b) { for (int t = a; t < b; t++) {
+            const Vtx& va = src.v[src.idx[t * 3]], &vb = src.v[src.idx[t * 3 + 1]], &vc = src.v[src.idx[t * 3 + 2]];
+            int tag = t < (int)src.triTags.size() ? src.triTags[t] : -1;
+            cellOf[t] = tag >= 0 ? tag : worldCell((va.px + vb.px + vc.px) / 3, (va.pz + vb.pz + vc.pz) / 3); } });
+        std::vector<int> count(NCELL + 1, 0); for (int t = 0; t < nt; t++) count[cellOf[t] + 1]++;
+        for (int c = 0; c < NCELL; c++) count[c + 1] += count[c];   // (now: where each cell's triangles start)
+        std::vector<int> order(nt); { std::vector<int> at(count.begin(), count.end() - 1); for (int t = 0; t < nt; t++) order[at[cellOf[t]]++] = t; }
+        std::vector<unsigned> out(src.idx.size());
         auto cls = [&](unsigned ia) { float m = src.v[ia].mat; return m < 1.5f ? 0 : m < 2.5f ? 1 : 2; };
-        for (int i = 0; i < NCELL; i++) {
-            MeshRange& r = small ? worldCells[i].small : worldCells[i].props; r.first = (int)src.idx.size(); r.count = (int)bins[i].size();
-            MeshRange* by = small ? worldCells[i].smallBy : worldCells[i].propsBy;
-            for (int k = 0; k < 3; k++) {   // the same triangles, a material class at a time
-                by[k].first = (int)src.idx.size();
-                for (size_t t = 0; t + 2 < bins[i].size(); t += 3) if (cls(bins[i][t]) == k) src.idx.insert(src.idx.end(), { bins[i][t], bins[i][t + 1], bins[i][t + 2] });
-                by[k].count = (int)src.idx.size() - by[k].first;
+        jobs::parallelFor(NCELL, 4, [&](int a, int b) { for (int c = a; c < b; c++) {
+            CellBounds& bounds = small ? worldCells[c].smallBounds : worldCells[c].bounds;
+            MeshRange& r = small ? worldCells[c].small : worldCells[c].props; r.first = count[c] * 3; r.count = (count[c + 1] - count[c]) * 3;
+            MeshRange* by = small ? worldCells[c].smallBy : worldCells[c].propsBy; int w = count[c] * 3;
+            for (int q = count[c]; q < count[c + 1]; q++) { int t = order[q]; for (int j = 0; j < 3; j++) bounds.include(src.v[src.idx[t * 3 + j]]); }
+            for (int cl = 0; cl < 3; cl++) {   // the same triangles, a material class at a time
+                by[cl].first = w;
+                for (int q = count[c]; q < count[c + 1]; q++) { int t = order[q]; if (cls(src.idx[t * 3]) == cl) { out[w] = src.idx[t * 3]; out[w + 1] = src.idx[t * 3 + 1]; out[w + 2] = src.idx[t * 3 + 2]; w += 3; } }
+                by[cl].count = w - by[cl].first;
             }
-        }
+        } });
+        src.idx.swap(out);
     }
     // index layout: every cell's finest ground first, then every cell's next level, and so on, so the whole finest
     // ground is one block (terrainLod0) and neighbouring cells of one level are neighbours in the buffer too (a run of
     // them is one draw)
-    void buildTerrainCells(MB& t) {
-        std::vector<unsigned> skirts((size_t)NCELL * 4 * 33);
-        for (int ci = 0; ci < NCELL; ci++) {
+    void buildTerrainCells(MB& t) {   // (3.1 on the workers: every cell's skirt and indices go to places fixed beforehand, so the same bytes as one cell after another)
+        const size_t base = t.v.size(); t.v.resize(base + (size_t)NCELL * 4 * 33);
+        jobs::parallelFor(NCELL, 4, [&](int a, int b) { for (int ci = a; ci < b; ci++) {
             int cx = ci % WCELLS, cz = ci / WCELLS, x0 = cx * 32, z0 = cz * 32; WorldCell& c = worldCells[ci];
             for (int z = 0; z <= 32; z++) for (int x = 0; x <= 32; x++) c.bounds.include(t.v[(z0 + z) * GN + x0 + x]);
-            unsigned* skirt = &skirts[(size_t)ci * 4 * 33];
-            auto bottom = [&](int e, int k, unsigned top) { Vtx v = t.v[top]; v.py -= 24.0f; c.bounds.include(v); t.v.push_back(v); skirt[e * 33 + k] = (unsigned)t.v.size() - 1; };
-            for (int k = 0; k <= 32; k++) {
-                bottom(0, k, z0 * GN + x0 + k); bottom(1, k, (z0 + 32) * GN + x0 + k);
-                bottom(2, k, (z0 + k) * GN + x0); bottom(3, k, (z0 + k) * GN + x0 + 32);
-            }
-        }
+            size_t n = base + (size_t)ci * 4 * 33;   // (the order the skirts' vertices were added in: per cell, k, then edges 0 to 3)
+            for (int k = 0; k <= 32; k++) { const unsigned tops[4] = { (unsigned)(z0 * GN + x0 + k), (unsigned)((z0 + 32) * GN + x0 + k), (unsigned)((z0 + k) * GN + x0), (unsigned)((z0 + k) * GN + x0 + 32) };
+                for (int e = 0; e < 4; e++) { Vtx v = t.v[tops[e]]; v.py -= 24.0f; c.bounds.include(v); t.v[n++] = v; } }
+        } });
+        auto skirtAt = [&](int ci, int e, int k) { return (unsigned)(base + (size_t)ci * 132 + (size_t)k * 4 + e); };
         for (int lod = 0; lod < 4; lod++) {
-            if (lod == 0) terrainLod0.first = (int)t.idx.size();
-            for (int ci = 0; ci < NCELL; ci++) {
-                int cx = ci % WCELLS, cz = ci / WCELLS, x0 = cx * 32, z0 = cz * 32; WorldCell& c = worldCells[ci]; const unsigned* skirt = &skirts[(size_t)ci * 4 * 33];
-                int step = 1 << lod; MeshRange& r = c.terrain[lod]; r.first = (int)t.idx.size();
+            const int step = 1 << lod, per = (32 / step) * (32 / step) * 6 + 4 * (32 / step) * 6;   // (indices a cell at this level: its squares and its four skirts)
+            const size_t i0 = t.idx.size(); t.idx.resize(i0 + (size_t)per * NCELL);
+            if (lod == 0) terrainLod0.first = (int)i0;
+            jobs::parallelFor(NCELL, 8, [&](int a, int b) { for (int ci = a; ci < b; ci++) {
+                int cx = ci % WCELLS, cz = ci / WCELLS, x0 = cx * 32, z0 = cz * 32; WorldCell& c = worldCells[ci];
+                MeshRange& r = c.terrain[lod]; r.first = (int)(i0 + (size_t)ci * per); unsigned* o = &t.idx[r.first];
                 for (int z = 0; z < 32; z += step) for (int x = 0; x < 32; x += step) {
                     unsigned a = (z0 + z) * GN + x0 + x, b = a + step * GN, d = a + step, e = b + step;
-                    t.idx.insert(t.idx.end(), { a, b, d, d, b, e });
+                    *o++ = a; *o++ = b; *o++ = d; *o++ = d; *o++ = b; *o++ = e;
                 }
                 for (int e = 0; e < 4; e++) for (int k = 0; k < 32; k += step) {
                     unsigned a, b;
                     if (e < 2) { int z = z0 + (e ? 32 : 0); a = z * GN + x0 + k; b = a + step; }
                     else { int x = x0 + (e == 3 ? 32 : 0); a = (z0 + k) * GN + x; b = a + step * GN; }
-                    unsigned d = skirt[e * 33 + k], f = skirt[e * 33 + k + step];
-                    if (e == 0 || e == 3) t.idx.insert(t.idx.end(), { a, b, d, b, f, d }); else t.idx.insert(t.idx.end(), { a, d, b, b, d, f });   // each skirt faces out of its cell (the ground is drawn with back faces dropped)
+                    unsigned d = skirtAt(ci, e, k), f = skirtAt(ci, e, k + step);
+                    if (e == 0 || e == 3) { *o++ = a; *o++ = b; *o++ = d; *o++ = b; *o++ = f; *o++ = d; } else { *o++ = a; *o++ = d; *o++ = b; *o++ = b; *o++ = d; *o++ = f; }   // each skirt faces out of its cell (the ground is drawn with back faces dropped)
                 }
-                r.count = (int)t.idx.size() - r.first;
-            }
+                r.count = per;
+            } });
             if (lod == 0) terrainLod0.count = (int)t.idx.size() - terrainLod0.first;
         }
     }
@@ -509,45 +524,35 @@ struct World {
         mb.cellTag = oldTag;
 #endif
     }
-    void tree(float x, float z, float s) {
-        bool wasSmall = smallMode; smallMode = true;
+    // 3.1 a tree (a saguaro in the desert) into o, its random numbers from R. With o null only the random numbers are
+    // drawn (the same ones, in the same order): the trees' draws run in order first, then each tree is built on a worker
+    // from where the numbers stood for it. *cactus: set when it is a saguaro
+    void treeInto(float x, float z, float s, Rng& R, MB* o, bool* cactus) const {
 #ifdef FCF_XENOS_CULL
-        int oldTag = setCellTag(smallMb, x, z);
+        if (o) o->cellTag = worldCell(x, z);
 #endif
         float y = H(x, z);
         if (desert()) {   // 2.9.9.17 a saguaro: a ribbed trunk and an arm or two, bent up (fewer than trees: four in ten)
-            if (rng.f() > 0.4f) { smallMode = wasSmall;
-#ifdef FCF_XENOS_CULL
-                smallMb.cellTag = oldTag;
-#endif
-                return; }
-            cacti++;
-            V3 cg(rng.r(0.18f, 0.26f), rng.r(0.34f, 0.44f), rng.r(0.16f, 0.22f)); float r = 0.32f * s, ht = rng.r(3.2f, 5.5f) * s;
-            geometry().box(x, z, r, r, 0.785f, y - 0.5f, y + ht, cg, 3, cg * 1.1f, 3);
-            int arms = rng.f() < 0.25f ? 0 : rng.f() < 0.6f ? 1 : 2; float a0 = (float)(int)rng.r(0, 3.99f) * 1.5708f;   // (arms along the axes: the boxes fit them)
-            for (int k = 0; k < arms; k++) { float a = a0 + k * 3.14159f, ax = cosf(a), az = sinf(a), ay = y + ht * rng.r(0.35f, 0.6f), out = rng.r(0.9f, 1.4f) * s, up = rng.r(1.2f, 2.2f) * s, rr = r * 0.75f;
-                geometry().box(x + ax * out * 0.5f, z + az * out * 0.5f, std::max(out * 0.5f, rr) * fabsf(ax) + rr * fabsf(az), std::max(out * 0.5f, rr) * fabsf(az) + rr * fabsf(ax), 0, ay - rr, ay + rr, cg * 0.95f, 3, cg, 3);
-                geometry().box(x + ax * out, z + az * out, rr, rr, 0.785f, ay - rr, ay + up, cg * 0.95f, 3, cg * 1.05f, 3); }
-            smallMode = wasSmall;
-#ifdef FCF_XENOS_CULL
-            smallMb.cellTag = oldTag;
-#endif
+            if (R.f() > 0.4f) return;
+            if (cactus) *cactus = true;
+            V3 cg(R.r(0.18f, 0.26f), R.r(0.34f, 0.44f), R.r(0.16f, 0.22f)); float r = 0.32f * s, ht = R.r(3.2f, 5.5f) * s;
+            if (o) o->box(x, z, r, r, 0.785f, y - 0.5f, y + ht, cg, 3, cg * 1.1f, 3);
+            int arms = R.f() < 0.25f ? 0 : R.f() < 0.6f ? 1 : 2; float a0 = (float)(int)R.r(0, 3.99f) * 1.5708f;   // (arms along the axes: the boxes fit them)
+            for (int k = 0; k < arms; k++) { float a = a0 + k * 3.14159f, ax = cosf(a), az = sinf(a), ay = y + ht * R.r(0.35f, 0.6f), out = R.r(0.9f, 1.4f) * s, up = R.r(1.2f, 2.2f) * s, rr = r * 0.75f;
+                if (o) o->box(x + ax * out * 0.5f, z + az * out * 0.5f, std::max(out * 0.5f, rr) * fabsf(ax) + rr * fabsf(az), std::max(out * 0.5f, rr) * fabsf(az) + rr * fabsf(ax), 0, ay - rr, ay + rr, cg * 0.95f, 3, cg, 3);
+                if (o) o->box(x + ax * out, z + az * out, rr, rr, 0.785f, ay - rr, ay + up, cg * 0.95f, 3, cg * 1.05f, 3); }
             return;
         }
-        V3 tc(0.22f, 0.15f, 0.09f); geometry().box(x, z, 0.22f * s, 0.22f * s, 0, y - 0.5f, y + 2.2f * s, tc, 3, tc, 3);
-        V3 g(rng.r(0.07f, 0.14f), rng.r(0.26f, 0.42f), rng.r(0.07f, 0.13f)); int N = 7;
+        V3 tc(0.22f, 0.15f, 0.09f); if (o) o->box(x, z, 0.22f * s, 0.22f * s, 0, y - 0.5f, y + 2.2f * s, tc, 3, tc, 3);
+        V3 g(R.r(0.07f, 0.14f), R.r(0.26f, 0.42f), R.r(0.07f, 0.13f)); int N = 7;
         if (icy()) g = g * 0.45f + V3(0.88f, 0.91f, 0.95f) * 0.55f;   // (2.9.9.19 snow on the branches)
         for (int L = 0; L < 2; L++) {
             float yb = y + (1.5f + L * 1.9f) * s, r = (2.0f - L * 0.6f) * s; V3 apex(x, yb + 3.2f * s, z);
             for (int i = 0; i < N; i++) {
                 float a0 = i * 2 * M_PI / N, a1 = (i + 1) * 2 * M_PI / N;
-                geometry().tri(V3(x + cosf(a0) * r, yb, z + sinf(a0) * r), V3(x + cosf(a1) * r, yb, z + sinf(a1) * r), apex, g * (0.8f + 0.4f * (i % 2)), 3);
+                if (o) o->tri(V3(x + cosf(a0) * r, yb, z + sinf(a0) * r), V3(x + cosf(a1) * r, yb, z + sinf(a1) * r), apex, g * (0.8f + 0.4f * (i % 2)), 3);
             }
         }
-        smallMode = wasSmall;
-#ifdef FCF_XENOS_CULL
-        smallMb.cellTag = oldTag;
-#endif
     }
     void gate(int i, bool start) {
         const TS& s = ts[i]; float yaw = atan2f(s.tx, s.tz), lx = s.tz, lz = -s.tx; V3 pc(0.75f, 0.75f, 0.78f), bc = start ? V3(1, 1, 1) : V3(0.95f, 0.75f, 0.05f);
@@ -992,22 +997,26 @@ struct World {
         buildLandD();
         std::vector<float> xs = { -5000, -SEA_FAR, -800, 800, SEA_FAR, 5000 }, zs = { -5000, -SEA_FAR, -800, 800, SEA_FAR, 5000 }; for (size_t k = 0; k < rx0.size(); k++) { xs.push_back(rx0[k]); xs.push_back(rx1[k]); zs.push_back(rz0[k]); zs.push_back(rz1[k]); }
         std::sort(xs.begin(), xs.end()); std::sort(zs.begin(), zs.end());
-        for (size_t i = 0; i + 1 < xs.size(); i++) for (size_t j = 0; j + 1 < zs.size(); j++) {
-            float x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1]; if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) continue; float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; bool inPatch = false;
+        // (3.1 each rectangle of the sheet into its own mesh on the workers, joined on in order)
+        const size_t nzs = zs.size() - 1, nrect = (xs.size() - 1) * nzs; std::vector<MB> rects(nrect);
+        jobs::parallelFor((int)nrect, 1, [&](int ra, int rb) { for (int rr = ra; rr < rb; rr++) { const size_t i = rr / nzs, j = rr % nzs; MB& W_ = rects[rr];
+          [&] {
+            float x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1]; if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return; float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; bool inPatch = false;
             for (size_t k = 0; k < rx0.size(); k++) if (cx > rx0[k] && cx < rx1[k] && cz > rz0[k] && cz < rz1[k]) inPatch = true;
-            if (inPatch) continue;
-            if (fabsf(cx) > SEA_FAR || fabsf(cz) > SEA_FAR) { w.quad(V3(x0, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1), V3(x1, 0, z0), V3(0, 1, 1), 0); continue; }
+            if (inPatch) return;
+            if (fabsf(cx) > SEA_FAR || fabsf(cz) > SEA_FAR) { W_.quad(V3(x0, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1), V3(x1, 0, z0), V3(0, 1, 1), 0); return; }
             bool fine = fabsf(cx) < 800 && fabsf(cz) < 800; float cell = fine ? 8.0f : 25.0f;   // (2.9.9.16 out past 800 m: a coarser grid for the long swells; aC.y 0 there drops the short ones)
-            int nx = std::max(1, (int)ceilf((x1 - x0) / cell)), nz = std::max(1, (int)ceilf((z1 - z0) / cell)); unsigned base = (unsigned)w.v.size();
-            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; w.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), fine ? 1.0f : 0.0f, 1), 0, 0, 0); }
+            int nx = std::max(1, (int)ceilf((x1 - x0) / cell)), nz = std::max(1, (int)ceilf((z1 - z0) / cell)); unsigned base = (unsigned)W_.v.size();
+            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; W_.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), fine ? 1.0f : 0.0f, 1), 0, 0, 0); }
             for (int b = 0; b < nz; b++) for (int a = 0; a < nx; a++) {
                 unsigned i0 = base + b * (nx + 1) + a, i1 = i0 + 1, i2 = i0 + (nx + 1), i3 = i2 + 1;
-                w.idx.push_back(i0); w.idx.push_back(i2); w.idx.push_back(i3); w.idx.push_back(i0); w.idx.push_back(i3); w.idx.push_back(i1);
+                W_.idx.push_back(i0); W_.idx.push_back(i2); W_.idx.push_back(i3); W_.idx.push_back(i0); W_.idx.push_back(i3); W_.idx.push_back(i1);
 #ifdef FCF_XENOS_CULL
-                w.triTags.push_back(-1); w.triTags.push_back(-1);
+                W_.triTags.push_back(-1); W_.triTags.push_back(-1);
 #endif
             }
-        }
+          }(); } });
+        { std::vector<const MB*> src; for (MB& m : rects) src.push_back(&m); joinMeshes(w, src); }
         for (size_t k = 0; k < runs.size(); k++) for (float x = rx0[k]; x < rx1[k] - 0.01f; x += 1.5f) for (float z = rz0[k]; z < rz1[k] - 0.01f; z += 1.5f) {
             const std::vector<TS>& ts = tunPath(runTun[k]); float cx = x + 0.75f, cz = z + 0.75f, bd = 1e18f; int bi = runs[k].first;   // over the tube's inside? (nearest sample of the run, and the patch's own overlap)
             for (int i = std::max(runTun[k].a, runs[k].first - 20); i <= std::min(runTun[k].b, runs[k].second + 20); i++) { float dx = ts[i].x - cx, dz = ts[i].z - cz, d = dx * dx + dz * dz; if (d < bd) { bd = d; bi = i; } }
@@ -1417,37 +1426,87 @@ struct World {
     // offices). The small things (roof plant, awnings, signs, balconies) go in the small props: on the Xbox 360 they are
     // only drawn within 300 m, and some are left out there.
     enum { B_PLAIN, B_SETBACK, B_PODIUM, B_GLASS, B_ROUND, B_FLATS, B_SHED };
+    struct BOut {   // 3.1 what one building adds to the world, made apart from it (buildings on the workers)
+        MB mb, small; std::vector<Box> boxes; std::vector<Lot> lots; int kinds[7] = {};
+        void box(float cx, float cz, float hx, float hz, float ang, float y0, float top) { boxes.push_back({ cx, cz, hx, hz, ang, 0, y0, top }); }   // (ca holds the angle until it is joined)
+    };
+    // 3.1 joins built pieces on, in order, as if each had been built in place one after another: every piece's vertices
+    // and indices go to an offset worked out beforehand, so the copying runs on the workers too; then the collision boxes
+    // (each into the box grid) and the lots, in order
+    static void joinMeshes(MB& dst, const std::vector<const MB*>& src) {
+        std::vector<size_t> v0(src.size() + 1), i0(src.size() + 1);
+        v0[0] = dst.v.size(); i0[0] = dst.idx.size();
+        for (size_t k = 0; k < src.size(); k++) { v0[k + 1] = v0[k] + src[k]->v.size(); i0[k + 1] = i0[k] + src[k]->idx.size(); }
+        dst.v.resize(v0.back()); dst.idx.resize(i0.back());
+#ifdef FCF_XENOS_CULL
+        std::vector<size_t> t0(src.size() + 1); t0[0] = dst.triTags.size(); for (size_t k = 0; k < src.size(); k++) t0[k + 1] = t0[k] + src[k]->triTags.size(); dst.triTags.resize(t0.back());
+#endif
+        jobs::parallelFor((int)src.size(), 16, [&](int a, int b) { for (int k = a; k < b; k++) {
+            const MB& m = *src[k]; std::copy(m.v.begin(), m.v.end(), dst.v.begin() + v0[k]); unsigned base = (unsigned)v0[k];
+            for (size_t q = 0; q < m.idx.size(); q++) dst.idx[i0[k] + q] = base + m.idx[q];
+#ifdef FCF_XENOS_CULL
+            std::copy(m.triTags.begin(), m.triTags.end(), dst.triTags.begin() + t0[k]);
+#endif
+        } });
+    }
+    void joinAll(const std::vector<const BOut*>& parts) {
+        std::vector<const MB*> a, b; a.reserve(parts.size()); b.reserve(parts.size()); for (const BOut* o : parts) { a.push_back(&o->mb); b.push_back(&o->small); }
+        joinMeshes(mb, a); joinMeshes(smallMb, b);
+        for (const BOut* o : parts) { for (const Box& x : o->boxes) addBox(x.cx, x.cz, x.hx, x.hz, x.ca, x.y0, x.top); lots.insert(lots.end(), o->lots.begin(), o->lots.end()); for (int k = 0; k < 7; k++) kinds[k] += o->kinds[k]; }
+    }
     int kinds[7] = {}, propTris = 0;   // (tests) how many of each kind this track has; the props' triangles
-    void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct) {
-        float uOff = rng.f() * 20;
+    Rng fr;   // the street furniture's own random numbers (build)
+    void furniture(float x, float z, float hx, float hz, bool ct, BOut& bo) {   // a dumpster or a stack of pallets by a town building (into bo; its own random numbers, fr, in lot order)
+        if (ct && fr.f() < 0.30f) {   // a dumpster or a stack of pallets against one wall, on the backstreet side (it leaves the middle of the street clear)
+            int sdn = (int)(fr.f() * 4) & 3; float ox = sdn == 0 ? hx + 0.85f : sdn == 1 ? -hx - 0.85f : fr.r(-hx + 2, hx - 2), oz = sdn == 2 ? hz + 0.85f : sdn == 3 ? -hz - 0.85f : fr.r(-hz + 2, hz - 2);
+            float px = x + ox, pz = z + oz, py = H(px, pz); bool bin = fr.f() < 0.65f; V3 col = bin ? (fr.f() < 0.5f ? V3(0.10f, 0.26f, 0.16f) : V3(0.12f, 0.18f, 0.32f)) : V3(0.50f, 0.38f, 0.22f);
+            if (cityGround(px, pz) && py > 2.6f) { float bx = sdn < 2 ? 0.7f : 1.3f, bz = sdn < 2 ? 1.3f : 0.7f; 
+#ifdef FCF_XENOS_CULL
+                bo.small.cellTag = worldCell(px, pz);
+#endif
+                
+#ifdef FCF_XENOS_CULL
+                bo.small.box(
+#else
+                bo.mb.box(
+#endif
+                    px, pz, bx, bz, 0, py - 0.6f, py + (bin ? 1.35f : 0.9f), col, 3, col * 0.6f, 3);
+#ifdef FCF_XENOS_CULL
+#endif
+                bo.box(px, pz, bx, bz, 0, py - 0.6f, py + (bin ? 1.35f : 0.9f)); }
+        }
+    }
+    // 3.1 one town building, into bo (its own meshes, collision boxes and lot): built on a worker, joined on in order
+    // (the lot loop in build). uOff: its windows' offset, drawn from the world's random numbers in the lot loop, in order
+    void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo) const {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;
         br.f(); br.f();
         float mn = 1e9f, mx = -1e9f; for (int k = 0; k < 5; k++) { float lx = k == 4 ? 0 : (k & 1 ? hx : -hx), lz = k == 4 ? 0 : (k & 2 ? hz : -hz); float hh = H(x + lx, z + lz); mn = std::min(mn, hh); mx = std::max(mx, hh); }
         if (desert()) ht = std::min(ht, 7.0f + br.f() * 15.0f);   // (2.9.9.17 ruins: nothing stands tall)
         const float y0 = mn - 1.5f, ref = (mn + mx) * 0.5f, gy = mx; float top = mx + ht;
-        lots.push_back({ x, z, hx, hz, gy, top, col });
+        bo.lots.push_back({ x, z, hx, hz, gy, top, col });
 #ifdef FCF_GFX_XSDK
         const bool rich = false;   // (the Xbox 360: no balconies, less roof plant)
 #else
         const bool rich = true;
 #endif
 #ifdef FCF_XENOS_CULL
-        int oldTag = setCellTag(mb, x, z), oldSmall = setCellTag(smallMb, x, z); MB& S = smallMb;
+        int oldTag = setCellTag(bo.mb, x, z), oldSmall = setCellTag(bo.small, x, z); MB& S = bo.small;
 #else
-        MB& S = mb;
+        MB& S = bo.mb;
 #endif
         // which faces look onto a road (the street front): 0 +x, 1 -x, 2 +z, 3 -z
         if (desert()) {   // 2.9.9.17 a ruin: its walls broken off short, burnt black at the break, stubs of wall standing up
             // from the edge, dark holes where the windows were (no glass), and rubble at its foot
             V3 c = col * 0.5f + V3(0.66f, 0.55f, 0.42f) * 0.5f, burnt = c * 0.32f, hole(0.045f, 0.04f, 0.035f);
             float cut = std::max(gy + 3.0f, top - (2.5f + br.f() * 4));
-            mb.box(x, z, hx, hz, 0, y0, cut, c, 3, burnt, 3); addBox(x, z, hx, hz, 0, y0, cut);
-            mb.box(x, z, hx + 0.05f, hz + 0.05f, 0, cut - 1.2f, cut, burnt, 3, burnt, 3);   // (the scorched band at the break)
+            bo.mb.box(x, z, hx, hz, 0, y0, cut, c, 3, burnt, 3); bo.box(x, z, hx, hz, 0, y0, cut);
+            bo.mb.box(x, z, hx + 0.05f, hz + 0.05f, 0, cut - 1.2f, cut, burnt, 3, burnt, 3);   // (the scorched band at the break)
             int ns = 3 + (int)(br.f() * 2.99f);
             for (int k = 0; k < ns; k++) { int sd = (int)(br.f() * 3.99f); float t = br.r(-0.75f, 0.75f), w = br.r(1.2f, 3.5f), hh = br.r(1.5f, std::max(2.0f, top - cut + 3));
                 bool ax = sd < 2; float cx = ax ? x + (sd == 0 ? hx - 0.5f : -hx + 0.5f) : x + t * hx, cz = ax ? z + t * hz : z + (sd == 2 ? hz - 0.5f : -hz + 0.5f);
                 float bx = ax ? 0.5f : std::min(w, hx * 0.5f), bz = ax ? std::min(w, hz * 0.5f) : 0.5f;
-                mb.box(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh, c * 0.92f, 3, burnt, 3); addBox(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh); }
+                bo.mb.box(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh, c * 0.92f, 3, burnt, 3); bo.box(cx, cz, bx, bz, 0, cut - 0.2f, cut + hh); }
             V3 o[4] = { V3(x - hx, 0, z - hz), V3(x + hx, 0, z - hz), V3(x + hx, 0, z + hz), V3(x - hx, 0, z + hz) };
             for (int f = 0; f < 4; f++) { V3 a = o[f], b = o[(f + 1) & 3], e = b - a; float L = len(e); V3 nrm = norm(V3(e.z, 0, -e.x)); if (dot(nrm, a - V3(x, 0, z)) < 0) nrm = nrm * -1;
                 int na = std::max(1, (int)(L / 3.4f));
@@ -1457,9 +1516,9 @@ struct World {
             int nr = 3 + (int)(br.f() * 3.99f);
             for (int k = 0; k < nr; k++) { float ang = br.r(0, 6.283f), rr = br.r(0.5f, 3.0f), px = x + cosf(ang) * (hx + rr), pz = z + sinf(ang) * (hz + rr), s = br.r(0.5f, 1.6f);
                 S.box(px, pz, s, s * br.r(0.6f, 1.2f), br.r(0, 1.5f), H(px, pz) - 0.3f, H(px, pz) + s * 0.8f, c * br.r(0.7f, 0.95f), 3, c * 0.8f, 3); }
-            kinds[B_PLAIN]++;
+            bo.kinds[B_PLAIN]++;
 #ifdef FCF_XENOS_CULL
-            mb.cellTag = oldTag; smallMb.cellTag = oldSmall;
+            bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
 #endif
             return;
         }
@@ -1474,10 +1533,10 @@ struct World {
         else if (ht > 34 && r < 0.66f && std::fabs(hx - hz) < 0.1f) kind = B_ROUND;
         else if (ht < 32 && r < 0.86f) kind = B_FLATS;
         else if (nearSea && ht < 20) kind = B_SHED;
-        kinds[kind]++;
+        bo.kinds[kind]++;
         float vs = 1; { float hg = top - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; } const float FL = 3.3f / vs;   // (the floor height the window shader will draw)
         auto block = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, float uScale) {
-            mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, icy() ? V3(0.86f, 0.89f, 0.94f) : c * 0.45f, 3, ref, uOff, uScale); addBox(cx, cz, bx, bz, 0, y0, b1); };   // (2.9.9.19 ice: snow on the roofs)
+            bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, icy() ? V3(0.86f, 0.89f, 0.94f) : c * 0.45f, 3, ref, uOff, uScale); bo.box(cx, cz, bx, bz, 0, y0, b1); };   // (2.9.9.19 ice: snow on the roofs)
         // a low wall round the edge of a roof
         auto parapet = [&](float cx, float cz, float bx, float bz, float y, V3 c) {
             if (!rich && bx < 7) return; V3 pc = c * 0.75f, tc = c * 0.55f;   // (its outer face and a band on top: 16 triangles)
@@ -1559,7 +1618,7 @@ struct World {
             parapet(x, z, hx - 3.2f, hz - 3.2f, top, tc); roof(x, z, hx - 3.2f, hz - 3.2f, top, ht > 38, false); front(x, z, hx, hz, true); break; }
         case B_GLASS: {   // an office block: blue-grey glass in close-set strips, a lighter crown, a canopy over the door
             V3 gc = V3(0.22f, 0.30f, 0.38f) * br.r(0.85f, 1.15f); block(x, z, hx, hz, y0, top, gc, 2.4f);
-            mb.box(x, z, hx + 0.12f, hz + 0.12f, 0, top - 1.4f, top + 0.4f, gc * 1.6f, 3, gc * 0.8f, 3);
+            bo.mb.box(x, z, hx + 0.12f, hz + 0.12f, 0, top - 1.4f, top + 0.4f, gc * 1.6f, 3, gc * 0.8f, 3);
             roof(x, z, hx - 0.5f, hz - 0.5f, top + 0.4f, ht > 38, false); front(x, z, hx, hz, false);
             for (int f = 0; f < 4; f++) if (street[f]) { V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f); V3 c = V3(x, 0, z) + n * ((f < 2 ? hx : hz) + 1.2f);
                 S.box(c.x, c.z, n.x != 0 ? 1.2f : 3.0f, n.z != 0 ? 1.2f : 3.0f, 0, gy + 3.2f, gy + 3.45f, V3(0.75f, 0.76f, 0.78f), 3, V3(0.6f, 0.6f, 0.62f), 3); break; }
@@ -1568,29 +1627,29 @@ struct World {
             float rr = std::min(hx, hz) - 0.4f, p = ref + 2 * FL; block(x, z, hx, hz, y0, p, col * 0.85f, 1); parapet(x, z, hx, hz, p, col * 0.85f);
             int nw = std::max(12, (int)roundf(6.2832f * rr / 3.4f)); V3 gc = V3(0.26f, 0.33f, 0.40f) * br.r(0.9f, 1.1f);
             for (int k = 0; k < nw; k++) { float a0 = k * 6.2832f / nw, a1 = (k + 1) * 6.2832f / nw; V3 q0(x + cosf(a0) * rr, 0, z + sinf(a0) * rr), q1(x + cosf(a1) * rr, 0, z + sinf(a1) * rr);
-                mb.quad(V3(q1.x, p, q1.z), V3(q0.x, p, q0.z), V3(q0.x, top, q0.z), V3(q1.x, top, q1.z), gc, 2, (k + 1) * 3.4f, (p - ref) * vs, k * 3.4f, (top - ref) * vs);
-                mb.tri(V3(q0.x, top, q0.z), V3(x, top, z), V3(q1.x, top, q1.z), gc * 0.5f, 3); }
-            addBox(x, z, rr * 0.8f, rr * 0.8f, 0, y0, top); roof(x, z, rr * 0.6f, rr * 0.6f, top, true, false); front(x, z, hx, hz, true); break; }
+                bo.mb.quad(V3(q1.x, p, q1.z), V3(q0.x, p, q0.z), V3(q0.x, top, q0.z), V3(q1.x, top, q1.z), gc, 2, (k + 1) * 3.4f, (p - ref) * vs, k * 3.4f, (top - ref) * vs);
+                bo.mb.tri(V3(q0.x, top, q0.z), V3(x, top, z), V3(q1.x, top, q1.z), gc * 0.5f, 3); }
+            bo.box(x, z, rr * 0.8f, rr * 0.8f, 0, y0, top); roof(x, z, rr * 0.6f, rr * 0.6f, top, true, false); front(x, z, hx, hz, true); break; }
         case B_FLATS: {   // a block of flats: brick, balconies on the street, a water tank on the roof, shops on the ground floor half the time
             V3 bc = col * 0.6f + V3(0.30f, 0.14f, 0.09f) * (br.f() < 0.6f ? 1.0f : 0.4f); block(x, z, hx, hz, y0, top, bc, 1);
             parapet(x, z, hx, hz, top, bc); roof(x, z, hx, hz, top, false, true); balconies(x, z, hx, hz, top); front(x, z, hx, hz, br.f() < 0.5f); break; }
         case B_SHED: {   // a warehouse by the water: low, plain walls, big roller doors, a sawtooth roof with skylights
             top = mx + std::min(std::max(ht, 7.0f), 11.0f); V3 wc = col * 0.5f + V3(0.20f, 0.21f, 0.22f), door(0.30f, 0.31f, 0.33f), sky(0.45f, 0.62f, 0.72f);
-            mb.box(x, z, hx, hz, 0, y0, top, wc, 3, wc * 0.6f, 3); addBox(x, z, hx, hz, 0, y0, top);
+            bo.mb.box(x, z, hx, hz, 0, y0, top, wc, 3, wc * 0.6f, 3); bo.box(x, z, hx, hz, 0, y0, top);
             for (int f = 0; f < 4; f++) if (street[f] || f == 0) { V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f), along(n.z, 0, -n.x); V3 c = V3(x, 0, z) + n * ((f < 2 ? hx : hz) + 0.05f);
                 for (int k = -1; k <= 1; k += 2) { V3 dc2 = c + along * (k * 4.0f); S.quad(dc2 - along * 2.0f + V3(0, gy, 0), dc2 + along * 2.0f + V3(0, gy, 0), dc2 + along * 2.0f + V3(0, gy + 4.6f, 0), dc2 - along * 2.0f + V3(0, gy + 4.6f, 0), door, 3); } }
             for (int k = 0; k < 3; k++) { float zz = z - hz + (k + 0.5f) * (2 * hz / 3), w = hz / 3;   // the teeth of the roof, glass on the north side
                 V3 a(x - hx, top, zz - w), b(x + hx, top, zz - w), c(x + hx, top + 2.2f, zz + w), d(x - hx, top + 2.2f, zz + w), e(x + hx, top, zz + w), g(x - hx, top, zz + w);
-                mb.quad(a, b, c, d, wc * 0.7f, 3); mb.quad(g, e, c, d, sky, 3); mb.tri(a, d, g, wc * 0.6f, 3); mb.tri(b, e, c, wc * 0.6f, 3); }
+                bo.mb.quad(a, b, c, d, wc * 0.7f, 3); bo.mb.quad(g, e, c, d, sky, 3); bo.mb.tri(a, d, g, wc * 0.6f, 3); bo.mb.tri(b, e, c, wc * 0.6f, 3); }
             break; }
         default: {   // a plain block (out of town: a smaller one, often with a water tank)
             block(x, z, hx, hz, y0, top, col, 1); parapet(x, z, hx, hz, top, col); roof(x, z, hx, hz, top, ct && ht > 40, !ct || br.f() < 0.3f); if (ct) front(x, z, hx, hz, br.f() < 0.6f); break; }
         }
 #ifdef FCF_XENOS_CULL
-        mb.cellTag = oldTag; smallMb.cellTag = oldSmall;
+        bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
 #endif
     }
-    uint64_t buildT0 = 0; float buildMs = 0; unsigned buildSum = 0;   // (3.1 how long the last build took; a checksum of its ground: tests)
+    uint64_t buildT0 = 0; float buildMs = 0; unsigned buildSum = 0, propSum = 0;   // (3.1 how long the last build took; a checksum of its ground: tests)
     void build(int id_) {
         id = id_; gen++; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         tidyTown();
@@ -1661,15 +1720,39 @@ struct World {
         std::vector<const TS*> all; for (const TS& t : ts) all.push_back(&t); for (const Branch& br : brs) for (const TS& t : br.ts) all.push_back(&t);
         std::vector<int> allCode; for (int i = 0; i < n; i++) allCode.push_back(i); for (int b = 0; b < (int)brs.size(); b++) for (int i = 0; i < (int)brs[b].ts.size(); i++) allCode.push_back((b + 1) * 1000000 + i);
         std::vector<float> tubeY(GN * GN, 0), tubeD(GN * GN, 999);   // the tunnel: its floor is dug (and under the sea, banked up) to the road, nothing more
-        jobs::parallelFor(GN, 16, [&](int jA, int jB) {   // (3.1 a band of rows a job; each still takes the road's points in their order, so every square comes out as it did)
+        std::vector<int> rdhK(GN * GN, 0x7fffffff), tubeK(GN * GN, 0x7fffffff);   // (3.2 which sample set rdh / tubeD: a tie goes to the earlier, as when they were taken in order)
+        jobs::parallelFor(GN, 16, [&](int jA, int jB) {   // (3.1 a band of rows a job)
+        // 3.2 every 8th sample first, then the rest: the first pass finds each square's nearest roughly, so in the second
+        // most squares are passed over four at a time (below). The winner of each square is the nearest sample, the
+        // earlier on a tie, so the order taken doesn't change a byte
+        for (int pass = 0; pass < 2; pass++)
         for (size_t k = 0; k < all.size(); k++) {   // the loop, then the alternate routes
+            if (((k & 7) == 0) != (pass == 0)) continue;
             const TS& sk = *all[k];
             int ci = (int)((sk.x + HALF) / CELL), cj = (int)((sk.z + HALF) / CELL);
-            for (int j = std::max(jA, cj - R); j <= std::min(jB - 1, cj + R); j++) for (int i = std::max(0, ci - R); i <= std::min(GN - 1, ci + R); i++) {
+            auto cellAt = [&](int i, int j) {   // the exact test: this square against this sample
                 float dx = -HALF + i * CELL - sk.x, dz = -HALF + j * CELL - sk.z, d = sqrtf(dx * dx + dz * dz);
-                if (d < rd[j * GN + i]) rd[j * GN + i] = d;
-                if (sk.tun) { if (d < tubeD[j * GN + i]) { tubeD[j * GN + i] = d; tubeY[j * GN + i] = sk.y; } }
-                else if (!sk.br && d < rdh[j * GN + i]) { rdh[j * GN + i] = d; by[j * GN + i] = sk.y; rdi[j * GN + i] = allCode[k]; }
+                const int q = j * GN + i, kk = (int)k;
+                if (d < rd[q]) rd[q] = d;
+                if (sk.tun) { if (d < tubeD[q] || (d == tubeD[q] && kk < tubeK[q])) { tubeD[q] = d; tubeY[q] = sk.y; tubeK[q] = kk; } }
+                else if (!sk.br && (d < rdh[q] || (d == rdh[q] && kk < rdhK[q]))) { rdh[q] = d; by[q] = sk.y; rdi[q] = allCode[k]; rdhK[q] = kk; }
+            };
+            const int i0 = std::max(0, ci - R), i1 = std::min(GN - 1, ci + R);
+            // 3.2 four squares at a time: their squared distance (no square root) against the nearest so far, with a
+            // little to spare; only a square this sample might be nearer to gets the exact test above. Most get none (a
+            // nearer sample came first), so the world is the same bytes as testing every square exactly
+            const std::vector<float>& near = sk.tun ? tubeD : sk.br ? rd : rdh;   // (rd <= rdh and rd <= tubeD everywhere, so this one decides)
+            for (int j = std::max(jA, cj - R); j <= std::min(jB - 1, cj + R); j++) {
+                int i = i0;
+                if (simdOn) {
+                    const float dz = -HALF + j * CELL - sk.z; const F4 dz2 = splatF(dz * dz), x0 = splatF(-HALF - sk.x), cell = splatF(CELL), one = splatF(1.0001f), eps = splatF(1e-3f);
+                    for (; i + 3 <= i1; i += 4) {
+                        F4 dx = x0 + toF(I4{ i, i + 1, i + 2, i + 3 }) * cell, d2 = dx * dx + dz2, t; memcpy(&t, &near[j * GN + i], sizeof t);
+                        I4 m = (I4)(d2 <= t * t * one + eps);
+                        if (m[0] | m[1] | m[2] | m[3]) for (int q = 0; q < 4; q++) if (m[q]) cellAt(i + q, j);
+                    }
+                }
+                for (; i <= i1; i++) cellAt(i, j);
             }
         } });
         for (int q = 0; q < GN * GN; q++) {
@@ -1714,7 +1797,8 @@ struct World {
         buildShore(); decorate();
         // --- random buildings ---
         static const V3 pal[8] = { {0.62f,0.52f,0.38f},{0.40f,0.46f,0.55f},{0.66f,0.36f,0.26f},{0.36f,0.44f,0.38f},{0.70f,0.64f,0.52f},{0.30f,0.28f,0.29f},{0.55f,0.34f,0.22f},{0.36f,0.50f,0.66f} };
-        Rng fr; fr.s = def->seed * 977u + 5;   // street furniture has its own random stream, so adding some never moves a building or a tree
+        fr.s = def->seed * 977u + 5;   // street furniture has its own random stream, so adding some never moves a building or a tree
+        struct Plan { float x, z, hx, hz, ht; V3 col; float uOff; bool ct; }; std::vector<Plan> plan;   // (3.1 the lots that get a building)
         for (float gz = -660; gz <= 660; gz += 27) for (float gx = -660; gx <= 660; gx += 27) {
             float j1 = rng.f(), j2 = rng.f(), x = gx, z = gz, hx = LOT - (rng.f() < 0.3f ? 1.2f : 0.0f), hz = LOT - (rng.f() < 0.3f ? 1.2f : 0.0f), r1 = rng.f(), r2 = rng.f(), r3 = rng.f(); (void)j1; (void)j2;
             // every building stands square in the middle of its lot, so its walls are parallel to the kerb with an even pavement all round (some are set back a little further)
@@ -1727,56 +1811,74 @@ struct World {
             float ht = ct ? 11 + r2 * r2 * 52 : 7 + r2 * 11; 
 #ifdef FCF_PLAIN_BUILDINGS   // (a build switch: the plain boxes of 2.23, if the town is ever too much for a machine)
             building(x, z, hx, hz, 0, ht, false, pal[(int)(r3 * 7.99f)] * rng.r(0.8f, 1.1f));
+            furniture(x, z, hx, hz, ct);
 #else
-            cityBuilding(x, z, hx, hz, ht, pal[(int)(r3 * 7.99f)] * rng.r(0.8f, 1.1f), ct);
+            V3 col = pal[(int)(r3 * 7.99f)] * rng.r(0.8f, 1.1f); float uOff = rng.f() * 20;   // (the same draws, in the same order, as building it here)
+            plan.push_back({ x, z, hx, hz, ht, col, uOff, ct });
 #endif
-            if (ct && fr.f() < 0.30f) {   // a dumpster or a stack of pallets against one wall, on the backstreet side (it leaves the middle of the street clear)
-                int sdn = (int)(fr.f() * 4) & 3; float ox = sdn == 0 ? hx + 0.85f : sdn == 1 ? -hx - 0.85f : fr.r(-hx + 2, hx - 2), oz = sdn == 2 ? hz + 0.85f : sdn == 3 ? -hz - 0.85f : fr.r(-hz + 2, hz - 2);
-                float px = x + ox, pz = z + oz, py = H(px, pz); bool bin = fr.f() < 0.65f; V3 col = bin ? (fr.f() < 0.5f ? V3(0.10f, 0.26f, 0.16f) : V3(0.12f, 0.18f, 0.32f)) : V3(0.50f, 0.38f, 0.22f);
-                if (cityGround(px, pz) && py > 2.6f) { float bx = sdn < 2 ? 0.7f : 1.3f, bz = sdn < 2 ? 1.3f : 0.7f; smallMode = true;
-#ifdef FCF_XENOS_CULL
-                    int oldTag = setCellTag(smallMb, px, pz);
-#endif
-                    geometry().box(px, pz, bx, bz, 0, py - 0.6f, py + (bin ? 1.35f : 0.9f), col, 3, col * 0.6f, 3);
-#ifdef FCF_XENOS_CULL
-                    smallMb.cellTag = oldTag;
-#endif
-                    smallMode = false; addBox(px, pz, bx, bz, 0, py - 0.6f, py + (bin ? 1.35f : 0.9f)); }
-            }
         }
+#ifndef FCF_PLAIN_BUILDINGS
+        // 3.1 every building on the workers, each into its own meshes; then joined on, each followed by its street
+        // furniture, in lot order: the same world, byte for byte, on any number of threads
+        { std::vector<BOut> outs(plan.size());
+          jobs::parallelFor((int)plan.size(), 4, [&](int a, int b) { for (int k = a; k < b; k++) { const Plan& p = plan[k]; cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k]); } });
+          std::vector<BOut> furn(plan.size()); for (size_t k = 0; k < plan.size(); k++) furniture(plan[k].x, plan[k].z, plan[k].hx, plan[k].hz, plan[k].ct, furn[k]);   // (its numbers in lot order)
+          std::vector<const BOut*> parts; parts.reserve(plan.size() * 2); for (size_t k = 0; k < plan.size(); k++) { parts.push_back(&outs[k]); parts.push_back(&furn[k]); }
+          joinAll(parts); }
+#endif
         lampY.assign(49 * 49, NAN);   // (3.6 where the lamps are, for HIGH's lights: scene.h uLamps)
-        for (int j = 0; j < 49; j++) for (int i = 0; i < 49; i++) if (((i + j) & 1) == 0) {   // street lamps (the terrain shader lights the ground under these at night)
-            float x = alleyLine(i) + 3.6f, z = alleyLine(j) + 3.6f; if (!cityGround(x, z) || !cityGround(x - 3.6f, z - 3.6f)) continue;
-            float y = H(x, z); lampY[j * 49 + i] = y; V3 pc(0.22f, 0.22f, 0.24f), lc(0.85f, 0.92f, 1.0f); smallMode = true;
+        { std::vector<MB> lm(49);   // street lamps (the terrain shader lights the ground under these at night). (3.1 a row a job, joined on in order)
+          jobs::parallelFor(49, 1, [&](int a, int b) { for (int j = a; j < b; j++) for (int i = 0; i < 49; i++) if (((i + j) & 1) == 0) {
+              float x = alleyLine(i) + 3.6f, z = alleyLine(j) + 3.6f; if (!cityGround(x, z) || !cityGround(x - 3.6f, z - 3.6f)) continue;
+              float y = H(x, z); lampY[j * 49 + i] = y; V3 pc(0.22f, 0.22f, 0.24f), lc(0.85f, 0.92f, 1.0f); MB& m = lm[j];
 #ifdef FCF_XENOS_CULL
-            int oldTag = setCellTag(smallMb, x, z);
+              m.cellTag = worldCell(x, z);
 #endif
-            geometry().box(x, z, 0.08f, 0.08f, 0, y - 0.5f, y + 5.2f, pc, 3, pc, 3); geometry().box(x - 0.45f, z - 0.45f, 0.5f, 0.16f, (float)M_PI / 4, y + 5.1f, y + 5.26f, lc, 6, lc, 6);
+              m.box(x, z, 0.08f, 0.08f, 0, y - 0.5f, y + 5.2f, pc, 3, pc, 3); m.box(x - 0.45f, z - 0.45f, 0.5f, 0.16f, (float)M_PI / 4, y + 5.1f, y + 5.26f, lc, 6, lc, 6);
+          } });
+          std::vector<const MB*> src; for (MB& m : lm) src.push_back(&m);
 #ifdef FCF_XENOS_CULL
-            smallMb.cellTag = oldTag;
+          joinMeshes(smallMb, src);
+#else
+          joinMeshes(mb, src);
 #endif
-            smallMode = false;
         }
         findUfoSpot();
         // --- trees ---
+        struct TreeAt { float x, z, s; Rng r; }; std::vector<TreeAt> trees;   // (3.1 each tree, and where the random numbers stood for it)
         for (int k = 0; k < 5500; k++) {
             float x = rng.r(-720, 720), z = rng.r(-720, 720), s = rng.r(0.9f, 1.9f);
             if (H(x, z) < 1.6f || RD(x, z) < ROADW + 4 || (city(x, z) && rng.f() < 0.8f) || excluded(x, z, 3)) continue;
             if (city(x, z) && std::min(alleyDist(x), alleyDist(z)) < ALLEY + 1.5f) continue;   // never in a backstreet
             bool in = false; for (int bi : cell(x, z)) { const Box& b = boxes[bi]; float dx = x - b.cx, dz = z - b.cz; if (fabsf(dx * b.ca - dz * b.sa) < b.hx + 2.5f && fabsf(dx * b.sa + dz * b.ca) < b.hz + 2.5f) in = true; }
-            if (!in) tree(x, z, s);
+            if (!in) { trees.push_back({ x, z, s, rng }); bool cactus = false; treeInto(x, z, s, rng, nullptr, &cactus); if (cactus) cacti++; }   // (its draws, in order)
         }
+        { std::vector<MB> tm(trees.size());   // 3.1 the trees' meshes on the workers, each from its own place in the numbers; joined on in order
+          jobs::parallelFor((int)trees.size(), 64, [&](int a, int b) { for (int k = a; k < b; k++) { Rng r = trees[k].r; treeInto(trees[k].x, trees[k].z, trees[k].s, r, &tm[k], nullptr); } });
+#ifdef FCF_XENOS_CULL
+          MB& dst = smallMb;
+#else
+          MB& dst = mb;
+#endif
+          for (MB& m : tm) { dst.append(m); MB().v.swap(m.v); } }
  #ifdef FCF_XENOS_CULL
         // grass for the cell renderer (the Xbox 360): sparse, bigger tufts, only in the band beside the road where they are
         // seen from the car, as part of the small props (drawn within 300 m, culled by cell). About 20,000 tufts a track
-        for (float gz = -HALF; gz < HALF; gz += 24) for (float gx = -HALF; gx < HALF; gx += 24) {
-            float d = RD(gx + 12, gz + 12); if (d > ROADW + 8 + 26 + 17) continue;
-            int oldTag = setCellTag(smallMb, gx + 12, gz + 12); grassSquare(smallMb, gx, gz, 24, 2.4f, 1.5f, 0, ROADW + 8 + 26);
-            smallMb.cellTag = oldTag;
-        }
+        { const int rows = (int)(2 * HALF / 24); std::vector<MB> gm(rows);   // (3.1 a row of squares a job, each into its own mesh; joined on in order)
+          jobs::parallelFor(rows, 2, [&](int a, int b) { for (int r = a; r < b; r++) { float gz = -HALF + r * 24; MB& m = gm[r];
+              for (float gx = -HALF; gx < HALF; gx += 24) {
+                  float d = RD(gx + 12, gz + 12); if (d > ROADW + 8 + 26 + 17) continue;
+                  m.cellTag = worldCell(gx + 12, gz + 12); grassSquare(m, gx, gz, 24, 2.4f, 1.5f, 0, ROADW + 8 + 26);
+              } } });
+          std::vector<const MB*> src; for (MB& m : gm) src.push_back(&m); joinMeshes(smallMb, src); }
         propTris = (int)((mb.idx.size() + smallMb.idx.size()) / 3);
         arrangeProps(mb, false); arrangeProps(smallMb, true);
  #endif
+        if (buildSumOn) {   // (3.1 tests: every building, tree and prop, and every collision box, in order)
+            unsigned k = 2166136261u; sumIn(k, mb.v.data(), mb.v.size() * sizeof(Vtx)); sumIn(k, mb.idx.data(), mb.idx.size() * sizeof(unsigned));
+            sumIn(k, smallMb.v.data(), smallMb.v.size() * sizeof(Vtx)); sumIn(k, smallMb.idx.data(), smallMb.idx.size() * sizeof(unsigned));
+            sumIn(k, boxes.data(), boxes.size() * sizeof(Box)); for (const Lot& l : lots) sumIn(k, &l, sizeof(Lot)); propSum = k;
+        }
 #ifdef FCF_XENOS_CULL
         props.upload(mb, "props"); smallProps.upload(smallMb, "small-props");
 #else
@@ -1801,8 +1903,8 @@ struct World {
             if (hh < 0) c = c * clampf(1 + hh * 0.12f, 0.35f, 1);
             t.v[j * GN + i] = { x, space ? -20000.0f : hr[j * GN + i], z, nrm.x, nrm.y, nrm.z, c.x, c.y, c.z, open ? 2.0f : paved ? 1.0f : 0.0f, std::min(d, 60.0f), 0 };   // u: 1 town, 2 the open strip along the road; v = metres to the road
         } });
-        { unsigned k = 2166136261u; auto mixIn = [&](const void* p, size_t n) { const unsigned char* b = (const unsigned char*)p; for (size_t q = 0; q < n; q++) k = (k ^ b[q]) * 16777619u; };   // (3.1 tests: the same world whatever the threads)
-          mixIn(h.data(), h.size() * sizeof(float)); mixIn(hr.data(), hr.size() * sizeof(float)); mixIn(rd.data(), rd.size() * sizeof(float)); mixIn(rdi.data(), rdi.size() * sizeof(int)); mixIn(t.v.data(), t.v.size() * sizeof(Vtx)); buildSum = k; }
+        if (buildSumOn) { unsigned k = propSum;   // (3.1 tests: the ground, the distance-to-road map, the terrain mesh, after the props)
+          sumIn(k, h.data(), h.size() * sizeof(float)); sumIn(k, hr.data(), hr.size() * sizeof(float)); sumIn(k, rd.data(), rd.size() * sizeof(float)); sumIn(k, rdi.data(), rdi.size() * sizeof(int)); sumIn(k, t.v.data(), t.v.size() * sizeof(Vtx)); buildSum = k; }
 #ifdef FCF_XENOS_CULL
         buildTerrainCells(t);
 #else

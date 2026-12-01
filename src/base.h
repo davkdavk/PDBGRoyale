@@ -129,6 +129,13 @@ struct MB {
 #ifdef FCF_XENOS_CULL
     int cellTag = -1; std::vector<int> triTags;
 #endif
+    void append(const MB& o) {   // (3.1 a mesh built apart, on a worker, joined on in order)
+        unsigned base = (unsigned)v.size(); v.insert(v.end(), o.v.begin(), o.v.end());
+        idx.reserve(idx.size() + o.idx.size()); for (unsigned i : o.idx) idx.push_back(base + i);
+#ifdef FCF_XENOS_CULL
+        triTags.insert(triTags.end(), o.triTags.begin(), o.triTags.end());
+#endif
+    }
     unsigned add(V3 p, V3 n, V3 c, float u, float vv, float mat) { v.push_back({ p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, u, vv, mat }); return (unsigned)v.size() - 1; }
     void tri(V3 a, V3 b, V3 c, V3 col, float mat) {
         V3 n = norm(cross(b - a, c - a)); unsigned i = add(a, n, col, 0, 0, mat); add(b, n, col, 0, 0, mat); add(c, n, col, 0, 0, mat);

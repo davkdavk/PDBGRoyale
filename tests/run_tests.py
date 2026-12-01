@@ -2462,21 +2462,29 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 @test
 def the_world_is_the_same_on_any_number_of_threads():
-    """3.1 and 3.2: the world is built on all the machine's cores (jobs.h) with its noise four octaves at a time (simd.h).
-    Whatever the threads, and with the plain maths (--nosimd), it comes out the same bytes: the ground's heights, the
-    distance-to-road map and the terrain mesh, by checksum. On every kind of track."""
-    for tr in (0, 1, 6):
-        one = sim("--track", tr, "--threads", 1, "--nosimd", seconds=0.5)
-        check(one["threads"] == 1 and one["jobRuns"] == 0, "track %d, --threads 1: no workers" % tr, (one["threads"], one["jobRuns"]))
+    """3.1 and 3.2: the world is built on all the machine's cores (jobs.h) with wide maths (simd.h): the ground, the road
+    stamped into it (four squares at a time), every building and tree (their random numbers drawn in order, their
+    meshes made on the workers and joined in order), the lamps, the sea. Whatever the threads, and with the plain maths
+    (--nosimd), it comes out the same bytes, by checksum: heights, the distance-to-road map, the terrain mesh, every
+    prop mesh and collision box. On every kind of track, the desert and the ice included. (3.6.2: the props, the 360's
+    layout and the sea were also checked byte for byte against the build before, with the 360's cell layout built on
+    the PC.) The walking mesh (Recast, in 4 x 4 tiles on the workers) comes out the same on any number of threads too."""
+    for tr in (0, 1, 6, os.path.join(ROOT, "tracks", "dust-bowl.fcft"), os.path.join(ROOT, "tracks", "frostbite.fcft")):
+        trk = ("--trackfile", tr) if isinstance(tr, str) else ("--track", tr); tr = os.path.basename(tr) if isinstance(tr, str) else tr
+        one = sim(*trk, "--threads", 1, "--nosimd", seconds=0.5)
+        check(one["threads"] == 1 and one["jobRuns"] == 0, "track %s, --threads 1: no workers" % tr, (one["threads"], one["jobRuns"]))
         for args in (("--threads", 1), ("--threads", 4), ("--threads", 8), ("--threads", 3, "--nosimd")):
-            d = sim("--track", tr, *args, seconds=0.5)
-            check(d["worldSum"] == one["worldSum"] and d["worldSum"] != 0, "track %d %s: the same world" % (tr, " ".join(map(str, args))), (d["worldSum"], one["worldSum"]))
-        many = sim("--track", tr, "--threads", 4, seconds=0.5)
-        check(many["threads"] == 4 and many["jobRuns"] >= 3, "track %d, --threads 4: the build ran as jobs" % tr, (many["threads"], many["jobRuns"]))
+            d = sim(*trk, *args, seconds=0.5)
+            check(d["worldSum"] == one["worldSum"] and d["worldSum"] != 0, "track %s %s: the same world" % (tr, " ".join(map(str, args))), (d["worldSum"], one["worldSum"]))
+        many = sim(*trk, "--threads", 4, seconds=0.5)
+        check(many["threads"] == 4 and many["jobRuns"] >= 3, "track %s, --threads 4: the build ran as jobs" % tr, (many["threads"], many["jobRuns"]))
     a = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 1, "--nosimd", seconds=20)
     b = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 4, seconds=20)
     ka = tuple(a[k] for k in ("x", "z", "dist", "heading", "maxSpeed")); kb = tuple(b[k] for k in ("x", "z", "dist", "heading", "maxSpeed"))
     check(ka == kb, "and a race on it runs the same", (ka, kb))
+    walk = [sim("--track", 3, "--state", 3, "--mode", 2, "--sdnow", "--auto", "--keys", 5, "--footai", "--threads", n, seconds=40) for n in (1, 2, 8)]
+    kw = [(w["navOk"], w["navPolys"], w["walkX"], w["walkZ"], w["aiDead"], w["navQueries"]) for w in walk]
+    check(kw[0][0] == 1 and kw[0][1] > 50 and kw[0] == kw[1] == kw[2], "the showdown's walking mesh, and the fight on foot, the same on 1, 2 and 8 threads", kw)
 
 
 @test

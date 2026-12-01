@@ -92,24 +92,26 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.1 (3.3 finished)
+## What's new in 3.6.2 (3.1 and 3.2 finished: a track load on every core)
 
-- **The 360's world shaders cost half what they did.** Every world shader on the 360 (ground, road, walls, the rest)
-  carried the player's headlights inside an `if`. The 360's shader compiler runs both sides of an `if` on every pixel,
-  so by day every pixel of the world paid for headlights that were off: about as much again as everything else in the
-  shader. Now each has a day program without them and a night program with them, picked by the track, and the night
-  ones work out the headlights without the `if`. Instructions a pixel, from xsc itself:
-
-  | | ground | road | walls | the rest | wet road | space planet |
-  |---|---|---|---|---|---|---|
-  | 3.6 | 113 | 117 | 99 | 88 | 219 | 163 |
-  | by day now | **49** | **53** | **40** | **36** | **109** | |
-  | by night now | 64 | 67 | 55 | 50 | 123 | **86** |
-
-  With 3.3's sky (215 to 56), every full-screen surface the 360 draws is now well under half its 3.2 cost. Nothing
-  looks different. The tests hold these numbers from now on.
-- **The real console's own breakdown.** The 360's perf log (dbgprint.txt) gets a second line each second,
-  `perf-top:`, naming the game thread's six slowest parts of a frame in ms. On a PC, `--prof N` prints the whole table.
+- **A track loads on all of the machine's threads, not just its ground.** 3.1 put the ground on the worker threads;
+  now the rest of a load is there too: every building (its random numbers drawn in order first, then all the
+  buildings made at once and joined back in order), the trees, the street lamps, the sea, the 360's grass, the 360's
+  sorting of the town into cells for culling, the Wardens' routes, and joining it all together. The 360 has five
+  workers besides the game's own thread; your console's log showed a track taking 4.7 seconds to load.
+- **The showdown's walking map builds on all threads.** It was built in one go as the showdown began (about 70 to 90 ms
+  on a PC, far more on the 360: a stall mid-game). It is now built as 16 tiles at once. On two threads it takes about
+  half as long.
+- **Wide maths where loading does its heaviest sums.** Stamping the road into the ground now tests four squares at a
+  time (no square roots), only working a square out exactly when the road might be nearer to it: a third faster on its
+  own, on top of the threads.
+- **The same world, byte for byte.** Every track's buildings, props, collision boxes, sea and (in the 360's cell
+  layout) terrain cells were checked against the previous build on 1, 2, 6 and 8 threads, and whole races play the
+  same. The walking map is the one thing that changed shape (16 tiles instead of one piece); it covers the same ground
+  and is the same on any number of threads.
+- Measured on the two-core test machine, the biggest city track's world (fastest of seven): 224 to 194 ms on one
+  thread, 155 to 128 ms on two. About 70% of the build now spreads over the threads (it was 60%). How much the 360 gains
+  with its six hardware threads, its log will show: the load is the `update` spike in a `perf:` line.
 
 Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 
