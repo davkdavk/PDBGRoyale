@@ -92,20 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.5
+## What's new in 3.6.6
 
-- **The 360's track select stalls less.** 3.6.4's console log showed the previews building in the background as planned,
-  but each one then took 1 to 2 seconds on the game thread to hand over, and the full map 2.8 seconds: nearly all of
-  it putting the meshes into graphics memory. Two things made that slow, and both are fixed:
-  - **The log.** Every piece of graphics memory taken or given back wrote a line to the hard drive, and each line is
-    a write that waits for the drive. A mesh is cut into dozens of pieces, so that was about 115 lines a preview.
-    Those lines are gone; running out of memory and overlaps are still logged. Each mesh still gets its one line.
-  - **Cutting meshes into pieces the 360 can draw.** The 360 draws at most 5,461 points per piece, so every mesh is
-    cut up first. That used a hash table per index (about 2 million of them for a track's ground). It is now a flat
-    table, which gives exactly the same pieces (checked on 40 random meshes), and it runs on the background
-    thread as part of the build. Only copying into graphics memory is left for the game thread.
-- What to look for in the next console log: the "load: the preview ... on the game thread" figure should drop well
-  below a second. That's not proven yet: this machine can't time the 360's CPU.
+- **No hitch in the fly-in.** 3.6.5 made handing a built track to the game cheaper, but still did it all in one
+  frame: on the 360 the full map's upload landed mid-swoop as a pause of about 300 ms. Now the upload is spread
+  over many frames, about 3 ms each, while the menu or the fly-in carries on, and the track is swapped in only when
+  all of it is there.
+- **Flicking through tracks no longer piles up work.** A build stopped because you moved on kept its uploads queued,
+  and the next track's handover did them too. They are dropped now.
+- The console log's "load: ... built in the background" line now says how many frames the uploads were spread over,
+  the worst single frame, and the last frame (the swap). The worst frame is the number that shows whether
+  the hitch is gone.
+- On the 360 the copy into graphics memory writes whole words four at a time (it was a small copy of variable length
+  per word), and the log has a second line for each handover: how many MB were uploaded, and how long went on asking
+  the kernel for memory, copying, and flushing it for the GPU. The next log shows which of these is worth cutting.
 
 ## For developers and AI models
 

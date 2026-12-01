@@ -372,9 +372,13 @@ static void resolve(Target from,Target to,int w,int h) {
     xs::dirty=false; xs::setTarget(source,xs::activeW,xs::activeH); (void)w; (void)h;
 }
 
+// (3.6.6 whole words four at a time (a fixed-size memcpy is one load), the tail apart: it was a variable-length
+// memcpy per word. 32-bit stores in order are what write-combined memory wants: xsdk docs/HARDWARE.md)
 static void copyToGpu(volatile uint32_t* dst,const void* src,size_t bytes) {
-    const uint8_t* s=(const uint8_t*)src; size_t words=(bytes+3)/4;
-    for(size_t i=0;i<words;i++){ uint32_t v=0; size_t n=std::min((size_t)4,bytes-i*4); memcpy(&v,s+i*4,n); dst[i]=v; }
+    const uint8_t* s=(const uint8_t*)src; size_t whole=bytes/4, i=0;
+    for(;i+4<=whole;i+=4){ uint32_t a,b,c,d; memcpy(&a,s+i*4,4); memcpy(&b,s+i*4+4,4); memcpy(&c,s+i*4+8,4); memcpy(&d,s+i*4+12,4); dst[i]=a; dst[i+1]=b; dst[i+2]=c; dst[i+3]=d; }
+    for(;i<whole;i++){ uint32_t v; memcpy(&v,s+i*4,4); dst[i]=v; }
+    if(bytes&3){ uint32_t v=0; memcpy(&v,s+whole*4,bytes&3); dst[whole]=v; }
 }
 static void buffer(Buf& b,Layout l) {
     if(!b){ b=(Buf)xs::buffers.size(); xs::buffers.push_back({}); }
@@ -427,7 +431,7 @@ static void draw(Buf b,int first,int n) {
 // MAX_MESH_VERTICES each): pure CPU work, so the background build does it on its own thread. meshCommit puts the
 // chunks into graphics memory: only that is left for the game thread. (The cutting used a hash map per index: about a
 // second for a track's ground on the 360's CPU. A flat table gives the same chunks, numbered the same, far faster.)
-struct MeshPrep { struct C { std::vector<uint8_t> v; std::vector<uint32_t> i; uint32_t first; }; std::vector<C> chunks; uint32_t indexCount=0; };
+struct MeshPrep { struct C { std::vector<uint8_t> v; std::vector<uint32_t> i; uint32_t first; }; std::vector<C> chunks; uint32_t indexCount=0; size_t done=0; bool started=false; };
 static void meshPrepare(MeshPrep& out,const void* v,int nv,const uint32_t* idx,int ni) {
     out.chunks.clear(); out.indexCount=(uint32_t)std::max(ni,0);
     const uint8_t* source=(const uint8_t*)v;
@@ -455,21 +459,38 @@ static void meshPrepare(MeshPrep& out,const void* v,int nv,const uint32_t* idx,i
     }
     flush();
 }
-static void meshCommit(Buf& b,MeshPrep& p) {
+// 3.6.6 where a handover's upload time goes on the 360 (read and reset by the load log): asking the kernel for memory,
+// copying into it, flushing it for the GPU
+struct UpStats { uint64_t alloc=0, copy=0, inval=0, bytes=0; uint32_t allocs=0; };
+static UpStats upStats;
+// 3.6.6 up to maxChunks of them a call (the handover of a built track spread over frames): true when all are in
+static bool meshCommitSome(Buf& b,MeshPrep& p,int maxChunks) {
     if(!b){ b=(Buf)xs::buffers.size(); xs::buffers.push_back({}); }
-    auto& o=xs::buffers[b]; o.layout=L_MESH;
-    for(const auto& c:o.chunks){ if(c.vertices)xs::gpuFree(c.vertices); if(c.indices)xs::gpuFree(c.indices); }
-    o.chunks.clear();
-    for(auto& c:p.chunks) {
-        uint32_t vb=(uint32_t)c.v.size(), ib=(uint32_t)(c.i.size()*4);
-        volatile uint32_t* vg=xs::gpuAlloc(vb,"mesh-chunk-vertices"); volatile uint32_t* ig=xs::gpuAlloc(ib,"mesh-chunk-indices");
-        if(!vg||!ig) { if(vg)xs::gpuFree(vg); if(ig)xs::gpuFree(ig); continue; }
-        copyToGpu(vg,c.v.data(),vb); copyToGpu(ig,c.i.data(),ib);
-        xsdk_gpu_invalidate(xsdk_gpu_address(vg),vb); xsdk_gpu_invalidate(xsdk_gpu_address(ig),ib);
-        o.chunks.push_back({vg,ig,vb,(uint32_t)c.i.size(),c.first});
+    auto& o=xs::buffers[b];
+    if(!p.started) {
+        p.started=true; o.layout=L_MESH;
+        for(const auto& c:o.chunks){ if(c.vertices)xs::gpuFree(c.vertices); if(c.indices)xs::gpuFree(c.indices); }
+        o.chunks.clear(); o.indexCount=0;
     }
-    o.indexCount=p.indexCount; p=MeshPrep();
+    for(int k=0;k<maxChunks && p.done<p.chunks.size();k++,p.done++) {
+        auto& c=p.chunks[p.done];
+        uint32_t vb=(uint32_t)c.v.size(), ib=(uint32_t)(c.i.size()*4);
+        uint64_t t0=prof::now();
+        volatile uint32_t* vg=xs::gpuAlloc(vb,"mesh-chunk-vertices"); volatile uint32_t* ig=xs::gpuAlloc(ib,"mesh-chunk-indices");
+        uint64_t t1=prof::now(); upStats.alloc+=t1-t0; upStats.allocs+=2;
+        if(vg&&ig) {
+            copyToGpu(vg,c.v.data(),vb); copyToGpu(ig,c.i.data(),ib);
+            uint64_t t2=prof::now(); upStats.copy+=t2-t1; upStats.bytes+=vb+ib;
+            xsdk_gpu_invalidate(xsdk_gpu_address(vg),vb); xsdk_gpu_invalidate(xsdk_gpu_address(ig),ib);
+            upStats.inval+=prof::now()-t2;
+            o.chunks.push_back({vg,ig,vb,(uint32_t)c.i.size(),c.first});
+        } else { if(vg)xs::gpuFree(vg); if(ig)xs::gpuFree(ig); }
+        std::vector<uint8_t>().swap(c.v); std::vector<uint32_t>().swap(c.i);
+    }
+    if(p.done<p.chunks.size()) return false;
+    o.indexCount=p.indexCount; p=MeshPrep(); return true;
 }
+static void meshCommit(Buf& b,MeshPrep& p) { meshCommitSome(b,p,1<<30); }
 static void mesh(Buf& b,const void* v,int nv,const uint32_t* idx,int ni) { MeshPrep p; meshPrepare(p,v,nv,idx,ni); meshCommit(b,p); }
 static void drawMeshRange(Buf b,int first,int ni) {
     auto& o=xs::buffers[b]; if(ni<=0)return; uint32_t end=(uint32_t)first+(uint32_t)ni;

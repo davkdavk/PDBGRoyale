@@ -168,6 +168,8 @@ static int bTrack = -1; static bool bPreview = false;   // what the thread is bu
 static int wTrack = -1; static bool wPreview = false;   // what is wanted
 static bool fullPending = false;   // a race started on a preview: the full map comes in when it is built
 static uint64_t t0 = 0, t1 = 0;
+static double spreadMs = 0, spreadMax = 0; static int spreadN = 0;   // (the uploads of the handover in progress: in all, the worst frame, frames)
+static const double HANDOVER_MS = 3;   // the uploads' share of a frame while a built track is handed over
 static void body() {
 #ifdef FCF_GFX_XSDK
     xsdk_thread_move(2);   // (off the game's hardware thread)
@@ -197,6 +199,9 @@ static void join() {
 static bool have(int t, bool preview) { return W.id == t && (!W.preview || preview); }   // (a full world will do for a preview)
 static void launch(int t, bool preview) {
     if (!spare) spare = new World();
+#ifdef FCF_GFX_XSDK
+    gfx::upStats = gfx::UpStats();   // (counted from here to the handover)
+#endif
     bTrack = t; bPreview = preview; spare->preview = preview; spare->stopFlag = &stop; stop = false; spare->deferGPU = true; st = 1; t0 = prof::now();
 #if defined(FCF_GFX_XSDK)
     th = std::thread(body);
@@ -217,7 +222,14 @@ static void adopt() {
     if (!W.preview && fullPending && state == RACE) setupWorldSide(); else setupCars(false);
     if (!W.preview) fullPending = false;
     logLoad(W.id, t0, t1, t1 + (prof::now() - b), true);
-    char msg[160]; snprintf(msg, sizeof msg, "load: %s of track %d built in the background; on the game thread %.0f ms (uploads %.0f)", W.preview ? "the preview" : "the full map", W.id, (prof::now() - a) * 1000.0 / prof::freq(), (b - a) * 1000.0 / prof::freq());
+    double last = (prof::now() - a) * 1000.0 / prof::freq();   // (3.6.6 the handover's last frame: the rest of the uploads, the swap, the cars)
+    char msg[256]; snprintf(msg, sizeof msg, "load: %s of track %d built in the background; uploads over %d frames before (%.0f ms in all, at most %.0f a frame), then one frame of %.0f ms (uploads %.0f)",
+        W.preview ? "the preview" : "the full map", W.id, spreadN, spreadMs, spreadMax, last, (b - a) * 1000.0 / prof::freq());
+    spreadMs = spreadMax = 0; spreadN = 0;
+#ifdef FCF_GFX_XSDK
+    { const double f = 1000.0 / prof::freq(); auto& u = gfx::upStats;
+      xsdk_log_write("load: the uploads: %.1f MB in %u allocations; asking for memory %.0f ms, copying %.0f ms, flushing %.0f ms", u.bytes / 1048576.0, (unsigned)u.allocs, u.alloc * f, u.copy * f, u.inval * f); u = gfx::UpStats(); }
+#endif
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("%s", msg);
 #else
@@ -226,8 +238,12 @@ static void adopt() {
 }
 static void poll() {   // each frame: take a finished build in, or start the one wanted since
     if (st != 2) return;
-    if (builtWanted()) { adopt(); return; }
-    join(); st = 0; if (wTrack >= 0 && !have(wTrack, wPreview)) launch(wTrack, wPreview);
+    if (builtWanted()) {   // (3.6.6 its uploads a few ms a frame first, so the handover never stops the game: the menu or the fly-in carries on)
+        uint64_t s = prof::now(); bool done = !spare->deferGPU || spare->finishGPUStep(HANDOVER_MS / 1000.0);
+        double ms = (prof::now() - s) * 1000.0 / prof::freq(); spreadMs += ms; spreadMax = std::max(spreadMax, ms); spreadN++;
+        if (!done) return;
+        adopt(); return; }
+    join(); st = 0; spreadMs = spreadMax = 0; spreadN = 0; if (wTrack >= 0 && !have(wTrack, wPreview)) launch(wTrack, wPreview);
 }
 static void settle(int t) {   // before track t is needed in full now: take its full build in, or stop what is building
     if (st == 0) return;
