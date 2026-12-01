@@ -17,31 +17,20 @@ What's being built, in order. Each step is one patch and one release; tick it of
 | 2.9.9.31 | No stray AI rockets in free roam; in races only with a clear line |
 | 2.9.9.30 | Harbour Deep off the track screen (Dust Bowl races its roads); the AK automatic; scopes 2.5x and 5x; proper gun sounds |
 
-## The road to 4.0: one living, foggy city
+## The plan (one list: release numbers only, each row done or not done)
 
-4.0 is one continuous, streamed city (downtown, the harbour, Dust Bowl at the desert's edge, Frostbite in the
-mountains) that runs on everything, the 360 included. Each stage is a release of its own.
+Done and released: loading on every core (3.6.2), the 360's sky and world shaders at half the cost (3.6.1), the
+PC's HIGH graphics: textured guns, fog with light in it, night lights, wet streaks, ambient occlusion (3.4-3.6).
+History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 
-What a profile of a frame showed (3.1): the game's own CPU work a frame is tiny (the whole update is a fraction of a
-millisecond on a PC); frame rate is the graphics card's on every platform, and on the 360 the sky's and terrain's pixel
-shaders. The one CPU-heavy thing is building the world. So threads and wide maths go first to world building (which
-the city's streaming needs anyway), and the 360's frame rate gets a stage of its own.
-
-| Stage | Release | What | State |
+| Release | What | Done when | State |
 |---|---|---|---|
-| 1 | 3.1 | Job system (`jobs.h`): the world built on all cores, the same bytes on any number of threads. Done: the whole track load (ground, road, buildings, trees, lamps, sea, the 360's grass and cell sorting, terrain cells, the Wardens' routes) and the showdown's walking map (Recast in tiles), each checked byte for byte against the build before (3.6.2). Per-frame work is the next stage (below) | **done (3.6.2)** |
-| 2 | 3.2 | Wide maths (`simd.h`): four at a time where loading does its heaviest sums, the same bytes as the plain maths (--nosimd). Done: the terrain noise (four octaves at once), the road stamp (four squares at once, squared distances); checked for the 360's VMX (no instructions Xenia lacks) | **done (3.6.2)** |
-| 2b | 3.3 | The 360's frame rate: cheaper sky and terrain pixel shaders. Done: the sky 215 to 56 instructions (3.3); every world shader under half by day, the headlights out of them (ground 113 to 49; 3.6.1); the night programs without the branch (ground 64). Measured in Xenia at 40-60 fps after the sky alone; the real console's numbers come with the perf-top log line. Not part of it, noted for later: the car shader's material chain | **done (3.6.1)** |
-| 2c | next | The 360's frame, from the real console's log (3.6.1, on its hard drive): a race at 30 fps, the game thread 15 ms a frame (drawing 11-13 ms: the HUD 5-8 ms, particles 3-4.5 ms; the game 1.5-3.5 ms) and the GPU 18 ms. First the HUD made cheap, then particles on the workers with VMX, then the GPU side (occlusion queries) | |
-| 3 | 3.4 | Renderer tiers (Lean: 360, phones, the web; High: desktop) and real textures (DXT, vertex colours as Lean). Out: the DETAIL setting, and the AK, sniper and grenade textured on High. Still open: the other three guns, cars, people and the tracks; textures kept as DXT on the card (they are unpacked to RGBA8 now); High on newer phones | **part**: the setting, and three guns textured |
-| 4 | 3.5-3.6 | Lighting: volumetric fog, many lights and a real night, materials, AO, wet-road reflections; Lean: fog in blended slices (cheap in the 360's eDRAM). Out in 3.5 (High): height fog, sunlit and shadowed air from the shadow map, headlight beams. Out in 3.6 (High): street lamps and other cars' headlights, light streaks on wet ground, ambient occlusion from a building map. Still open: lamps' own shadows, screen-space reflections and AO (need a depth pass), the 360's slice fog | **part**: HIGH out (3.5, 3.6); LEAN's slice fog for the 360 not started |
-| 5 | 3.7 | Changing geometry (ring buffers and fences), car damage you can see, a tyre and suspension model | |
-| 6 | 3.8 | Animation: CC0 motion capture, blend tree, upper-body layer, foot IK, ragdolls; more than 10 bones on the 360 | groundwork in progress |
-| X | alongside | xsdk: occlusion queries, XMA, MSAA and predicated tiling, memexport | |
-| 7 | 4.0 | The city: streaming cells on worker threads, districts, races on its streets, traffic, pedestrians, patrols, a shared online city | |
-
-The critical path is 1, 3, 4, 7. The city's layout can be drawn in the editor from now on; its art is the long pole.
-The old 3.0 items (a track editor in the browser, a faster web game) ride along: the web's speed with stage 3's tiers.
+| 3.6.3 | The 360's frame measured properly: perf-top's parts of a frame end with the frame (the HUD's ran on into the next one: the 5-8 ms was that), the particles' moving and drawing named apart, and timed on the CPU's time base (50 MHz) instead of a clock that moves once a millisecond | a console log with perf-top lines from 3.6.3 | done (released when tagged) |
+| 3.6.4 | The 360's frame: whatever 3.6.3's console log shows the game thread's 11-13 ms of drawing goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
+| 3.6.5 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
+| 3.6.6 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
+| 3.6.7 | The rest of the textures on HIGH: the other guns, the cars, the people | everything on HIGH is textured | not done |
+| 3.7 onwards | Car damage, animation, the streamed city (4.0) | only after everything above | not started |
 
 ## 3.0: the world fights back
 

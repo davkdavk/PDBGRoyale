@@ -553,7 +553,7 @@ static void drawHUD() {
 
 static Rng camRng;   // the camera's shake: its own dice, so drawing a frame never changes the race's (fcfedit's preview tape replays it exactly)
 static void render(int fbw, int fbh) {
-    PROF("render (all)");
+    PROF("render (all)"); struct EndMarks { ~EndMarks() { prof::mark(nullptr); } } endMarks;   // (3.6.3 a section started here ends here)
 #ifdef FCF_GFX_XSDK
     static int traceFrames = 0; traceDrawGroups = traceFrames++ == 0;
 #endif
