@@ -2485,6 +2485,20 @@ def eyeball_nate_comes_up_out_of_the_sand():
 
 
 @test
+def the_drive_probe_writes_reads_and_replaces():
+    """3.6.8: the drive probe (the track cache's first step) makes its folder in the save folder, writes 16 MB, reads it back
+    with every byte right, and a file renamed over another replaces it. It leaves no files behind."""
+    home = tempfile.mkdtemp()
+    p = subprocess.run([BIN, "--driveprobe", "--sim", "--seconds", "1", "--track", "0"], capture_output=True, text=True, timeout=120, env=dict(os.environ, HOME=home))
+    lines = [l for l in p.stderr.splitlines() if l.startswith("probe:")]
+    check(any("folder made" in l for l in lines), "the cache folder is made", lines[:1])
+    check(any("every byte right: yes" in l for l in lines), "16 MB written and read back intact", lines)
+    check(any("rename over an existing file: yes" in l for l in lines), "a file renamed over another replaces it", lines)
+    left = [f for _, _, fs in os.walk(home) for f in fs if f.startswith("probe")]
+    check(not left, "nothing left behind", left)
+
+
+@test
 def the_world_is_the_same_on_any_number_of_threads():
     """3.1 and 3.2: the world is built on all the machine's cores (jobs.h) with wide maths (simd.h): the ground, the road
     stamped into it (four squares at a time), every building and tree (their random numbers drawn in order, their

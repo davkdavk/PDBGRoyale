@@ -356,6 +356,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   per word), and the log has a second line for each handover: how many MB were uploaded, and how long went on asking
   the kernel for memory, copying, and flushing it for the GPU. The next log shows which of these is worth cutting.
 
+## What's new in 3.6.7
+
+- **All six guns textured on HIGH.** The Makarov, the Suomi and the shotgun join the AK, the sniper and the grenade:
+  their own colour, normal and metal/roughness maps from the same CC0 pack, through the same converter. The three
+  already in the game came out byte for byte the same. LEAN (the 360, phones, the web) is unchanged.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

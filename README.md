@@ -92,11 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.7
+## What's new in 3.6.8
 
-- **All six guns textured on HIGH.** The Makarov, the Suomi and the shotgun join the AK, the sniper and the grenade:
-  their own colour, normal and metal/roughness maps from the same CC0 pack, through the same converter. The three
-  already in the game came out byte for byte the same. LEAN (the 360, phones, the web) is unchanged.
+- **The first step of the track cache: the drive probe.** The plan (docs/ROADMAP.md): the seven tracks built once per
+  install or update and kept on the drive compressed, in the 360's own chunk format; every track's preview in memory
+  from boot, so the track select never waits; the full map read from the drive when you pick it; and tracks from a
+  server built, stored and kept as remix tracks. All of that needs the 360 to write files and read them back, which
+  the 360 build had never done (only xsdk's log writes). So at boot, on its own thread, the 360 now checks where it
+  can keep them (where the XEX runs from, then the hard disk), writes 16 MB, reads it back checking every byte, and
+  checks that a file can safely replace another. The log gets three lines starting "probe:" with the speeds and the
+  free space, and the probe deletes what it wrote. A PC does the same with `--driveprobe`.
+- The cache's packing is in too, not yet used by the game: `--viacache` sends a track load through it (built, packed,
+  unpacked, packed again) for the tests. On a PC a full track is 50-59 MB of data with its meshes, packed to about
+  18 MB, and a loaded world packs back to exactly the same bytes.
 
 ## For developers and AI models
 

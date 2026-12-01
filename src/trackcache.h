@@ -1,0 +1,205 @@
+#pragma once
+// 3.6.9 the track cache: a built track kept on the drive, so it is read instead of built.
+//
+// What is kept: the World as its build left it (every member that isn't scratch: the ground's heights, the roads and
+// their branches, every box and ramp a car can hit, the cells, the tunnels...) and each of its meshes as gfx::MeshPrep,
+// the form the graphics backend uploads from (on the 360: already cut into its chunks). Loading fills a World and its
+// queue of uploads, exactly as a build with deferGPU does: the uploads then go in a few ms a frame (World::finishGPUStep).
+// A file is written beside its place and then renamed over it, carries its length and a checksum, and names the
+// build that wrote it (compile date and time: a new XEX or binary builds its tracks again) and what it was built
+// from (the track's definition, preview or full map, the layout): anything that doesn't match is built again.
+//
+// The data is in the machine's own byte order: each machine writes the files it reads.
+// Compression: LZ4's block format (our own coder; the format is public), on the data with its bytes regrouped by
+// position in each 4-byte word first (floats compress far better that way).
+#include <type_traits>
+#include <deque>
+
+namespace tcache {
+static const uint32_t FORMAT = 1;
+static const char* const BUILD_ID = __DATE__ " " __TIME__;   // (game.cpp is the one translation unit: this is the build)
+
+// ---- writing and reading the World's members ----
+struct Ar {
+    bool out; std::vector<uint8_t>* b = nullptr; const uint8_t* p = nullptr; const uint8_t* e = nullptr; bool ok = true;
+    explicit Ar(std::vector<uint8_t>& o) : out(true), b(&o) {}
+    Ar(const uint8_t* d, size_t n) : out(false), p(d), e(d + n) {}
+    void raw(void* d, size_t n) {
+        if (out) { const uint8_t* s = (const uint8_t*)d; b->insert(b->end(), s, s + n); return; }
+        if (!ok || (size_t)(e - p) < n) { ok = false; memset(d, 0, n); return; } memcpy(d, p, n); p += n;
+    }
+    template <class T> void pod(T& v) { static_assert(std::is_trivially_copyable<T>::value, "plain data only"); raw(&v, sizeof v); }
+    template <class T> void vec(std::vector<T>& v) {
+        static_assert(std::is_trivially_copyable<T>::value, "plain data only");
+        uint32_t n = (uint32_t)v.size(); pod(n);
+        if (!out) { if (!ok || (size_t)(e - p) / std::max<size_t>(1, sizeof(T)) < n) { ok = false; v.clear(); return; } v.resize(n); }
+        if (n) raw(v.data(), n * sizeof(T));
+    }
+    void str(std::string& s) { uint32_t n = (uint32_t)s.size(); pod(n); if (!out) { if (!ok || (size_t)(e - p) < n) { ok = false; return; } s.assign((const char*)p, n); p += n; } else raw(&s[0], n); }
+};
+static const char* intern(const std::string& s) {   // (a recipe's kind: a name the build gave as a literal)
+    static std::deque<std::string> pool; for (const std::string& q : pool) if (q == s) return q.c_str(); pool.push_back(s); return pool.back().c_str();
+}
+static void prep(Ar& a, gfx::MeshPrep& m) {
+#ifdef FCF_GFX_XSDK
+    a.pod(m.indexCount); uint32_t n = (uint32_t)m.chunks.size(); a.pod(n); if (!a.out) m.chunks.resize(a.ok ? std::min<uint32_t>(n, 1u << 16) : 0);
+    for (auto& c : m.chunks) { a.vec(c.v); a.vec(c.i); a.pod(c.first); }
+    if (!a.out) { m.done = 0; m.started = false; }
+#else
+    a.pod(m.nv); a.pod(m.ni); a.vec(m.v); a.vec(m.i);
+#endif
+}
+static const char* const LABELS[] = { "terrain", "props", "small-props", "planet" };
+static void world(Ar& a, World& w) {
+    a.pod(w.id); a.pod(w.n); a.pod(w.preview); a.pod(w.pvX); a.pod(w.pvZ); a.pod(w.pvR); a.pod(w.flat);
+    a.vec(w.lampY); a.vec(w.h); a.vec(w.hr); a.vec(w.rd); a.vec(w.ts); a.vec(w.rdi); a.vec(w.shoreD);
+    { uint32_t n = (uint32_t)w.brs.size(); a.pod(n); if (!a.out) w.brs.assign(a.ok ? std::min<uint32_t>(n, 4096) : 0, World::Branch());
+      for (auto& b : w.brs) { a.vec(b.ts); a.pod(b.a); a.pod(b.b); a.pod(b.def); a.pod(b.len); a.pod(b.scale); } }
+    a.pod(w.tunA); a.pod(w.tunB); a.pod(w.glassA); a.pod(w.glassB); a.vec(w.dryMask); a.vec(w.glassV); a.vec(w.tuns); a.pod(w.tunBr);
+    a.vec(w.discs); a.vec(w.lots); a.vec(w.boxes); a.vec(w.ramps); a.vec(w.keys); a.vec(w.excl); a.vec(w.cross); a.vec(w.keyStreet);
+    { uint32_t n = (uint32_t)w.recipes.size(); a.pod(n); if (!a.out) w.recipes.assign(a.ok ? std::min<uint32_t>(n, 4096) : 0, Recipe());
+      for (auto& r : w.recipes) { std::string k = a.out ? std::string(r.kind ? r.kind : "") : std::string(); a.str(k); if (!a.out) r.kind = intern(k);
+          a.pod(r.x); a.pod(r.z); a.pod(r.yaw); a.pod(r.speed); a.pod(r.secs); a.vec(r.wps); } }
+    for (auto& g : w.grid) a.vec(g);
+    a.pod(w.rng); a.pod(w.fr); a.pod(w.space); a.pod(w.hasSlime); a.pod(w.spaceFall); a.pod(w.hasPlanet); a.pod(w.hasUfo); a.pod(w.ufoAt);
+    a.pod(w.cacti); a.vec(w.townBlk); a.vec(w.jumpObs); a.vec(w.keyLot); a.vec(w.patch); a.vec(w.landD); a.pod(w.slimeTris);
+    a.pod(w.kinds); a.pod(w.propTris); a.pod(w.buildSum); a.pod(w.propSum);
+#ifdef FCF_XENOS_CULL
+    a.pod(w.worldCells); a.pod(w.terrainLod0);
+#endif
+    // the meshes, as the backend uploads them
+    Mesh* const M[] = { &w.terrain, &w.props, &w.water, &w.slime, &w.planetM,
+#ifdef FCF_XENOS_CULL
+        &w.smallProps,
+#endif
+    };
+    const int NM = (int)(sizeof M / sizeof M[0]);
+    uint32_t n = (uint32_t)w.pendingUp.size(); a.pod(n);
+    if (!a.out) { w.pendingUp.clear(); w.pendingAt = 0; if (!a.ok || n > 64) { a.ok = false; return; } w.pendingUp.resize(n); }
+    for (auto& u : w.pendingUp) {
+        int32_t which = -1, label = -1;
+        if (a.out) { for (int k = 0; k < NM; k++) if (u.m == M[k]) which = k; for (int k = 0; k < 4; k++) if (u.label && !strcmp(u.label, LABELS[k])) label = k; }
+        a.pod(which); a.pod(label); a.pod(u.n);
+        if (!a.out) { if (which < 0 || which >= NM) { a.ok = false; return; } u.m = M[which]; u.label = label >= 0 && label < 4 ? LABELS[label] : nullptr; }
+        prep(a, u.prep);
+    }
+}
+
+// ---- LZ4 block format, on the data with its bytes regrouped by place in each 4-byte word ----
+static void shuffle(const uint8_t* s, uint8_t* d, size_t n, bool back) {
+    size_t q = n / 4;
+    for (size_t i = 0; i < q; i++) for (int k = 0; k < 4; k++) { if (back) d[i * 4 + k] = s[k * q + i]; else d[k * q + i] = s[i * 4 + k]; }
+    for (size_t i = q * 4; i < n; i++) d[i] = s[i];
+}
+static void lz4(const uint8_t* src, size_t n, std::vector<uint8_t>& out) {
+    out.clear(); out.reserve(n / 2 + 64);
+    const int HB = 16; std::vector<int32_t> tab(1 << HB, -1);
+    auto rd32 = [&](size_t i) { uint32_t v; memcpy(&v, src + i, 4); return v; };
+    auto hash = [&](uint32_t v) { return (v * 2654435761u) >> (32 - HB); };
+    auto len = [&](size_t l) { while (l >= 255) { out.push_back(255); l -= 255; } out.push_back((uint8_t)l); };
+    size_t anchor = 0, i = 0; const size_t limit = n > 12 ? n - 12 : 0;   // (the last 12 bytes are literals: the format's end rule)
+    while (i < limit) {
+        uint32_t v = rd32(i); uint32_t hsh = hash(v); int32_t c = tab[hsh]; tab[hsh] = (int32_t)i;
+        if (c < 0 || i - c > 65535 || rd32(c) != v) { i++; continue; }
+        size_t m = 4; while (i + m < n - 5 && src[c + m] == src[i + m]) m++;
+        size_t lit = i - anchor; uint8_t* tok; out.push_back(0); size_t tokAt = out.size() - 1;
+        if (lit >= 15) { out[tokAt] = 15 << 4; len(lit - 15); } else out[tokAt] = (uint8_t)(lit << 4);
+        out.insert(out.end(), src + anchor, src + i);
+        uint16_t off = (uint16_t)(i - c); out.push_back((uint8_t)off); out.push_back((uint8_t)(off >> 8));
+        size_t ml = m - 4; if (ml >= 15) { out[tokAt] |= 15; len(ml - 15); } else out[tokAt] |= (uint8_t)ml; (void)tok;
+        i += m; anchor = i;
+    }
+    size_t lit = n - anchor; out.push_back(0); size_t tokAt = out.size() - 1;
+    if (lit >= 15) { out[tokAt] = 15 << 4; len(lit - 15); } else out[tokAt] = (uint8_t)(lit << 4);
+    out.insert(out.end(), src + anchor, src + n);
+}
+static bool unlz4(const uint8_t* s, size_t sn, uint8_t* d, size_t dn) {
+    const uint8_t* se = s + sn; size_t o = 0;
+    while (s < se) {
+        uint8_t t = *s++; size_t lit = t >> 4;
+        if (lit == 15) { uint8_t b; do { if (s >= se) return false; b = *s++; lit += b; } while (b == 255); }
+        if ((size_t)(se - s) < lit || dn - o < lit) return false;
+        memcpy(d + o, s, lit); s += lit; o += lit;
+        if (s >= se) break;   // (the last sequence has no match)
+        if (se - s < 2) return false; size_t off = s[0] | (s[1] << 8); s += 2; if (!off || off > o) return false;
+        size_t m = (t & 15); if (m == 15) { uint8_t b; do { if (s >= se) return false; b = *s++; m += b; } while (b == 255); } m += 4;
+        if (dn - o < m) return false;
+        uint8_t* q = d + o; const uint8_t* r = q - off; for (size_t k = 0; k < m; k++) q[k] = r[k]; o += m;   // (byte by byte: a match may overlap itself)
+    }
+    return o == dn;
+}
+static uint64_t fnv(const uint8_t* p, size_t n, uint64_t h = 1469598103934665603ull) { for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; } return h; }
+// what a track's cache file must have been built from: the build, the format, the layout, the track's definition
+static uint64_t key(int id, const TrackDef& d, bool preview, bool flat) {
+    uint64_t h = fnv((const uint8_t*)BUILD_ID, strlen(BUILD_ID)); uint32_t f = FORMAT; h = fnv((const uint8_t*)&f, 4, h);
+#ifdef FCF_XENOS_CULL
+    h = fnv((const uint8_t*)"cells", 5, h);
+#endif
+#ifdef FCF_GFX_XSDK
+    h = fnv((const uint8_t*)"xsdk", 4, h);
+#endif
+    uint8_t pf[2] = { (uint8_t)preview, (uint8_t)flat }; h = fnv(pf, 2, h); h = fnv((const uint8_t*)&id, 4, h);   // (id: a stock track's build can go by its place)
+    auto F = [&](const void* p, size_t n) { h = fnv((const uint8_t*)p, n, h); };
+    auto V = [&](const std::vector<float>& v) { uint32_t n = (uint32_t)v.size(); F(&n, 4); if (n) F(v.data(), n * 4); };
+    // (every field the build can read, in binary: a track file's text rounds them)
+    V(d.ctrl); { uint32_t n = (uint32_t)d.hills.size(); F(&n, 4); for (const Gauss& g : d.hills) F(&g, sizeof g); }
+    F(&d.baseH, 4); F(&d.noiseAmp, 4); F(&d.landR, 4); F(&d.cityThr, 4); F(&d.sun, sizeof d.sun); F(&d.sunCol, sizeof d.sunCol); F(&d.skyTop, sizeof d.skyTop); F(&d.skyHor, sizeof d.skyHor);
+    F(&d.fogDen, 4); F(&d.seed, 4); F(&d.night, 4); { uint32_t n = (uint32_t)d.branches.size(); F(&n, 4); for (const auto& b : d.branches) V(b); }
+    V(d.tunnel); V(d.cutTun); F(&d.deco, 4); F(&d.song, 4); F(&d.wx, 4); V(d.islands); F(&d.wardens, 4); F(&d.waves, 4); F(&d.theme, 4); F(&d.lapMul, 4);
+    V(d.jumps); V(d.keyPts); uint8_t sp = d.space; F(&sp, 1); return h;
+}
+
+// ---- files ----
+// The packed data in blocks of BLK bytes, each regrouped and compressed on its own, so all the cores pack and unpack
+// at once and each block is unpacked straight into its place (no second copy of the whole).
+static const size_t BLK = 1 << 20;
+struct Head { char magic[8]; uint32_t format, blocks; uint64_t key, raw, packed, sum; };
+static double lastPackMs = 0, lastReadMs = 0, lastUnpackMs = 0; static size_t lastRaw = 0, lastPacked = 0;   // (the log and the tests)
+// the World's data, packed: w must still hold its queue of uploads (built with deferGPU, before finishGPU)
+static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file) {
+    uint64_t t0 = prof::now(); std::vector<uint8_t> raw; { Ar a(raw); world(a, w); }
+    int nb = (int)((raw.size() + BLK - 1) / BLK); std::vector<std::vector<uint8_t>> z(nb);
+    jobs::parallelFor(nb, 1, [&](int b0, int b1) {
+        std::vector<uint8_t> sh(BLK);
+        for (int b = b0; b < b1; b++) { size_t o = (size_t)b * BLK, n = std::min(BLK, raw.size() - o); shuffle(raw.data() + o, sh.data(), n, false); lz4(sh.data(), n, z[b]); }
+    });
+    Head h; memset(&h, 0, sizeof h); memcpy(h.magic, "FCFTRK2", 8); h.format = FORMAT; h.blocks = (uint32_t)nb; h.key = k; h.raw = raw.size();
+    size_t total = 0; for (auto& q : z) total += q.size();
+    file.assign(sizeof h + nb * 4u + total, 0); size_t at = sizeof h + nb * 4u;
+    for (int b = 0; b < nb; b++) { uint32_t n = (uint32_t)z[b].size(); memcpy(&file[sizeof h + b * 4u], &n, 4); memcpy(&file[at], z[b].data(), n); at += n; }
+    h.packed = file.size() - sizeof h; h.sum = fnv(file.data() + sizeof h, (size_t)h.packed); memcpy(file.data(), &h, sizeof h);
+    lastRaw = raw.size(); lastPacked = file.size(); lastPackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
+}
+// a file's bytes into w (its build's members and its queue of uploads, deferGPU set); false: not this key, or damaged.
+// file is emptied as soon as it has been unpacked (the 360's memory)
+static bool unpack(World& w, uint64_t k, std::vector<uint8_t>& file) {
+    uint64_t t0 = prof::now(); Head h; if (file.size() < sizeof h) return false; memcpy(&h, file.data(), sizeof h);
+    if (memcmp(h.magic, "FCFTRK2", 8) || h.format != FORMAT || h.key != k || h.packed != file.size() - sizeof h || h.raw > (1ull << 31)) return false;
+    if ((uint64_t)h.blocks != (h.raw + BLK - 1) / BLK || (uint64_t)h.blocks * 4 > h.packed) return false;
+    if (fnv(file.data() + sizeof h, (size_t)h.packed) != h.sum) return false;
+    int nb = (int)h.blocks; std::vector<size_t> off(nb + 1); off[0] = sizeof h + nb * 4u;
+    for (int b = 0; b < nb; b++) { uint32_t n; memcpy(&n, &file[sizeof h + b * 4u], 4); off[b + 1] = off[b] + n; }
+    if (off[nb] != file.size()) return false;
+    std::vector<uint8_t> raw((size_t)h.raw); std::atomic<bool> good{ true };
+    jobs::parallelFor(nb, 1, [&](int b0, int b1) {
+        std::vector<uint8_t> sh(BLK);
+        for (int b = b0; b < b1; b++) { size_t o = (size_t)b * BLK, n = std::min(BLK, raw.size() - o);
+            if (!unlz4(&file[off[b]], off[b + 1] - off[b], sh.data(), n)) { good = false; continue; } shuffle(sh.data(), raw.data() + o, n, true); }
+    });
+    std::vector<uint8_t>().swap(file); if (!good) return false;
+    Ar a(raw.data(), raw.size()); world(a, w); if (!a.ok || a.p != a.e) return false;
+    w.gen = ++worldBuilds; w.def = &TRACKS[w.id]; w.mb = MB(); w.smallMb = MB(); w.deferGPU = true; w.pendingH = true; w.stopFlag = nullptr; w.loadMarks.clear();
+    lastUnpackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
+}
+static bool writeFile(const std::string& path, const std::vector<uint8_t>& b) {
+    std::string tmp = path + ".part"; FILE* f = fopen(tmp.c_str(), "wb"); if (!f) return false;
+    bool ok = fwrite(b.data(), 1, b.size(), f) == b.size(); ok = driveprobe::flushFile(f) && ok; ok = fclose(f) == 0 && ok;
+    if (ok && rename(tmp.c_str(), path.c_str()) != 0) { remove(path.c_str()); ok = rename(tmp.c_str(), path.c_str()) == 0; }   // (a machine whose rename won't replace)
+    if (!ok) remove(tmp.c_str()); return ok;
+}
+static bool readFile(const std::string& path, std::vector<uint8_t>& b) {
+    uint64_t t0 = prof::now(); FILE* f = fopen(path.c_str(), "rb"); if (!f) return false;
+    b.clear(); uint8_t tmp[1 << 16]; size_t n; while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) b.insert(b.end(), tmp, tmp + n);
+    fclose(f); lastReadMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
+}
+}  // namespace tcache

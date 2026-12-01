@@ -281,6 +281,8 @@ static std::string tracksDir() {
 }
 #include "serverlist.h"   // the server list on the online screen: lookups, asking each server what it runs, joining
 #include "settings.h"   // settings (key bindings, video and effects options, fogcityfury.cfg), the touch-screen layout, the save file
+#include "driveprobe.h"   // 3.6.8 can built tracks be kept on the drive, and how fast (the track cache's first step)
+#include "trackcache.h"   // 3.6.9 built tracks kept on the drive and read instead of built
 #include "radio.h"   // 2.9.9.6 internet radio in the races
 namespace director { static void reset(); static void placeWardens(); static void placePickups(); }
 namespace fall { static bool collapse(V3 at); static void reset(); static bool fallen(int lot); static int spare(); }   // (collapse.h)
@@ -649,6 +651,8 @@ int main(int argc, char** argv) {
         } else if (a == "--footai") footAuto = true;
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
+        else if (a == "--driveprobe") driveprobe::cli = true;
+        else if (a == "--viacache") cliViaCache = true;
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
@@ -676,7 +680,8 @@ int main(int argc, char** argv) {
     if (cliAA >= 0) vidAA = nearestOpt(AA_OPT, 4, cliAA); if (cliAF >= 0) vidAF = nearestOpt(AF_OPT, 5, cliAF); if (fullSet) vidFull = true; if (!sizeSet) { w = vidW; h = vidH; } windowed = !vidFull;
     auto startGame = [&] {
         if (cliXp < 0) career::loadOnce(); else xp = cliXp;   // 2.9.8.3 your level and the career's places
-        initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
+        initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();
+        driveprobe::start();   // (3.6.8 the 360: always, on its own thread; a PC: with --driveprobe)   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
         if ((int)TRACKS.size() == NTRACKS) {   // custom tracks: the folder's, then one named on the command line
             if (!noSave || !tracksDirOverride.empty()) { std::string dir = tracksDir(); trackMkdir(dir); if (!noSave && tracksDirOverride.empty()) tracksInstallBundled(dir); tracksLoadDir(dir);
 #ifdef FCF_EDITOR
@@ -688,7 +693,7 @@ int main(int argc, char** argv) {
             for (int t = NTRACKS; t < (int)TRACKS.size(); t++) { std::string n = TRACKS[t].file; size_t sl = n.find_last_of("/\\"); if (sl != std::string::npos) n = n.substr(sl + 1); for (auto& ck : customKeysSaved) if (ck.first == n) keysGot[t] = ck.second; }
         }
         if (cliSpace) { selTrack = spaceTrack(); selMode = 0; }
-        { uint64_t t0 = prof::now(); W.build(selTrack); uint64_t t1 = prof::now(); setupCars(true); logLoad(selTrack, t0, t1, prof::now(), true); }
+        { uint64_t t0 = prof::now(); if (cliViaCache) buildViaCache(selTrack); else W.build(selTrack); uint64_t t1 = prof::now(); setupCars(true); logLoad(selTrack, t0, t1, prof::now(), true); }
         if (cliSurvey) { survey(); fflush(stdout); exit(0); }
         if (startState == 8) { state = OPTS; findSongs(); optReturn = TITLE; }
         if (startState == 1) { state = CARSEL; setupCars(false); } if (startState == 2) { state = TRACKSEL; setupCars(false); } if (startState == 3) { if (cliChamp) champBegin(); else startRace(); if (!fullCountdown) { countdown = 0.01f; introT = 0; } }

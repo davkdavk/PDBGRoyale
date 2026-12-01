@@ -149,7 +149,21 @@ static void logLoad(int track, uint64_t t0, uint64_t tWorld, uint64_t tEnd, bool
 #endif
 }
 namespace bgbuild { static void settle(int t); }
-static void loadTrack(int t) { bgbuild::settle(t); if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ uint64_t t0 = prof::now(); bool built = W.id != t || W.preview; if (built) { netLoadingNotice(); W.build(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } uint64_t t1 = prof::now(); setupCars(false); if (built) logLoad(t, t0, t1, prof::now(), built); }
+// 3.6.9 --viacache (tests): every track load goes through the cache's packing: built (meshes prepared, not uploaded),
+// packed, unpacked into the game's world, packed again (it must come out byte for byte the same), then uploaded. A race
+// on it must go exactly as on the track built the usual way
+static bool cliViaCache = false;
+static void buildViaCache(int t) {
+    World* b = new World(); b->flat = W.flat; b->deferGPU = true; b->build(t);
+    uint64_t k = tcache::key(t, TRACKS[t], false, b->flat); std::vector<uint8_t> f, f2; tcache::pack(*b, k, f); delete b;
+    double packMs = tcache::lastPackMs; size_t packed = f.size(); std::vector<uint8_t> keep = f;
+    bool ok = tcache::unpack(W, k, f); double unMs = tcache::lastUnpackMs; if (ok) tcache::pack(W, k, f2);
+    fprintf(stderr, "cache: track %d: %.2f MB of data packed to %.2f MB (%.0f ms), unpacked in %.0f ms; loaded %s; packed again the same: %s\n", t,
+        tcache::lastRaw / 1048576.0, packed / 1048576.0, packMs, unMs, ok ? "yes" : "NO", ok && keep == f2 ? "yes" : "NO");
+    if (!ok) { W.deferGPU = false; W.build(t); return; }
+    W.finishGPU();
+}
+static void loadTrack(int t) { bgbuild::settle(t); if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ uint64_t t0 = prof::now(); bool built = W.id != t || W.preview; if (built) { netLoadingNotice(); if (cliViaCache) buildViaCache(t); else W.build(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } uint64_t t1 = prof::now(); setupCars(false); if (built) logLoad(t, t0, t1, prof::now(), built); }
 // Track select builds the track you stop on, not every one you scroll past: building a city takes a moment (seconds on
 // the 360), so each left/right only marks it, and it is built once the choice has rested a moment, or at once on start.
 static const int TRACK_SONG[NTRACKS] = { 1, 2, 3, 4, 6, 7, 8 };
