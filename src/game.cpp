@@ -290,7 +290,7 @@ namespace fall { static bool collapse(V3 at); static void reset(); static bool f
 namespace dolphin { static bool spawn(V3 at, V3 to, float k); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void laugh(int idx, V3 at); static void blastAt(V3 p, float r); static bool firstAt(V3& p); }   // (dolphin.h)
 namespace polar { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }
 namespace sandel { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }   // (elemental.h)
-namespace eyes { static void blastAt(V3 at, float rad); static int count(); static V3 posOf(int k); }   // (eyeball.h)   // (ice.h)
+namespace eyes { static void blastAt(V3 at, float rad); static int count(); static V3 posOf(int k); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& k, bool& pup); static void hurt(int k, float dmg, bool pup, bool mine); }   // (eyeball.h)   // (ice.h)
 namespace jetdrop { static void spawn(V3 roof, V3 land, int n, bool stay = false, int gun = 0); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void hurt(int idx, float dmg, V3 dir, bool mine = true); static void blastAt(V3 p, float r, float dmg, bool mine = true); static bool firstAt(V3& p); static V3 posOf(int idx); static int downedCount(); static int count(); }   // (jetdrop.h)   // (events.h, after combat.h: a race start resets the scripted events)
 static float aiDmgTaken = 0, aiOffT = 0; static int aiDmgWrecks = 0, aiCrashes = 0;   // test metrics
 static int cliKnockK = -1; static float cliKnockJ = 0;
@@ -653,6 +653,7 @@ int main(int argc, char** argv) {
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
         else if (a == "--driveprobe") driveprobe::cli = true;
+        else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }

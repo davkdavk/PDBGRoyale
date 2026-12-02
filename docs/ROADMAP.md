@@ -9,9 +9,11 @@ What's being built, in order. Each step is one patch and one release; tick it of
 > loads; proofs: tests/run_tests.py render_the_track_cache_keeps_reads_and_rebuilds, --viacache races identical). Not
 > yet seen on a real 360: the next console log answers it. Look for "probe:" (can it write, MB/s, which place),
 > "cache:" (tracks kept, read and unpack ms, MB per file), "load: the uploads: ... MB" and "load: ... at most N a frame"
-> (3.6.6: is the swoop hitch gone), "memory free ... at the lowest" (3.6.9.2). Then 3.6.9.3 (tracks laid out by distance in cells:
-> plan at the end of this file; agreed with the user) and 3.6.10
-> (the 360's frame, from its perf-top lines). The user tags and builds the XEX through OpenCode with copy-paste
+> (3.6.6: is the swoop hitch gone), "memory free ... at the lowest" (3.6.9.2). Gameplay comes first now (the user):
+> 3.6.10 the Eye is done; 3.6.10.1 heat and 3.6.10.2 the reward loop are next. Then 3.6.9.3 (tracks laid out by distance in cells:
+> plan at the end of this file; agreed with the user) and 3.6.11
+> (the 360's frame, from its perf-top lines). Later: HIGH on GL 4.6 for the PC (the user's cards: RTX 3060, RX 5600 XT,
+> RX 7800 XT; screen-space reflections first; Vulkan ray tracing only maybe, the 5600 XT has no RT hardware). The user tags and builds the XEX through OpenCode with copy-paste
 > directives (this sandbox cannot push tags or run gh).
 
 | Release | What |
@@ -45,10 +47,13 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.9.1 | The cache on every platform but the web, with size limits (the user's figures: the 360 800 MB of the eMMC, 8+ GB free on its hard disk; Android 6+ GB RAM, 64 GB; PC 32 GB, 2.5 TB): server tracks least recently used first over it | limits kept | done |
 | 3.6.9.2 | The cache's memory on the 360: unpacked a batch of blocks at a time straight into the world (no whole 50 MB decompressed copy beside it), packing frees as it goes; the 360's free memory logged round every cache read and write ("memory free N MB before, M at the lowest") | the console's cache lines: the lowest free memory | done (waits for the console log) |
 | 3.6.9.3 | Tracks laid out by distance, in cells (the user's split, made general; plan in "The track layout by distance" below): the plan and the cells round the start (the preview) kept compressed in RAM for all seven (about 55-70 MB), so flicking is only a decompress; picking a track reads the rest, nearest cells first, during the swoop (held a beat if needed). The first half of streaming | flicking instant, the full map in by the end of the swoop, on the console | not done (after the console log shows the cache working) |
-| 3.6.10 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
-| 3.6.11 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
-| 3.6.12 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
-| 3.6.13 | The cars and the people textured on HIGH. They are original procedural models with no texture source (the guns came from a CC0 pack), so their maps have to be made: in code (paint, tyre tread, cloth) or painted | everything on HIGH is textured | not done |
+| 3.6.10 | Gameplay, first step (the user: gameplay before graphics): Eyeball Nate as the Wardens' eye. He stares while he can see you, a full stare marks you and sends the mini Wardens; shoot his eye (the pupil x3) to blind him for a reward | the Eye's test: stares, marks, two or more minis sent, blinded by the game's own bullets | done |
+| 3.6.10.1 | Gameplay: heat. Your mayhem in free roam (wrecking cars, shooting buildings, taking Warden crates) raises it, hiding and time cool it; more heat, more minis (roof snipers, then jet drops, then a full Warden); storms and night make them bolder; tunnels and bridges ambush points. The Eye's mark is a jump in heat | heat that rises and falls and is felt | not done |
+| 3.6.10.2 | Gameplay: a reason to win and the loose ends tied. An audit of every mechanic (keys, crates, shields, ghosts, MANIC records, rockets by level, the championship, the showdown, roam after the race) and what each leads to; a design doc for the whole loop (reputation from races: cars, guns, districts taken from the Wardens, the space track and UFO unlocked by the championship final) for the user to approve | the doc approved | not done |
+| 3.6.11 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
+| 3.6.12 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
+| 3.6.13 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
+| 3.6.14 | The cars and the people textured on HIGH. They are original procedural models with no texture source (the guns came from a CC0 pack), so their maps have to be made: in code (paint, tyre tread, cloth) or painted | everything on HIGH is textured | not done |
 | 3.7 onwards | Car damage, animation, the streamed city (4.0) | only after everything above | not started |
 
 ## 3.0: the world fights back

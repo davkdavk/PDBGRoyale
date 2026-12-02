@@ -407,6 +407,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   be read again). `fcfcache/remix/index.txt` keeps the list. A test run that saves nothing (`--nosave`, `--sim`)
   leaves the cache off unless it asks (`--trackcache`).
 
+## What's new in 3.6.9.2
+
+- **The track cache uses less of the 360's memory.** Reading a track used to hold the whole decompressed data (about
+  50 MB) beside the file and the world it fills. Now a few blocks are decompressed at a time, on all the cores, and
+  go straight into the world. Packing frees each part as soon as it's done with it. The 360's log gives the free
+  memory before each cache read or write and the lowest it went: "memory free N MB before, M MB at the lowest".
+- The plan for the next step, tracks laid out by distance in cells (the preview and the rest of the map as one list,
+  the first half of streaming), is in docs/ROADMAP.md.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -327,11 +327,13 @@ static void shootLine(Fighter& f, V3 o, V3 d, const GunSpec& g) {
     }
     if (racers) for (int k = 0; k < NAI; k++) { if (ai[k].dead) continue; V3 q = ai[k].pos + V3(0, 0.7f, 0) - o; float tt = dot(q, d); if (tt < 0 || tt > bt) continue; if (len(q - d * tt) < 1.5f) { bt = std::max(tt - 1.2f, 0.5f); tg = 8 + k; } }
     { float t2; int k2; if (jetdrop::hitLine(o, d, bt, t2, k2)) { bt = t2; tg = 100 + k2; } if (dolphin::hitLine(o, d, bt, t2, k2)) { bt = t2; tg = 200 + k2; } }   // (2.4: a rooftop mini Warden, a dolphin)
+    bool eyePup = false; { float t2; int k2; if (eyes::hitLine(o, d, bt, t2, k2, eyePup)) { bt = t2; tg = 300 + k2; } }   // (3.6.10 Eyeball Nate: the eye, its pupil)
     if (roamCarTarget && f.mini && !me.on && !player.dead) { V3 q = player.pos + V3(0, 0.7f, 0) - o; float tt = dot(q, d); if (tt > 0 && tt < bt + 2.6f && len(q - d * tt) < 1.5f) { bt = std::max(tt - 1.2f, 0.5f); tg = 7; } }   // a mini Warden shooting at your car (+2.6: the round that stopped on its body is the hit)
     V3 end = o + d * bt;
     if (o.y > 0 && end.y < 0.05f && d.y < -0.001f) { V3 w = o + d * (o.y / -d.y); ripple::add(w.x, w.z, 0.5f); }   // into the water: a ring where it went in
     spawn(o + d * std::min(2.0f, bt * 0.5f), d * 150, clampf(bt / 150, 0.035f, 0.13f), 0.55f, 0, V3(3.2f, 2.5f, 1.2f), 0.9f, 1, 0, 3.2f);   // tracer
-    if (tg >= 200) dolphin::laugh(tg - 200, end);
+    if (tg >= 300) { float dm = g.dmg * rarDmg * (&f == &me && !f.bot ? footDmgMul : 1.0f); eyes::hurt(tg - 300, dm, eyePup, &f == &me); if (&f == &me) dmgNum(end, dm * (eyePup ? 3 : 1), eyePup ? 1 : 0, tg); }
+    else if (tg >= 200) dolphin::laugh(tg - 200, end);
     else if (tg >= 100) {   // a rooftop mini Warden: its head too (2.6), and the numbers
         V3 hq = jetdrop::posOf(tg - 100) + V3(0, 1.75f, 0) - o; float ht = dot(hq, d); bool hh = ht > 0 && len(hq - d * ht) < 0.2f;
         float full = g.dmg * rarDmg * (&f == &me && !f.bot ? footDmgMul : 1.0f) * (hh ? 2.0f : 1.0f), dm = full * plateK((int)(&g - GUNS), bt, hh);   // (2.9: its plating)

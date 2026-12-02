@@ -2519,7 +2519,8 @@ def people_on_foot_bend_like_skin():
 @test
 def eyeball_nate_comes_up_out_of_the_sand():
     """2.9.9.24: in free roam, every so often Eyeball Nate heaves up out of the sand in front of you (desert sand, or a
-    beach) with a puff of sand and a growl, watches you a while and sinks back. A rocket pops it. Not in races."""
+    beach) with a puff of sand and a growl, watches you a while and sinks back. A rocket pops it. Not in races.
+    3.6.10: it stares; a full stare marks you and sends the mini Wardens; shooting it (the pupil x3) blinds it."""
     f = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
     d = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=11)
     check(d["eyesMade"] == 1 and d["eyesNow"] == 1 and d["eyesGrowls"] >= 1, "one comes up, growling", (d["eyesMade"], d["eyesNow"], d["eyesGrowls"]))
@@ -2531,6 +2532,12 @@ def eyeball_nate_comes_up_out_of_the_sand():
     check(l["eyesMade"] >= 2, "they keep coming up", l["eyesMade"])
     r = sim("--trackfile", f, "--state", 3, "--auto", seconds=60)
     check(r["eyesMade"] == 0, "not in a race", r["eyesMade"])
+    # 3.6.10 it stares while it can see you; the stare filled, it marks you and the minis come; shot, it's blinded
+    check(d["eyesStareMax"] > 0.5 and d["eyesMarks"] == 0, "it stares at you once it's up", (d["eyesStareMax"], d["eyesMarks"]))
+    m = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=30)
+    check(m["eyesMarks"] == 1 and m["eyesSent"] >= 2, "left alone it marks you, and two or more mini Wardens are sent", (m["eyesMarks"], m["eyesSent"]))
+    b = sim("--trackfile", f, "--state", 3, "--mode", 1, "--onfoot", "--eyeshots", 12, seconds=14)
+    check(b["eyesBlinded"] == 1 and b["eyesMarks"] == 0 and b["eyesSent"] == 0, "shot in the eye (the game's own bullets) it's blinded before it marks you", (b["eyesBlinded"], b["eyesMarks"], b["eyesSent"]))
 
 
 @test

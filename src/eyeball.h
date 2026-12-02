@@ -8,15 +8,23 @@
 namespace eyes {
 
 enum St { RISE, LOOK, SINK };
-struct Eye { V3 p; float yaw = 0, t = 0, life = 12, bob = 0, seed = 0; int st = RISE; float growlT = 0; };
+// 3.6.10 the Eye is the Wardens' eye. Once up, it stares at you while it can see you (within STARE_R, nothing in the
+// way): a red beam builds from its pupil to you and a lock-on tone climbs. Break its line of sight and the stare fades.
+// If the stare fills (STARE_T seconds), it has MARKED you: it shrieks and the mini Wardens are sent where it saw you
+// (snipers onto the roofs round you, or minis jetting down beside you where there are none). Shoot it to stop it: the
+// eye takes HP points, the pupil three times as much; BLINDED, it sinks screaming and leaves you something
+// (on foot: two grenades and a magazine; in the car: a rocket). A rocket's blast still pops it at once.
+static const float STARE_R = 130, STARE_T = 3.5f, EYE_R = 1.7f, PUPIL_R = 0.75f, HP = 140;
+struct Eye { V3 p; float yaw = 0, t = 0, life = 12, bob = 0, seed = 0; int st = RISE; float growlT = 0, stare = 0, hp = HP, beepT = 0, hurtT = 0; bool marked = false, warned = false; };
 static std::vector<Eye> eyes;
 static Rng r;
 static float nextT = 8;
-static int made = 0, popped = 0, bumped = 0, growls = 0, forTrack = -999;   // test metrics
+static int cliShots = 0; static float cliShotT = 0;   // --eyeshots (tests)
+static int made = 0, popped = 0, bumped = 0, growls = 0, marks = 0, blinded = 0, sent = 0, forTrack = -999; static float stareMax = 0;   // test metrics
 static const float SIZE = 4.6f, HOVER = 2.8f, DEEP = 8.5f;   // (SIZE: its tentacles' reach, metres; HOVER: the eye's centre above the sand)
 static Mesh still; static std::vector<Mesh> moving; static std::vector<float> doneAt; static std::vector<Vtx> base, scratch; static std::vector<uint32_t> idx;
 
-static void reset() { eyes.clear(); nextT = 8; made = popped = bumped = growls = 0; forTrack = W.id; r.s = 0x27d4eb2fu ^ (unsigned)(W.def ? W.def->seed * 2654435761u : 9u); }
+static void reset() { eyes.clear(); nextT = 8; made = popped = bumped = growls = marks = blinded = sent = 0; stareMax = 0; forTrack = W.id; r.s = 0x27d4eb2fu ^ (unsigned)(W.def ? W.def->seed * 2654435761u : 9u); }
 static bool active() { return exploreMode && state == RACE && !W.space && !nc.on && !netRace && !showdownOn; }
 static bool sandy(float x, float z) { if (W.H(x, z) < 0.6f || W.RD(x, z) < 12 || W.city(x, z)) return false; return W.desert() || W.beach(x, z); }
 static void puff(V3 at, int n) { for (int i = 0; i < n; i++) { float a = r.r(0, 6.283f), d = r.r(0, SIZE); spawn(at + V3(cosf(a) * d, r.r(0, 1), sinf(a) * d), V3(cosf(a) * r.r(2, 7), r.r(2, 7), sinf(a) * r.r(2, 7)), r.r(1.2f, 2.4f), r.r(1.0f, 2.2f), 1.8f, V3(0.72f, 0.58f, 0.40f) * r.r(0.85f, 1.05f), 0.55f, 0, 0); } }
@@ -30,6 +38,43 @@ static void blastAt(V3 at, float rad) {
     for (int i = (int)eyes.size() - 1; i >= 0; i--) { Eye& e = eyes[i]; if (e.st == SINK) continue; V3 c = e.p + V3(0, e.bob, 0);
         if (len(c - at) < rad + SIZE * 0.6f) { for (int k = 0; k < 30; k++) { V3 d = norm(V3(r.r(-1, 1), r.r(-0.3f, 1), r.r(-1, 1))); spawn(c, d * r.r(3, 10), r.r(0.6f, 1.4f), r.r(0.3f, 0.7f), 0.4f, k % 3 ? V3(0.55f, 0.12f, 0.12f) : V3(0.9f, 0.5f, 0.1f), 0.85f, 0, -3); }
             sfx(c, 90, 0.5f, 0.8f, 1, -60); sfx(c, 300, 0.25f, 0.5f, 2, -250); say("EYEBALL POPPED!", SAY_GOOD, 1.4f); popped++; eyes.erase(eyes.begin() + i); } }
+}
+static V3 centre(const Eye& e) { return e.p + V3(0, e.bob, 0); }
+static V3 pupil(const Eye& e) { return centre(e) + V3(sinf(e.yaw), 0, cosf(e.yaw)) * (EYE_R * 0.85f); }   // (the eye looks along its yaw)
+static V3 you() { return me.on ? me.pos + V3(0, 1.5f, 0) : player.pos + V3(0, 1.0f, 0); }
+// a bullet along o + d*t (t < maxT): the first eye it meets; pupil: whether it hit the pupil
+static bool hitLine(V3 o, V3 d, float maxT, float& t, int& k, bool& pup) {
+    bool hit = false;
+    for (int i = 0; i < (int)eyes.size(); i++) { const Eye& e = eyes[i]; if (e.st == SINK) continue; V3 q = centre(e) - o; float tt = dot(q, d);
+        if (tt < 0 || tt > maxT) continue; if (len(q - d * tt) < EYE_R) { float t0 = tt - sqrtf(std::max(0.0f, EYE_R * EYE_R - dot(q - d * tt, q - d * tt))); if (!hit || t0 < t) { t = std::max(0.0f, t0); k = i; hit = true; } } }
+    if (hit) { V3 pq = pupil(eyes[k]) - o; float pt = dot(pq, d); pup = pt > 0 && len(pq - d * pt) < PUPIL_R; }
+    return hit;
+}
+static void sinkAway(Eye& e);
+// a bullet in: its stare broken a little; at no HP left, blinded
+static void hurt(int k, float dmg, bool pup, bool mine) {
+    if (k < 0 || k >= (int)eyes.size()) return; Eye& e = eyes[k]; if (e.st == SINK) return;
+    float d = dmg * (pup ? 3.0f : 1.0f); e.hp -= d; e.hurtT = 0.15f; e.stare = std::max(0.0f, e.stare - (pup ? 0.6f : 0.15f));
+    V3 c = pup ? pupil(e) : centre(e); for (int i = 0; i < (pup ? 10 : 4); i++) spawn(c, V3(r.r(-3, 3), r.r(0, 4), r.r(-3, 3)), 0.4f, 0.09f, 0.3f, V3(0.6f, 0.05f, 0.05f), 1, 1, -9);
+    if (mine) { hitFlash = 0.2f; if (pup) tone(2600, 0.05f, 0.3f, 2, 600); }
+    if (e.hp > 0) { if (pup) growl(e.p, 0.7f); return; }
+    blinded++; growl(e.p, 1.6f); sfx(c, 1400, 0.9f, 0.5f, 2, -1100);   // (a scream falling away)
+    for (int i = 0; i < 40; i++) spawn(c, V3(r.r(-5, 5), r.r(0, 7), r.r(-5, 5)), 1.0f, 0.12f, 0.5f, V3(0.7f, 0.08f, 0.06f), 1, 1, -9);
+    if (me.on) { me.nades += 2; int g = me.gun; if (MAG[g].size && GUNS[g].clip) me.ammo[g] += MAG[g].size; say("THE EYE IS BLINDED!  +2 GRENADES, +1 MAGAZINE", SAY_GOOD, 2.2f); }
+    else { ammo = std::min(ammo + 1, rocketCap()); say("THE EYE IS BLINDED!  +1 ROCKET", SAY_GOOD, 2.2f); }
+    e.stare = 0; sinkAway(e);
+}
+// the stare filled: the minis are sent where it saw you
+static void mark(Eye& e) {
+    e.marked = true; marks++; growl(e.p, 1.8f); sfx(you(), 220, 0.8f, 0.7f, 1, 160); shake = std::max(shake, 0.35f);
+    say("THE EYE HAS MARKED YOU", SAY_WARN, 2.6f);
+    V3 at = me.on ? me.pos : player.pos; float look = atan2f(e.p.x - at.x, e.p.z - at.z);
+    int n = jetdrop::spawnRoam(at, look); n += jetdrop::spawnRoam(at, look + 3.14159f);
+    if (n < 2) {   // too few roofs near you (out on the sand): the rest jet down beside you, machine guns
+        V3 from = at + V3(sinf(look) * 14, 0, cosf(look) * 14); int before = jetdrop::count();
+        jetdrop::spawn(from, at, 2 - n, false, 1); n += jetdrop::count() - before;
+    }
+    sent += n;
 }
 static int count() { int n = 0; for (const Eye& e : eyes) if (e.st != SINK) n++; return n; }
 static V3 posOf(int k) { int n = 0; for (const Eye& e : eyes) if (e.st != SINK && n++ == k) return e.p + V3(0, e.bob, 0); return V3(); }
@@ -53,7 +98,23 @@ static void step(float dt) {
         e.bob = sinf(e.t * 1.7f + e.seed) * 0.25f;
         if (e.st == RISE) { float u = std::min(e.t / 1.8f, 1.0f); u = 1 - (1 - u) * (1 - u); e.p.y = gy + HOVER - DEEP * (1 - u); if (r.f() < dt * 25) puff(V3(e.p.x, gy, e.p.z), 2); if (e.t >= 1.8f) { e.st = LOOK; e.t = 0; } }
         else if (e.st == LOOK) {
-            e.p.y = gy + HOVER; e.growlT -= dt;
+            e.p.y = gy + HOVER; e.growlT -= dt; e.hurtT = std::max(0.0f, e.hurtT - dt);
+            if (cliShots > 0 && me.on && e.t > 0.5f) {   // (--eyeshots N, tests: N shots from you at its pupil, through the game's own bullets)
+                cliShotT -= dt; if (cliShotT <= 0) { cliShots--; cliShotT = 0.25f; V3 o = me.pos + V3(0, 1.5f, 0), d = norm(pupil(e) - o); shootLine(me, o, d, GUNS[G_RIFLE]); } }
+            if (!e.marked) {   // the stare: it builds while it can see you, and fades when it can't
+                V3 eye = pupil(e), tgt = you(); bool sees = len(tgt - eye) < STARE_R && canSee(eye, tgt, false);
+                e.stare = clampf(e.stare + (sees ? dt : -dt * 1.5f), 0, STARE_T); stareMax = std::max(stareMax, e.stare);
+                if (e.stare > 0.05f) {
+                    float u = e.stare / STARE_T; e.life = std::max(e.life, e.t + 2.0f);   // (it doesn't sink in the middle of a stare)
+                    if (!g_noGL) {   // (the beam: a thin line of deep red, thicker and brighter as the stare fills; a glow at the pupil)
+                        V3 d = tgt - eye; float L = len(d); int n = 8 + (int)(L * (0.4f + 1.2f * u));
+                        for (int i = 0; i < n; i++) { float a = (i + r.f()) / n; spawn(eye + d * a, V3(0, 0, 0), 0.05f, 0.03f + 0.06f * u, 0, V3(2.2f + 2.0f * u, 0.04f, 0.04f), 1, 1, 0); }
+                        spawn(eye, V3(0, 0, 0), 0.06f, 0.35f + 0.5f * u, 0, V3(3.5f, 0.15f, 0.1f), 1, 1, 0); }
+                    if (!e.warned && e.stare > 0.4f) { e.warned = true; say("THE EYE IS WATCHING YOU", SAY_WARN, 1.6f); }
+                    e.beepT -= dt; if (e.beepT <= 0) { tone(500 + 1300 * u, 0.05f, 0.18f + 0.2f * u, 2); e.beepT = 0.45f - 0.33f * u; }
+                    if (e.stare >= STARE_T) mark(e);
+                }
+            }
             if (len(to) < 25 && e.growlT <= 0) { growl(e.p, 0.8f); e.growlT = r.r(4, 7); }   // (closer: another growl now and then)
             if (e.t > e.life || len(to) > 220) sinkAway(e);
             for (int k = 0; k < NAI + 1; k++) { const Car& c = k ? ai[k - 1] : player; if (c.dead) continue;   // a car into it: back under it goes (and the car's knocked back)
