@@ -4,12 +4,13 @@ What's being built, in order. Each step is one patch and one release; tick it of
 
 ## Out since the last update
 
-> **Handoff (2026-12-02, for a fresh session).** Where the track cache stands: 3.6.9 / 3.6.9.1 are in (src/trackcache.h,
+> **Handoff (2026-12-02, for a fresh session).** Where the track cache stands: 3.6.9 to 3.6.9.2 are in (src/trackcache.h,
 > bgbuild in src/combat.h: body reads or builds-and-keeps, fill() keeps tracks in the menus, buildOrLoad for one-go
 > loads; proofs: tests/run_tests.py render_the_track_cache_keeps_reads_and_rebuilds, --viacache races identical). Not
 > yet seen on a real 360: the next console log answers it. Look for "probe:" (can it write, MB/s, which place),
 > "cache:" (tracks kept, read and unpack ms, MB per file), "load: the uploads: ... MB" and "load: ... at most N a frame"
-> (3.6.6: is the swoop hitch gone). Then 3.6.9.2 (resident previews: the 360's ceiling from those MB figures) and 3.6.10
+> (3.6.6: is the swoop hitch gone), "memory free ... at the lowest" (3.6.9.2). Then 3.6.9.3 (tracks laid out by distance in cells:
+> plan at the end of this file; agreed with the user) and 3.6.10
 > (the 360's frame, from its perf-top lines). The user tags and builds the XEX through OpenCode with copy-paste
 > directives (this sandbox cannot push tags or run gh).
 
@@ -42,7 +43,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.8 | The drive probe: can the 360 write a folder of files where it runs, read them back intact, replace one safely, and how fast (the track cache's first step; the 360 build had never written a file) | the console's "probe:" lines: every byte right, the MB/s | done (waits for the console log) |
 | 3.6.9 | The track cache: the seven tracks built once per build of the game in the menus and kept on the drive compressed (the 360: in its own chunks); previews, full maps and the boot track read instead of built; a server's tracks kept as remix tracks and read when the server names it; a loaded world exactly the built one (20 races); stale or damaged files built again | the console's "cache:" lines: a track read in well under a second | done (waits for the console log) |
 | 3.6.9.1 | The cache on every platform but the web, with size limits (the user's figures: the 360 800 MB of the eMMC, 8+ GB free on its hard disk; Android 6+ GB RAM, 64 GB; PC 32 GB, 2.5 TB): server tracks least recently used first over it | limits kept | done |
-| 3.6.9.2 | All seven previews kept in graphics memory from boot, so the track select never waits: PC and Android always; the 360 while its graphics memory stays under a safe ceiling (measured), the rest read from the drive | flicking through tracks instant | not done |
+| 3.6.9.2 | The cache's memory on the 360: unpacked a batch of blocks at a time straight into the world (no whole 50 MB decompressed copy beside it), packing frees as it goes; the 360's free memory logged round every cache read and write ("memory free N MB before, M at the lowest") | the console's cache lines: the lowest free memory | done (waits for the console log) |
+| 3.6.9.3 | Tracks laid out by distance, in cells (the user's split, made general; plan in "The track layout by distance" below): the plan and the cells round the start (the preview) kept compressed in RAM for all seven (about 55-70 MB), so flicking is only a decompress; picking a track reads the rest, nearest cells first, during the swoop (held a beat if needed). The first half of streaming | flicking instant, the full map in by the end of the swoop, on the console | not done (after the console log shows the cache working) |
 | 3.6.10 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
 | 3.6.11 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
 | 3.6.12 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |
@@ -75,3 +77,32 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 - ~~Which track becomes the desert race?~~ Dust Bowl on Harbour Deep's roads, which leaves the track screen (2.9.9.30).
 - Fewer release files: yes or no?
 - Shrink the history: yes or no?
+
+## The track layout by distance (3.6.9.3: the plan for a fresh session)
+
+Goal: each track's meshes in order of distance from the start, cell by cell, so any first stretch of it is a usable
+world: the first stretch is the preview, the rest follows nearest first, and streaming later reads the same list in
+pieces as you drive.
+
+- **Cells everywhere.** The 360 already builds and draws the world in 16 x 16 cells of 96 m (FCF_XENOS_CULL: per cell
+  ranges of the terrain mesh at 4 levels of detail and of the props by material class, small props apart). The PC
+  builds the same layout for the proofs (/tmp/proof.sh style builds with -DFCF_XENOS_CULL). Use it on every platform
+  (PC and Android draw it too), so there is one layout to stream.
+- **Order.** In buildTerrainCells and arrangeProps, lay the cells out sorted by distance from ts[0] (ties by cell
+  number), instead of by cell number. Ranges stay per cell, so drawing doesn't change. The world must stay the same:
+  only the order of triangles changes. Update the checksums (TERRSUM / PROPSUM) once, and keep the 80-run proof and
+  the 20 races (tests/run_tests.py the_world_is_the_same_on_any_number_of_threads, render_the_track_cache_...,
+  tools/raceproof.sh: built vs --viacache) identical between layouts and thread counts.
+- **The cache file in three parts.** (1) the plan: every World member but the meshes; (2) the meshes of the cells
+  within the preview circle (pvR 320 m + margins: about 50 of 256 cells); (3) the meshes of the rest, nearest first,
+  in batches of cells. On the 360 the mesh chunks are cut per batch (gfx_xsdk.h meshPrepare), so a batch is whole
+  chunks that are appended to the buffer already uploaded (meshCommitSome with an append mode), never re-cut.
+- **In RAM.** Parts 1 and 2 of all seven tracks kept compressed (about 55-70 MB); flicking decompresses one (all the
+  cores) and uploads it a few ms a frame. Picking a track reads part 3 from the drive and adds it batch by batch during
+  the swoop (introT holds while fullPending, as now; lengthen the swoop if the console needs it).
+- **Builds.** The preview build (World::preview) already makes exactly the start circle's meshes and the whole plan;
+  the full build makes the rest. With the distance order a full build's first cells are the preview's, so one full
+  build gives all three parts.
+- **Checks.** A world from parts 1+2+3 the same as a full build (bytes and races); a world from parts 1+2 drawing the
+  same as today's preview (pictures); the 360's log: "cache:" lines with the lowest free memory, flick and swoop times.
+

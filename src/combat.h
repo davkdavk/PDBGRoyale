@@ -156,13 +156,15 @@ static void buildOrLoad(int t) {
         uint64_t k = tcache::key(t, TRACKS[t], false, W.flat); std::string p = tcache::path(t, k, false); std::vector<uint8_t> f;
         if (tcache::fresh(p, k)) {
             if (worldBuildGuard) worldBuildGuard();
-            uint64_t a = prof::now();
+            uint64_t a = prof::now(); tcache::lowFree = -1; double fb = tcache::freeMB(); tcache::noteFree();
             size_t sz = 0;
             if (tcache::readFile(p, f) && (sz = f.size(), tcache::unpack(W, t, k, f))) {
                 if (t >= NTRACKS) tcache::used(k, 0);
                 W.preview = false; W.stopFlag = nullptr; uint64_t b = prof::now(); W.finishGPU();
-                char m[240]; snprintf(m, sizeof m, "cache: track %d read from the drive at once: %.1f MB in %.0f ms, unpacked in %.0f ms, uploaded in %.0f ms", t, sz / 1048576.0,
-                    tcache::lastReadMs, tcache::lastUnpackMs, (prof::now() - b) * 1000.0 / prof::freq()); plat::logLine(m); (void)a;
+                char m[320]; snprintf(m, sizeof m, "cache: track %d read from the drive at once: %.1f MB in %.0f ms, unpacked in %.0f ms, uploaded in %.0f ms", t, sz / 1048576.0,
+                    tcache::lastReadMs, tcache::lastUnpackMs, (prof::now() - b) * 1000.0 / prof::freq()); (void)a;
+                if (fb >= 0) { size_t n = strlen(m); snprintf(m + n, sizeof m - n, "; memory free %.0f MB before, %.0f MB at the lowest", fb, tcache::lowFree); }
+                plat::logLine(m);
                 return;
             }
             plat::logLine("cache: a kept track could not be read back: built instead");
@@ -211,12 +213,12 @@ static std::atomic<bool> bFill{ false };   // a build only for the cache (nobody
 static std::vector<uint8_t> filled;   // per track: bit 0 its preview is kept (or known kept), bit 1 its full map
 static void fillDone(int t, bool preview) { if ((int)filled.size() <= t) filled.resize(t + 1, 0); filled[t] |= preview ? 1 : 2; }
 static void fill();
-static double bReadMs = 0, bUnpackMs = 0, bPackMs = 0, bWriteMs = 0; static size_t bBytes = 0;
+static double bReadMs = 0, bUnpackMs = 0, bPackMs = 0, bWriteMs = 0, bFreeBefore = -1; static size_t bBytes = 0;
 static void body() {
 #ifdef FCF_GFX_XSDK
     xsdk_thread_move(2);   // (off the game's hardware thread)
 #endif
-    bFrom = 0; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0;
+    bFrom = 0; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0; tcache::lowFree = -1; tcache::noteFree(); bFreeBefore = tcache::freeMB();
     if (tcache::keeps(bTrack)) {
         uint64_t k = tcache::key(bTrack, TRACKS[bTrack], bPreview, spare->flat); std::string p = tcache::path(bTrack, k, bPreview);
         std::vector<uint8_t> f;
@@ -235,10 +237,11 @@ static void body() {
     spare->build(bTrack); t1 = prof::now(); st = 2;
 }
 static void logCache(const char* what) {
-    char m[300];
+    char m[420];
     if (bFrom == 1 && bBytes) snprintf(m, sizeof m, "cache: %s of track %d read from the drive: %.1f MB in %.0f ms, unpacked in %.0f ms", what, bTrack, bBytes / 1048576.0, bReadMs, bUnpackMs);
     else if (bFrom == 2) snprintf(m, sizeof m, "cache: %s of track %d built and kept: %.1f MB packed in %.0f ms, written in %.0f ms (built in %.0f ms)", what, bTrack, bBytes / 1048576.0, bPackMs, bWriteMs, (t1 - t0) * 1000.0 / prof::freq() - bPackMs - bWriteMs);
     else return;
+    if (bFreeBefore >= 0) { size_t n = strlen(m); snprintf(m + n, sizeof m - n, "; memory free %.0f MB before, %.0f MB at the lowest", bFreeBefore, tcache::lowFree); }
     plat::logLine(m);
 }
 #if defined(FCF_GFX_XSDK)

@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <deque>
 #include <mutex>
+#include <functional>
 
 namespace tcache {
 static const uint32_t FORMAT = 1;
@@ -22,21 +23,29 @@ static const char* const BUILD_ID = __DATE__ " " __TIME__;   // (game.cpp is the
 
 // ---- writing and reading the World's members ----
 struct Ar {
+    // reading: from p..e, and when that runs out from more() (3.6.9.1 the cache unpacks a few blocks at a time straight
+    // into the world: no whole decompressed copy on the 360). left: the bytes still to come in all
     bool out; std::vector<uint8_t>* b = nullptr; const uint8_t* p = nullptr; const uint8_t* e = nullptr; bool ok = true;
+    uint64_t left = 0; std::function<bool(const uint8_t*&, const uint8_t*&)> more;
     explicit Ar(std::vector<uint8_t>& o) : out(true), b(&o) {}
-    Ar(const uint8_t* d, size_t n) : out(false), p(d), e(d + n) {}
+    Ar(const uint8_t* d, size_t n) : out(false), p(d), e(d + n), left(n) {}
     void raw(void* d, size_t n) {
         if (out) { const uint8_t* s = (const uint8_t*)d; b->insert(b->end(), s, s + n); return; }
-        if (!ok || (size_t)(e - p) < n) { ok = false; memset(d, 0, n); return; } memcpy(d, p, n); p += n;
+        if (!ok || left < n) { ok = false; memset(d, 0, n); return; }
+        uint8_t* q = (uint8_t*)d; left -= n;
+        while (n) {
+            if (p == e && (!more || !more(p, e) || p == e)) { ok = false; memset(q, 0, n); return; }
+            size_t k = std::min(n, (size_t)(e - p)); memcpy(q, p, k); p += k; q += k; n -= k;
+        }
     }
     template <class T> void pod(T& v) { static_assert(std::is_trivially_copyable<T>::value, "plain data only"); raw(&v, sizeof v); }
     template <class T> void vec(std::vector<T>& v) {
         static_assert(std::is_trivially_copyable<T>::value, "plain data only");
         uint32_t n = (uint32_t)v.size(); pod(n);
-        if (!out) { if (!ok || (size_t)(e - p) / std::max<size_t>(1, sizeof(T)) < n) { ok = false; v.clear(); return; } v.resize(n); }
+        if (!out) { if (!ok || left / std::max<size_t>(1, sizeof(T)) < n) { ok = false; v.clear(); return; } v.resize(n); }
         if (n) raw(v.data(), n * sizeof(T));
     }
-    void str(std::string& s) { uint32_t n = (uint32_t)s.size(); pod(n); if (!out) { if (!ok || (size_t)(e - p) < n) { ok = false; return; } s.assign((const char*)p, n); p += n; } else raw(&s[0], n); }
+    void str(std::string& s) { uint32_t n = (uint32_t)s.size(); pod(n); if (!out) { if (!ok || left < n) { ok = false; return; } s.assign(n, 0); if (n) raw(&s[0], n); } else if (n) raw(&s[0], n); }
 };
 static const char* intern(const std::string& s) {   // (a recipe's kind: a name the build gave as a literal)
     static std::deque<std::string> pool; for (const std::string& q : pool) if (q == s) return q.c_str(); pool.push_back(s); return pool.back().c_str();
@@ -151,6 +160,15 @@ static uint64_t key(int id, const TrackDef& d, bool preview, bool flat) {
     V(d.jumps); V(d.keyPts); uint8_t sp = d.space; F(&sp, 1); return h;
 }
 
+// the 360's free memory in MB (-1 elsewhere): logged round each cache read, the lowest it went
+static double freeMB() {
+#ifdef FCF_GFX_XSDK
+    MM_QUERY_STATISTICS_RESULT st; memset(&st, 0, sizeof st); st.size = sizeof st;
+    if (MmQueryStatistics(&st) == 0) return st.title.available_pages * 4096.0 / (1024 * 1024);
+#endif
+    return -1;
+}
+static double lowFree = -1; static void noteFree() { double f = freeMB(); if (f >= 0 && (lowFree < 0 || f < lowFree)) lowFree = f; }
 // ---- files ----
 // The packed data in blocks of BLK bytes, each regrouped and compressed on its own, so all the cores pack and unpack
 // at once and each block is unpacked straight into its place (no second copy of the whole).
@@ -165,12 +183,14 @@ static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file) {
         std::vector<uint8_t> sh(BLK);
         for (int b = b0; b < b1; b++) { size_t o = (size_t)b * BLK, n = std::min(BLK, raw.size() - o); shuffle(raw.data() + o, sh.data(), n, false); lz4(sh.data(), n, z[b]); }
     });
+    noteFree(); lastRaw = raw.size();
     Head h; memset(&h, 0, sizeof h); memcpy(h.magic, "FCFTRK2", 8); h.format = FORMAT; h.blocks = (uint32_t)nb; h.key = k; h.raw = raw.size();
+    std::vector<uint8_t>().swap(raw);   // (3.6.9.1 gone before the file is put together: the 360's memory)
     size_t total = 0; for (auto& q : z) total += q.size();
     file.assign(sizeof h + nb * 4u + total, 0); size_t at = sizeof h + nb * 4u;
-    for (int b = 0; b < nb; b++) { uint32_t n = (uint32_t)z[b].size(); memcpy(&file[sizeof h + b * 4u], &n, 4); memcpy(&file[at], z[b].data(), n); at += n; }
+    for (int b = 0; b < nb; b++) { uint32_t n = (uint32_t)z[b].size(); memcpy(&file[sizeof h + b * 4u], &n, 4); memcpy(&file[at], z[b].data(), n); at += n; std::vector<uint8_t>().swap(z[b]); }
     h.packed = file.size() - sizeof h; h.sum = fnv(file.data() + sizeof h, (size_t)h.packed); memcpy(file.data(), &h, sizeof h);
-    lastRaw = raw.size(); lastPacked = file.size(); lastPackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
+    lastPacked = file.size(); lastPackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
 }
 // a file's bytes into w (its build's members and its queue of uploads, deferGPU set); false: not this key, or damaged.
 // file is emptied as soon as it has been unpacked (the 360's memory)
@@ -182,14 +202,24 @@ static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file) {
     int nb = (int)h.blocks; std::vector<size_t> off(nb + 1); off[0] = sizeof h + nb * 4u;
     for (int b = 0; b < nb; b++) { uint32_t n; memcpy(&n, &file[sizeof h + b * 4u], 4); off[b + 1] = off[b] + n; }
     if (off[nb] != file.size()) return false;
-    std::vector<uint8_t> raw((size_t)h.raw); std::atomic<bool> good{ true };
-    jobs::parallelFor(nb, 1, [&](int b0, int b1) {
-        std::vector<uint8_t> sh(BLK);
-        for (int b = b0; b < b1; b++) { size_t o = (size_t)b * BLK, n = std::min(BLK, raw.size() - o);
-            if (!unlz4(&file[off[b]], off[b + 1] - off[b], sh.data(), n)) { good = false; continue; } shuffle(sh.data(), raw.data() + o, n, true); }
-    });
-    std::vector<uint8_t>().swap(file); if (!good) return false;
-    Ar a(raw.data(), raw.size()); world(a, w); if (!a.ok || a.p != a.e) return false;
+    // a batch of blocks at a time (one a thread, on all of them), read straight into the world (3.6.9.1: no whole
+    // decompressed copy beside the file and the world)
+    const int batch = std::max(1, jobs::threads()); std::vector<uint8_t> buf((size_t)batch * BLK); int next = 0; bool good = true;
+    Ar a(nullptr, 0); a.left = h.raw;
+    a.more = [&](const uint8_t*& p, const uint8_t*& e) {
+        if (next >= nb || !good) return false;
+        int b0 = next, b1 = std::min(nb, next + batch); std::atomic<bool> fine{ true };
+        jobs::parallelFor(b1 - b0, 1, [&](int i0, int i1) {
+            std::vector<uint8_t> sh(BLK);
+            for (int i = i0; i < i1; i++) { int b = b0 + i; size_t n = std::min(BLK, (size_t)h.raw - (size_t)b * BLK);
+                if (!unlz4(&file[off[b]], off[b + 1] - off[b], sh.data(), n)) { fine = false; continue; } shuffle(sh.data(), buf.data() + (size_t)i * BLK, n, true); }
+        });
+        noteFree(); good = fine; next = b1; if (!good) return false;
+        p = buf.data(); e = buf.data() + std::min((size_t)(b1 - b0) * BLK, (size_t)h.raw - (size_t)b0 * BLK); return true;
+    };
+    world(a, w); noteFree();
+    std::vector<uint8_t>().swap(file); std::vector<uint8_t>().swap(buf);
+    if (!good || !a.ok || a.left != 0 || a.p != a.e || next != nb) return false;
     w.id = id; w.gen = ++worldBuilds; w.def = &TRACKS[w.id]; w.mb = MB(); w.smallMb = MB(); w.deferGPU = true; w.pendingH = true; w.stopFlag = nullptr; w.loadMarks.clear();
     lastUnpackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
 }

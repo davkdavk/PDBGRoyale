@@ -399,6 +399,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - Not yet: all seven previews kept in graphics memory from boot (the track select instant). It waits for the 360's
   MB figures, so the memory it takes is known first.
 
+## What's new in 3.6.9.1
+
+- **The track cache on every platform but the web, with a size limit.** The 360: 800 MB where the XEX runs, 4 GB if
+  it has to use the hard disk; Android 2 GB; a PC 4 GB. The seven tracks always stay; a server's tracks go least
+  recently used first when it's over, and a new build of the game drops the old build's server tracks (they'd never
+  be read again). `fcfcache/remix/index.txt` keeps the list. A test run that saves nothing (`--nosave`, `--sim`)
+  leaves the cache off unless it asks (`--trackcache`).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -92,13 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.9.1
+## What's new in 3.6.9.2
 
-- **The track cache on every platform but the web, with a size limit.** The 360: 800 MB where the XEX runs, 4 GB if
-  it has to use the hard disk; Android 2 GB; a PC 4 GB. The seven tracks always stay; a server's tracks go least
-  recently used first when it's over, and a new build of the game drops the old build's server tracks (they'd never
-  be read again). `fcfcache/remix/index.txt` keeps the list. A test run that saves nothing (`--nosave`, `--sim`)
-  leaves the cache off unless it asks (`--trackcache`).
+- **The track cache uses less of the 360's memory.** Reading a track used to hold the whole decompressed data (about
+  50 MB) beside the file and the world it fills. Now a few blocks are decompressed at a time, on all the cores, and
+  go straight into the world. Packing frees each part as soon as it's done with it. The 360's log gives the free
+  memory before each cache read or write and the lowest it went: "memory free N MB before, M MB at the lowest".
+- The plan for the next step, tracks laid out by distance in cells (the preview and the rest of the map as one list,
+  the first half of streaming), is in docs/ROADMAP.md.
 
 ## For developers and AI models
 
