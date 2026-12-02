@@ -14,7 +14,6 @@
 // position in each 4-byte word first (floats compress far better that way).
 #include <type_traits>
 #include <deque>
-#include <mutex>
 #include <functional>
 
 namespace tcache {
@@ -257,7 +256,7 @@ static uint64_t BUDGET = 4096ull << 20;
 #endif
 // remix/index.txt: one line a server track's file: its key, its size, when last used (a count), the build that wrote it
 struct Entry { uint64_t key, bytes, use; };
-static std::vector<Entry> remix; static uint64_t useCount = 0; static std::mutex mu;
+static std::vector<Entry> remix; static uint64_t useCount = 0; static jobs::Mx mu; struct Hold { jobs::Mx& m; explicit Hold(jobs::Mx& x) : m(x) { m.lock(); } ~Hold() { m.unlock(); } };   // (the job system's lock: SDL's on Windows, where MinGW's win32 thread model has no std::mutex; 3.6.10.1)
 static std::string indexPath() { return dir + SEP + "remix" + SEP + "index.txt"; }
 static std::string remixPath(uint64_t k) { char b[64]; snprintf(b, sizeof b, "%sremix%s%016llx.trk", SEP, SEP, (unsigned long long)k); return dir + b; }
 static uint64_t fileSize(const std::string& p) { FILE* f = fopen(p.c_str(), "rb"); if (!f) return 0; fseek(f, 0, SEEK_END); long n = ftell(f); fclose(f); return n > 0 ? (uint64_t)n : 0; }
@@ -277,7 +276,7 @@ static void loadIndex() {   // a server track kept by another build of the game 
     }
     fclose(f);
     if (same) { remix = old; for (const Entry& e : remix) useCount = std::max(useCount, e.use); }
-    else { for (const Entry& e : old) remove(remixPath(e.key).c_str()); remix.clear(); std::lock_guard<std::mutex> g(mu); saveIndex(); }
+    else { for (const Entry& e : old) remove(remixPath(e.key).c_str()); remix.clear(); Hold g(mu); saveIndex(); }
 }
 static uint64_t stockBytes() {
     uint64_t n = 0; char b[64];
@@ -286,7 +285,7 @@ static uint64_t stockBytes() {
 }
 // a server track's file written (bytes) or read: noted as just used; over the budget, the least recently used go
 static void used(uint64_t k, uint64_t bytes) {
-    std::lock_guard<std::mutex> g(mu); bool found = false;
+    Hold g(mu); bool found = false;
     for (Entry& e : remix) if (e.key == k) { e.use = ++useCount; if (bytes) e.bytes = bytes; found = true; }
     if (!found) { if (!bytes) return; remix.push_back({ k, bytes, ++useCount }); }
     if (bytes) {

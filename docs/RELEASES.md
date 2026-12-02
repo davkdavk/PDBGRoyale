@@ -416,6 +416,19 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - The plan for the next step, tracks laid out by distance in cells (the preview and the rest of the map as one list,
   the first half of streaming), is in docs/ROADMAP.md.
 
+## What's new in 3.6.10
+
+- **Eyeball Nate is the Wardens' eye.** In free roam, once he's up out of the sand, he stares at you while he can see
+  you (within 130 m, nothing in the way): a deep red beam builds from his pupil to you, a lock-on tone climbs, and
+  "THE EYE IS WATCHING YOU" comes up. Get behind something or out of range and the stare fades. If it fills (three
+  and a half seconds), **he has marked you**: he shrieks and the mini Wardens are sent where he saw you, snipers onto
+  the roofs round you, or minis jetting down beside you with machine guns out on the sand where there are no roofs.
+- **Shoot him first.** The eye takes bullets, the pupil three times as hard, and every hit sets his stare back. Put
+  enough in and **he's blinded**: he screams, sinks, and leaves you something (on foot two grenades and a magazine,
+  in the car a rocket). A rocket still pops him outright.
+- The first step of making free roam a place where things happen to you, not just a road between races. Next, as
+  agreed: heat (your mayhem draws the Wardens out) and a reason to win races. Plan in docs/ROADMAP.md.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
