@@ -195,7 +195,7 @@ static const bool edApp =
 #else
     false;
 #endif
-static bool cliCacheFill = false;   // 3.6.9 --cachefill
+static bool cliCacheFill = false, cliFromServer = false;   // 3.6.9 --cachefill, --fromserver
 static std::string cliTrackFile, cliEdScript; static bool cliEdit = false, cliEdNew = false, cliEdCopy = false; static int cliEdTool = 0;   // --trackfile, --edit, --edtool
 static bool champOn = false, champDone = false, cliChamp = false; static int champRound = 0; static int champPts[NAI + 1];   // championship: running, all four rounds done, round 0-3, points (0: you, 1 + k: ai[k])
 static const int CHAMP_TRACK[4] = { 0, 1, 2, 3 }, CHAMP_LAPS[4] = { 1, 2, 2, 3 }, CHAMP_PTS[10] = { 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
@@ -656,6 +656,8 @@ int main(int argc, char** argv) {
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
+        else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
+        else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
@@ -685,7 +687,7 @@ int main(int argc, char** argv) {
         if (cliXp < 0) career::loadOnce(); else xp = cliXp;   // 2.9.8.3 your level and the career's places
         initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();
         driveprobe::start();   // (3.6.8 the 360: always, on its own thread; a PC: with --driveprobe)
-        tcache::init();   // (3.6.9 where built tracks are kept: the 360 always, a PC with --trackcache)
+        tcache::init(noSave);   // (3.6.9 where built tracks are kept: everywhere but the web; a test run that saves nothing only with --trackcache)
         if (cliCacheFill) bgbuild::fillNow();   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
         if ((int)TRACKS.size() == NTRACKS) {   // custom tracks: the folder's, then one named on the command line
             if (!noSave || !tracksDirOverride.empty()) { std::string dir = tracksDir(); trackMkdir(dir); if (!noSave && tracksDirOverride.empty()) tracksInstallBundled(dir); tracksLoadDir(dir);
@@ -693,7 +695,7 @@ int main(int argc, char** argv) {
                 ed::dir = dir;
 #endif
             }
-            if (!cliTrackFile.empty()) { TrackDef d; if (trackLoad(cliTrackFile.c_str(), d, TRACKS[0])) { int t = trackAdd(d); if (t >= 0) selTrack = t; } else { fprintf(stderr, "cannot read track file %s\n", cliTrackFile.c_str()); exit(1); } }
+            if (!cliTrackFile.empty()) { TrackDef d; if (trackLoad(cliTrackFile.c_str(), d, TRACKS[0])) { d.fromServer = cliFromServer; int t = trackAdd(d); if (t >= 0) selTrack = t; } else { fprintf(stderr, "cannot read track file %s\n", cliTrackFile.c_str()); exit(1); } }
             for (int t = NTRACKS; t < (int)TRACKS.size(); t++) weatherOf[t] = TRACKS[t].wx;
             for (int t = NTRACKS; t < (int)TRACKS.size(); t++) { std::string n = TRACKS[t].file; size_t sl = n.find_last_of("/\\"); if (sl != std::string::npos) n = n.substr(sl + 1); for (auto& ck : customKeysSaved) if (ck.first == n) keysGot[t] = ck.second; }
         }

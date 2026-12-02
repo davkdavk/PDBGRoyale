@@ -1786,6 +1786,20 @@ def render_the_track_cache_keeps_reads_and_rebuilds():
         check("could not be read back: built instead" in p.stderr, "a damaged file is built again instead", p.stderr[-400:])
         n = min(len(c), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(c[i] - b[i]) > 40) / max(1, n / 3)
         check(n > 0 and diff < 0.002, "and the track is right", round(diff, 5))
+        # a server's tracks: kept in remix by their contents, the least recently used dropped over the limit (here 1 MB
+        # over the seven tracks: room for one file), and a new build of the game drops the old build's
+        stock = sum(os.path.getsize(os.path.join(home, "fcfcache", "stock", f)) for f in os.listdir(os.path.join(home, "fcfcache", "stock")))
+        budget = stock // (1 << 20) + 12
+        remix = os.path.join(home, "fcfcache", "remix")
+        for tf in ("tracks/dust-bowl.fcft", "tracks/frostbite.fcft"):
+            p, _ = run("--cachefill", "--cachebudget", budget, "--trackfile", tf, "--fromserver", "--skip", 10)
+        files = sorted(f for f in os.listdir(remix) if f.endswith(".trk"))
+        index = open(os.path.join(remix, "index.txt")).read().split("\n")
+        check(1 <= len(files) <= 2 and len([l for l in index if l and not l.startswith("build")]) == len(files), "over the limit the least recently used server files go (files, index)", (files, index))
+        check("dropped the server track least recently used" in p.stderr, "and the log says so", p.stderr[-300:])
+        with open(os.path.join(remix, "index.txt"), "w") as h: h.write("build an older one\n" + "\n".join(l for l in index if l and not l.startswith("build")) + "\n")
+        run("--trackcache", "--skip", 10)
+        check(not [f for f in os.listdir(remix) if f.endswith(".trk")], "a new build of the game drops the old build's server files", os.listdir(remix))
     finally:
         if old is None: os.environ.pop("HOME", None)
         else: os.environ["HOME"] = old

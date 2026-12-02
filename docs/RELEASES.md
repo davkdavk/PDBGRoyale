@@ -376,6 +376,29 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   unpacked, packed again) for the tests. On a PC a full track is 50-59 MB of data with its meshes, packed to about
   18 MB, and a loaded world packs back to exactly the same bytes.
 
+## What's new in 3.6.9
+
+- **The track cache.** A built track is now kept on the drive and read back instead of built again:
+  - **What's kept:** everything the build made (the ground, the roads, everything a car can hit, the world's cells)
+    and its meshes in the form they are uploaded in. On the 360 that means already cut into its 5,461-point chunks, in
+    its own byte order, so reading one never cuts or converts anything. Compressed (LZ4's block format, our own
+    coder) in 1 MB blocks that all the cores pack and unpack at once.
+  - **Where:** a folder `fcfcache` where the XEX runs (else the 360's hard disk), with `stock` (the seven tracks:
+    `trackN-preview.trk` and `trackN-full.trk`) and `remix` (tracks a server sent, by their contents).
+  - **When:** in the menus, once for each build of the game, a background thread builds and keeps each track's
+    preview, then its full map, and any server track you've been sent. A new XEX builds them again (each file names
+    the build that wrote it). Never during a race.
+  - **Then:** flicking through the track select reads previews from the drive instead of building them; the race's
+    full map and the boot track are read too, and a server's track when the server names it.
+  - **Safe:** each file is written beside its place and renamed over it, carries its length and a checksum; a stale,
+    half-written or damaged file is simply built again.
+- On a PC (`--trackcache` to try it) the seven tracks keep 6-10 MB a preview and 16-21 MB a full map, about 230 MB
+  in all; a full map reads in 34 ms and unpacks in about 100 ms. A race on a track read from the cache goes exactly
+  as on one built (checked on 20 races, both layouts). The 360's figures come with its first log: lines starting
+  "cache:".
+- Not yet: all seven previews kept in graphics memory from boot (the track select instant). It waits for the 360's
+  MB figures, so the memory it takes is known first.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

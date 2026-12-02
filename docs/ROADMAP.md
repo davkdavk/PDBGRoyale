@@ -4,6 +4,15 @@ What's being built, in order. Each step is one patch and one release; tick it of
 
 ## Out since the last update
 
+> **Handoff (2026-12-02, for a fresh session).** Where the track cache stands: 3.6.9 / 3.6.9.1 are in (src/trackcache.h,
+> bgbuild in src/combat.h: body reads or builds-and-keeps, fill() keeps tracks in the menus, buildOrLoad for one-go
+> loads; proofs: tests/run_tests.py render_the_track_cache_keeps_reads_and_rebuilds, --viacache races identical). Not
+> yet seen on a real 360: the next console log answers it. Look for "probe:" (can it write, MB/s, which place),
+> "cache:" (tracks kept, read and unpack ms, MB per file), "load: the uploads: ... MB" and "load: ... at most N a frame"
+> (3.6.6: is the swoop hitch gone). Then 3.6.9.2 (resident previews: the 360's ceiling from those MB figures) and 3.6.10
+> (the 360's frame, from its perf-top lines). The user tags and builds the XEX through OpenCode with copy-paste
+> directives (this sandbox cannot push tags or run gh).
+
 | Release | What |
 |---|---|
 | 2.9.9.22-23 | Skinned people on foot; the Sand Elemental as a skinned body with hands |
@@ -32,7 +41,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.7 | The other guns textured on HIGH: the Makarov, the Suomi and the shotgun, from the same CC0 pack | all six guns on HIGH from their own maps | done |
 | 3.6.8 | The drive probe: can the 360 write a folder of files where it runs, read them back intact, replace one safely, and how fast (the track cache's first step; the 360 build had never written a file) | the console's "probe:" lines: every byte right, the MB/s | done (waits for the console log) |
 | 3.6.9 | The track cache: the seven tracks built once per build of the game in the menus and kept on the drive compressed (the 360: in its own chunks); previews, full maps and the boot track read instead of built; a server's tracks kept as remix tracks and read when the server names it; a loaded world exactly the built one (20 races); stale or damaged files built again | the console's "cache:" lines: a track read in well under a second | done (waits for the console log) |
-| 3.6.9.1 | All seven previews kept in graphics memory from boot, so the track select never waits (the user's pick). Needs the 360's MB figures first | flicking through tracks instant on the console | not done |
+| 3.6.9.1 | The cache on every platform but the web, with size limits (the user's figures: the 360 800 MB of the eMMC, 8+ GB free on its hard disk; Android 6+ GB RAM, 64 GB; PC 32 GB, 2.5 TB): server tracks least recently used first over it | limits kept | done |
+| 3.6.9.2 | All seven previews kept in graphics memory from boot, so the track select never waits: PC and Android always; the 360 while its graphics memory stays under a safe ceiling (measured), the rest read from the drive | flicking through tracks instant | not done |
 | 3.6.10 | The 360's frame: whatever the console log shows the game thread's drawing (9-13 ms) goes on, made cheaper or moved to the worker threads (with VMX where it is maths) | perf-top shows it gone, and races faster on the console | not done (waits for the log) |
 | 3.6.11 | The 360's GPU: occlusion queries, so buildings hidden behind others aren't drawn (the GPU took 18 ms a frame) | races hold 60 fps on the console, or as near as it gets | not done |
 | 3.6.12 | The 360's fog: in slices blended in its eDRAM, like the PC's fog | the 360 has fog like the PC's | not done |

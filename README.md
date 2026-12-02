@@ -92,28 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.9
+## What's new in 3.6.9.1
 
-- **The track cache.** A built track is now kept on the drive and read back instead of built again:
-  - **What's kept:** everything the build made (the ground, the roads, everything a car can hit, the world's cells)
-    and its meshes in the form they are uploaded in. On the 360 that means already cut into its 5,461-point chunks, in
-    its own byte order, so reading one never cuts or converts anything. Compressed (LZ4's block format, our own
-    coder) in 1 MB blocks that all the cores pack and unpack at once.
-  - **Where:** a folder `fcfcache` where the XEX runs (else the 360's hard disk), with `stock` (the seven tracks:
-    `trackN-preview.trk` and `trackN-full.trk`) and `remix` (tracks a server sent, by their contents).
-  - **When:** in the menus, once for each build of the game, a background thread builds and keeps each track's
-    preview, then its full map, and any server track you've been sent. A new XEX builds them again (each file names
-    the build that wrote it). Never during a race.
-  - **Then:** flicking through the track select reads previews from the drive instead of building them; the race's
-    full map and the boot track are read too, and a server's track when the server names it.
-  - **Safe:** each file is written beside its place and renamed over it, carries its length and a checksum; a stale,
-    half-written or damaged file is simply built again.
-- On a PC (`--trackcache` to try it) the seven tracks keep 6-10 MB a preview and 16-21 MB a full map, about 230 MB
-  in all; a full map reads in 34 ms and unpacks in about 100 ms. A race on a track read from the cache goes exactly
-  as on one built (checked on 20 races, both layouts). The 360's figures come with its first log: lines starting
-  "cache:".
-- Not yet: all seven previews kept in graphics memory from boot (the track select instant). It waits for the 360's
-  MB figures, so the memory it takes is known first.
+- **The track cache on every platform but the web, with a size limit.** The 360: 800 MB where the XEX runs, 4 GB if
+  it has to use the hard disk; Android 2 GB; a PC 4 GB. The seven tracks always stay; a server's tracks go least
+  recently used first when it's over, and a new build of the game drops the old build's server tracks (they'd never
+  be read again). `fcfcache/remix/index.txt` keeps the list. A test run that saves nothing (`--nosave`, `--sim`)
+  leaves the cache off unless it asks (`--trackcache`).
 
 ## For developers and AI models
 

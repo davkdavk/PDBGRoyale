@@ -14,6 +14,7 @@
 // position in each 4-byte word first (floats compress far better that way).
 #include <type_traits>
 #include <deque>
+#include <mutex>
 
 namespace tcache {
 static const uint32_t FORMAT = 1;
@@ -210,22 +211,89 @@ static bool readFile(const std::string& path, std::vector<uint8_t>& b) {
 }
 
 // ---- where: a folder "fcfcache" with "stock" (the built-in tracks, by number) and "remix" (a server's tracks, by
-// contents) in it; where the XEX runs on the 360, else its hard disk; the save folder on a PC (with --trackcache) ----
-static bool cli = false;   // --trackcache (a PC; the 360 always)
+// contents) in it; where the XEX runs on the 360 (else its hard disk), beside the save file elsewhere. Not on the web
+// (no threads, no drive); not in a test run that saves nothing, unless it asks (--trackcache) ----
+static bool cli = false;   // --trackcache
+static int cliBudgetMB = 0;   // --cachebudget (tests)
 static std::string dir; static const char* SEP = "/";
-static void init() {
-    std::vector<std::string> roots;
-#ifdef FCF_GFX_XSDK
-    roots = { "game:\\", "\\Device\\Harddisk0\\Partition1\\" }; SEP = "\\";
+// how much of the drive it may take (3.6.9.1, the user's figures): the seven tracks always stay; a server's tracks
+// go least recently used first when it is over
+#if defined(FCF_GFX_XSDK)
+static uint64_t BUDGET = 800ull << 20;   // (where the XEX runs, the eMMC: 800 MB; the hard disk if that fails: 4 GB of its 8+ free, init)
+#elif defined(__ANDROID__) || defined(FCF_MOBILE)
+static uint64_t BUDGET = 2048ull << 20;
 #else
-    if (!cli) return;
+static uint64_t BUDGET = 4096ull << 20;
+#endif
+// remix/index.txt: one line a server track's file: its key, its size, when last used (a count), the build that wrote it
+struct Entry { uint64_t key, bytes, use; };
+static std::vector<Entry> remix; static uint64_t useCount = 0; static std::mutex mu;
+static std::string indexPath() { return dir + SEP + "remix" + SEP + "index.txt"; }
+static std::string remixPath(uint64_t k) { char b[64]; snprintf(b, sizeof b, "%sremix%s%016llx.trk", SEP, SEP, (unsigned long long)k); return dir + b; }
+static uint64_t fileSize(const std::string& p) { FILE* f = fopen(p.c_str(), "rb"); if (!f) return 0; fseek(f, 0, SEEK_END); long n = ftell(f); fclose(f); return n > 0 ? (uint64_t)n : 0; }
+static void saveIndex() {   // (mu held)
+    std::string t; char b[96];
+    snprintf(b, sizeof b, "build %s\n", BUILD_ID); t += b;
+    for (const Entry& e : remix) { snprintf(b, sizeof b, "%016llx %llu %llu\n", (unsigned long long)e.key, (unsigned long long)e.bytes, (unsigned long long)e.use); t += b; }
+    std::vector<uint8_t> v(t.begin(), t.end()); std::string p = indexPath(), tmp = p + ".part";
+    if (FILE* f = fopen(tmp.c_str(), "wb")) { fwrite(v.data(), 1, v.size(), f); driveprobe::flushFile(f); fclose(f); if (rename(tmp.c_str(), p.c_str())) { remove(p.c_str()); if (rename(tmp.c_str(), p.c_str())) {} } }
+}
+static void loadIndex() {   // a server track kept by another build of the game is of no use to this one: its files go
+    std::vector<uint8_t> v; FILE* f = fopen(indexPath().c_str(), "rb"); if (!f) return;
+    char line[160]; bool same = false; std::vector<Entry> old;
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "build ", 6)) { std::string b = line + 6; while (!b.empty() && (b.back() == '\n' || b.back() == '\r')) b.pop_back(); same = b == BUILD_ID; continue; }
+        unsigned long long k, n, u; if (sscanf(line, "%llx %llu %llu", &k, &n, &u) == 3) old.push_back({ k, n, u });
+    }
+    fclose(f);
+    if (same) { remix = old; for (const Entry& e : remix) useCount = std::max(useCount, e.use); }
+    else { for (const Entry& e : old) remove(remixPath(e.key).c_str()); remix.clear(); std::lock_guard<std::mutex> g(mu); saveIndex(); }
+}
+static uint64_t stockBytes() {
+    uint64_t n = 0; char b[64];
+    for (int t = 0; t < NTRACKS; t++) for (int p = 0; p < 2; p++) { snprintf(b, sizeof b, "%sstock%strack%d-%s.trk", SEP, SEP, t, p ? "preview" : "full"); n += fileSize(dir + b); }
+    return n;
+}
+// a server track's file written (bytes) or read: noted as just used; over the budget, the least recently used go
+static void used(uint64_t k, uint64_t bytes) {
+    std::lock_guard<std::mutex> g(mu); bool found = false;
+    for (Entry& e : remix) if (e.key == k) { e.use = ++useCount; if (bytes) e.bytes = bytes; found = true; }
+    if (!found) { if (!bytes) return; remix.push_back({ k, bytes, ++useCount }); }
+    if (bytes) {
+        uint64_t total = stockBytes(); for (const Entry& e : remix) total += e.bytes;
+        while (total > BUDGET && remix.size() > 1) {
+            size_t lo = 0; for (size_t i = 1; i < remix.size(); i++) if (remix[i].use < remix[lo].use) lo = i;
+            if (remix[lo].key == k) break;   // (never the one just written)
+            remove(remixPath(remix[lo].key).c_str()); total -= remix[lo].bytes;
+            char m[120]; snprintf(m, sizeof m, "cache: over %llu MB: dropped the server track least recently used", (unsigned long long)(BUDGET >> 20)); plat::logLine(m);
+            remix.erase(remix.begin() + lo);
+        }
+    }
+    saveIndex();
+}
+static void init(bool noSave) {
+    std::vector<std::string> roots;
+#if defined(FCF_GFX_XSDK)
+    (void)noSave; roots = { "game:\\", "\\Device\\Harddisk0\\Partition1\\" }; SEP = "\\";
+#elif defined(__EMSCRIPTEN__)
+    (void)noSave; return;
+#else
+    if (noSave && !cli) return;
     { std::string sp = savePath(); size_t k = sp.find_last_of("/\\"); roots = { k == std::string::npos ? "./" : sp.substr(0, k + 1) }; }
 #endif
     for (const std::string& r : roots) {
         std::string d = r + "fcfcache";
         if (driveprobe::makeDir(d) && driveprobe::makeDir(d + SEP + "stock") && driveprobe::makeDir(d + SEP + "remix")) { dir = d; break; }
     }
-    char m[300]; snprintf(m, sizeof m, dir.empty() ? "cache: nowhere to keep built tracks (no folder could be made): they are built each time" : "cache: built tracks kept in %s", dir.c_str());
+#if defined(FCF_GFX_XSDK)
+    if (!dir.empty() && dir.compare(0, 5, "game:") != 0) BUDGET = 4096ull << 20;
+#endif
+    if (cliBudgetMB > 0) BUDGET = (uint64_t)cliBudgetMB << 20;
+    char m[300];
+    if (dir.empty()) snprintf(m, sizeof m, "cache: nowhere to keep built tracks (no folder could be made): they are built each time");
+    else { loadIndex(); uint64_t r = 0; for (const Entry& e : remix) r += e.bytes;
+        snprintf(m, sizeof m, "cache: built tracks kept in %s (up to %llu MB; the seven tracks %.0f MB, %d server tracks' files %.0f MB)", dir.c_str(),
+            (unsigned long long)(BUDGET >> 20), stockBytes() / 1048576.0, (int)remix.size(), r / 1048576.0); }
     plat::logLine(m);
 }
 static bool on() { return !dir.empty(); }
@@ -235,7 +303,7 @@ static bool keeps(int id) { return on() && id >= 0 && id < (int)TRACKS.size() &&
 static std::string path(int id, uint64_t k, bool preview) {
     char b[96];
     if (id < NTRACKS) snprintf(b, sizeof b, "%sstock%strack%d-%s.trk", SEP, SEP, id, preview ? "preview" : "full");
-    else snprintf(b, sizeof b, "%sremix%s%016llx.trk", SEP, SEP, (unsigned long long)k);   // (the key already tells preview from full)
+    else return remixPath(k);   // (the key already tells preview from full)
     return dir + b;
 }
 }  // namespace tcache

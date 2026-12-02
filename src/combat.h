@@ -159,6 +159,7 @@ static void buildOrLoad(int t) {
             uint64_t a = prof::now();
             size_t sz = 0;
             if (tcache::readFile(p, f) && (sz = f.size(), tcache::unpack(W, t, k, f))) {
+                if (t >= NTRACKS) tcache::used(k, 0);
                 W.preview = false; W.stopFlag = nullptr; uint64_t b = prof::now(); W.finishGPU();
                 char m[240]; snprintf(m, sizeof m, "cache: track %d read from the drive at once: %.1f MB in %.0f ms, unpacked in %.0f ms, uploaded in %.0f ms", t, sz / 1048576.0,
                     tcache::lastReadMs, tcache::lastUnpackMs, (prof::now() - b) * 1000.0 / prof::freq()); plat::logLine(m); (void)a;
@@ -222,11 +223,12 @@ static void body() {
         if (bFill && tcache::fresh(p, k)) { bFrom = 1; t1 = prof::now(); st = 2; return; }   // (already kept: nothing to do)
         size_t sz = 0;
         if (!bFill && tcache::readFile(p, f) && (sz = f.size(), tcache::unpack(*spare, bTrack, k, f))) {
+            if (bTrack >= NTRACKS) tcache::used(k, 0);
             spare->preview = bPreview; spare->stopFlag = &stop; bFrom = 1; bReadMs = tcache::lastReadMs; bUnpackMs = tcache::lastUnpackMs; bBytes = sz; t1 = prof::now(); st = 2; return; }
         spare->build(bTrack);
         if (!stop) {   // (a stopped build is half a world: never kept)
             tcache::pack(*spare, k, f); uint64_t w0 = prof::now();
-            if (tcache::writeFile(p, f)) { bFrom = 2; bPackMs = tcache::lastPackMs; bWriteMs = (prof::now() - w0) * 1000.0 / prof::freq(); bBytes = f.size(); }
+            if (tcache::writeFile(p, f)) { bFrom = 2; bPackMs = tcache::lastPackMs; bWriteMs = (prof::now() - w0) * 1000.0 / prof::freq(); bBytes = f.size(); if (bTrack >= NTRACKS) tcache::used(k, f.size()); }
         }
         t1 = prof::now(); st = 2; return;
     }
