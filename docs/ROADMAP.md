@@ -14,8 +14,13 @@ What's being built, in order. Each step is one patch and one release; tick it of
 > MinGW (win32 threads): no std::mutex / std::thread outside FCF_GFX_XSDK (use jobs::Mx, SDL threads). Then 3.6.9.3 (tracks laid out by distance in cells:
 > plan at the end of this file; agreed with the user) and 3.6.11
 > (the 360's frame, from its perf-top lines). Later: HIGH on GL 4.6 for the PC (the user's cards: RTX 3060, RX 5600 XT,
-> RX 7800 XT; screen-space reflections first; Vulkan ray tracing only maybe, the 5600 XT has no RT hardware). The user tags and builds the XEX through OpenCode with copy-paste
-> directives (this sandbox cannot push tags or run gh).
+> RX 7800 XT; screen-space reflections first; Vulkan ray tracing only maybe, the 5600 XT has no RT hardware). GitHub from the sandbox (found 2026-12-03):
+> `gh auth status` says the token is invalid, but REST calls work: `gh run list`, `gh api repos/davkdavk/fogcityfury/...`
+> (job logs: `gh api .../actions/jobs/<id>/logs`), and starting the builds:
+> `gh api repos/davkdavk/fogcityfury/actions/workflows/android.yml/dispatches -f ref=master`. A manual run on master
+> publishes the release and its tag for the README's newest "What's new" version by itself. Not possible from the
+> sandbox: pushing tags with git, GraphQL (`gh release ...`), and uploading release files. So the user's OpenCode only
+> builds the XEX (xsdk), runs the Xenia gate and uploads it (as `lean.xex`, the name every release uses).
 
 | Release | What |
 |---|---|
