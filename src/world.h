@@ -58,6 +58,7 @@ struct TrackDef {
     // -1 the other way. keyPts: three each: x, z, and height above the ground
     std::vector<float> jumps, keyPts;
     bool deleted = false;   // a custom track deleted on the track screen (its file is gone; it stays in the list, hidden, so no other track moves)
+    bool fromServer = false;   // 3.6.9 sent by a server: kept built in the track cache (remix), loaded when the server names it
     bool space = false;     // the secret space track (spaceTrack()): a ring of slime round a planet, nothing under it but stars
 };
 static const int MAXCUSTOM = 40, MAXT = NTRACKS + 1 + MAXCUSTOM;   // (+1: the space track, made with the built-in ones)   // (the list never grows past MAXT, so a TrackDef never moves once made)

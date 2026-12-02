@@ -92,7 +92,7 @@ static void netTrackPieces() {
         bool all = true; for (uint8_t g : tbuf.got) if (!g) all = false; if (!all) continue;
         if (net::crc32(tbuf.data.data(), tbuf.total) != tbuf.crc) { tbuf.id = -1; continue; }   // garbled: start again
         TrackDef d; int t = netKeptTrack(tbuf.crc);   // one of ours already (a track we kept before, or our own): no copy
-        if (t < 0 && trackParse(tbuf.data, d, TRACKS[0])) { d.file = netKeepTrack(tbuf.data, d); t = trackAdd(d); if (t >= 0) weatherOf[t] = d.wx; }
+        if (t < 0 && trackParse(tbuf.data, d, TRACKS[0])) { d.file = netKeepTrack(tbuf.data, d); d.fromServer = true; t = trackAdd(d); if (t >= 0) weatherOf[t] = d.wx; }
         if (t < 0) t = 0;   // no room, or not a track: race the first built-in rather than wait for ever
         srvTrack[m.track] = t; trackByCrc.push_back({ m.crc, t }); tbuf.id = -1;
         char s[96]; snprintf(s, sizeof s, "net: got custom track %d (%d bytes) as track %d", m.track, m.total, t); plat::logLine(s);
@@ -141,7 +141,7 @@ static bool roamOnline() { return netRace && nc.on && nc.phase == net::ROAM; }
 static void netStartRoam() {
     footReset(); miniReset(); for (auto& f : roamPeople) f = Fighter(); for (auto& r : rmini) r = RoamMini(); lastHitSeq = 0;
     for (int i = 0; i < NSLOT; i++) { killedByRemote[i] = -1; rammedRemote[i] = false; }
-    exploreMode = true; rampage = false; raceLaps = 99; if (stockOnline(true) || W.id != nc.track) W.build(nc.track);
+    exploreMode = true; rampage = false; raceLaps = 99; if (stockOnline(true) || W.id != nc.track) buildOrLoad(nc.track);
     setupCars(true); int k = nc.id >= 0 ? nc.id : 0; placeOnGrid(player, gridS(k * 5), gridLat(k));   // spread out along the road, so nobody starts on top of anybody
     raceT = 0; countdown = 0.01f; timeLeft = 999; introT = 0; aiFinished = 0; finalPlace = 0; timeUp = false; wrongT = 0; sayClear(); state = RACE; netRace = true; nc.finished = false;
     say("ONLINE ROAM", SAY_COOL, 3.0f);

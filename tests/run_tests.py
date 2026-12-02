@@ -1757,6 +1757,40 @@ def _shot(name, *args, dark_ok=False, binary=None):
     check(var > 300, "%s: image has detail (variance)" % name, round(var))
 
 
+def render_the_track_cache_keeps_reads_and_rebuilds():
+    """3.6.9: the track cache. --cachefill builds and keeps each built-in track's preview and full map; a game started on
+    a track then reads it from the drive, and it looks just as built; a damaged file is built again instead."""
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        def run(*args):
+            out = os.path.join(tempfile.gettempdir(), "fcf_cache.bmp")
+            p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x360x24", BIN, "--nosave", "--shot", out, "--size", "640", "360", "--frames", "2"] + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=600)
+            data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+            if os.path.exists(out): os.remove(out)
+            p.stderr = p.stdout + p.stderr   # (xvfb-run sends the game's stderr to stdout)
+            return p, data
+        p, _ = run("--cachefill", "--skip", 10)
+        kept = sorted(f for _, _, fs in os.walk(home) for f in fs if f.endswith(".trk"))
+        check(len(kept) == 14 and p.stderr.count("built and kept") == 14, "each built-in track's preview and full map kept", (len(kept), p.stderr[-300:]))
+        check(not any(f.endswith(".part") for _, _, fs in os.walk(home) for f in fs), "no half-written files left")
+        shot = ("--track", 3, "--state", 3, "--skip", 30, "--loadlog")
+        p, a = run("--trackcache", *shot)
+        check("track 3 read from the drive at once" in p.stderr, "the race's track read from the drive", p.stderr[-400:])
+        _, b = run(*shot)   # (built the usual way)
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+        check(n > 0 and diff < 0.002, "it looks just as built (share of pixels apart)", round(diff, 5))
+        f = os.path.join(home, "fcfcache", "stock", "track3-full.trk"); size = os.path.getsize(f)
+        with open(f, "r+b") as h: h.truncate(size // 2)
+        p, c = run("--trackcache", *shot)
+        check("could not be read back: built instead" in p.stderr, "a damaged file is built again instead", p.stderr[-400:])
+        n = min(len(c), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(c[i] - b[i]) > 40) / max(1, n / 3)
+        check(n > 0 and diff < 0.002, "and the track is right", round(diff, 5))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+
+
 def render_skinned_on_the_gpu_matches_the_cpu():
     """2.9.9.29: someone on foot, bent on the graphics card, looks as they did bent on the CPU (a few edge pixels apart)."""
     args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -512.9, 3.55, -355.0, -514.0, 3.0, -355.45, "--shotpose", 3, 0.4, "--skip", 120)
@@ -1936,6 +1970,7 @@ def main():
             tests.append(render_high_detail_fog_carries_light)
             tests.append(render_high_detail_lights_the_night_town)
             tests.append(render_the_track_select_builds_in_the_background)
+            tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:

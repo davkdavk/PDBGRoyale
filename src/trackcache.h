@@ -131,6 +131,7 @@ static bool unlz4(const uint8_t* s, size_t sn, uint8_t* d, size_t dn) {
 static uint64_t fnv(const uint8_t* p, size_t n, uint64_t h = 1469598103934665603ull) { for (size_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; } return h; }
 // what a track's cache file must have been built from: the build, the format, the layout, the track's definition
 static uint64_t key(int id, const TrackDef& d, bool preview, bool flat) {
+    if (id >= NTRACKS) id = -1;   // (the build only asks whether a track is a built-in one: a custom or server track is known by its contents, wherever it sits in the list)
     uint64_t h = fnv((const uint8_t*)BUILD_ID, strlen(BUILD_ID)); uint32_t f = FORMAT; h = fnv((const uint8_t*)&f, 4, h);
 #ifdef FCF_XENOS_CULL
     h = fnv((const uint8_t*)"cells", 5, h);
@@ -138,7 +139,7 @@ static uint64_t key(int id, const TrackDef& d, bool preview, bool flat) {
 #ifdef FCF_GFX_XSDK
     h = fnv((const uint8_t*)"xsdk", 4, h);
 #endif
-    uint8_t pf[2] = { (uint8_t)preview, (uint8_t)flat }; h = fnv(pf, 2, h); h = fnv((const uint8_t*)&id, 4, h);   // (id: a stock track's build can go by its place)
+    uint8_t pf[3] = { (uint8_t)preview, (uint8_t)flat, (uint8_t)g_noGL }; h = fnv(pf, 3, h);   // (g_noGL: a run with no graphics keeps no meshes) h = fnv((const uint8_t*)&id, 4, h);   // (id: a stock track's build can go by its place)
     auto F = [&](const void* p, size_t n) { h = fnv((const uint8_t*)p, n, h); };
     auto V = [&](const std::vector<float>& v) { uint32_t n = (uint32_t)v.size(); F(&n, 4); if (n) F(v.data(), n * 4); };
     // (every field the build can read, in binary: a track file's text rounds them)
@@ -172,7 +173,7 @@ static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file) {
 }
 // a file's bytes into w (its build's members and its queue of uploads, deferGPU set); false: not this key, or damaged.
 // file is emptied as soon as it has been unpacked (the 360's memory)
-static bool unpack(World& w, uint64_t k, std::vector<uint8_t>& file) {
+static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file) {
     uint64_t t0 = prof::now(); Head h; if (file.size() < sizeof h) return false; memcpy(&h, file.data(), sizeof h);
     if (memcmp(h.magic, "FCFTRK2", 8) || h.format != FORMAT || h.key != k || h.packed != file.size() - sizeof h || h.raw > (1ull << 31)) return false;
     if ((uint64_t)h.blocks != (h.raw + BLK - 1) / BLK || (uint64_t)h.blocks * 4 > h.packed) return false;
@@ -188,7 +189,7 @@ static bool unpack(World& w, uint64_t k, std::vector<uint8_t>& file) {
     });
     std::vector<uint8_t>().swap(file); if (!good) return false;
     Ar a(raw.data(), raw.size()); world(a, w); if (!a.ok || a.p != a.e) return false;
-    w.gen = ++worldBuilds; w.def = &TRACKS[w.id]; w.mb = MB(); w.smallMb = MB(); w.deferGPU = true; w.pendingH = true; w.stopFlag = nullptr; w.loadMarks.clear();
+    w.id = id; w.gen = ++worldBuilds; w.def = &TRACKS[w.id]; w.mb = MB(); w.smallMb = MB(); w.deferGPU = true; w.pendingH = true; w.stopFlag = nullptr; w.loadMarks.clear();
     lastUnpackMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
 }
 static bool writeFile(const std::string& path, const std::vector<uint8_t>& b) {
@@ -197,9 +198,44 @@ static bool writeFile(const std::string& path, const std::vector<uint8_t>& b) {
     if (ok && rename(tmp.c_str(), path.c_str()) != 0) { remove(path.c_str()); ok = rename(tmp.c_str(), path.c_str()) == 0; }   // (a machine whose rename won't replace)
     if (!ok) remove(tmp.c_str()); return ok;
 }
+// is the file at path one for key k? (only its head is read)
+static bool fresh(const std::string& path, uint64_t k) {
+    FILE* f = fopen(path.c_str(), "rb"); if (!f) return false; Head h; bool ok = fread(&h, 1, sizeof h, f) == sizeof h; fclose(f);
+    return ok && !memcmp(h.magic, "FCFTRK2", 8) && h.format == FORMAT && h.key == k;
+}
 static bool readFile(const std::string& path, std::vector<uint8_t>& b) {
     uint64_t t0 = prof::now(); FILE* f = fopen(path.c_str(), "rb"); if (!f) return false;
     b.clear(); uint8_t tmp[1 << 16]; size_t n; while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) b.insert(b.end(), tmp, tmp + n);
     fclose(f); lastReadMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
+}
+
+// ---- where: a folder "fcfcache" with "stock" (the built-in tracks, by number) and "remix" (a server's tracks, by
+// contents) in it; where the XEX runs on the 360, else its hard disk; the save folder on a PC (with --trackcache) ----
+static bool cli = false;   // --trackcache (a PC; the 360 always)
+static std::string dir; static const char* SEP = "/";
+static void init() {
+    std::vector<std::string> roots;
+#ifdef FCF_GFX_XSDK
+    roots = { "game:\\", "\\Device\\Harddisk0\\Partition1\\" }; SEP = "\\";
+#else
+    if (!cli) return;
+    { std::string sp = savePath(); size_t k = sp.find_last_of("/\\"); roots = { k == std::string::npos ? "./" : sp.substr(0, k + 1) }; }
+#endif
+    for (const std::string& r : roots) {
+        std::string d = r + "fcfcache";
+        if (driveprobe::makeDir(d) && driveprobe::makeDir(d + SEP + "stock") && driveprobe::makeDir(d + SEP + "remix")) { dir = d; break; }
+    }
+    char m[300]; snprintf(m, sizeof m, dir.empty() ? "cache: nowhere to keep built tracks (no folder could be made): they are built each time" : "cache: built tracks kept in %s", dir.c_str());
+    plat::logLine(m);
+}
+static bool on() { return !dir.empty(); }
+// the built-in tracks and a server's tracks are kept; a custom track of your own is built each time (the editor
+// changes it, and its file is right here)
+static bool keeps(int id) { return on() && id >= 0 && id < (int)TRACKS.size() && (id < NTRACKS || TRACKS[id].fromServer) && !TRACKS[id].space; }
+static std::string path(int id, uint64_t k, bool preview) {
+    char b[96];
+    if (id < NTRACKS) snprintf(b, sizeof b, "%sstock%strack%d-%s.trk", SEP, SEP, id, preview ? "preview" : "full");
+    else snprintf(b, sizeof b, "%sremix%s%016llx.trk", SEP, SEP, (unsigned long long)k);   // (the key already tells preview from full)
+    return dir + b;
 }
 }  // namespace tcache
