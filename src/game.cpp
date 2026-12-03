@@ -479,6 +479,20 @@ int main() {
 }
 static int fcfMain(int argc, char** argv) {
 #else
+// 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
+static void buildCarMeshes() {
+    carFine = detailHigh();
+    for (int t = 0; t < NCARS; t++) {
+        MB m;
+        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
+            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
+            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
+            if (!carTex[t]) modelTexture(carTex[t], *cm);
+        } else buildCar(t, m);
+        carMesh[t].upload(m);
+    }
+    { MB m; buildWheel(m); wheelMesh.upload(m); }
+}
 int main(int argc, char** argv) {
 #endif
     std::vector<const char*> cliServers;
@@ -901,21 +915,13 @@ int main(int argc, char** argv) {
 #endif
 
     { unsigned char w[4] = { 255, 255, 255, 255 }; gfx::Sampler s; gfx::tex2D(whiteTex, gfx::RGBA8, 1, 1, w, s); }
-    for (int t = 0; t < NCARS; t++) {
-        MB m;
-        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
-            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
-            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
-            modelTexture(carTex[t], *cm);
-        } else buildCar(t, m);
-        carMesh[t].upload(m);
-    }
+    buildCarMeshes();   // (3.6.10.5 the cars and the wheel)
     dolphin::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: car meshes complete");
     bootColor(0xFF0000FF);   // blue: car meshes returned
 #endif
-    { MB m; buildWheel(m); wheelMesh.upload(m); } { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes();
+    { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes();
     { MB m; V3 c(0.5f, 0.5f, 0.5f); m.box(0, 0, 1, 1, 0, -1, 1, c, 0, c, 0); boxMesh.upload(m); } polar::build(); sandel::build(); nade::build();
     { MB m; V3 g(0.16f, 0.30f, 0.14f), y(0.95f, 0.72f, 0.05f); m.box(0, 0, 1, 1, 0, -1, 1, g, 0, g, 0); m.box(0, 0, 1.04f, 0.16f, 0, -0.16f, 0.16f, y, 0, y, 0); m.box(0, 0, 0.16f, 1.04f, 0, -0.16f, 0.16f, y, 0, y, 0); crateMesh.upload(m); }
     { MB m; V3 w(0.85f, 0.85f, 0.88f), r(0.85f, 0.10f, 0.06f); m.box(0, 0, 0.085f, 0.42f, 0, -0.085f, 0.085f, w, 0, w, 0); m.box(0, 0.50f, 0.055f, 0.09f, 0, -0.055f, 0.055f, r, 0, r, 0);

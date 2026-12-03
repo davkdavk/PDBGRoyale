@@ -92,20 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.3
+## What's new in 3.6.10.5
 
-- **The sea's ripples are simulated (HIGH, on OpenGL 4.x).** The first thing built on 4.x, from the author's Quake 3
-  water mod (github.com/davkdavk/Quake3-Watermod), made for an open sea:
-  - **Real ripples.** A compute shader runs the wave equation on a 256 m square of water round the camera, in
-    half-metre cells, 60 times a second. Anything that lands in the water (a car, a rocket, a dolphin, a UFO) pushes
-    it, and so does a car or a person moving through it: a wake. The ripples spread, cross each other and turn back
-    at the shore. They replace the eight drawn rings.
-  - **A sea with shape.** Near the camera the water is cut finer (tessellation, finer the nearer it is), so the swell
-    and the ripples are real geometry, with foam on the sharp crests.
-  - **The rolling waves and the physics are unchanged.** The swell is the same sum as before, and it is what the
-    game's physics reads. The ripples are looks only.
-- LEAN, a card without OpenGL 4.x, Android, the web and the 360 draw the sea as before. `--nowsim` does too, to compare.
-- Tested here only on a software renderer (OpenGL 4.5): not yet seen on a real graphics card.
+- **The cars on HIGH, finer and with glass lamps.**
+  - **Tyres** with a real section: sidewalls that bulge, rounded shoulders, tread blocks cut across and two grooves
+    round them, and three times as many sides.
+  - **Headlights and tail lights of glass.** A domed lens in a thin bezel instead of a block. Behind the glass, drawn by
+    the shader with depth so it shifts as you move: a headlight's two chrome reflector bowls with their rings and a
+    hot bulb in each (bright with the lights on), a tail light's grid of red reflector cells (brighter at night, much
+    brighter braking). On the glass: the sky, as glass reflects it, and a sharp glint of the sun.
+  - **The body three times finer** from its own curves, so the arches, the nose and the reflections run smooth.
+- Changing DETAIL rebuilds the cars. LEAN (the 360, phones, the web) is unchanged.
+- Not yet: GPU tessellation of the body (the next step, for its outline up close), the bumpers, grille and mirrors
+  still as blocks, and the Blender cars (Banana Racer, Cubano, Ronin) as they were.
 
 ## For developers and AI models
 

@@ -1781,6 +1781,17 @@ def render_the_sea_ripples_are_simulated():
         check(dc.get("wsimSteps", -1) == 0 and len(c) > 0 and "ERROR" not in o, "nothing simulated on %s, and the sea is drawn" % what, dc.get("wsimSteps"))
 
 
+def render_high_detail_cars_have_glass_lamps_and_round_tyres():
+    """3.6.10.5: on HIGH the cars are built finer (the body three times finer from its curves, round-shouldered tyres
+    with tread) and their lamps are glass lenses with reflectors drawn behind them. Close up, the car looks different on
+    HIGH and LEAN; LEAN is drawn as it was (the shot is the same as before this release's change, a car near the lens)."""
+    cam = ("--cam", -505.83, 10.29, -176.72, -505.12, 10.10, -174.38)   # (track 0's start: the player's car's nose, a headlight)
+    _shot("cars_high", "--track", 0, "--state", 3, "--skip", 2, "--detail", 1, *cam); a = _shot.last[0]
+    _shot("cars_lean", "--track", 0, "--state", 3, "--skip", 2, "--detail", 0, *cam); b = _shot.last[0]
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+    check(diff > 0.01, "close up, the car on HIGH (glass lamps, tyres, finer body) is not the LEAN one (share of pixels apart)", round(diff, 4))
+
+
 def render_opengl_4_draws_the_same_as_3_3():
     """3.6.10.2: the PC asks for OpenGL 4.6, then 4.5, then 3.3, and compiles its shaders for what it got. On 4.x the picture
     is the same as on the old 3.3 path (--gl33)."""
@@ -2027,6 +2038,7 @@ def main():
             tests.append(render_high_detail_lights_the_night_town)
             tests.append(render_the_track_select_builds_in_the_background)
             tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
+            tests.append(render_high_detail_cars_have_glass_lamps_and_round_tyres)
             tests.append(render_opengl_4_draws_the_same_as_3_3)
             tests.append(render_the_sea_ripples_are_simulated)
         else:

@@ -641,6 +641,36 @@ void main(){
     col = vC*(0.25*(amb+uSunCol*ndl*sh) + 0.25 + uNight*1.2 + uBrake*2.6);
   } else if(m==5){
     col = vC*(amb + uSunCol*ndl*sh);
+#ifdef FCF_HIGH
+  } else if(m==7 || m==8){   // 3.6.10.5 a lamp of glass (cars.h lens): vUV is the lens's own -1..1 across. What is behind
+    // the glass is drawn here, seen through it with a little depth (parallax): a headlight's two chrome reflector bowls
+    // with their rings and a hot bulb in each, a tail light's grid of red reflector cells. On it: the sky and the sun on
+    // the glass, as glass reflects them (fresnel), and a sparkle where the lens curves
+    vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 d1 = dFdx(vUV), d2 = dFdy(vUV);
+    vec3 ta = cross(dp2, n), tb = cross(n, dp1); vec3 Tn = ta*d1.x + tb*d2.x, Bn = ta*d1.y + tb*d2.y;
+    float ts = inversesqrt(max(max(dot(Tn,Tn), dot(Bn,Bn)), 1e-12)); Tn *= ts; Bn *= ts;
+    vec3 vt = vec3(dot(V, Tn), dot(V, Bn), max(dot(V, n), 0.15));
+    vec2 q = vUV - vt.xy/vt.z*0.22;   // (where the eye meets what is behind the glass)
+    vec3 inner; float hot = 0.0;
+    if(m==7){
+      vec2 c = vec2(q.x - sign(q.x)*0.48, q.y*1.6); float r = length(c);
+      float bowl = 1.0 - smoothstep(0.40, 0.46, r), ring = 0.5 + 0.5*cos(r*70.0);
+      vec3 chrome = textureLod(uEnv, reflect(-V, normalize(n + (Tn*c.x + Bn*c.y)*1.2)), 0.6).rgb;
+      hot = exp(-r*r*120.0);
+      inner = mix(vec3(0.02), chrome*(0.55 + 0.45*ring), bowl);
+      float on = clamp(uHeadOn + uNight, 0.0, 1.0);
+      inner += vC*(hot*(1.5 + 5.0*on) + bowl*on*0.35);
+    } else {
+      vec2 cell = fract(q*vec2(4.0, 2.5)) - 0.5; float cd = max(abs(cell.x), abs(cell.y));
+      float facet = 0.55 + 0.45*(1.0 - smoothstep(0.30, 0.48, cd)), pip = exp(-dot(cell,cell)*30.0);
+      float lit = 0.25 + uNight*1.2 + uBrake*2.6;
+      inner = vC*(facet*(0.35*(amb + uSunCol*ndl*sh) + lit*(0.5 + 0.8*pip)));
+    }
+    float Fg = 0.04 + 0.96*pow(1.0 - ndv, 5.0);
+    vec3 glass = textureLod(uEnv, R, 0.0).rgb;
+    float rim = smoothstep(0.75, 1.0, max(abs(vUV.x), abs(vUV.y)));   // (the lens's curved edge catches more)
+    col = inner*(1.0 - Fg) + glass*(Fg + 0.06 + rim*0.25) + uSunCol*sh*pow(ndh, 900.0)*9.0;
+#endif
   } else if(m==6){   // 3.4 a textured model: its colour where it isn't metal, the sky in it where it is, a highlight as sharp as it is smooth
     float rough = clamp(tM.x, 0.08, 1.0), metal = tM.y, a2 = rough*rough; a2 *= a2;
     vec3 F0 = mix(vec3(0.04), tB, metal), Fs = F0 + (1.0 - F0)*pow(1.0 - ndv, 5.0)*(1.0 - rough);

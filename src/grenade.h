@@ -52,7 +52,8 @@ static void nadeStep(float dt) {
 }
 static void nadeDraw(Prog& p) { nade::draw(p); }
 static int nadeMax() { return nade::MAX; }
-static void detailChanged() { buildFighter(); nade::build(); }   // (3.4 the video page's DETAIL row)
+static void buildCarMeshes();   // (game.cpp: the cars and the wheel, HIGH or LEAN)
+static void detailChanged() { buildFighter(); nade::build(); buildCarMeshes(); }   // (3.4 the video page's DETAIL row)
 
 // G / the D-pad's up, on foot: a grenade where you're looking
 static void throwGrenade() {
