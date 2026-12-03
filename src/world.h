@@ -57,6 +57,9 @@ struct TrackDef {
     // along the lap (0-1), how far off the middle of the road (m), length, height, and 1 facing the way you drive or
     // -1 the other way. keyPts: three each: x, z, and height above the ground
     std::vector<float> jumps, keyPts;
+    // 3.6.10.23 islets: four each: x, z, the radius of its flat top, 1 for a lighthouse on it. A small island off the
+    // shore with a sandbar of shallow water (a hand deep: cars and people cross it) from the nearest land
+    std::vector<float> islets;
     bool deleted = false;   // a custom track deleted on the track screen (its file is gone; it stays in the list, hidden, so no other track moves)
     bool fromServer = false;   // 3.6.9 sent by a server: kept built in the track cache (remix), loaded when the server names it
     bool space = false;     // the secret space track (spaceTrack()): a ring of slime round a planet, nothing under it but stars
@@ -646,9 +649,26 @@ struct World {
             if (fabsf(lat) < ROADW + 5) for (int k = -1; k <= 1; k++) jumpObs.push_back({ ((int)(i + k * L * 0.5f * dir) % n + n) % n, lat, 4.6f });
             placed.push_back({ st, fw, L });
         }
+        // 3.6.10.23 islets: from the nearest land (looked for all round, up to 300 m off) a sandbar 32 cm under the
+        // water runs out to a flat-topped islet; a key on the islet is reached along the bar
+        struct Islet { V3 c, s, dir; float r; }; std::vector<Islet> isl;
+        const std::vector<float>& I = def->islets;
+        for (size_t q = 0; q + 3 < I.size(); q += 4) {
+            V3 c(I[q], 0, I[q + 1]); float r = I[q + 2], best = 1e9f; V3 s = c; bool found = false;
+            if (H(c.x, c.z) > 0.25f) continue;   // (it stands in the sea, or it is not built)
+            for (int a = 0; a < 48; a++) { V3 dv(cosf(a * 0.1309f), 0, sinf(a * 0.1309f));
+                for (float e = r; e < 300 && e < best; e += 2.0f) if (H(c.x + dv.x * e, c.z + dv.z * e) > 0.25f) { best = e; s = c + dv * e; found = true; break; } }
+            if (!found) continue;
+            V3 dir = norm(c - s);
+            flatten(s - dir * 18, c, -0.32f, 5, 11); flatten(c, c, 2.4f, r, r + 9);
+            if (I[q + 3] > 0.5f) { V3 l = c + dir * (r * 0.45f); building(l.x, l.z, 2.3f, 2.3f, 0.4f, 17, false, V3(0.9f, 0.9f, 0.88f), 3); building(l.x, l.z, 3.0f, 3.0f, 0.4f, 3.0f, false, V3(0.75f, 0.12f, 0.1f), 3); }
+            addExcl(c.x, c.z, r + 11); lane(s - dir * 60, s, 11); isl.push_back({ c, s, dir, r });
+        }
         const std::vector<float>& K = def->keyPts;
         for (size_t q = 0; q + 2 < K.size() && keys.size() < (size_t)NKEYS; q += 3) {
             float x = K[q], z = K[q + 1], h = K[q + 2]; V3 kp(x, std::max(H(x, z), 0.0f) + h, z); if (h < 6) addExcl(x, z, 12);
+            { const Islet* on = nullptr; for (const Islet& t : isl) if (len(V3(x - t.c.x, 0, z - t.c.z)) < t.r + 4) on = &t;
+              if (on) { addKey(kp, "islet", on->s - on->dir * 48, atan2f(on->dir.x, on->dir.z), 15, 16 + len(on->c - on->s) / 12, { on->s - on->dir * 12, on->c, kp }); continue; } }
             const Placed* via = nullptr; float bd = 1e9f;   // a jump that points at it, not far before it?
             for (const Placed& p : placed) { V3 d = kp - p.start; d.y = 0; float u = d.x * p.dir.x + d.z * p.dir.z, side = fabsf(d.x * p.dir.z - d.z * p.dir.x); if (u > 0 && u < p.len + 70 && side < 6 && u < bd) { bd = u; via = &p; } }
             if (via) addKey(kp, "jump", via->start - via->dir * 70, atan2f(via->dir.x, via->dir.z), 34, 10, { via->start, kp });

@@ -92,16 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.22
+## What's new in 3.6.10.23
 
-- **Reflections that show the world (HIGH, on OpenGL 4.x).** The sea and the wet road were mirrors of the sky (the road
-  also of a blurred picture taken round your car). Now the mirrored ray is walked through the picture already drawn:
-  the sea shows the town on its shore, the trees, the cars and the Wardens standing over it; a wet road shows the
-  finish gantry, the buildings and the cars where they really stand, sharpest in the puddles. Where the ray finds
-  nothing (off the screen, or the sky) the old reflection stays. `--nossr` shows the sea and road as they were.
-- The road uses last frame's picture and the view it was taken with, so it costs one copy of the picture a frame in
-  the wet and nothing in the dry; the sea uses the copy its refraction already takes.
-- LEAN, cards without OpenGL 4.x, Android, the web and the 360 are unchanged.
+- **Islets in the track editor.** A seventh tool, ISLETS: click the sea within 300 m of a shore and a small flat
+  island rises there, with a sandbar of shallow turquoise water from the nearest land that cars and people can cross.
+  Drag it, + and - for its size, R for a lighthouse, up to six a track. Hide a key on it with the KEYS tool: the key is
+  reached along the bar. In the file: `islet x z  radius R  lighthouse`.
+- **A car floats.** Deep water no longer swallows a car at once. It plunges, bobs up and rides the real surface (the
+  swell and the tide) for about three seconds, the water slowing it, with a little paddle from the throttle and a
+  little steering: enough to get back to the shallows if they are close. Then it takes water, settles and sinks.
+- **Water drags by its depth.** A car in the shallows is slowed more the deeper it is; on foot, ankle deep hardly
+  slows you and waist deep is a slog. A sandbar at mid tide is as it was.
+- The computer's cars are as they were (deep water is the end of them).
 
 ## For developers and AI models
 

@@ -97,7 +97,7 @@ struct Car {
     int type = 0, paint = 0; V3 pos, vel; float yaw = 0, pitch = 0, roll = 0, lean = 0, pitchV = 0, steer = 0, wheelRot = 0, vf = 0, slip = 0, yawRate = 0;
     float heave = 0, heaveV = 0, squat = 0, accS = 0, prevVf = 0, droop = 0, slipF = 0, slipR = 0, landT = 0, brakeS = 0, nitro = 1, boost = 0;
     bool nitroLock = false; float wy[4] = {}, ride = 0;   // each wheel's suspension travel to reach the ground under it, and the body's share of it (drawing only)
-    bool grounded = true, dead = false, sunk = false, braking = false, wheelspin = false, offroad = false, wet = false; float deadT = 0, airT = 0;
+    bool grounded = true, dead = false, sunk = false, braking = false, wheelspin = false, offroad = false, wet = false, afloat = false; float deadT = 0, airT = 0, floatT = 0;   // (3.6.10.23 afloat: the sea carries it; floatT: for how long)
     // AI / race bookkeeping
     float stot = 0, lat = 0, latT = 0, speed = 0, aiTop = 60, progress = 0, finishT = -1; int lap = 0, nextCp = 0;
     bool brOn = false; int brK = 0; float bu = 0, brBase = 0;   // a bot on an alternate route: which one, metres along it, and the lap's start in stot
@@ -233,6 +233,7 @@ static Prog pMark, pPost, pGlass;   // pGlass: the undersea tunnel's glass
 // test instrumentation (see docs/TESTING.md)
 static struct Metrics {
     float maxBeta = 0, maxSlipF = 0, maxSlipR = 0, maxSpeed = 0, dist = 0, heading = 0, maxYawRate = 0, simT = 0, boostT = 0, minNitro = 1;
+    float floatSecs = 0;   // (3.6.10.23 how long the player's car has floated)
     int wrecks = 0, sinks = 0, camOffAxis = 0, bigAirs = 0, boosts = 0, rocketsFired = 0, rocketHits = 0, rocketWrecks = 0, rocketDmg = 0, aiAtMinis = 0, aiAtWardens = 0, aiShieldsUp = 0, aiMiniKills = 0, pickups = 0, resets = 0, aiBranch = 0,
         shields = 0, shieldSaves = 0, aiShields = 0, aiShieldSaves = 0, aiCrates = 0, aiRocketsFired = 0, aiRocketHits = 0, rocketsAtMe = 0,
         bumps = 0, stomps = 0;

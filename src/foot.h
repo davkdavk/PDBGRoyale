@@ -455,7 +455,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.stamina <= 0.02f) f.winded = true; else if (f.stamina > 0.3f) f.winded = false;
     f.sprinting = in.sprint && !aiming && !rolling && !f.crouch && !mantling && ml > 0.5f && !f.winded;
     f.stamina = clampf(f.stamina + (f.sprinting ? -dt / (&f == &me ? footLungs : 4.5f) : dt / 5.0f), 0, 1);
-    float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= 0.55f;
+    float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= clampf(0.85f - 0.9f * (seaY(f.pos.x, f.pos.z, T, W.seaAmp(f.pos.x, f.pos.z)) - f.pos.y), 0.3f, 0.85f);   // (3.6.10.23 by its depth: ankle deep hardly slows you, waist deep is a slog; 32 cm as it was)
     if (f.crouch && !f.air && !sliding) top = std::min(top, aiming ? FOOT_CROUCH * 0.8f : FOOT_CROUCH);
     bool vyJet = false; V3 want = rolling ? yawDir(f.rollYaw) * top : mv * top, hv(f.vel.x, 0, f.vel.z), dv = want - hv; float dl = len(dv), acc = (rolling ? 70.0f : ml > 0.05f ? 38.0f : 30.0f) * dt;
     if (f.air && !rolling) acc = (ml > 0.05f ? 10.0f : 2.0f) * dt;   // (in the air: a little control, and the run carries on)

@@ -59,7 +59,7 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
         float boostA = S.acc * 1.3f * c.boost * clampf((1 - vf / top) * 2.5f, 0, 1); vf += boostA * dt;   // nitro drives whether or not the throttle is down
         if (vf > 0.5f) vf -= 26 * (0.55f + 0.45f * wx().grip) * c.brakeS * dt; else if (in.brake > 0) vf = std::max(vf - S.acc * 0.7f * in.brake * dt, -17.0f);
         if (in.hb) vf -= clampf(vf, -12 * dt, 12 * dt);
-        vf -= vf * (0.05f + 0.22f * o + (c.wet ? 0.7f : 0)) * dt;
+        vf -= vf * (0.05f + 0.22f * o + (c.wet ? 0.7f * clampf(0.6f + 1.25f * (seaY(c.pos.x, c.pos.z, T, W.seaAmp(c.pos.x, c.pos.z)) - c.pos.y), 0.6f, 2.2f) : 0)) * dt;   // (3.6.10.23 the deeper the water, the more it drags: 32 cm, a sandbar at mid tide, is as it was)
         if (in.gas == 0 && in.brake == 0) vf -= clampf(vf, -2.5f * dt, 2.5f * dt);
         // --- lateral: each axle has a slip angle and a saturating tyre, so the car can under- and oversteer (docs/HANDLING.md) ---
         float surf = (c.wet ? 0.6f : (onRoad ? 1.0f : 0.72f)) * wx().grip, aPk = (onRoad && !c.wet) ? 0.13f : 0.21f, L = S.wbF + S.wbR;
@@ -111,7 +111,23 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
         for (int i = 0; i < 6; i++)
             spawn(np + V3(0, 0.5f, 0), V3(grng.r(-4, 4), grng.r(2, 6), grng.r(-4, 4)), 0.35f, 0.12f, 0, V3(4, 2.5f, 0.6f), 1, 1, -6);
     }
-    c.vel.y -= GRAV * dt; np.y = c.pos.y + c.vel.y * dt;
+    c.vel.y -= GRAV * dt;
+    // 3.6.10.23 a car floats. Where the sea is deeper than its sills (55 cm over the wheels' feet) the water carries it:
+    // it rides the real surface (swell, tide), bobbing, its wheels off the bed and all but useless (a little paddle from
+    // the throttle, a little steering), the water slowing it. It takes water as it floats: after about 2.5 s it settles
+    // lower and lower, and where the bed is deep it is gone (the sinking below). In the shallows it grounds again
+    c.afloat = false;
+    if (!W.space && W.HW(np.x, np.z) < -0.03f && !W.dry(np.x, np.z) && c.pos.y < 1.5f) {
+        float wl = seaY(np.x, np.z, T, W.seaAmp(np.x, np.z)), ride = wl - 0.55f - std::max(0.0f, c.floatT - 2.5f) * 0.6f;
+        if (c.pos.y < ride + 0.25f && W.ground(np.x, np.z, cy) < ride - 0.02f) {
+            c.afloat = true; c.floatT += dt; if (&c == &player) tm.floatSecs += dt;
+            c.vel.y += GRAV * dt * clampf((ride + 0.25f - c.pos.y) / 0.25f, 0.0f, 1.0f) + ((ride - c.pos.y) * 22.0f - c.vel.y * (c.vel.y < 0 ? 11.0f : 5.0f)) * dt;   // (the water stops a plunge quickly)
+            float k = expf(-1.3f * dt); c.vel.x *= k; c.vel.z *= k; c.yawRate *= expf(-2.0f * dt);
+            V3 fw(sinf(c.yaw), 0, cosf(c.yaw)); c.vel = c.vel + fw * ((in.gas - in.brake * 0.6f) * 2.2f * dt); c.yaw += in.steer * 0.35f * dt * (in.gas > 0.1f ? 1.0f : 0.3f);
+        }
+    }
+    if (!c.afloat) c.floatT = std::max(0.0f, c.floatT - dt * 2);
+    np.y = c.pos.y + c.vel.y * dt;
     float hgt = W.ground(np.x, np.z, cy);
     if (np.y <= hgt) {
         if (!c.grounded) {   // touchdown: compress the suspension, dip the camera, celebrate long jumps
@@ -139,7 +155,7 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
         spaceFalls++; c.dead = true; c.sunk = true; c.deadT = 1.0f; if (&c == &player) tone(240, 1.1f, 0.6f, 1, -180);
         return;
     }
-    if (W.HW(np.x, np.z) < -1.1f && np.y < -0.85f) {   // sunk (not in the tunnel: it is dry)
+    if (W.HW(np.x, np.z) < -1.1f && (c.afloat ? c.floatT > 2.5f && np.y < seaY(np.x, np.z, T, W.seaAmp(np.x, np.z)) - 0.95f : np.y < -0.85f)) {   // sunk (3.6.10.23 a car that is still floating has only dipped under) (not in the tunnel: it is dry)
         tm.sinks++; c.dead = true; c.sunk = true; c.deadT = 1.4f; tone(500, 0.7f, 0.8f, 1, -300); waterSplash(np, 1.2f);
         for (int i = 0; i < 40; i++) spawn(V3(np.x, 0.1f, np.z) + V3(grng.r(-1.5f, 1.5f), 0, grng.r(-1.5f, 1.5f)), V3(grng.r(-4, 4), grng.r(5, 14), grng.r(-4, 4)), grng.r(0.6f, 1.2f), 0.6f, 1.5f, V3(0.85f, 0.92f, 1), 0.7f, 0, -14);
         return;

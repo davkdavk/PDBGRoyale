@@ -305,8 +305,10 @@ def hazard_wall_at_speed_wrecks_then_respawns():
 @test
 def hazard_deep_water_sinks_then_respawns():
     t, k = find_key("pier")
-    d = keyrun(t, k, "--gas", seconds=11)
-    check(d["sinks"] == 1, "driving off the end of the pier sinks the car", d["sinks"])
+    d = keyrun(t, k, "--gas", seconds=8)   # (3.6.10.23 it floats first: a plunge off the pier dips it under, it bobs up and rides the swell)
+    check(d["sinks"] == 0 and d["floatT"] > 1.0 and -1.2 < d["y"] < 0.3, "off the end of the pier the car floats on the sea", (d["sinks"], d["floatT"], d["y"]))
+    d = keyrun(t, k, "--gas", seconds=13)
+    check(d["sinks"] == 1 and 2.5 < d["floatT"] < 4.5, "it takes water and after about three seconds sinks", (d["sinks"], d["floatT"]))
     check(d["dead"] == 0 and d["y"] > 1.5, "car respawns on the road", (d["dead"], d["y"]))
 
 
@@ -2588,6 +2590,38 @@ def track_files_cannot_crash_the_game():
             check(d["trackLen"] > 400, "random track %d builds and runs" % k, d["trackLen"])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def the_editor_places_islets_with_a_sandbar():
+    """3.6.10.23: the ISLETS tool. A click on land is refused; a click in the sea puts an islet there with a sandbar of
+    shallow water from the nearest shore; + makes it bigger, R gives it a lighthouse. A key hidden on it is reached by
+    driving along the bar, without sinking. The file says so and loads back."""
+    tmp = tempfile.mkdtemp()
+    try:
+        d = sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "tool 6;down 0 0;up;down 0 -650;up;key plus;key r;wait;tool 5;down 0 -650;up;wait", seconds=1)
+        f = os.path.join(tmp, "my-track.fcft"); text = open(f).read() if os.path.exists(f) else ""
+        isl = [l for l in text.splitlines() if l.startswith("islet")]
+        check(len(isl) == 1 and "radius 15" in isl[0] and "lighthouse" in isl[0], "one islet in the file (the click on land refused), bigger, with a lighthouse", isl)
+        r = sim("--trackfile", f, "--state", 3, "--mode", 1, "--keyrun", 0, seconds=30)
+        check(r["keys"] & 1 and r["sinks"] == 0 and 1.5 < r["y"] < 4, "its key is reached over the sandbar: collected, not sunk, standing on the islet", (r["keys"], r["sinks"], r["y"]))
+        open(f, "w").write(text.replace(isl[0], "islet 0 0 radius 1e9 lighthouse\nislet nan nan\n" + isl[0]))
+        r = sim("--trackfile", f, "--state", 3, "--mode", 1, "--keyrun", 0, seconds=30)
+        check(r["keys"] & 1 and r["sinks"] == 0, "an islet on land and one of rubbish numbers are left out; the real one still stands", (r["keys"], r["sinks"]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def a_car_floats_before_it_sinks():
+    """3.6.10.23: water physics. Deep water carries a car on the real surface for about three seconds (it does not
+    sink at once); the shallows only drag at it."""
+    t, k = find_key("pier")
+    d = keyrun(t, k, "--gas", seconds=8.5)
+    check(d["dead"] == 0 and d["sinks"] == 0 and d["floatT"] > 1.0, "off the pier: afloat, not sunk", (d["dead"], d["sinks"], d["floatT"]))
+    t, k = find_key("island")
+    d = keyrun(t, k)
+    check(d["keys"] & (1 << k) and d["floatT"] < 0.3 and d["sinks"] == 0, "over a sandbar the car keeps its wheels on the bed", (d["keys"], d["floatT"], d["sinks"]))
 
 
 @test

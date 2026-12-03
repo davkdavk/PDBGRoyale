@@ -8,8 +8,8 @@
 
 namespace evx { static void open(int t); }   // (2.9.9.9 F7: from one editor to the other)
 namespace ed {
-enum { ROAD, HILL, TUNNEL, CUT, JUMP, KEY, NTOOL };
-static const char* const TOOL_NAME[NTOOL] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS" };
+enum { ROAD, HILL, TUNNEL, CUT, JUMP, KEY, ISLET, NTOOL };
+static const char* const TOOL_NAME[NTOOL] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS", "ISLETS" };
 static bool testing = false, naming = false, drag = false, pan = false, moved = false, dirty = false;
 static int slot = -1, tool = ROAD, sel = -1, pick = -1, sky = 0;
 static float mx = 0, my = 0, dirtyT = 0, noteT = 0; static char note[96] = "";
@@ -66,7 +66,7 @@ static void rebuild() {
     TrackDef& d = def();
     if (!trackSanitize(d) && !undo.empty()) { d = undo.back(); undo.pop_back(); trackNames(d); trackSanitize(d); }
     W.build(slot); setupCars(true); dirty = false; check(); save();
-    int m = tool == ROAD ? (int)d.ctrl.size() / 2 : tool == HILL ? (int)d.hills.size() : tool == CUT ? (int)d.branches.size() * 2 : tool == JUMP ? (int)d.jumps.size() / 5 : tool == KEY ? (int)d.keyPts.size() / 3 : (int)d.tunnel.size() / 5 * 2; if (sel >= m) sel = -1;
+    int m = tool == ROAD ? (int)d.ctrl.size() / 2 : tool == HILL ? (int)d.hills.size() : tool == CUT ? (int)d.branches.size() * 2 : tool == JUMP ? (int)d.jumps.size() / 5 : tool == KEY ? (int)d.keyPts.size() / 3 : tool == ISLET ? (int)d.islets.size() / 4 : (int)d.tunnel.size() / 5 * 2; if (sel >= m) sel = -1;
 }
 static void push() { undo.push_back(def()); if (undo.size() > 60) undo.erase(undo.begin()); }
 static void touch(float wait = 0.25f) { dirty = true; dirtyT = wait; }
@@ -87,7 +87,7 @@ static void open(int t, bool copy = false) {   // t < 0: a new track. A built-in
     TrackDef d = TRACKS[t < 0 ? 0 : t];
     if (t < 0) {
         d.ctrl = { -380,-60, -330,-270, -90,-360, 190,-330, 390,-170, 400,90, 250,300, -20,360, -280,250 }; d.hills = { {0,0,22,150}, {-330,-270,10,45}, {250,300,12,50} };
-        d.branches.clear(); d.tunnel.clear(); d.islands.clear(); d.jumps.clear(); d.keyPts.clear(); d.wardens = 2; d.nameS = "MY TRACK"; d.subS = "CUSTOM TRACK"; d.seed = 100 + (int)(T * 997) % 800; d.baseH = 8; d.noiseAmp = 2.5f; d.landR = 580; d.cityThr = 0.45f;
+        d.branches.clear(); d.tunnel.clear(); d.islands.clear(); d.jumps.clear(); d.keyPts.clear(); d.islets.clear(); d.wardens = 2; d.nameS = "MY TRACK"; d.subS = "CUSTOM TRACK"; d.seed = 100 + (int)(T * 997) % 800; d.baseH = 8; d.noiseAmp = 2.5f; d.landR = 580; d.cityThr = 0.45f;
     } else if (t < NTRACKS) { d.nameS = std::string(d.name) + " REMIX"; d.subS = d.sub; }
     if (t < NTRACKS) {
         d.deco = -1; d.song = t < 0 ? -1 : TRACK_SONG[t]; d.wx = selWeather; d.file = dir.empty() ? "" : trackNewFile(dir, d.nameS);
@@ -191,6 +191,13 @@ static void mouseDown(int button) {
         if (h >= 0) { push(); sel = h; drag = true; moved = false; return; }
         if (!right) { if (nk >= NKEYS) { tell("FIVE KEYS IS THE MOST A TRACK CAN HAVE"); return; }
             push(); float v[3] = { p.x, p.z, 1.3f }; d.keyPts.insert(d.keyPts.end(), v, v + 3); sel = nk; drag = true; moved = true; touch(); tell("KEY: + AND - RAISE IT (UP IN THE AIR AFTER A JUMP, ON A ROOF)"); return; }
+    } else if (tool == ISLET) {   // 3.6.10.23 an islet in the sea, a sandbar to it from the nearest land
+        int ni = (int)d.islets.size() / 4; for (int k = 0; k < ni; k++) if (hit(d.islets[k * 4], d.islets[k * 4 + 1], d.islets[k * 4 + 2] + 6)) h = k;
+        if (h >= 0 && right) { push(); d.islets.erase(d.islets.begin() + h * 4, d.islets.begin() + h * 4 + 4); sel = -1; touch(0); return; }
+        if (h >= 0) { push(); sel = h; drag = true; moved = false; return; }
+        if (!right) { if (ni >= FCFT_MAXISLET) { tell("SIX ISLETS IS THE MOST A TRACK CAN HAVE"); return; }
+            if (W.H(p.x, p.z) > 0.25f) { tell("PUT AN ISLET IN THE SEA, UP TO 300 M OFF THE SHORE"); return; }
+            push(); float v[4] = { p.x, p.z, 13, 0 }; d.islets.insert(d.islets.end(), v, v + 4); sel = ni; drag = true; moved = true; touch(); tell("ISLET: + AND - ITS SIZE, R A LIGHTHOUSE. HIDE A KEY ON IT WITH THE KEYS TOOL"); return; }
     }
     if (right) pan = true; else sel = -1;
 }
@@ -216,6 +223,9 @@ static void mouseMove(float nx, float ny) {
     } else if (tool == KEY && sel < (int)d.keyPts.size() / 3) {
         d.keyPts[sel * 3] = clampf(p.x, -700, 700);
         d.keyPts[sel * 3 + 1] = clampf(p.z, -700, 700);
+        touch();
+    } else if (tool == ISLET && sel < (int)d.islets.size() / 4) {
+        d.islets[sel * 4] = clampf(p.x, -740, 740); d.islets[sel * 4 + 1] = clampf(p.z, -740, 740);
         touch();
     } else if (tool == CUT && sel / 2 < (int)d.branches.size()) {
         int i = W.offTunnel(W.nearest(p.x, p.z));
@@ -247,8 +257,9 @@ static void key(SDL_Keycode k) {
     case SDLK_F2: if (slot < NTRACKS) { tell("A BUILT-IN TRACK KEEPS ITS NAME"); return; } naming = true; return;
     case SDLK_F8: if (slot < NTRACKS) { if (!stockEdited[slot]) { tell("THIS IS THE ORIGINAL"); return; } push(); stockRestore(slot); stockNames(d, STOCK_KEEP[slot]); d.file = dir.empty() ? "" : stockFile(slot); dirty = false; W.build(slot); setupCars(true); check(); tell("THE ORIGINAL IS BACK (Z UNDOES IT)"); } return;
     case SDLK_TAB: tool = (tool + 1) % NTOOL; sel = pick = -1; drag = false; return;
-    case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: tool = k - SDLK_1; sel = pick = -1; drag = false; return;
-    case SDLK_r: if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps[sel * 5 + 4] = -d.jumps[sel * 5 + 4]; touch(0); } return;
+    case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7: tool = k - SDLK_1; sel = pick = -1; drag = false; return;
+    case SDLK_r: if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets[sel * 4 + 3] = d.islets[sel * 4 + 3] > 0.5f ? 0.0f : 1.0f; touch(0); return; }
+        if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps[sel * 5 + 4] = -d.jumps[sel * 5 + 4]; touch(0); } return;
     case SDLK_LEFT: camTgt.x = clampf(camTgt.x - step, -800, 800); return; case SDLK_RIGHT: camTgt.x = clampf(camTgt.x + step, -800, 800); return;
     case SDLK_UP: camTgt.z = clampf(camTgt.z - step, -800, 800); return; case SDLK_DOWN: camTgt.z = clampf(camTgt.z + step, -800, 800); return;
     case SDLK_PAGEUP: zoom(2); return; case SDLK_PAGEDOWN: zoom(-2); return;
@@ -273,12 +284,14 @@ static void key(SDL_Keycode k) {
         else if (tool == CUT && sel >= 0 && sel / 2 < (int)d.branches.size()) { push(); d.branches.erase(d.branches.begin() + sel / 2); dropCut(sel / 2); sel = -1; touch(0); }
         else if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps.erase(d.jumps.begin() + sel * 5, d.jumps.begin() + sel * 5 + 5); sel = -1; touch(0); }
         else if (tool == KEY && sel >= 0 && sel < (int)d.keyPts.size() / 3) { push(); d.keyPts.erase(d.keyPts.begin() + sel * 3, d.keyPts.begin() + sel * 3 + 3); sel = -1; touch(0); }
+        else if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets.erase(d.islets.begin() + sel * 4, d.islets.begin() + sel * 4 + 4); sel = -1; touch(0); }
         return;
     case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: case SDLK_MINUS: case SDLK_KP_MINUS: {
         float s = (k == SDLK_MINUS || k == SDLK_KP_MINUS) ? -1.0f : 1.0f;
         if (tool == HILL && sel >= 0 && sel < (int)d.hills.size()) { push(); d.hills[sel].a = clampf(d.hills[sel].a + s * 3, -70, 90); touch(0.5f); }
         else if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps[sel * 5 + 3] = clampf(d.jumps[sel * 5 + 3] + s * 0.5f, 1.5f, 9); touch(0.5f); }
         else if (tool == KEY && sel >= 0 && sel < (int)d.keyPts.size() / 3) { push(); d.keyPts[sel * 3 + 2] = clampf(d.keyPts[sel * 3 + 2] + s, 0.8f, 40); touch(0.5f); }
+        else if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets[sel * 4 + 2] = clampf(d.islets[sel * 4 + 2] + s * 2, 8, 30); touch(0.5f); }
         else if (tool == TUNNEL && nTun() > 0) { push(); for (int k = 0; k < nTun(); k++) if (sel < 0 || sel / 2 == k) d.tunnel[k * 5 + 2] = -clampf(-d.tunnel[k * 5 + 2] + s, 12, 26); touch(0.5f); }   // (the chosen one, or all)
         else zoom(s * 2);
         return; }
@@ -371,7 +384,12 @@ static void draw(float Wd) {
         float hx, hy; screenXZ(m.x + fw.x * L - rt.x * 3, m.z + fw.z * L - rt.z * 3, hx, hy); ui.line(bx, by, hx, hy, 3, c, 1); screenXZ(m.x + fw.x * L + rt.x * 3, m.z + fw.z * L + rt.z * 3, hx, hy); ui.line(bx, by, hx, hy, 3, c, 1);
         screenXZ(m.x, m.z, sx, sy); snprintf(b, sizeof b, "%dM UP", (int)lroundf(d.jumps[k * 5 + 3])); ui.text(sx + 16, sy - 10, 2.0f, WHT, b);
     }
-    if (tool == KEY || tool == JUMP) for (int k = 0; k < (int)d.keyPts.size() / 3; k++) {   // each key: a gold diamond, and how high it floats
+    if (tool == ISLET || tool == KEY) for (int k = 0; k < (int)d.islets.size() / 4; k++) {   // each islet: a sand-coloured ring its size (white: chosen), L for a lighthouse
+        float ex, ey; screenXZ(d.islets[k * 4], d.islets[k * 4 + 1], sx, sy); screenXZ(d.islets[k * 4] + d.islets[k * 4 + 2], d.islets[k * 4 + 1], ex, ey);
+        bool sl = k == sel && tool == ISLET; ring(sx, sy, std::max(8.0f, fabsf(ex - sx)), sl ? WHT : V3(0.93f, 0.85f, 0.55f), 0.95f, 3);
+        if (d.islets[k * 4 + 3] > 0.5f) ui.text(sx - 5, sy - 9, 2.2f, WHT, "L");
+    }
+    if (tool == KEY || tool == JUMP || tool == ISLET) for (int k = 0; k < (int)d.keyPts.size() / 3; k++) {   // each key: a gold diamond, and how high it floats
         screenXZ(d.keyPts[k * 3], d.keyPts[k * 3 + 1], sx, sy); bool sl = k == sel && tool == KEY; float r = sl ? 11.0f : 9.0f; V3 gold(1, 0.82f, 0.2f);
         ui.line(sx - r, sy, sx, sy - r, 4, gold, 1); ui.line(sx, sy - r, sx + r, sy, 4, gold, 1); ui.line(sx + r, sy, sx, sy + r, 4, gold, 1); ui.line(sx, sy + r, sx - r, sy, 4, gold, 1);
         if (sl) ring(sx, sy, 16, WHT, 0.9f, 2);
@@ -398,14 +416,16 @@ static void draw(float Wd) {
         "CLICK THE ROAD WHERE IT GOES DOWN, THEN WHERE IT COMES UP   -   DRAG THE ENDS   -   + AND - DEPTH",
         "CLICK THE ROAD WHERE THE SHORTCUT LEAVES, THEN WHERE IT REJOINS   -   DRAG THE ENDS",
         "CLICK BY THE ROAD   -   DRAG IT   -   + AND - HEIGHT   -   9 AND 0 LENGTH   -   R TURNS IT ROUND",
-        "CLICK TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR" };
+        "CLICK TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR",
+        "CLICK THE SEA NEAR A SHORE: AN ISLET AND A SANDBAR TO IT   -   DRAG IT   -   + AND - SIZE   -   R LIGHTHOUSE" };
     static const char* const HELP_TOUCH[NTOOL] = {
         "DRAG A POINT   -   TAP THE YELLOW LINE TO ADD ONE   -   TAP A POINT, THEN DEL, TO REMOVE IT",
         "TAP TO ADD A HILL   -   DRAG IT   -   + AND - HEIGHT (UNDER 0 MAKES WATER)   -   WIDE AND SLIM",
         "TAP THE ROAD WHERE IT GOES DOWN, THEN WHERE IT COMES UP   -   TAP A SHORTCUT TO PUT IT IN A TUNNEL",
         "TAP THE ROAD WHERE THE SHORTCUT LEAVES, THEN WHERE IT REJOINS   -   DRAG THE ENDS",
         "TAP BY THE ROAD   -   DRAG IT   -   + AND - HEIGHT   -   WIDE AND SLIM LENGTH",
-        "TAP TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR" };
+        "TAP TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR",
+        "TAP THE SEA NEAR A SHORE: AN ISLET AND A SANDBAR TO IT   -   DRAG IT   -   + AND - SIZE" };
     if (touchOn) { panel(Wd / 2 - 470, 720 - 118, 940, 34, 0.6f); ui.text(Wd / 2, 720 - 110, 2.0f, WHT, HELP_TOUCH[tool], 1); }   // (the buttons have the bottom of the screen)
     else {
         panel(0, 720 - 62, Wd, 62, 0.72f); ui.text(Wd / 2, 720 - 54, 2.1f, WHT, padUI ? HELP_TOUCH[tool] : HELP[tool], 1);

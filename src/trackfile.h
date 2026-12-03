@@ -29,7 +29,7 @@
 #include <algorithm>
 
 static const char* const FCFT_WX[4] = { "clear", "rain", "fog", "storm" };
-static const int FCFT_MAXPTS = 60, FCFT_MAXHILLS = 24, FCFT_MAXBR = 3, FCFT_MAXTUN = 2, FCFT_MAXISL = 4, FCFT_MAXJUMP = 12;
+static const int FCFT_MAXPTS = 60, FCFT_MAXHILLS = 24, FCFT_MAXBR = 3, FCFT_MAXTUN = 2, FCFT_MAXISL = 4, FCFT_MAXJUMP = 12, FCFT_MAXISLET = 6;
 
 // a track name as the game's font can draw it
 static std::string trackCleanName(const char* s, size_t cap) {
@@ -73,6 +73,8 @@ static bool trackSanitize(TrackDef& d) {
     for (size_t k = 0; k + 2 < d.islands.size(); k += 3) { d.islands[k] = clampf(fin(d.islands[k], 0), -560, 560); d.islands[k + 1] = clampf(fin(d.islands[k + 1], 0), -560, 560); d.islands[k + 2] = clampf(fin(d.islands[k + 2], 300), 120, 640); }
     d.jumps.resize(std::min(d.jumps.size() / 5, (size_t)FCFT_MAXJUMP) * 5);
     for (size_t k = 0; k + 4 < d.jumps.size(); k += 5) { float* j = &d.jumps[k]; j[0] = clampf(fin(j[0], 0.5f), 0.01f, 0.99f); j[1] = clampf(fin(j[1], 0), -45, 45); j[2] = clampf(fin(j[2], 16), 8, 32); j[3] = clampf(fin(j[3], 4), 1.5f, 9); j[4] = j[4] < 0 ? -1.0f : 1.0f; }
+    d.islets.resize(std::min(d.islets.size() / 4, (size_t)FCFT_MAXISLET) * 4);
+    for (size_t k = 0; k + 3 < d.islets.size(); k += 4) { float* j = &d.islets[k]; j[0] = clampf(fin(j[0], 0), -740, 740); j[1] = clampf(fin(j[1], 0), -740, 740); j[2] = clampf(fin(j[2], 13), 8, 30); j[3] = j[3] > 0.5f ? 1.0f : 0.0f; }
     d.keyPts.resize(std::min(d.keyPts.size() / 3, (size_t)NKEYS) * 3);
     for (size_t k = 0; k + 2 < d.keyPts.size(); k += 3) { d.keyPts[k] = clampf(fin(d.keyPts[k], 0), -700, 700); d.keyPts[k + 1] = clampf(fin(d.keyPts[k + 1], 0), -700, 700); d.keyPts[k + 2] = clampf(fin(d.keyPts[k + 2], 1.3f), 0.8f, 40); }
     d.wardens = d.wardens < 0 ? 0 : d.wardens > 4 ? 4 : d.wardens; d.lapMul = d.lapMul < 1 ? 1 : d.lapMul > 3 ? 3 : d.lapMul;
@@ -124,6 +126,7 @@ static void trackWrite(const TrackDef& d, FILE* f) {
     if (d.theme == 1) fprintf(f, "theme desert\n"); else if (d.theme == 2) fprintf(f, "theme ice\n");
     if (d.lapMul > 1) fprintf(f, "laps    x%d\n", d.lapMul);
     for (size_t k = 0; k + 4 < d.jumps.size(); k += 5) fprintf(f, "jump    %g %g  length %g  height %g%s\n", d.jumps[k], d.jumps[k + 1], d.jumps[k + 2], d.jumps[k + 3], d.jumps[k + 4] < 0 ? "  reverse" : "");
+    for (size_t k = 0; k + 3 < d.islets.size(); k += 4) fprintf(f, "islet   %g %g  radius %g%s\n", d.islets[k], d.islets[k + 1], d.islets[k + 2], d.islets[k + 3] > 0.5f ? "  lighthouse" : "");
     for (size_t k = 0; k + 2 < d.keyPts.size(); k += 3) fprintf(f, "key     %g %g  height %g\n", d.keyPts[k], d.keyPts[k + 1], d.keyPts[k + 2]);
 }
 static bool trackSave(const TrackDef& d, const char* path) { FILE* f = fopen(path, "w"); if (!f) return false; trackWrite(d, f); return fclose(f) == 0; }
@@ -170,6 +173,7 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
         else if (K == "theme") d.theme = word == "desert" ? 1 : word == "ice" ? 2 : 0;   // (2.9.9.17, 2.9.9.19)
         else if (K == "waves" && !num.empty()) d.waves = num[0] < 0 ? 0 : num[0] > 3 ? 3 : num[0];   // (2.9.9.16 the swell's size, 0 to 3)
         else if (K == "jump" && num.size() >= 2) { bool rev = text.find("reverse") != std::string::npos; float v[5] = { num[0], num[1], after("length", 0, 16), after("height", 0, 4), rev ? -1.0f : 1.0f }; d.jumps.insert(d.jumps.end(), v, v + 5); }
+        else if (K == "islet" && num.size() >= 2) { float v[4] = { num[0], num[1], after("radius", 0, 13), text.find("lighthouse") != std::string::npos ? 1.0f : 0.0f }; d.islets.insert(d.islets.end(), v, v + 4); }
         else if (K == "key" && num.size() >= 2) { float v[3] = { num[0], num[1], after("height", 0, 1.3f) }; d.keyPts.insert(d.keyPts.end(), v, v + 3); }
         else if (K == "laps" && !num.empty()) d.lapMul = (int)num[0]; else if (K == "laps" && word.size() > 1 && word[0] == 'x') d.lapMul = atoi(word.c_str() + 1);
     }

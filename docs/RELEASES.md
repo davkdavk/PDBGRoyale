@@ -533,6 +533,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   shadows; a test now reads the sources for that kind of slip.
 - LEAN, Android, the web and the 360 are unchanged; the sea's part needs OpenGL 4.x.
 
+## What's new in 3.6.10.22
+
+- **Reflections that show the world (HIGH, on OpenGL 4.x).** The sea and the wet road were mirrors of the sky (the road
+  also of a blurred picture taken round your car). Now the mirrored ray is walked through the picture already drawn:
+  the sea shows the town on its shore, the trees, the cars and the Wardens standing over it; a wet road shows the
+  finish gantry, the buildings and the cars where they really stand, sharpest in the puddles. Where the ray finds
+  nothing (off the screen, or the sky) the old reflection stays. `--nossr` shows the sea and road as they were.
+- The road uses last frame's picture and the view it was taken with, so it costs one copy of the picture a frame in
+  the wet and nothing in the dry; the sea uses the copy its refraction already takes.
+- LEAN, cards without OpenGL 4.x, Android, the web and the 360 are unchanged.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
