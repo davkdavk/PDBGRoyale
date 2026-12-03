@@ -207,6 +207,22 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
     if (!ok) { char log[4096]; glGetShaderInfoLog(s, 4096, nullptr, log); fprintf(stderr, "SHADER ERROR:\n%s\n", log); fatal("This graphics driver rejected one of the game's shaders:", log); }
     return s;
 }
+#ifndef FCF_GLES
+// 3.6.10.3 OpenGL 4.x (gl4 true): a program with tessellation stages, a compute program, a mesh drawn as patches
+static bool gl4on = false;
+static GLuint linkOf(std::initializer_list<GLuint> sh) {
+    GLuint id = glCreateProgram(); for (GLuint s : sh) glAttachShader(id, s); glLinkProgram(id);
+    GLint ok; glGetProgramiv(id, GL_LINK_STATUS, &ok);
+    if (!ok) { char log[4096]; glGetProgramInfoLog(id, 4096, nullptr, log); fprintf(stderr, "LINK ERROR:\n%s\n", log); fatal("This graphics driver could not link one of the game's shaders:", log); }
+    return id;
+}
+static Prog makeProgTess(const char* vs, const char* tcs, const char* tes, const char* fsCommon, const char* fs) {
+    Prog p; p.id = linkOf({ compile(GL_VERTEX_SHADER, vs, ""), compile(GL_TESS_CONTROL_SHADER, tcs, ""), compile(GL_TESS_EVALUATION_SHADER, tes, ""), compile(GL_FRAGMENT_SHADER, fsCommon, fs) });
+    return p;
+}
+static Prog makeCompute(const char* src) { Prog p; p.id = linkOf({ compile(GL_COMPUTE_SHADER, src, "") }); return p; }
+static void drawMeshPatches(gfx::Buf b, int ni) { if (ni <= 0) return; glBindVertexArray(gfx::gl::buf[b].vao); glPatchParameteri(GL_PATCH_VERTICES, 3); glDrawElements(GL_PATCHES, ni, GL_UNSIGNED_INT, nullptr); }
+#endif
 static Prog makeProg(const char* name, const char* vs, const char* fsCommon, const char* fs) {
     (void)name; Prog p; p.id = glCreateProgram();
     GLuint v = compile(GL_VERTEX_SHADER, vs, ""), f = compile(GL_FRAGMENT_SHADER, fsCommon, fs);

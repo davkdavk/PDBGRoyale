@@ -338,7 +338,7 @@ static int grassTufts() { return grass::tufts; }
 static int grassTufts() { return 0; }
 #endif
 static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass);
-static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3.7 the profiler's marks name its parts; scene.h traceDraw)
+static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3.6.10.3 the profiler's marks name its parts; scene.h traceDraw)
     prof::mark("scene: cells, sky"); drawSceneBody(V, P, cam, mainPass); prof::mark(nullptr);
 }
 static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
@@ -478,17 +478,31 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         pCar.v3("uPaint", PAINTS[7]); pCar.f1("uChrome", 1); pCar.f1("uBrake", 0);
         for (size_t k = 0; k < W.keys.size(); k++) if (!(keysGot[W.id] >> k & 1)) { pCar.m4("uModel", mul(translate(W.keys[k] + V3(0, 0.25f * sinf(T * 2 + k), 0)), mul(rotY(T * 2.2f + k), scale(1.9f, 1.9f, 1.9f)))); keyMesh.draw(); }
     }
-    if(DRAW_MASK & DM_WATER) { traceDraw("water"); gfx::blend(gfx::B_ALPHA); setCommon(pWater, VP, cam, hdr); pWater.i1("uHeight", 2); pWater.f1("uSea", seaNow()); pWater.f1("uSwell", W.space ? 0.0f : swellNow()); pWater.f1("uTide", W.space ? 0.0f : tideNow(T));
+    if(DRAW_MASK & DM_WATER) { traceDraw("water");
+        // 3.6.10.3 HIGH on OpenGL 4.x: the ripples simulated and the sea tessellated (watersim.h); not in the reflection cube's passes
+        bool sim = wsim::can() && !envPass && !W.space;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) {   // wakes: a car or a person moving through the water pushes it
+            auto wake = [](V3 p, V3 v, float r) { float sp = sqrtf(v.x * v.x + v.z * v.z); if (sp > 1.5f && W.HW(p.x, p.z) < -0.05f && p.y < 1.2f) wsim::splash(p.x, p.z, r, std::min(0.05f, sp * 0.004f)); };
+            if (me.on) wake(me.pos, me.vel, 0.9f); else wake(player.pos, player.vel, 1.8f);
+            for (int i = 0; i < NAI; i++) wake(ai[i].pos, ai[i].vel, 1.8f);
+            wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
+        }
+#endif
+        Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA); setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
 #ifndef FCF_GFX_XSDK
-        pWater.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pWater.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
+        pw.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pw.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
         for (int i = 0; i < 8; i++) {
             const ripple::R& r = ripple::rs[i];
             float age = T - r.t0;
             bool on = age >= 0 && age < ripple::LIFE && optRings > 0;
             char nm[8];
             snprintf(nm, sizeof nm, "uRip%d", i);
-            pWater.v4(nm, r.x, r.z, on ? age : 0.0f, on ? r.amp : 0.0f);
+            pw.v4(nm, r.x, r.z, on ? age : 0.0f, on ? r.amp : 0.0f);
         }
+#endif
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) { wsim::bindTo(pw, 9); drawMeshPatches(W.water.buf, W.water.n); } else
 #endif
         W.water.draw(); }
     if (W.space && W.hasSlime && (DRAW_MASK & DM_PROPS)) {   // the see-through road, over the planet and the stars

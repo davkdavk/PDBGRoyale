@@ -1757,6 +1757,30 @@ def _shot(name, *args, dark_ok=False, binary=None):
     check(var > 300, "%s: image has detail (variance)" % name, round(var))
 
 
+def render_the_sea_ripples_are_simulated():
+    """3.6.10.3: on HIGH with OpenGL 4.x the sea's ripples are simulated on the graphics card and the sea is tessellated.
+    Something dropped in the water (--wsplash) changes the picture; on LEAN, with --nowsim and on --gl33 nothing is
+    simulated and the game draws the sea as before."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--frames", "50",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam", "712", "9", "694", "712", "0", "712"] + [str(a) for a in args], capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return p.stdout + p.stderr, data, json.loads(rep[-1]) if rep else {}
+    o, a, da = run("--detail", 1, "--wsplash", 712, 712)
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o, "the tessellation and compute shaders are accepted", o[-300:])
+    check(da.get("wsimSteps", 0) >= 20 and da.get("wsimHits", 0) >= 1, "the simulation steps and takes the splash", (da.get("wsimSteps"), da.get("wsimHits")))
+    _, b, db = run("--detail", 1)
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 25) / max(1, n / 3)
+    check(n > 0 and diff > 0.004, "the splash is seen on the water (share of pixels changed)", round(diff, 5))
+    for args, what in ((("--detail", 0), "LEAN"), (("--detail", 1, "--nowsim"), "--nowsim"), (("--detail", 1, "--gl33"), "--gl33")):
+        o, c, dc = run(*args)
+        check(dc.get("wsimSteps", -1) == 0 and len(c) > 0 and "ERROR" not in o, "nothing simulated on %s, and the sea is drawn" % what, dc.get("wsimSteps"))
+
+
 def render_opengl_4_draws_the_same_as_3_3():
     """3.6.10.2: the PC asks for OpenGL 4.6, then 4.5, then 3.3, and compiles its shaders for what it got. On 4.x the picture
     is the same as on the old 3.3 path (--gl33)."""
@@ -2004,6 +2028,7 @@ def main():
             tests.append(render_the_track_select_builds_in_the_background)
             tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
             tests.append(render_opengl_4_draws_the_same_as_3_3)
+            tests.append(render_the_sea_ripples_are_simulated)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:

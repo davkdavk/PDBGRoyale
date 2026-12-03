@@ -12,6 +12,7 @@
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 static bool loadGL() { return true; }
+static bool loadGL4() { return false; }
 #elif defined(_WIN32)
 #include <GL/gl.h>
 #include <GL/glext.h>
@@ -35,9 +36,24 @@ static bool loadGL() {
 #undef X
     return ok;
 }
+// 3.6.10.3 what OpenGL 4.x adds for HIGH (tessellation, compute): fetched only when a 4.x context was made; any missing
+// and the game carries on without those features (loadGL4 false)
+#define FCF_GL4_FUNCS(X) X(PatchParameteri, PATCHPARAMETERI) X(DispatchCompute, DISPATCHCOMPUTE) X(BindImageTexture, BINDIMAGETEXTURE) X(MemoryBarrier, MEMORYBARRIER) \
+    X(TexStorage2D, TEXSTORAGE2D) X(ClearTexImage, CLEARTEXIMAGE) X(Uniform2i, UNIFORM2I)
+#define X(n, U) static PFNGL##U##PROC gl##n = nullptr;
+FCF_GL4_FUNCS(X)
+#undef X
+static bool loadGL4() {
+    bool ok = true;
+#define X(n, U) gl##n = (PFNGL##U##PROC)SDL_GL_GetProcAddress("gl" #n); if (!gl##n) ok = false;
+    FCF_GL4_FUNCS(X)
+#undef X
+    return ok;
+}
 #else
 #define GL_GLEXT_PROTOTYPES 1
 #include <GL/gl.h>
 #include <GL/glext.h>
 static bool loadGL() { return true; }
+static bool loadGL4() { return true; }
 #endif

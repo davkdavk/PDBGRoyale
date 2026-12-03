@@ -92,12 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.2
+## What's new in 3.6.10.3
 
-- **The PC runs on OpenGL 4.6.** It asks the graphics driver for 4.6, then 4.5, and only then the 3.3 it used before,
-  so an old card still runs the game as it was. The shaders are compiled for the version it got. Nothing looks
-  different yet: this is the ground for what HIGH gets next (the sea simulated and tessellated, building surfaces,
-  smoother cars). `--gl33` starts the game on the old path. Android, the web and the 360 are unchanged.
+- **The sea's ripples are simulated (HIGH, on OpenGL 4.x).** The first thing built on 4.x, from the author's Quake 3
+  water mod (github.com/davkdavk/Quake3-Watermod), made for an open sea:
+  - **Real ripples.** A compute shader runs the wave equation on a 256 m square of water round the camera, in
+    half-metre cells, 60 times a second. Anything that lands in the water (a car, a rocket, a dolphin, a UFO) pushes
+    it, and so does a car or a person moving through it: a wake. The ripples spread, cross each other and turn back
+    at the shore. They replace the eight drawn rings.
+  - **A sea with shape.** Near the camera the water is cut finer (tessellation, finer the nearer it is), so the swell
+    and the ripples are real geometry, with foam on the sharp crests.
+  - **The rolling waves and the physics are unchanged.** The swell is the same sum as before, and it is what the
+    game's physics reads. The ripples are looks only.
+- LEAN, a card without OpenGL 4.x, Android, the web and the 360 draw the sea as before. `--nowsim` does too, to compare.
+- Tested here only on a software renderer (OpenGL 4.5): not yet seen on a real graphics card.
 
 ## For developers and AI models
 

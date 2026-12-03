@@ -435,6 +435,13 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   from Ubuntu 22.04) has no `std::mutex`, which the track cache's list of server tracks used. It now uses the job
   system's lock (SDL's on Windows), as the rest of the game does. Nothing else changes; the Eye is as in 3.6.10.
 
+## What's new in 3.6.10.2
+
+- **The PC runs on OpenGL 4.6.** It asks the graphics driver for 4.6, then 4.5, and only then the 3.3 it used before,
+  so an old card still runs the game as it was. The shaders are compiled for the version it got. Nothing looks
+  different yet: this is the ground for what HIGH gets next (the sea simulated and tessellated, building surfaces,
+  smoother cars). `--gl33` starts the game on the old path. Android, the web and the 360 are unchanged.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

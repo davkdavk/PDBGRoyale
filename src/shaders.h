@@ -63,6 +63,80 @@ void main(){
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 
+// 3.6.10.3 HIGH on OpenGL 4.x: the sea tessellated near the camera and its ripples simulated (watersim.h). VS_WATER_T hands
+// the sheet's corners on; TCS_WATER cuts each triangle finer the nearer it is (an edge's cuts depend only on that edge,
+// so neighbours meet without cracks); TES_WATER moves each new point by the swell, exactly as VS_WATER does (keep the
+// two and game.cpp seaY() the same), plus the ripples' height inside their window
+static const char* VS_WATER_T = R"(#version 330 core
+layout(location=0) in vec3 aP; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in float aM;
+uniform mat4 uModel;
+out vec3 cP, cC; out vec2 cUV; out float cMat;
+void main(){ cP = (uModel*vec4(aP,1.0)).xyz; cC = aC; cUV = aUV; cMat = aM; }
+)";
+static const char* TCS_WATER = R"(#version 330 core
+layout(vertices = 3) out;
+in vec3 cP[]; in vec3 cC[]; in vec2 cUV[]; in float cMat[];
+out vec3 eP[]; out vec3 eC[]; out vec2 eUV[]; out float eMat[];
+uniform vec3 uCamPos;
+float cuts(vec3 a, vec3 b){ float d = distance(uCamPos, 0.5*(a+b)); return clamp(distance(a, b)*28.0/max(d, 1.0), 1.0, 24.0); }   // (a piece about d/28 long: 0.35 m at 10 m, the mesh's own size past 300 m or so)
+void main(){
+  eP[gl_InvocationID] = cP[gl_InvocationID]; eC[gl_InvocationID] = cC[gl_InvocationID]; eUV[gl_InvocationID] = cUV[gl_InvocationID]; eMat[gl_InvocationID] = cMat[gl_InvocationID];
+  if(gl_InvocationID == 0){
+    float e0 = cuts(cP[1], cP[2]), e1 = cuts(cP[2], cP[0]), e2 = cuts(cP[0], cP[1]);
+    gl_TessLevelOuter[0] = e0; gl_TessLevelOuter[1] = e1; gl_TessLevelOuter[2] = e2; gl_TessLevelInner[0] = max(e0, max(e1, e2)); }
+}
+)";
+static const char* TES_WATER = R"(#version 330 core
+layout(triangles, fractional_odd_spacing, ccw) in;
+in vec3 eP[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
+uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin;   // uSimWin: the window's corner x z, its size, a cell
+out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+void main(){
+  vec3 b = gl_TessCoord;
+  vec3 wp = b.x*eP[0] + b.y*eP[1] + b.z*eP[2]; vec3 aC = b.x*eC[0] + b.y*eC[1] + b.z*eC[2];
+  vec4 w = vec4(wp, 1.0); float a = uSwell*aC.x, t = uTime, s = aC.y;
+  vec2 k0 = vec2(0.0459, -0.0337), k1 = vec2(0.0718, 0.0539), k2 = vec2(-0.0459, 0.1460), k3 = vec2(0.2594, -0.0819);
+  float p0 = dot(w.xz, k0) - 0.744*t + 0.6, p1 = dot(w.xz, k1) - 0.938*t, p2 = dot(w.xz, k2) - 1.226*t + 1.7, p3 = dot(w.xz, k3) - 1.637*t + 4.1;
+  float a0 = 0.50, a1 = 0.32, a2 = 0.13*s, a3 = 0.05*s;
+  vec2 d0 = normalize(k0), d1 = normalize(k1), d2 = normalize(k2), d3 = normalize(k3);
+  float q = 0.55;
+  vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
+  vec2 still = w.xz;   // (where the ripples are looked up: the water's place before the swell pushes it sideways)
+  w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
+  vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
+  vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
+  if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
+  vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2]; vMat = b.x*eMat[0] + b.y*eMat[1] + b.z*eMat[2];
+  gl_Position = uVP*w; }
+)";
+// the ripples' simulation (watersim.h): one step of the wave equation. uPrev, uCur: the last two steps, each read
+// where this cell's water was then (uShiftPrev, uShiftCur: how far the window has moved since, in cells)
+static const char* CS_WATER = R"(#version 330 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(r32f, binding = 0) uniform readonly image2D uPrev;
+layout(r32f, binding = 1) uniform readonly image2D uCur;
+layout(r32f, binding = 2) uniform writeonly image2D uNext;
+uniform sampler2D uHeight; uniform ivec2 uShiftCur, uShiftPrev; uniform vec4 uWin; uniform vec4 uHit[8]; uniform float uK, uDamp, uTide;
+float cur(ivec2 c){ ivec2 n = imageSize(uCur); return (c.x < 0 || c.y < 0 || c.x >= n.x || c.y >= n.y) ? 0.0 : imageLoad(uCur, c).r; }
+float prv(ivec2 c){ ivec2 n = imageSize(uPrev); return (c.x < 0 || c.y < 0 || c.x >= n.x || c.y >= n.y) ? 0.0 : imageLoad(uPrev, c).r; }
+void main(){
+  ivec2 c = ivec2(gl_GlobalInvocationID.xy), n = imageSize(uNext); if(c.x >= n.x || c.y >= n.y) return;
+  vec2 w = uWin.xy + (vec2(c) + 0.5)*uWin.z;
+  vec2 huv = (w + 768.0)/1536.0; float th = (huv.x < 0.0 || huv.x > 1.0 || huv.y < 0.0 || huv.y > 1.0) ? -30.0 : textureLod(uHeight, huv, 0.0).r;
+  float h = 0.0;
+  if(th < uTide - 0.03){   // water: land stays 0, so ripples turn back at the shore
+    ivec2 o = c + uShiftCur; float c0 = cur(o);
+    float lap = cur(o + ivec2(1,0)) + cur(o - ivec2(1,0)) + cur(o + ivec2(0,1)) + cur(o - ivec2(0,1)) - 4.0*c0;
+    h = (2.0*c0 - prv(c + uShiftPrev) + uK*lap)*uDamp;
+    for(int i = 0; i < 8; i++) if(uHit[i].w != 0.0){ float d = length(w - uHit[i].xy)/uHit[i].z; if(d < 1.0){ float f = 1.0 - d*d; h -= uHit[i].w*f*f; } }
+    float e = float(min(min(c.x, n.x - 1 - c.x), min(c.y, n.y - 1 - c.y)));
+    h *= mix(0.90, 1.0, smoothstep(0.0, 20.0, e));   // (the window's edges soak the ripples up)
+    h = clamp(h, -1.5, 1.5);
+  }
+  imageStore(uNext, c, vec4(h, 0.0, 0.0, 0.0));
+}
+)";
+
 // Grass: the mesh shader, plus the wind and the fade. aUV.x: how far up its blade this corner is (the root stays put,
 // the tip moves most); aUV.y: a number of the blade's own; aN: the corner's offset from its tuft's root. Gusts roll
 // across the field (the slow wave), each blade flutters in them. uGrassFade: tufts grow from nothing between x and y
@@ -583,6 +657,9 @@ void main(){
 static const char* FS_WATER = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uHeight;
+#ifdef FCF_WSIM
+uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripples (watersim.h): their height, and the window's corner x z, size, a cell
+#endif
 uniform float uSea;   // how rough the sea is, from the weather (0 flat calm, 0.18 a clear day, 1 a storm): the swell, its speed, whitecaps
 float wh(vec2 p){ float t = uTime*(1.0 + 0.8*uSea);
   return fbm(p*0.09 + vec2(t*0.11, t*0.07))*(1.4 + 2.2*uSea) + vnoise(p*0.55 + vec2(-t*0.5, t*0.33))*(0.35 + 0.5*uSea) + vnoise(p*1.7 + vec2(t*0.9, -t*0.6))*0.10; }
@@ -607,6 +684,12 @@ void main(){
   float h0 = wh(vP.xz), hx = wh(vP.xz+vec2(e,0.0)), hz = wh(vP.xz+vec2(0.0,e));
   float k = 0.9/(1.0+dist*0.012);
   vec3 n = vec3(-(hx-h0)/e*k + vN.x/vN.y, 1.0, -(hz-h0)/e*k + vN.z/vN.y); float crest = max(uSea - 0.35, 0.0)*smoothstep(0.62, 0.9, h0/(1.6 + 2.4*uSea))*1.6;   // (whitecaps on the swell's tops, rough weather only)
+#ifdef FCF_WSIM
+  { vec2 suv = (vP.xz - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
+    if(ed > 0.0){ float tx = uSimWin.w/uSimWin.z, fd = smoothstep(0.0, 0.06, ed);
+      float hx = texture(uSim, suv + vec2(tx, 0.0)).r - texture(uSim, suv - vec2(tx, 0.0)).r, hz = texture(uSim, suv + vec2(0.0, tx)).r - texture(uSim, suv - vec2(0.0, tx)).r;
+      n.xz -= vec2(hx, hz)/(2.0*uSimWin.w)*fd*2.5; crest = max(crest, max(texture(uSim, suv).r*3.0 - 0.25, 0.0)*fd); } }
+#endif
 #ifdef FCF_RIPPLE
   vec3 rp = rip(uRip0, vP.xz) + rip(uRip1, vP.xz) + rip(uRip2, vP.xz) + rip(uRip3, vP.xz) + rip(uRip4, vP.xz) + rip(uRip5, vP.xz) + rip(uRip6, vP.xz) + rip(uRip7, vP.xz);
   n.xz -= rp.xy*1.3; crest = max(crest, max(rp.z, 0.0));

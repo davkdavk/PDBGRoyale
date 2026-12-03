@@ -137,6 +137,7 @@ static Mesh carMesh[NCARS], wheelMesh, keyMesh;
 static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] the +X side, [1] mirrored for -X
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
+static Prog pWaterT;   // 3.6.10.3 the sea tessellated, with the simulated ripples (HIGH, OpenGL 4.x)
 #ifdef FCF_XENOS_LEAN
 static Prog pGround, pRoad, pRoadWet, pWall, pMisc, pGroundN, pRoadN, pRoadWetN, pWallN, pMiscN;   // (3.3 ...N: the night programs, with the headlights)
 // (the 360's own world shaders, one per kind of surface: xenon/lean_shaders.py)
@@ -295,6 +296,7 @@ namespace jetdrop { static void spawn(V3 roof, V3 land, int n, bool stay = false
 static float aiDmgTaken = 0, aiOffT = 0; static int aiDmgWrecks = 0, aiCrashes = 0;   // test metrics
 static int cliKnockK = -1; static float cliKnockJ = 0;
 static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long aiHeadErrN = 0;   // (tests) overtakes; how far a driver's nose is off the way it moves; the fastest it crossed the road
+#include "watersim.h"   // 3.6.10.3 the sea's ripples simulated on the graphics card (HIGH, OpenGL 4.x)
 #include "combat.h"   // wreckage and debris, crates, shields, the multiplayer race start and leave, splashes, explosions, rockets
 #include "events.h"   // the race director: scripted events from a track's event file
 #include "collapse.h"   // buildings that come down (a rocket aimed at one, or an event's cue)
@@ -486,7 +488,7 @@ int main(int argc, char** argv) {
     int shotEvery = 0;
     bool sim = false, dump = false, speedSet = false;
     float speed0 = 0;
-    int profFrames = 0;   // 3.7 --prof N: time N frames and print where the CPU time went
+    int profFrames = 0;   // 3.6.10.3 --prof N: time N frames and print where the CPU time went
     int frames = 3, skip = 0, startState = 0, w = 1280, h = 720, cliAA = -1, cliAF = -1;
     bool sizeSet = false, fullSet = false;
     bool posSet = false;
@@ -654,6 +656,8 @@ int main(int argc, char** argv) {
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
         else if (a == "--driveprobe") driveprobe::cli = true;
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
+        else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
+        else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
@@ -777,6 +781,9 @@ int main(int argc, char** argv) {
     if (!shot) { bool ok = false; adev = plat::audioOpen(audioCB, ok); if (ok) plat::audioPause(adev, false); else adev = 0; }
     for (int i = 0; i < plat::padCount() && !pad; i++) if (plat::padIsController(i)) pad = plat::padOpen(i);
 
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK)
+    gl4on = plat::glVersion >= 45 && loadGL4();   // (3.6.10.3 tessellation and compute for HIGH)
+#endif
     gfx::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: gfx::init complete");
@@ -803,6 +810,10 @@ int main(int argc, char** argv) {
 #ifndef FCF_GFX_XSDK
     static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n") + FS_WATER;
     FCF_MAKE_PROG(pWater, "water", VS_WATER, FS_COMMON, FS_WATER_RIP.c_str());
+#ifndef FCF_GLES
+    static const std::string FS_WATER_SIM = std::string("#define FCF_WSIM 1\n") + FS_WATER;   // (3.6.10.3 the ripples simulated: no drawn rings)
+    if (gl4on) pWaterT = makeProgTess(VS_WATER_T, TCS_WATER, TES_WATER, FS_COMMON, FS_WATER_SIM.c_str());
+#endif
 #else
     FCF_MAKE_PROG(pWater, "water", VS_WATER, FS_COMMON, FS_WATER);
 #endif
@@ -941,7 +952,7 @@ int main(int argc, char** argv) {
         plat::endFrame(display);
         return 0;
     }
-    if (profFrames > 0) {   // 3.7 --prof N: N frames, as played, then the table of where the game thread's time went
+    if (profFrames > 0) {   // 3.6.10.3 --prof N: N frames, as played, then the table of where the game thread's time went
         int fw, fh; for (int i = 0; i < skip; i++) stepFixed();
         for (auto& s : prof::slot) { s.t = s.tAll = 0; s.n = s.nAll = 0; } prof::framesAll = prof::frames = 0;
         uint64_t cpu = 0;
@@ -1125,7 +1136,7 @@ int main(int argc, char** argv) {
                 runtimeFrames / elapsed,(unsigned)runtimeSlowFrames,(unsigned)runtimeFrames,
                 runtimeUpdateTicks * ms / n, runtimeMaxUpdate * ms, runtimeDrawTicks * ms / n, runtimeMaxDraw * ms,
                 runtimeBeginTicks * ms / n, runtimeEndTicks * ms / n, runtimeMaxFrame * ms, (int)state);
-            { char top[256]; prof::top(top, sizeof top, 6); xsdk_log_write("perf-top: %s", top); }   // (3.7 the game thread's slowest parts, ms a frame)
+            { char top[256]; prof::top(top, sizeof top, 6); xsdk_log_write("perf-top: %s", top); }   // (3.6.10.3 the game thread's slowest parts, ms a frame)
             if (adev) { XsdkAudioStats a; xsdk_audio_stats(&a); xsdk_log_write("audio: played=%u silent=%u",(unsigned)a.played,(unsigned)a.silent); }
             lastRuntimeLog = plat::ticks(); runtimeFrames = runtimeSlowFrames = runtimeUpdateTicks = runtimeDrawTicks = runtimeBeginTicks = runtimeEndTicks = runtimeMaxFrame = runtimeMaxUpdate = runtimeMaxDraw = 0;
         }

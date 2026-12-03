@@ -420,7 +420,8 @@ static void fireball(V3 p, V3 vel) {
 // its surface by them). The newest eight are kept. amp: about 0.4 for a wading car, 1.5 for a blast
 namespace ripple {
 struct R { float x = 0, z = 0, t0 = -99, amp = 0; }; static R rs[8]; static int next = 0, made = 0; static const float LIFE = 2.6f;
-static void add(float x, float z, float amp) { if (W.HW(x, z) > -0.03f) return; rs[next] = { x, z, T, amp }; next = (next + 1) % 8; made++; }
+static void add(float x, float z, float amp) { if (W.HW(x, z) > -0.03f) return; rs[next] = { x, z, T, amp }; next = (next + 1) % 8; made++;
+    wsim::splash(x, z, 1.0f + 0.6f * amp, 0.30f * amp); }   // (3.6.10.3 and a push on the simulated water)
 }
 // Something lands in the water: a column of mist thrown up (white, hanging a moment before it drifts down), a low
 // skirt of spray thrown outward, and a ring on the water. k: about 0.4 for a car rolling in, 1.2 from a height, 2.5 for
