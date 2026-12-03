@@ -92,23 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.6
+## What's new in 3.6.10.6.1
 
-- **The 360's crash, the 6 seconds to change track and the 5 second hang in the fly-down, fixed.** All three were the
-  track cache of 3.6.9, and the console's log showed each:
-  - **The crash was the 360 running out of memory.** Keeping a full map took far more memory than reckoned (the log:
-    free memory down to 114 MB, 29, 6, then a 99 MB request refused), and it was done on the results screen too. Now:
-    the packing sizes its buffer once (it was briefly held twice over) and gives each mesh back as it is written;
-    keeping only happens on the quiet screens (title, car select, options, garage) with 220 MB free; and the 360 keeps
-    previews only. Its drive reads at 7 to 13 MB a second, so a full map from it would be no faster than building one.
-  - **A track you are waiting for is handed over at once.** It was packed and written to the drive first: about
-    3 of the 6 seconds for a full map, 1.5 for a preview.
-  - **A build made only for the cache can never become the game's world.** With its file already there such a
-    "build" builds nothing, and the empty world could be swapped in when its track was the one last looked at.
-- **A 90 ms stutter at every handover gone on the 360:** the ground's heights went to the graphics card in one frame;
-  now a few rows a frame, like the meshes.
-- What the log showed working: the 360 writes and reads its own files (every byte right), a preview from the cache
-  arrives in about 1.0 to 1.5 s against 1.4 to 1.9 s built, and all six threads take part.
+- **The track cache reads and writes its files in large requests.** They went through the C library's default
+  buffer, about 1 KB at a time on the 360: thousands of small requests, 7 to 13 MB a second from a SATA drive that
+  does 100. A file is now read in one request and written through a 1 MB buffer. 3.6.10.6's notes blamed the drive:
+  that was wrong, it was this code. The drive probe times the read alone now (the check was inside the timing).
+- Everything in 3.6.10.6 (below in docs/RELEASES.md): the 360's out-of-memory crash, the slow track change and the
+  hang in the fly-down fixed.
+- Not changed yet: the 360 still keeps previews only. Whether full maps from the drive are worth it there is decided
+  by the next console log, now that the read time means something.
 
 ## For developers and AI models
 

@@ -63,12 +63,15 @@ static void run(std::vector<std::string> roots, const char* sep) {
     std::string p = dir + sep + "probe.bin", q = dir + sep + "probe2.bin";
     uint64_t t0 = prof::now(); FILE* f = fopen(p.c_str(), "wb");
     if (!f) { say("%s: could not open a file for writing", p.c_str()); done = 1; return; }
+    setvbuf(f, nullptr, _IOFBF, 1 << 20);   // (3.6.10.6.1 a 1 MB buffer: the default one made this a test of the C library, not the drive)
     bool wok = true; for (size_t k = 0; k < N && wok; k++) { fill(k); wok = fwrite(blk.data(), 1, MB, f) == MB; }
     uint64_t t1 = prof::now(); bool fok = flushFile(f); uint64_t t2 = prof::now(); bool cok = fclose(f) == 0; uint64_t t3 = prof::now();
     if (!wok || !cok) { say("%s: writing failed (write %s, close %s)", p.c_str(), wok ? "ok" : "FAILED", cok ? "ok" : "FAILED"); remove(p.c_str()); done = 1; return; }
-    size_t bad = 0; std::vector<uint8_t> got(MB); f = fopen(p.c_str(), "rb"); uint64_t t4 = prof::now(); size_t rd = 0;
-    if (f) { for (size_t k = 0; k < N; k++) { size_t g = fread(got.data(), 1, MB, f); rd += g; fill(k); if (g != MB || memcmp(got.data(), blk.data(), MB)) bad++; } fclose(f); }
-    uint64_t t5 = prof::now();   // (t4..t5: reading and checking; the check is a small share of it)
+    // (3.6.10.6.1 read in one request and timed alone; checked after. The check was inside the timing before)
+    size_t bad = 0; std::vector<uint8_t> got(N * MB); f = fopen(p.c_str(), "rb"); uint64_t t4 = prof::now(); size_t rd = 0;
+    if (f) { setvbuf(f, nullptr, _IOFBF, 1 << 20); rd = fread(got.data(), 1, N * MB, f); }
+    uint64_t t5 = prof::now();
+    if (f) { for (size_t k = 0; k < N; k++) { fill(k); if (rd < (k + 1) * MB || memcmp(got.data() + k * MB, blk.data(), MB)) bad++; } fclose(f); }
     double w = ms(t0, t1), fl = ms(t1, t2) + ms(t2, t3), r = ms(t4, t5);
     // rename over an existing file: how the cache replaces one safely (written beside it, then moved over it)
     bool ren = false;

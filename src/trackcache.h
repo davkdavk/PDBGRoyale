@@ -230,6 +230,7 @@ static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file) {
 }
 static bool writeFile(const std::string& path, const std::vector<uint8_t>& b) {
     std::string tmp = path + ".part"; FILE* f = fopen(tmp.c_str(), "wb"); if (!f) return false;
+    setvbuf(f, nullptr, _IOFBF, 1 << 20);   // (3.6.10.6.1 as readFile: not 1 KB at a time)
     bool ok = fwrite(b.data(), 1, b.size(), f) == b.size(); ok = driveprobe::flushFile(f) && ok; ok = fclose(f) == 0 && ok;
     if (ok && rename(tmp.c_str(), path.c_str()) != 0) { remove(path.c_str()); ok = rename(tmp.c_str(), path.c_str()) == 0; }   // (a machine whose rename won't replace)
     if (!ok) remove(tmp.c_str()); return ok;
@@ -241,7 +242,12 @@ static bool fresh(const std::string& path, uint64_t k) {
 }
 static bool readFile(const std::string& path, std::vector<uint8_t>& b) {
     uint64_t t0 = prof::now(); FILE* f = fopen(path.c_str(), "rb"); if (!f) return false;
-    b.clear(); uint8_t tmp[1 << 16]; size_t n; while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) b.insert(b.end(), tmp, tmp + n);
+    // 3.6.10.6.1 the whole file in one request, with a 1 MB buffer on the stream. It was read through the C library's
+    // default buffer, about 1 KB at a time on the 360: thousands of small requests, 7 to 13 MB a second from a SATA
+    // drive that does 100 (the user pointed it out; the log's read times were this code's, not the drive's)
+    setvbuf(f, nullptr, _IOFBF, 1 << 20);
+    b.clear(); long size = 0; if (fseek(f, 0, SEEK_END) == 0) size = ftell(f); if (size < 0) size = 0; fseek(f, 0, SEEK_SET);
+    b.resize((size_t)size); size_t got = size ? fread(b.data(), 1, (size_t)size, f) : 0; b.resize(got);
     fclose(f); lastReadMs = (prof::now() - t0) * 1000.0 / prof::freq(); return true;
 }
 

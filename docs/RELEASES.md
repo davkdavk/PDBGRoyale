@@ -471,6 +471,24 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - Not yet: GPU tessellation of the body (the next step, for its outline up close), the bumpers, grille and mirrors
   still as blocks, and the Blender cars (Banana Racer, Cubano, Ronin) as they were.
 
+## What's new in 3.6.10.6
+
+- **The 360's crash, the 6 seconds to change track and the 5 second hang in the fly-down, fixed.** All three were the
+  track cache of 3.6.9, and the console's log showed each:
+  - **The crash was the 360 running out of memory.** Keeping a full map took far more memory than reckoned (the log:
+    free memory down to 114 MB, 29, 6, then a 99 MB request refused), and it was done on the results screen too. Now:
+    the packing sizes its buffer once (it was briefly held twice over) and gives each mesh back as it is written;
+    keeping only happens on the quiet screens (title, car select, options, garage) with 220 MB free; and the 360 keeps
+    previews only. Its drive reads at 7 to 13 MB a second, so a full map from it would be no faster than building one.
+  - **A track you are waiting for is handed over at once.** It was packed and written to the drive first: about
+    3 of the 6 seconds for a full map, 1.5 for a preview.
+  - **A build made only for the cache can never become the game's world.** With its file already there such a
+    "build" builds nothing, and the empty world could be swapped in when its track was the one last looked at.
+- **A 90 ms stutter at every handover gone on the 360:** the ground's heights went to the graphics card in one frame;
+  now a few rows a frame, like the meshes.
+- What the log showed working: the 360 writes and reads its own files (every byte right), a preview from the cache
+  arrives in about 1.0 to 1.5 s against 1.4 to 1.9 s built, and all six threads take part.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
