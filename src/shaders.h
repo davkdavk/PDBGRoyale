@@ -408,6 +408,28 @@ in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
 #ifdef FCF_HIGH
+// 3.6.10.22 wet roads mirror the world (HIGH on OpenGL 4.x, in the wet): the mirrored ray is walked through last frame's
+// picture (uSsrTex, its depth uSsrDep, taken with uSsrVP). Where it passes behind something, that is what the road
+// shows there: the cars, the people, the buildings where they stand. xyz the colour, w how much (0: nothing hit)
+uniform sampler2D uSsrTex, uSsrDep; uniform mat4 uSsrVP; uniform float uSsrOn;
+float ssrZ(float d){ return 2.0*0.3*6000.0/(6000.0 + 0.3 - (2.0*d - 1.0)*(6000.0 - 0.3)); }
+vec4 roadSSR(vec3 P, vec3 R){
+  float t = 0.25, dt = 0.35, tp = 0.0;
+  for(int i = 0; i < 24; i++){
+    vec4 c = uSsrVP*vec4(P + R*t, 1.0); if(c.w <= 0.05) break;
+    vec3 s = c.xyz/c.w*0.5 + 0.5; if(s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+    float zr = ssrZ(s.z);
+    if(ssrZ(texture(uSsrDep, s.xy).r) < zr - 0.03){
+      float a = tp, b = t; vec2 uv = s.xy;
+      for(int k = 0; k < 5; k++){ float m = 0.5*(a + b); vec4 cm = uSsrVP*vec4(P + R*m, 1.0); vec3 sm = cm.xyz/cm.w*0.5 + 0.5;
+        if(ssrZ(texture(uSsrDep, sm.xy).r) < ssrZ(sm.z) - 0.03) b = m; else a = m; uv = sm.xy; zr = ssrZ(sm.z); }
+      if(abs(ssrZ(texture(uSsrDep, uv).r) - zr) < 0.8 + 0.05*zr){ vec2 ed = min(uv, 1.0 - uv); return vec4(texture(uSsrTex, uv).rgb, smoothstep(0.0, 0.06, min(ed.x, ed.y))); }
+      break;
+    }
+    tp = t; t += dt; dt *= 1.25;
+  }
+  return vec4(0.0);
+}
 uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while the game runs): walls show what they are made of
 #endif
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
@@ -551,6 +573,9 @@ void main(){
         vec3 ec = textureLod(uEnv, dir, mix(4.0, 0.7, pud)).rgb;                 // blurred sheen on damp tarmac, near-mirror on water
         envc = mix(envc, ec, 1.0 - smoothstep(55.0, 140.0, length(ro)));
       }
+#ifdef FCF_HIGH
+      if(uSsrOn > 0.5 && dist < 90.0){ vec4 rr = roadSSR(vP + vec3(0.0, 0.03, 0.0), Rw); envc = mix(envc, rr.rgb, rr.w*mix(0.55, 1.0, pud)*(1.0 - smoothstep(60.0, 90.0, dist))); }
+#endif
       alb *= 1.0 - (0.40 + 0.28*pud)*wetR;
       refl += envc*wetR*mix(0.04 + 0.42*F, 0.08 + 0.92*F, pud);
 #ifdef FCF_HIGH
@@ -746,8 +771,31 @@ uniform sampler2D uHeight;
 #ifdef FCF_WSIM
 uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripples (watersim.h): their height, and the window's corner x z, size, a cell
 uniform float uUnder;   // 3.6.10.20 seen from under the surface
-uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
+uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr, uSSR; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
 float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
+uniform mat4 uVP;   // (3.6.10.22 for the reflections: where a point of the world is on the screen)
+// 3.6.10.22 reflections that show the world (HIGH, with the sea's refraction copy): the mirrored ray is walked through
+// the picture taken before the sea was drawn; where it passes behind something, that is what the water shows there.
+// xyz the colour, w how much of it (0: nothing hit, the sky stays)
+vec4 seaSSR(vec3 P, vec3 R){
+  float t = 0.6, dt = 0.9; vec3 hit = vec3(0.0); float got = 0.0; vec2 uv = vec2(0.0); float tp = 0.0;
+  for(int i = 0; i < 28; i++){
+    vec3 q = P + R*t; vec4 c = uVP*vec4(q, 1.0); if(c.w <= 0.05) break;
+    vec3 s = c.xyz/c.w*0.5 + 0.5; if(s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+    float zr = linZ(s.z), zs = linZ(texture(uRefrDep, s.xy).r);
+    if(zs < zr - 0.05){
+      // behind something: halve back to its face, then take it if the ray did not pass far behind it
+      float a = tp, b = t;
+      for(int k = 0; k < 5; k++){ float m = 0.5*(a + b); vec4 cm = uVP*vec4(P + R*m, 1.0); vec3 sm = cm.xyz/cm.w*0.5 + 0.5;
+        if(linZ(texture(uRefrDep, sm.xy).r) < linZ(sm.z) - 0.05) b = m; else a = m; uv = sm.xy; zr = linZ(sm.z); }
+      float zh = linZ(texture(uRefrDep, uv).r);
+      if(abs(zh - zr) < 1.5 + 0.06*zr){ vec2 ed = min(uv, 1.0 - uv); got = smoothstep(0.0, 0.06, min(ed.x, ed.y)); hit = texture(uRefrTex, uv).rgb; }
+      break;
+    }
+    tp = t; t += dt; dt *= 1.22;
+  }
+  return vec4(hit, got);
+}
 #endif
 uniform float uSea;   // how rough the sea is, from the weather (0 flat calm, 0.18 a clear day, 1 a storm): the swell, its speed, whitecaps
 float wh(vec2 p){ float t = uTime*(1.0 + 0.8*uSea);
@@ -815,7 +863,13 @@ void main(){
     body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));
   }
 #endif
+#ifdef FCF_WSIM
+  vec3 mir = sky*mix(0.55,1.0,sh);
+  if(uRefr > 0.5 && uSSR > 0.5){ vec4 rr = seaSSR(vP, R); mir = mix(mir, rr.rgb, rr.w); }
+  vec3 col = mix(body, mir, F);
+#else
   vec3 col = mix(body, sky*mix(0.55,1.0,sh), F);
+#endif
   // shoreline foam, animated
   float fo = 1.0-smoothstep(0.0, 0.45, depth);
   float foam = fo*smoothstep(0.42, 0.75, vnoise(vP.xz*1.6 + vec2(uTime*0.4,0.0)) + fo*0.5 + 0.15*sin(depth*9.0 - uTime*2.5));

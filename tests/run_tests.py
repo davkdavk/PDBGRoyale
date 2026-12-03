@@ -1847,6 +1847,32 @@ def render_high_detail_walls_are_brick_stone_concrete_and_steel():
     n = min(len(l0), len(l1)); diff = sum(1 for i in range(0, n, 3) if abs(l0[i + 1] - l1[i + 1]) > 12) / max(1, n / 3)
     check(n > 0 and diff < 0.002, "LEAN's wall is the plain one (share of pixels the flag changes)", round(diff, 5))
 
+def render_high_reflections_show_the_world():
+    """3.6.10.22: on HIGH with OpenGL 4.x the sea and the wet road mirror the world, not only the sky (the mirrored ray is
+    walked through the picture already drawn). With --nossr they show the sky and the blurred cube as before; LEAN is
+    the same with and without the flag."""
+    def run(cam, *args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_ssr.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 480x270x24", BIN, "--nosave", "--shot", out, "--size", "480", "270", "--skip", "300", "--frames", "6",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam"] + cam.split() + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return data, p.stdout + p.stderr
+    def changed(a, b):
+        n = min(len(a), len(b)); return sum(1 for i in range(0, n, 3) if abs(a[i + 1] - b[i + 1]) > 10) / max(1, n / 3) if n else 0
+    road, sea = "497 11.2 158 515 12 165", "600 3 20 560 6 110"
+    a, o = run(road, "--detail", "1", "--weather", "1")
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o and len(a) == 480 * 270 * 3, "the wet road is drawn", o[-300:])
+    b, _ = run(road, "--detail", "1", "--weather", "1", "--nossr"); d = changed(a, b)
+    check(d > 0.02, "the wet road mirrors the world (share of pixels the reflections change)", round(d, 4))
+    a, o = run(sea, "--detail", "1", "--weather", "0"); b, _ = run(sea, "--detail", "1", "--weather", "0", "--nossr"); d = changed(a, b)
+    check("ERROR" not in o and d > 0.03, "the sea mirrors the town on its shore (share of pixels changed)", round(d, 4))
+    a, _ = run(road, "--detail", "0", "--weather", "1"); b, _ = run(road, "--detail", "0", "--weather", "1", "--nossr"); d = changed(a, b)
+    check(len(a) > 0 and d < 0.002, "LEAN is as it was (share of pixels the flag changes)", round(d, 5))
+    a, o = run(road, "--detail", "1", "--weather", "1", "--gl33"); check("ERROR" not in o and len(a) > 0, "and OpenGL 3.3 draws without them", o[-200:])
+
+
 def render_high_detail_cars_have_glass_lamps_and_round_tyres():
     """3.6.10.5: on HIGH the cars are built finer (the body three times finer from its curves, round-shouldered tyres
     with tread) and their lamps are glass lenses with reflectors drawn behind them. Close up, the car looks different on
@@ -2112,6 +2138,7 @@ def main():
             tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
             tests.append(render_high_detail_cars_have_glass_lamps_and_round_tyres)
             tests.append(render_high_detail_walls_are_brick_stone_concrete_and_steel)
+            tests.append(render_high_reflections_show_the_world)
             tests.append(render_opengl_4_draws_the_same_as_3_3)
             tests.append(render_the_sea_ripples_are_simulated)
         else:

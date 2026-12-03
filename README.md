@@ -92,23 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.21
+## What's new in 3.6.10.22
 
-- **The view from under the sea (HIGH, on OpenGL 4.x).** The last part of the author's Quake 3 water mod. With the
-  camera below the surface the world fades into the water's blue-green within some tens of metres; the surface
-  overhead is a window straight up (the world above, bent by the waves, and the sun through it) and a dim mirror
-  everywhere else; the sea bed and the fish are there to see.
-- **Wardens and UFOs move the water.** A Warden's foot coming down in the sea is a great push on the simulated water,
-  with spray, and its legs stir the water between steps. A UFO shot down into the sea hits it hard and stirs it as it
-  settles and sinks. Mini Wardens, and anyone else on foot, leave a wake when they wade.
-- **Walls made of something (HIGH).** A building's walls are now brick, cut stone, cast concrete or steel cladding,
-  picked by the building's colour: brick in courses with mortar, stone blocks with bevelled edges, concrete panels with
-  seams, tie holes and rain streaks under the sills, ribbed steel sheets with riveted joints that shine and show the
-  sky. Each bends the light by its own relief. It is drawn as near as it can be seen and fades to the plain wall
-  beyond, so nothing shimmers far off. `--nowalls` shows the plain walls, to compare.
-- **Fixed while doing it:** a slip in the first draft of this release left every picture without its brightness and
-  shadows; a test now reads the sources for that kind of slip.
-- LEAN, Android, the web and the 360 are unchanged; the sea's part needs OpenGL 4.x.
+- **Reflections that show the world (HIGH, on OpenGL 4.x).** The sea and the wet road were mirrors of the sky (the road
+  also of a blurred picture taken round your car). Now the mirrored ray is walked through the picture already drawn:
+  the sea shows the town on its shore, the trees, the cars and the Wardens standing over it; a wet road shows the
+  finish gantry, the buildings and the cars where they really stand, sharpest in the puddles. Where the ray finds
+  nothing (off the screen, or the sky) the old reflection stays. `--nossr` shows the sea and road as they were.
+- The road uses last frame's picture and the view it was taken with, so it costs one copy of the picture a frame in
+  the wet and nothing in the dry; the sea uses the copy its refraction already takes.
+- LEAN, cards without OpenGL 4.x, Android, the web and the 360 are unchanged.
 
 ## For developers and AI models
 

@@ -5,6 +5,10 @@
 // ------------------------------------------------------------------ rendering
 static bool envPass = false;
 static bool showAI();
+// 3.6.10.22 wet roads mirror the world: last frame's picture and depth (the copy the sea's refraction uses), and the
+// view it was taken with. ssrHave: there is one from the frame before; ssrPass: this pass is the main picture
+static M4 ssrVP, ssrVPnext; static bool ssrHave = false, ssrCopied = false, ssrPass = false;
+static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
@@ -39,6 +43,13 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
 #endif
     p.f1("uSpace", W.space ? 1.0f : 0.0f);
     if (p.has("uHiMat")) p.f1("uHiMat", detailHigh() && !g_noWalls ? 1.0f : 0.0f);   // (3.6.10.21 walls of brick, stone, concrete and steel)
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (p.has("uSsrOn")) {   // (the two pictures always have their own units: a sampler left on unit 0 would clash with the shadow map's)
+        bool on = ssrPass && !envPass && ssrHave && detailHigh() && refrFBO && !g_noSSR && w.wet > 0.01f && hdr > 0.5f;
+        p.f1("uSsrOn", on ? 1.0f : 0.0f); p.i1("uSsrTex", 11); p.i1("uSsrDep", 12);
+        if (on) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); p.m4("uSsrVP", ssrVP); }
+    }
+#endif
     if (p.has("uVol")) {   // 3.5 HIGH: fog in the streets and light in it (needs this frame's shadow map; not in the cube's pass)
         p.f1("uVol", detailHigh() && xsdkPasses >= 2 && !envPass && !debugTop ? 1.0f : 0.0f);
         p.f1("uFogBase", footView() ? fighters[shdSpectate ? shdWatch : 0].pos.y : player.pos.y);
@@ -373,6 +384,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
     // the camera below the surface in the main picture
     underSea = mainPass && wsim::can() && !W.space && W.HW(cam.x, cam.z) < -0.3f && cam.y < seaY(cam.x, cam.z, T, W.seaAmp(cam.x, cam.z));
     if (mainPass) underSeaSeen = underSea;
+    ssrPass = mainPass; if (mainPass) { ssrHave = ssrCopied; ssrVP = ssrVPnext; ssrCopied = false; }
     M4 VP = mul(P, V); float hdr = 1;
 #ifdef FCF_XENOS_CULL
     selectWorldCells(VP, cam);
@@ -530,10 +542,12 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
             setCommon(pCar, VP, cam, hdr); pCar.i1("uEnv", 1); drawSeaFish(pCar, cam);
             copyTarget(sceneFBO, refrFBO, lastRW, lastRH); gfx::use(sceneFBO, lastRW, lastRH);
         }
+        else if (mainPass && !envPass && refrFBO && hdr > 0.5f && detailHigh() && !g_noSSR && wx().wet > 0.01f) { copyTarget(sceneFBO, refrFBO, lastRW, lastRH); gfx::use(sceneFBO, lastRW, lastRH); }   // (3.6.10.22 no sea to look through here, but the wet road wants the picture next frame)
+        if (mainPass && refrFBO && (refr || (detailHigh() && wx().wet > 0.01f))) { ssrCopied = true; ssrVPnext = VP; }
 #endif
         Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
 #endif
         setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
 #ifndef FCF_GFX_XSDK
