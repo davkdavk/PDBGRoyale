@@ -1806,6 +1806,20 @@ def render_the_sea_ripples_are_simulated():
     check(n > 0 and diff > 0.02, "the sea bed shows through the shallows (share of pixels changed)", round(diff, 4))
     blue = sum(1 for i in range(0, n, 3) if ra[i] > ra[i + 2] + 15) / max(1, n / 3)   # (BMP is B G R: bluer than red)
     check(blue > 0.3, "and the sea is still sea (share of pixels bluer than red)", round(blue, 3))
+    # 3.6.10.20 the view from under the sea: with the camera below the surface the picture is the water's blue-green, the
+    # game knows it is under; above the surface, and on LEAN, it is not
+    def under(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea3.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam", "600", "-2.2", "30", "592", "-1.6", "60"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    ru, ju, ou = under("--detail", "1"); _, jl, _ = under("--detail", "0")
+    check(ju.get("underSea") == 1 and ja.get("underSea") == 0 and jl.get("underSea") == 0, "under the sea below the surface on HIGH; not above it, not on LEAN", (ju.get("underSea"), ja.get("underSea"), jl.get("underSea")))
+    n = len(ru); teal = sum(1 for i in range(0, n, 3) if ru[i] > ru[i + 2] + 10 and ru[i + 1] > ru[i + 2]) / max(1, n / 3)
+    check("ERROR" not in ou and n > 0 and teal > 0.6, "from below everything is the water's blue-green (share of pixels)", round(teal, 3))
     rl, _ = shallows("--detail", "0"); n = len(rl)   # (LEAN's sea too: a slip while writing this left every sea undrawn, and no test saw it)
     blue = sum(1 for i in range(0, n, 3) if rl[i] > rl[i + 2] + 15) / max(1, n / 3)
     check(n > 0 and blue > 0.3, "LEAN's sea is drawn (share of pixels bluer than red)", round(blue, 3))
@@ -1813,6 +1827,25 @@ def render_the_sea_ripples_are_simulated():
         o, c, dc = run(*args)
         check(dc.get("wsimSteps", -1) == 0 and len(c) > 0 and "ERROR" not in o, "nothing simulated on %s, and the sea is drawn" % what, dc.get("wsimSteps"))
 
+
+def render_high_detail_walls_are_brick_stone_concrete_and_steel():
+    """3.6.10.21: on HIGH a building's walls show what they are made of (brick, cut stone, cast concrete or steel cladding,
+    picked by the building's colour). Seen close, the wall has courses and joints that the plain wall (--nowalls) has not;
+    LEAN draws the plain wall, the same with and without the flag."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_wall.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 960x540x24", BIN, "--nosave", "--shot", out, "--size", "960", "540", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--weather", "0", "--cam", "432", "12.5", "164", "420", "14.5", "170"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return data, p.stdout + p.stderr
+    hi, o = run("--detail", "1"); plain, _ = run("--detail", "1", "--nowalls")
+    check("ERROR" not in o and len(hi) == 960 * 540 * 3 and len(plain) == len(hi), "the pictures are drawn", o[-300:])
+    n = len(hi); ch = sum(1 for i in range(0, n, 3) if abs(hi[i + 1] - plain[i + 1]) > 10) / max(1, n / 3)
+    check(ch > 0.015, "HIGH's wall has courses and joints the plain wall has not (share of pixels changed)", round(ch, 4))
+    l0, _ = run("--detail", "0"); l1, _ = run("--detail", "0", "--nowalls")
+    n = min(len(l0), len(l1)); diff = sum(1 for i in range(0, n, 3) if abs(l0[i + 1] - l1[i + 1]) > 12) / max(1, n / 3)
+    check(n > 0 and diff < 0.002, "LEAN's wall is the plain one (share of pixels the flag changes)", round(diff, 5))
 
 def render_high_detail_cars_have_glass_lamps_and_round_tyres():
     """3.6.10.5: on HIGH the cars are built finer (the body three times finer from its curves, round-shouldered tyres
@@ -2078,6 +2111,7 @@ def main():
             tests.append(render_the_track_select_builds_in_the_background)
             tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
             tests.append(render_high_detail_cars_have_glass_lamps_and_round_tyres)
+            tests.append(render_high_detail_walls_are_brick_stone_concrete_and_steel)
             tests.append(render_opengl_4_draws_the_same_as_3_3)
             tests.append(render_the_sea_ripples_are_simulated)
         else:
@@ -3151,6 +3185,22 @@ def find_xsdk():
     for d in (os.environ.get("XSDK"), os.path.expanduser("~/xsdk"), "/tmp/xsdk_dl/xsdk"):
         if d and os.path.isdir(os.path.join(d, "xenos-toolchain")) and os.path.exists(os.path.join(d, "build", "host", "libxsc.so")): return d
     return None
+
+
+@test
+def no_code_is_swallowed_by_a_comment():
+    """3.6.10.20: twice a note written at the end of a statement took the rest of the line with it (calls that set shader
+    values, silently gone; once every sea undrawn, once every picture without its brightness and shadows). No line of the
+    sources may have calls after a comment has begun: `...);   // (note) p.f1("uHDR", hdr); ...`."""
+    import glob, re
+    bad = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "src", "*.h")) + glob.glob(os.path.join(ROOT, "src", "*.cpp"))):
+        for k, l in enumerate(open(f, errors="replace"), 1):
+            i = l.find("//")
+            if i < 0 or not l[:i].strip(): continue
+            c = l[i:]
+            if re.search(r'\)\s+\w[\w.:]*\.\w+\(.*\);\s*$', c) or re.search(r'\)\s+(p|pw|P)\.\w+\("u\w+"', c): bad.append("%s:%d" % (os.path.basename(f), k))
+    check(not bad, "no calls inside a trailing comment", bad[:5])
 
 
 @test

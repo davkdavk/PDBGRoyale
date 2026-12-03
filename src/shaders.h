@@ -407,6 +407,9 @@ static const char* FS_WORLD = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
+#ifdef FCF_HIGH
+uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while the game runs): walls show what they are made of
+#endif
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
 void main(){
   vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
@@ -568,8 +571,61 @@ void main(){
     alb *= 1.0 - 0.12*step(f.y, 0.06);
     vec3 R = reflect(-V, n); float F = 0.06+0.94*pow(1.0-max(dot(n,V),0.0), 4.0);
     vec3 glass = mix(vec3(0.03,0.05,0.08)+0.06*r, skyColor(vec3(R.x,abs(R.y),R.z)), 0.25+0.6*F);
+#ifdef FCF_HIGH
+    // 3.6.10.21 HIGH: what the wall is made of, by the building (its colour picks it, as its windows' pattern is picked):
+    // warm colours are brick or cut stone, the rest cast concrete or steel cladding. Each has its own pattern in the
+    // wall's own metres (vUV), its relief bending the light (the normal follows the pattern's height), and its shine.
+    // Drawn only as near as it can be seen: past that it fades to the plain wall, so nothing shimmers far off
+    {
+      float see = 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none)
+      see *= uHiMat;
+      if(see > 0.0 && vUV.y >= 0.0){
+        float bh = hash(floor(vC.xy*91.0) + 5.7); bool warm = vC.r > vC.b*1.25;
+        int kind = warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel
+        vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n)); vec2 g = vec2(0.0); float tone = 1.0, sp = 0.0, gl = 40.0; vec3 tint = vec3(1.0);
+        if(kind == 0){          // brick: courses 10.5 cm high, bricks 29 cm long (a little over life size, to read from the road), every other course shifted half a brick
+          vec2 b = vUV/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bi = floor(b), bf = fract(b);
+          vec2 e = smoothstep(vec2(0.0), vec2(0.045, 0.12), bf)*smoothstep(vec2(0.0), vec2(0.045, 0.12), 1.0 - bf);
+          float face = e.x*e.y, hb = hash(bi);
+          g = vec2((bf.x < 0.045 ? 1.0 : bf.x > 0.955 ? -1.0 : 0.0), (bf.y < 0.12 ? 1.0 : bf.y > 0.88 ? -1.0 : 0.0))*0.55 + (vec2(vnoise(vUV*90.0), vnoise(vUV*90.0 + 7.0)) - 0.5)*0.35*face;
+          tint = mix(vec3(0.62, 0.60, 0.56), mix(vec3(0.62, 0.27, 0.20), vec3(0.74, 0.40, 0.27), hb)*(0.85 + 0.3*hash(bi + 3.1)), face);
+          tone = 0.9; sp = 0.04*face; gl = 16.0;
+        } else if(kind == 1){   // cut stone: blocks 60 by 30 cm in courses, their edges bevelled, their faces rough
+          vec2 b = vUV/vec2(0.62, 0.31); b.x += 0.37*mod(floor(b.y), 3.0); vec2 bi = floor(b), bf = fract(b);
+          vec2 e = smoothstep(vec2(0.0), vec2(0.03, 0.06), bf)*smoothstep(vec2(0.0), vec2(0.03, 0.06), 1.0 - bf); float face = e.x*e.y;
+          g = vec2((bf.x < 0.03 ? 1.0 : bf.x > 0.97 ? -1.0 : 0.0), (bf.y < 0.06 ? 1.0 : bf.y > 0.94 ? -1.0 : 0.0))*0.7
+            + (vec2(vnoise(vUV*26.0), vnoise(vUV*26.0 + 3.0)) - 0.5)*0.5;
+          tint = mix(vec3(0.45), vec3(0.86, 0.82, 0.74)*(0.82 + 0.3*hash(bi)), face)*(0.9 + 0.2*vnoise(vUV*4.0));
+          sp = 0.08*face; gl = 24.0;
+        } else if(kind == 2){   // cast concrete: panels a storey high with seams, the formwork's tie holes, rain streaks under the sills
+          vec2 p = vUV/vec2(3.4, 3.3), pf = fract(p);
+          float seam = 1.0 - smoothstep(0.0, 0.006, min(min(pf.x, 1.0 - pf.x), min(pf.y, 1.0 - pf.y)));
+          vec2 hq = fract(vUV/vec2(0.85, 1.1)) - 0.5; float hole = 1.0 - smoothstep(0.012, 0.02, length(hq*vec2(0.85, 1.1)));
+          float streak = smoothstep(0.6, 1.0, vnoise(vec2(vUV.x*2.6, floor(q.y)*3.1)))*(1.0 - smoothstep(0.0, 0.28, f.y))*0.35;
+          g = vec2(vnoise(vUV*14.0) - 0.5, vnoise(vUV*14.0 + 9.0) - 0.5)*0.3 + vec2(0.0, seam*0.5);
+          tint = vec3(0.80, 0.80, 0.78)*(0.88 + 0.2*fbm(vUV*1.3))*(1.0 - 0.45*seam)*(1.0 - 0.6*hole)*(1.0 - streak);
+          sp = 0.05; gl = 20.0;
+        } else {                // steel cladding: ribbed sheets a metre wide with riveted joints; it shines and shows the sky
+          float rib = fract(vUV.x/0.25); float joint = 1.0 - smoothstep(0.0, 0.012, abs(fract(vUV.x/1.0 + 0.5) - 0.5));
+          vec2 rq = vec2(fract(vUV.x/1.0 + 0.5) - 0.5, fract(vUV.y/0.6) - 0.5)*vec2(1.0, 0.6); float rivet = (1.0 - smoothstep(0.012, 0.02, length(rq - vec2(0.03, 0.0))));
+          g = vec2(cos(rib*6.2832)*0.35 + joint*0.6, 0.0);
+          tint = vec3(0.62, 0.66, 0.70)*(0.9 + 0.12*vnoise(vec2(vUV.x*0.7, vUV.y*9.0)))*(1.0 - 0.35*joint) + 0.15*rivet;
+          tone = 0.55; sp = 0.9; gl = 90.0;
+          vec3 Rm = reflect(-V, normalize(n - Tw*g.x*0.25)); refl += skyColor(vec3(Rm.x, abs(Rm.y), Rm.z))*0.22*see*(1.0 - win);
+        }
+        vec3 wallC = mix(alb, alb*tint*1.25, tone);
+        alb = mix(alb, wallC, see*(1.0 - win));
+        n = normalize(n - (Tw*g.x + vec3(0.0, 1.0, 0.0)*g.y)*0.45*see*(1.0 - win));
+        spec = max(spec, sp*see*(1.0 - win)); gloss = mix(gloss, gl, see*(1.0 - win));
+      }
+    }
+    float wallSpec = spec, wallGloss = gloss;
+    alb = mix(alb, vec3(0.06,0.08,0.11)+0.05*r, win*0.999);
+    refl = glass*win + refl*(1.0 - win); spec = mix(wallSpec, 1.0, win); gloss = mix(wallGloss, 200.0, win);
+#else
     alb = mix(alb, vec3(0.06,0.08,0.11)+0.05*r, win*0.999);
     refl = glass*win; spec = win; gloss = 200.0;
+#endif
     emis = uNight*win*step(0.52, r)*mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r))*(1.2+1.6*hash(id.yx+3.0));
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
   } else if(m==4){
@@ -689,6 +745,7 @@ in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uHeight;
 #ifdef FCF_WSIM
 uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripples (watersim.h): their height, and the window's corner x z, size, a cell
+uniform float uUnder;   // 3.6.10.20 seen from under the surface
 uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
 float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
 #endif
@@ -739,6 +796,16 @@ void main(){
   // to the side by the surface's slope (less far away, nothing in the shallowest water, and not where that would pick up
   // something in front of the sea). The water between takes the red first, then the green; what is lost becomes the
   // water's own colour
+  if(uUnder > 0.5){
+    // 3.6.10.20 the surface from below. Straight up, within about 48 degrees, is the window the world above is seen
+    // through (bent by the waves, bright); outside it the surface is a mirror of the dim water below. The sun through
+    // the window; the far surface fades into the water
+    vec3 nd = -n; float c = max(dot(V, nd), 0.0); float win = smoothstep(0.62, 0.74, c);
+    vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; vec3 above = uRefr > 0.5 ? texture(uRefrTex, clamp(s0 + n.xz*0.12, vec2(0.002), vec2(0.998))).rgb : sky;
+    vec3 mirror = deep*(ambient(vec3(0.0, 1.0, 0.0))*0.9) + shallow*0.05;
+    vec3 colU = mix(mirror, above*vec3(0.75, 0.95, 1.0) + uSunCol*pow(max(dot(-V, uSunDir), 0.0), 60.0)*1.5, win);
+    finish(applyFog(colU, vP), 1.0); return;
+  }
   if(uRefr > 0.5){
     vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
     vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));

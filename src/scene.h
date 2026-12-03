@@ -5,6 +5,8 @@
 // ------------------------------------------------------------------ rendering
 static bool envPass = false;
 static bool showAI();
+static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
+static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
@@ -29,11 +31,14 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.i1("uEnv", 1);
     p.f1("uUseEnv", envPass ? 0.0f : 1.0f);
     p.v3("uEnvPos", player.pos + V3(0, 1.0f, 0)); // the cubemap cannot be read while it is being drawn
-    p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : d.fogDen * w.fog); p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
+    p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : underSea ? 0.014f : d.fogDen * w.fog);
+    if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
+    p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);
 #endif
     p.f1("uSpace", W.space ? 1.0f : 0.0f);
+    if (p.has("uHiMat")) p.f1("uHiMat", detailHigh() && !g_noWalls ? 1.0f : 0.0f);   // (3.6.10.21 walls of brick, stone, concrete and steel)
     if (p.has("uVol")) {   // 3.5 HIGH: fog in the streets and light in it (needs this frame's shadow map; not in the cube's pass)
         p.f1("uVol", detailHigh() && xsdkPasses >= 2 && !envPass && !debugTop ? 1.0f : 0.0f);
         p.f1("uFogBase", footView() ? fighters[shdSpectate ? shdWatch : 0].pos.y : player.pos.y);
@@ -364,6 +369,10 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3
     prof::mark("scene: cells, sky"); drawSceneBody(V, P, cam, mainPass); prof::mark(nullptr);
 }
 static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
+    // 3.6.10.20 the view from under the sea (HIGH with the simulated sea; the last part of the author's Quake 3 water mod):
+    // the camera below the surface in the main picture
+    underSea = mainPass && wsim::can() && !W.space && W.HW(cam.x, cam.z) < -0.3f && cam.y < seaY(cam.x, cam.z, T, W.seaAmp(cam.x, cam.z));
+    if (mainPass) underSeaSeen = underSea;
     M4 VP = mul(P, V); float hdr = 1;
 #ifdef FCF_XENOS_CULL
     selectWorldCells(VP, cam);
@@ -508,6 +517,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
             auto wake = [](V3 p, V3 v, float r) { float sp = sqrtf(v.x * v.x + v.z * v.z); if (sp > 1.5f && W.HW(p.x, p.z) < -0.05f && p.y < 1.2f) wsim::splash(p.x, p.z, r, std::min(0.05f, sp * 0.004f)); };
             if (me.on) wake(me.pos, me.vel, 0.9f); else wake(player.pos, player.vel, 1.8f);
             for (int i = 0; i < NAI; i++) wake(ai[i].pos, ai[i].vel, 1.8f);
+            for (int i = 1; i < NSLOT; i++) if (fighters[i].on && fighters[i].alive) wake(fighters[i].pos, fighters[i].vel, 0.9f);   // (3.6.10.20 the mini Wardens and anyone else on foot)
             wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
         }
 #endif
@@ -523,7 +533,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-        if (sim) { pw.f1("uRefr", refr ? 1.0f : 0.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
 #endif
         setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
 #ifndef FCF_GFX_XSDK

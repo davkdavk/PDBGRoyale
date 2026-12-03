@@ -189,7 +189,8 @@ static void step(float t, float dt) {
                 }
                 if (L.sea) {   // in the water: a great splash, then it settles, steaming, and goes under. Nothing is left
                     float age = t - (S + FALL); splashed++;
-                    if (passed(S + FALL)) { float k = camNear(L.p); if (k > 0) { tone(90, 0.8f, 0.8f * k, 1, -40); tone(1400, 0.9f, 0.35f * k, 1, -900); shake = std::max(shake, 0.3f * k); } waterSplash(L.p, 2.5f); }
+                    if (passed(S + FALL)) { float k = camNear(L.p); if (k > 0) { tone(90, 0.8f, 0.8f * k, 1, -40); tone(1400, 0.9f, 0.35f * k, 1, -900); shake = std::max(shake, 0.3f * k); } waterSplash(L.p, 2.5f); wsim::splash(L.p.x, L.p.z, 9.0f, 1.3f); }   // (3.6.10.20 a great push on the simulated water)
+                    if (age < 7 && ((int)(t * 5)) != ((int)((t - 0.017f) * 5))) wsim::splash(L.p.x + sinf(t * 3) * 2, L.p.z + cosf(t * 2) * 2, 4.0f, 0.12f * (1 - age / 7));   // (and it stirs the water as it settles and sinks)
                     if (age < 7) { ufos.push_back({ V3(L.p.x, 0.6f - age * 0.75f, L.p.z), L.yaw + age * 0.2f, 0.35f + 0.05f * age, true });
                         if (((int)(t * 12)) % 2) puff(L.p + V3(sinf(t * 7) * 3, 0.4f, cosf(t * 5) * 3), V3(0, 2.2f, 0), 2.2f, 1.6f, 2.0f, V3(0.9f, 0.94f, 1), 0.22f * (1 - age / 7), 0, 0.4f, age); }
                     continue;

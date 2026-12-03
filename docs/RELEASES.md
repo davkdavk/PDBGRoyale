@@ -500,6 +500,21 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - Not changed yet: the 360 still keeps previews only. Whether full maps from the drive are worth it there is decided
   by the next console log, now that the read time means something.
 
+## What's new in 3.6.10.13
+
+- **You can see into the sea (HIGH, on OpenGL 4.x).** Refraction, the next part of the author's Quake 3 water mod:
+  the sea's shader looks through the surface at what is behind it, bent a little by the waves and the ripples. The
+  water between takes the red first, then the green, so the sea bed shows turquoise in the shallows and fades to
+  deep blue as it drops away. Anything in the water is seen through it: a car's wheels, the rocks, the fish.
+- **Fish in the shallows.** Shoals like the ones outside the tunnels' glass, in water 1.5 to 9 m deep near you:
+  each circles its own patch, always the same shoal in the same place, in four colours.
+- `--norefr` draws the simulated sea without either, to compare. LEAN, cards without OpenGL 4.x, Android, the web and
+  the 360 are unchanged.
+- Not yet from the mod: the view from under the water.
+- **Online: a player who gets out of the car is seen by the others.** People on foot were only passed on by a roam
+  server; in an ordinary online race, and on its results, the others saw the car standing there with nobody beside
+  it. The server now passes them on in races and results too. It needs the new server as well as the new game.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

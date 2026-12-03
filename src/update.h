@@ -213,10 +213,13 @@ static void update(float dt) {
             mech::Unit& m = mech::unit[u]; int foot = mech::update(m, mechT, player.pos); if (g_noGL) tm.mechFootErr = std::max(tm.mechFootErr, mech::footError(m));
             if (foot) {
                 tm.stomps++; V3 fp = mech::footAt(m, foot); fp.y = mech::groundAt(fp.x, fp.z); float d = len(fp - player.pos);
+                if (W.HW(fp.x, fp.z) < -0.03f) { waterSplash(fp, 2.2f); wsim::splash(fp.x, fp.z, 6.5f, 0.9f); }   // (3.6.10.20 a Warden's foot down in the sea: a great push on the water, and spray)
                 if (d < 220) { float k = 1 - d / 220; shake = std::max(shake, 0.4f * k); rumble(0.6f * k, 220); tone(48, 0.45f, 0.9f * k, 0, -20); tone(95, 0.18f, 0.5f * k, 1, -40); }
                 if (!g_noGL && d < 400) for (int i = 0; i < 26; i++) { float a = i * 0.2417f * 6.2831853f; V3 v(cosf(a) * (5 + i % 4), 1.0f + (i % 3), sinf(a) * (5 + i % 4));
                     if (parts.size() < 5200) parts.push_back({ fp + V3(cosf(a) * 2.5f, 0.3f, sinf(a) * 2.5f), v, 1.8f, 1.8f, 1.1f, 1.6f, fp.y < 0.2f ? V3(0.75f, 0.8f, 0.85f) : V3(0.36f, 0.32f, 0.27f), 0.45f, 0, (i % 7) / 7.0f, 0.2f, 0 }); }   // dust, or spray in the sea
             }
+            { static float wadeT[mech::NUNIT] = {}; wadeT[u] -= dt;   // (3.6.10.20 and between footfalls its legs stir the water they stand in)
+              if (wadeT[u] <= 0) { wadeT[u] = 0.2f; for (int sd = -1; sd <= 1; sd += 2) { V3 fq = mech::footAt(m, sd); if (W.HW(fq.x, fq.z) < -0.03f) wsim::splash(fq.x, fq.z, 4.0f, 0.05f + 0.10f * m.gait); } } }
             static float acc[mech::NUNIT] = {}; static unsigned k = 0;
             if (!g_noGL && len(m.at - player.pos) < 900) for (acc[u] += dt * 14; acc[u] >= 1; acc[u] -= 1) { k++; float j = (k * 37 % 17) / 17.0f - 0.5f, l = (k * 53 % 13) / 13.0f - 0.5f;
                 if (parts.size() < 5200) parts.push_back({ mech::stackTop(m, k & 1 ? 1 : -1, mechT), V3(j * 1.2f + 0.8f, 3.2f + l, l * 1.2f), 3.2f, 3.2f, 0.9f, 1.3f, V3(0.2f, 0.2f, 0.21f), 0.42f, 0, (k % 97) / 97.0f, 0.5f, 0 }); }
