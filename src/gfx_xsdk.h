@@ -302,6 +302,25 @@ static void tex2D(Tex& t,Fmt f,int w,int h,const void* px,Sampler s) {
         .address_v=s.repeat?XSDK_ADDRESS_WRAP:XSDK_ADDRESS_CLAMP,.max_anisotropy=1,.level_count=(uint32_t)levels };
     xsdk_texture_sampler_state(&xs::samplerStates[t],&sampler);
 }
+// 3.6.10.6 a half-float texture a few rows a call (row: where it has got to, 0 to start), true when it is all in: the
+// ground's heights (513 x 513) took 90 ms in one frame of every handover (the console's log: "at most 93 a frame")
+static bool tex2DSome(Tex& t,Fmt f,int w,int h,const void* px,Sampler s,int& row,int maxRows) {
+    if(f!=R16F){ tex2D(t,f,w,h,px,s); row=h; return true; }
+    if(row==0) {
+        if(!t){ t=(Tex)xs::textures.size(); xs::textures.push_back({}); xs::samplerStates.push_back({}); }
+        auto& o=xs::textures[t]; o.fmt=f; o.sampler=s; xs::makeTexture(t,w,h,true,1);
+        XsdkSampler sampler={
+            .mag_filter=s.linear?XSDK_FILTER_LINEAR:XSDK_FILTER_POINT,.min_filter=s.linear?XSDK_FILTER_LINEAR:XSDK_FILTER_POINT,
+            .mip_filter=XSDK_FILTER_POINT,.address_u=s.repeat?XSDK_ADDRESS_WRAP:XSDK_ADDRESS_CLAMP,
+            .address_v=s.repeat?XSDK_ADDRESS_WRAP:XSDK_ADDRESS_CLAMP,.max_anisotropy=1,.level_count=1 };
+        xsdk_texture_sampler_state(&xs::samplerStates[t],&sampler);
+    }
+    auto& o=xs::textures[t]; const float* fp=(const float*)px; std::vector<uint16_t> r((size_t)w);
+    int end=std::min(h,row+maxRows);
+    for(int y=row;y<end;y++) { for(int i=0;i<w;i++) r[i]=xs::half(fp[y*w+i]); xsdk_texture_upload_rows(&o.tex,0,(uint32_t)y,1,r.data(),(uint32_t)w*2); }
+    row=end; if(row<h) return false;
+    xsdk_gpu_invalidate(o.tex.address,o.tex.size_bytes); return true;
+}
 static void texCube(Tex& t,Fmt f,int size,Sampler s) {
     if(!t){ t=(Tex)xs::textures.size(); xs::textures.push_back({}); xs::samplerStates.push_back({}); }
     auto& o=xs::textures[t]; xs::release(o); o.fmt=f;o.sampler=s;o.cube=true;

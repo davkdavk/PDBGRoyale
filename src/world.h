@@ -257,7 +257,7 @@ struct World {
     bool preview = false; float pvX = 0, pvZ = 0, pvR = 320; const std::atomic<bool>* stopFlag = nullptr;
     bool stopNow() const { return stopFlag && stopFlag->load(); }
     bool inWin(float x, float z, float margin = 0) const { if (!preview) return true; float dx = x - pvX, dz = z - pvZ, r = pvR + margin; return dx * dx + dz * dz < r * r; }
-    bool deferGPU = false; struct PendingUp { Mesh* m; gfx::MeshPrep prep; const char* label; int n; }; std::vector<PendingUp> pendingUp; size_t pendingAt = 0; bool pendingH = false;
+    bool deferGPU = false; struct PendingUp { Mesh* m; gfx::MeshPrep prep; const char* label; int n; }; std::vector<PendingUp> pendingUp; size_t pendingAt = 0; bool pendingH = false; int pendingHRow = 0;
     void upMesh(Mesh& m, const MB& b, const char* label = nullptr) {   // (3.6.5 off the main thread: the mesh is prepared (on the 360: cut into chunks) here, committed in finishGPU)
         if (!deferGPU) { m.upload(b, label); return; }
         m.n = (int)b.idx.size(); pendingUp.push_back({ &m, gfx::MeshPrep(), label, m.n });
@@ -279,12 +279,17 @@ struct World {
             pendingAt++;
             if (budget > 0 && prof::now() >= end && pendingAt < pendingUp.size()) return false;
         }
-        if (pendingH && !g_noGL) gfx::tex2D(htex, gfx::R16F, GN, GN, h.data(), gfx::Sampler());
+        if (pendingH && !g_noGL) {   // (3.6.10.6 the heights' texture a few rows at a time under the same budget)
+            if (budget <= 0 && pendingHRow == 0) gfx::tex2D(htex, gfx::R16F, GN, GN, h.data(), gfx::Sampler());
+            else while (!gfx::tex2DSome(htex, gfx::R16F, GN, GN, h.data(), gfx::Sampler(), pendingHRow, budget > 0 ? 12 : GN)) if (budget > 0 && prof::now() >= end) return false;
+        }
         pendingUp.clear(); pendingUp.shrink_to_fit(); pendingAt = 0;
-        pendingH = false; deferGPU = false;
+        pendingH = false; pendingHRow = 0; deferGPU = false;
         return true;
     }
     void finishGPU() { finishGPUStep(0); }
+    // 3.6.10.6 what a build that will never be drawn holds, given back: the meshes waiting to be uploaded, the build's scratch
+    void dropBuild() { std::vector<PendingUp>().swap(pendingUp); pendingAt = 0; pendingH = false; pendingHRow = 0; mb = MB(); smallMb = MB(); }
 #ifdef FCF_XENOS_CULL
     Mesh smallProps; WorldCell worldCells[NCELL]; MeshRange terrainLod0;   // terrainLod0: all the finest ground, one block
 #endif
@@ -1695,7 +1700,7 @@ struct World {
     void lmark(const char* name) { loadMarks.push_back({ name, prof::now() }); }
     void build(int id_) {
         if (!deferGPU) { if (worldBuildGuard) worldBuildGuard(); preview = false; stopFlag = nullptr; }   // (on the main thread: always the full map)   // (two builds never at once: the static caches and the job pool are shared)
-        pendingUp.clear(); pendingAt = 0; pendingH = false;   // (3.6.6 a stopped build's uploads were kept and done with the next one's: wasted time at every handover after a flick)
+        pendingUp.clear(); pendingAt = 0; pendingH = false; pendingHRow = 0;   // (3.6.6 a stopped build's uploads were kept and done with the next one's: wasted time at every handover after a flick)
         loadMarks.clear(); lmark("start");
         id = id_; gen = ++worldBuilds; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         lmark("heights");

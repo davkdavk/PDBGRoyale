@@ -152,7 +152,7 @@ namespace bgbuild { static void settle(int t); }
 // 3.6.9 a track wanted now, at once: read from the cache if it's kept there, else built (the cache is filled in the
 // background, in the menus)
 static void buildOrLoad(int t) {
-    if (tcache::keeps(t)) {
+    if (tcache::keeps(t) && tcache::fulls()) {
         uint64_t k = tcache::key(t, TRACKS[t], false, W.flat); std::string p = tcache::path(t, k, false); std::vector<uint8_t> f;
         if (tcache::fresh(p, k)) {
             if (worldBuildGuard) worldBuildGuard();
@@ -219,7 +219,7 @@ static void body() {
     xsdk_thread_move(2);   // (off the game's hardware thread)
 #endif
     bFrom = 0; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0; tcache::lowFree = -1; tcache::noteFree(); bFreeBefore = tcache::freeMB();
-    if (tcache::keeps(bTrack)) {
+    if (tcache::keeps(bTrack) && (bPreview || tcache::fulls())) {
         uint64_t k = tcache::key(bTrack, TRACKS[bTrack], bPreview, spare->flat); std::string p = tcache::path(bTrack, k, bPreview);
         std::vector<uint8_t> f;
         if (bFill && tcache::fresh(p, k)) { bFrom = 1; t1 = prof::now(); st = 2; return; }   // (already kept: nothing to do)
@@ -228,8 +228,10 @@ static void body() {
             if (bTrack >= NTRACKS) tcache::used(k, 0);
             spare->preview = bPreview; spare->stopFlag = &stop; bFrom = 1; bReadMs = tcache::lastReadMs; bUnpackMs = tcache::lastUnpackMs; bBytes = sz; t1 = prof::now(); st = 2; return; }
         spare->build(bTrack);
-        if (!stop) {   // (a stopped build is half a world: never kept)
-            tcache::pack(*spare, k, f); uint64_t w0 = prof::now();
+        // 3.6.10.6 only a build nobody is waiting for is packed and written: a wanted one is handed over at once (it was
+        // packed and written first: seconds more before a picked track or the race's map arrived on the 360)
+        if (!stop && bFill) {   // (a stopped build is half a world: never kept)
+            tcache::pack(*spare, k, f, true); uint64_t w0 = prof::now();
             if (tcache::writeFile(p, f)) { bFrom = 2; bPackMs = tcache::lastPackMs; bWriteMs = (prof::now() - w0) * 1000.0 / prof::freq(); bBytes = f.size(); if (bTrack >= NTRACKS) tcache::used(k, f.size()); }
         }
         t1 = prof::now(); st = 2; return;
@@ -280,10 +282,12 @@ static void launch(int t, bool preview) {
 }
 static void want(int t, bool preview) {   // what the player wants now; a build of anything else is stopped
     wTrack = t; wPreview = preview;
-    if (st == 1) { if (bTrack != t || bPreview != preview) stop = true; else bFill = false; return; }   // (a build for the cache of just this one: wanted now)
+    if (st == 1) { if (bFill || bTrack != t || bPreview != preview) stop = true; return; }   // (a build for the cache, even of this one, is stopped: the wanted one starts when it has)
     if (st == 0 && !have(t, preview)) launch(t, preview);
 }
-static bool builtWanted() { return st == 2 && !stop && bTrack == wTrack && bPreview == wPreview; }
+// (3.6.10.6 never a build made only for the cache: when its file is already there nothing was built at all, and the
+// spare world, empty or an old one, was swapped into the game as the wanted track: the crash on the 360)
+static bool builtWanted() { return st == 2 && !stop && !bFill && bTrack == wTrack && bPreview == wPreview; }
 // the built world in: its uploads, then the swap (the old one becomes the spare for next time)
 static void adopt() {
     join(); logCache(spare->preview ? "the preview" : "the full map"); if (bFrom) fillDone(bTrack, bPreview); bFill = false;
@@ -315,25 +319,29 @@ static void poll() {   // each frame: take a finished build in, or start the one
         if (!done) return;
         adopt(); return; }
     join(); st = 0; spreadMs = spreadMax = 0; spreadN = 0;
-    if (bFill && !stop) { logCache(bPreview ? "the preview" : "the full map"); fillDone(bTrack, bPreview); }
+    if (bFill) {   // (3.6.10.6 a build only for the cache leaves nothing behind in memory: its meshes and its data were held until the next build, 100 MB and more of the 360's 512 after a full map)
+        if (!stop) { logCache(bPreview ? "the preview" : "the full map"); fillDone(bTrack, bPreview); }
+        spare->dropBuild(); }
     if (wTrack >= 0 && !have(wTrack, wPreview)) launch(wTrack, wPreview);
 }
 // --cachefill (tests): every track the cache keeps, built and kept now, on this thread
 static void fillNow() {
     if (!tcache::on()) return; if (!spare) spare = new World();
-    for (int t = 0; t < (int)TRACKS.size(); t++) if (tcache::keeps(t)) for (int p = 1; p >= 0; p--) {
+    for (int t = 0; t < (int)TRACKS.size(); t++) if (tcache::keeps(t)) for (int p = 1; p >= (tcache::fulls() ? 0 : 1); p--) {
         bTrack = t; bPreview = p == 1; spare->preview = bPreview; spare->stopFlag = &stop; stop = false; spare->deferGPU = true; bFill = true; t0 = prof::now();
-        body(); st = 0; logCache(bPreview ? "the preview" : "the full map"); fillDone(t, bPreview);
+        body(); st = 0; logCache(bPreview ? "the preview" : "the full map"); fillDone(t, bPreview); spare->dropBuild();
     }
     bFill = false;
 }
 // 3.6.9 the cache filled while nobody needs the thread: each built-in track's preview and full map (and a server's
 // tracks) built and kept once for this build of the game, in the menus (not in a race: the workers are the game's then)
 static void fill() {
-    if (st != 0 || !tcache::on() || !usable() || state == RACE || state == PAUSED || fullPending || (wTrack >= 0 && !have(wTrack, wPreview))) return;
+    // (3.6.10.6 only on the quiet screens: not the track select, where it held up the track you flicked to; not a race)
+    if (st != 0 || !tcache::on() || !usable() || !(state == TITLE || state == CARSEL || state == OPTS || state == GARAGE) || fullPending || (wTrack >= 0 && !have(wTrack, wPreview))) return;
+    { double f = tcache::freeMB(); if (f >= 0 && f < 220) return; }   // (the 360: only with memory to spare. Its first run with the cache ran out during one)
     for (int t = 0; t < (int)TRACKS.size(); t++) {
         if (!tcache::keeps(t)) continue;
-        for (int p = 1; p >= 0; p--) {   // (previews first: they make the track select instant)
+        for (int p = 1; p >= (tcache::fulls() ? 0 : 1); p--) {   // (previews first: they make the track select instant)
             if (t < (int)filled.size() && (filled[t] & (p ? 1 : 2))) continue;
             launch(t, p == 1); bFill = true; return;
         }
@@ -341,13 +349,14 @@ static void fill() {
 }
 static void settle(int t) {   // before track t is needed in full now: take its full build in, or stop what is building
     if (st == 0) return;
-    if (st == 1 && !(bTrack == t && !bPreview)) stop = true;
+    if (st == 1 && (bFill || !(bTrack == t && !bPreview))) stop = true;
     join();
-    if (st == 2 && !stop && bTrack == t && !bPreview) { wTrack = t; wPreview = false; adopt(); } else st = 0;
+    if (st == 2 && !stop && !bFill && bTrack == t && !bPreview) { wTrack = t; wPreview = false; adopt(); } else { st = 0; if (bFill) { spare->dropBuild(); bFill = false; } }
 }
 // the race start from the track select: on the preview, with the full map built meanwhile
 static bool raceOnPreview(int t) {
     if (!usable()) return false;
+    if (st != 0 && bFill) { stop = true; join(); st = 0; spare->dropBuild(); bFill = false; }   // (3.6.10.6 a build for the cache is never the race's world)
     if (st != 0 && bTrack == t && bPreview) { join(); if (builtWanted() || (st == 2 && !stop)) { wTrack = t; wPreview = true; adopt(); } else st = 0; }
     else if (st != 0) { stop = true; join(); st = 0; }
     if (W.id != t) { launch(t, true); join(); wTrack = t; wPreview = true; adopt(); }   // (no preview yet: one now, the short way)

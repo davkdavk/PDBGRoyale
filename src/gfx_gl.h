@@ -148,6 +148,7 @@ static void mesh(Buf& b, const void* v, int nv, const uint32_t* idx, int ni) {
 struct MeshPrep { std::vector<uint8_t> v; std::vector<uint32_t> i; int nv = 0, ni = 0; };
 static void meshPrepare(MeshPrep& out, const void* v, int nv, const uint32_t* idx, int ni) { out.nv = nv; out.ni = ni; out.v.assign((const uint8_t*)v, (const uint8_t*)v + (size_t)nv * 48); out.i.assign(idx, idx + ni); }
 static void meshCommit(Buf& b, MeshPrep& p) { mesh(b, p.v.data(), p.nv, p.i.data(), p.ni); p = MeshPrep(); }
+static bool tex2DSome(Tex& t, Fmt f, int w, int h, const void* px, Sampler s, int& row, int) { tex2D(t, f, w, h, px, s); row = h; return true; }   // (3.6.10.6 the 360 does it a few rows a call)
 static bool meshCommitSome(Buf& b, MeshPrep& p, int) { meshCommit(b, p); return true; }   // (3.6.6 one mesh a call is small enough here)
 static void drawMeshRange(Buf b, int first, int ni) { if (ni <= 0) return; glBindVertexArray(gl::buf[b].vao); glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_INT, (void*)((size_t)first * sizeof(uint32_t))); }
 static void drawMesh(Buf b, int ni) { drawMeshRange(b, 0, ni); }

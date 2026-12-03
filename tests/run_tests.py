@@ -1839,6 +1839,12 @@ def render_the_track_cache_keeps_reads_and_rebuilds():
         check("could not be read back: built instead" in p.stderr, "a damaged file is built again instead", p.stderr[-400:])
         n = min(len(c), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(c[i] - b[i]) > 40) / max(1, n / 3)
         check(n > 0 and diff < 0.002, "and the track is right", round(diff, 5))
+        # 3.6.10.6 with every file there, a "build" for the cache builds nothing: it must never become the game's world (it
+        # did, when its track was the one last looked at: an empty world swapped in; the 360's first cache run crashed).
+        # The track select, back out to the car select (the cache is seen to there), wait, then look at the world
+        p, _ = run("--trackcache", "--state", 2, "--press", "0.5:RIGHT", "--press", "3:ESCAPE", "--frames", 420)
+        rep = [l for l in p.stderr.splitlines() if l.startswith("{")]; j = json.loads(rep[-1]) if rep else {}
+        check(j.get("propTris", 0) > 1000 and j.get("track") == 1, "the world is still the track you looked at, whole", (j.get("track"), j.get("propTris"), j.get("state")))
         # a server's tracks: kept in remix by their contents, the least recently used dropped over the limit (here 1 MB
         # over the seven tracks: room for one file), and a new build of the game drops the old build's
         stock = sum(os.path.getsize(os.path.join(home, "fcfcache", "stock", f)) for f in os.listdir(os.path.join(home, "fcfcache", "stock")))

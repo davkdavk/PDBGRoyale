@@ -457,6 +457,20 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - LEAN, a card without OpenGL 4.x, Android, the web and the 360 draw the sea as before. `--nowsim` does too, to compare.
 - Tested here only on a software renderer (OpenGL 4.5): not yet seen on a real graphics card.
 
+## What's new in 3.6.10.5
+
+- **The cars on HIGH, finer and with glass lamps.**
+  - **Tyres** with a real section: sidewalls that bulge, rounded shoulders, tread blocks cut across and two grooves
+    round them, and three times as many sides.
+  - **Headlights and tail lights of glass.** A domed lens in a thin bezel instead of a block. Behind the glass, drawn by
+    the shader with depth so it shifts as you move: a headlight's two chrome reflector bowls with their rings and a
+    hot bulb in each (bright with the lights on), a tail light's grid of red reflector cells (brighter at night, much
+    brighter braking). On the glass: the sky, as glass reflects it, and a sharp glint of the sun.
+  - **The body three times finer** from its own curves, so the arches, the nose and the reflections run smooth.
+- Changing DETAIL rebuilds the cars. LEAN (the 360, phones, the web) is unchanged.
+- Not yet: GPU tessellation of the body (the next step, for its outline up close), the bumpers, grille and mirrors
+  still as blocks, and the Blender cars (Banana Racer, Cubano, Ronin) as they were.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

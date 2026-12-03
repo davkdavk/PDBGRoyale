@@ -26,10 +26,13 @@ struct Ar {
     // into the world: no whole decompressed copy on the 360). left: the bytes still to come in all
     bool out; std::vector<uint8_t>* b = nullptr; const uint8_t* p = nullptr; const uint8_t* e = nullptr; bool ok = true;
     uint64_t left = 0; std::function<bool(const uint8_t*&, const uint8_t*&)> more;
-    explicit Ar(std::vector<uint8_t>& o) : out(true), b(&o) {}
+    // (3.6.10.6 writing with b null only counts, so the buffer is made the right size once: grown as it went it was
+    // briefly held twice over, a 99 MB request that the 360 refused. consume: each mesh is given back as it is written)
+    uint64_t count = 0; bool consume = false;
+    explicit Ar(std::vector<uint8_t>* o) : out(true), b(o) {}
     Ar(const uint8_t* d, size_t n) : out(false), p(d), e(d + n), left(n) {}
     void raw(void* d, size_t n) {
-        if (out) { const uint8_t* s = (const uint8_t*)d; b->insert(b->end(), s, s + n); return; }
+        if (out) { count += n; if (b) { const uint8_t* s = (const uint8_t*)d; b->insert(b->end(), s, s + n); } return; }
         if (!ok || left < n) { ok = false; memset(d, 0, n); return; }
         uint8_t* q = (uint8_t*)d; left -= n;
         while (n) {
@@ -90,7 +93,7 @@ static void world(Ar& a, World& w) {
         if (a.out) { for (int k = 0; k < NM; k++) if (u.m == M[k]) which = k; for (int k = 0; k < 4; k++) if (u.label && !strcmp(u.label, LABELS[k])) label = k; }
         a.pod(which); a.pod(label); a.pod(u.n);
         if (!a.out) { if (which < 0 || which >= NM) { a.ok = false; return; } u.m = M[which]; u.label = label >= 0 && label < 4 ? LABELS[label] : nullptr; }
-        prep(a, u.prep);
+        prep(a, u.prep); if (a.out && a.b && a.consume) u.prep = gfx::MeshPrep();
     }
 }
 
@@ -175,8 +178,11 @@ static const size_t BLK = 1 << 20;
 struct Head { char magic[8]; uint32_t format, blocks; uint64_t key, raw, packed, sum; };
 static double lastPackMs = 0, lastReadMs = 0, lastUnpackMs = 0; static size_t lastRaw = 0, lastPacked = 0;   // (the log and the tests)
 // the World's data, packed: w must still hold its queue of uploads (built with deferGPU, before finishGPU)
-static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file) {
-    uint64_t t0 = prof::now(); std::vector<uint8_t> raw; { Ar a(raw); world(a, w); }
+static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file, bool consume = false) {
+    uint64_t t0 = prof::now(); std::vector<uint8_t> raw;
+    if (consume) { w.mb = MB(); w.smallMb = MB(); }   // (the build's scratch: not part of a kept world)
+    { Ar c(nullptr); world(c, w); raw.reserve((size_t)c.count); }
+    { Ar a(&raw); a.consume = consume; world(a, w); }
     int nb = (int)((raw.size() + BLK - 1) / BLK); std::vector<std::vector<uint8_t>> z(nb);
     jobs::parallelFor(nb, 1, [&](int b0, int b1) {
         std::vector<uint8_t> sh(BLK);
@@ -242,6 +248,16 @@ static bool readFile(const std::string& path, std::vector<uint8_t>& b) {
 // ---- where: a folder "fcfcache" with "stock" (the built-in tracks, by number) and "remix" (a server's tracks, by
 // contents) in it; where the XEX runs on the 360 (else its hard disk), beside the save file elsewhere. Not on the web
 // (no threads, no drive); not in a test run that saves nothing, unless it asks (--trackcache) ----
+// 3.6.10.6 whole maps are kept too, except on the 360 for now: building one only to keep it takes about 170 MB for a
+// while (the world, its meshes ready to upload, the packed copy) out of 512 shared with the graphics, and the first
+// console run with it ended in a crash. Previews (a third the size) are kept there; full maps wait for its memory figures
+static bool fulls() {
+#ifdef FCF_GFX_XSDK
+    return false;
+#else
+    return true;
+#endif
+}
 static bool cli = false;   // --trackcache
 static int cliBudgetMB = 0;   // --cachebudget (tests)
 static std::string dir; static const char* SEP = "/";
@@ -318,6 +334,7 @@ static void init(bool noSave) {
     if (!dir.empty() && dir.compare(0, 5, "game:") != 0) BUDGET = 4096ull << 20;
 #endif
     if (cliBudgetMB > 0) BUDGET = (uint64_t)cliBudgetMB << 20;
+    if (!dir.empty() && !fulls()) { char b[64]; for (int t = 0; t < NTRACKS; t++) { snprintf(b, sizeof b, "%sstock%strack%d-full.trk", SEP, SEP, t); remove((dir + b).c_str()); } }   // (whole maps an earlier build kept)
     char m[300];
     if (dir.empty()) snprintf(m, sizeof m, "cache: nowhere to keep built tracks (no folder could be made): they are built each time");
     else { loadIndex(); uint64_t r = 0; for (const Entry& e : remix) r += e.bytes;
