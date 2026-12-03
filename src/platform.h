@@ -102,19 +102,27 @@ struct Display {
     bool open = false;
 };
 
+static int glVersion = 0;      // 3.6.10.2 the OpenGL version made: 46, 45, 33 (desktop) or 30 (ES)
+static bool glForce33 = false; // --gl33: the old 3.3 path, to compare
 #ifndef FCF_GFX_XSDK
 inline bool openDisplay(Display& d, const char* title, int w, int h, bool windowed, bool gles, int msaa) {
     SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0 && SDL_Init(SDL_INIT_VIDEO) != 0) return false;
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gles ? 0 : 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gles ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24); SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    for (int samples = msaa; samples >= 0 && !d.context; samples -= 4) {
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
-        d.window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP));
-        if (d.window) { d.context = SDL_GL_CreateContext(d.window); if (!d.context) { SDL_DestroyWindow(d.window); d.window = nullptr; } }
+    // 3.6.10.2 the PC asks for OpenGL 4.6 first, then 4.5, then 3.3 (what the game needed before): a driver too old for 4.x
+    // still runs it as it was. OpenGL ES (phones, --gles) stays 3.0. glVersion: what was made (major*10+minor)
+    static const int WANT[][2] = { { 4, 6 }, { 4, 5 }, { 3, 3 } };
+    for (int v = gles ? 2 : (glForce33 ? 2 : 0); v < 3 && !d.context; v++) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, gles ? 3 : WANT[v][0]); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, gles ? 0 : WANT[v][1]);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, gles ? SDL_GL_CONTEXT_PROFILE_ES : SDL_GL_CONTEXT_PROFILE_CORE);
+        for (int samples = msaa; samples >= 0 && !d.context; samples -= 4) {
+            SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples ? 1 : 0); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+            d.window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
+                SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP));
+            if (d.window) { d.context = SDL_GL_CreateContext(d.window); if (!d.context) { SDL_DestroyWindow(d.window); d.window = nullptr; } }
+        }
+        if (d.context) glVersion = gles ? 30 : WANT[v][0] * 10 + WANT[v][1];
     }
     if (!d.context) { SDL_Quit(); return false; }
     d.open = true; SDL_GL_SetSwapInterval(1); return true;

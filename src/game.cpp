@@ -653,6 +653,7 @@ int main(int argc, char** argv) {
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
         else if (a == "--driveprobe") driveprobe::cli = true;
+        else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
@@ -743,6 +744,9 @@ int main(int argc, char** argv) {
     const int winMsaa = shot ? 0 : 4;
 #endif
     if (!plat::openDisplay(display, "Fog City Fury", w, h, windowed, useGles, winMsaa)) { fprintf(stderr, "Could not open the display: %s\n", plat::displayError()); return 1; }
+#ifndef FCF_GFX_XSDK
+    { const char* ren = (const char*)glGetString(GL_RENDERER); fprintf(stderr, "gl: OpenGL %d.%d (%s)\n", plat::glVersion / 10, plat::glVersion % 10, ren ? ren : "?"); }
+#endif
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: game thread hardware_thread=%u", (unsigned)xsdk_thread_hardware_thread());
     xsdk_log_write("boot: openDisplay complete (%d x %d)", display.width, display.height);

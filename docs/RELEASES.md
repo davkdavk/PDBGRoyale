@@ -429,6 +429,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - The first step of making free roam a place where things happen to you, not just a road between races. Next, as
   agreed: heat (your mayhem draws the Wardens out) and a reason to win races. Plan in docs/ROADMAP.md.
 
+## What's new in 3.6.10.1
+
+- **The Windows build works again.** The releases from 3.6.9.1 to 3.6.10 failed on GitHub: its Windows compiler (MinGW
+  from Ubuntu 22.04) has no `std::mutex`, which the track cache's list of server tracks used. It now uses the job
+  system's lock (SDL's on Windows), as the rest of the game does. Nothing else changes; the Eye is as in 3.6.10.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

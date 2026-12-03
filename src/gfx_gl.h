@@ -188,6 +188,15 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
     head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\n";
     if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
 #endif
+#ifndef FCF_GLES
+    // 3.6.10.2 on OpenGL 4.x the shaders are compiled as GLSL 4.60 / 4.50: the 3.30 bodies are valid there unchanged, and
+    // what HIGH adds later (tessellation, compute) can be used. #define FCF_GL4 lets a shader tell
+    static const char V330[] = "#version 330 core";
+    if (plat::glVersion >= 45) {
+        head = plat::glVersion >= 46 ? "#version 460 core\n#define FCF_GL4 1\n" : "#version 450 core\n#define FCF_GL4 1\n";
+        if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
+    }
+#endif
     const char* src[3] = { head, a, b };
     glShaderSource(s, 3, src, nullptr); glCompileShader(s);
     if (const char* dir = getenv("FCF_DUMP_SHADERS")) {   // write every shader exactly as it is handed to the driver (to check them with another compiler)

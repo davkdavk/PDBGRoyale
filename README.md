@@ -92,11 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.1
+## What's new in 3.6.10.2
 
-- **The Windows build works again.** The releases from 3.6.9.1 to 3.6.10 failed on GitHub: its Windows compiler (MinGW
-  from Ubuntu 22.04) has no `std::mutex`, which the track cache's list of server tracks used. It now uses the job
-  system's lock (SDL's on Windows), as the rest of the game does. Nothing else changes; the Eye is as in 3.6.10.
+- **The PC runs on OpenGL 4.6.** It asks the graphics driver for 4.6, then 4.5, and only then the 3.3 it used before,
+  so an old card still runs the game as it was. The shaders are compiled for the version it got. Nothing looks
+  different yet: this is the ground for what HIGH gets next (the sea simulated and tessellated, building surfaces,
+  smoother cars). `--gl33` starts the game on the old path. Android, the web and the 360 are unchanged.
 
 ## For developers and AI models
 

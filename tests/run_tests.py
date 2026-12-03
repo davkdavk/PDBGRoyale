@@ -1757,6 +1757,24 @@ def _shot(name, *args, dark_ok=False, binary=None):
     check(var > 300, "%s: image has detail (variance)" % name, round(var))
 
 
+def render_opengl_4_draws_the_same_as_3_3():
+    """3.6.10.2: the PC asks for OpenGL 4.6, then 4.5, then 3.3, and compiles its shaders for what it got. On 4.x the picture
+    is the same as on the old 3.3 path (--gl33)."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_gl4.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x360x24", BIN, "--nosave", "--shot", out, "--size", "640", "360", "--frames", "2",
+                            "--track", "1", "--state", "3", "--skip", "60"] + list(args), capture_output=True, text=True, timeout=300)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return p.stdout + p.stderr, data
+    o4, a = run(); o3, b = run("--gl33")
+    check("gl: OpenGL 4." in o4, "OpenGL 4.x by default where the driver has it", [l for l in o4.splitlines() if l.startswith("gl:")])
+    check("gl: OpenGL 3.3" in o3, "--gl33 gives the old path", [l for l in o3.splitlines() if l.startswith("gl:")])
+    check("SHADER ERROR" not in o4 and "SHADER ERROR" not in o3, "no shader rejected")
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+    check(n > 0 and diff < 0.002, "the same picture on both (share of pixels apart)", round(diff, 5))
+
+
 def render_the_track_cache_keeps_reads_and_rebuilds():
     """3.6.9: the track cache. --cachefill builds and keeps each built-in track's preview and full map; a game started on
     a track then reads it from the drive, and it looks just as built; a damaged file is built again instead."""
@@ -1985,6 +2003,7 @@ def main():
             tests.append(render_high_detail_lights_the_night_town)
             tests.append(render_the_track_select_builds_in_the_background)
             tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
+            tests.append(render_opengl_4_draws_the_same_as_3_3)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:
