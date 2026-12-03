@@ -642,6 +642,9 @@ static void render(int fbw, int fbh) {
         gfx::renderbuffer(sceneCol, cf, rw, rh, aa); gfx::renderbuffer(sceneDep, gfx::DEPTH24, rw, rh, aa); gfx::target(sceneFBO, sceneCol, -1, sceneDep);
         gfx::Tex* tx[3] = { &resTex, &blTex[0], &blTex[1] }; gfx::Target* fb[3] = { &resFBO, &blFBO[0], &blFBO[1] };
         for (int i = 0; i < 3; i++) { gfx::tex2D(*tx[i], cf, i ? std::max(1, rw / 4) : rw, i ? std::max(1, rh / 4) : rh, nullptr, gfx::Sampler()); gfx::target(*fb[i], *tx[i], -1, 0); }
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (gl4on) { gfx::tex2D(refrTex, cf, rw, rh, nullptr, gfx::Sampler()); gfx::Sampler ds; ds.linear = false; gfx::tex2D(refrDep, gfx::DEPTH24, rw, rh, nullptr, ds); gfx::target(refrFBO, refrTex, -1, refrDep); }   // (3.6.10.13 the sea's refraction)
+#endif
     }
     // 2.9.9.27 through the AK's scope, the world round the scope as your eye sees it past the eyepiece: drawn again small
     // at your eye's own width of view, then blurred (it's out of focus while you look down the scope)

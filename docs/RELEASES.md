@@ -489,6 +489,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - What the log showed working: the 360 writes and reads its own files (every byte right), a preview from the cache
   arrives in about 1.0 to 1.5 s against 1.4 to 1.9 s built, and all six threads take part.
 
+## What's new in 3.6.10.6.1
+
+- **The track cache reads and writes its files in large requests.** They went through the C library's default
+  buffer, about 1 KB at a time on the 360: thousands of small requests, 7 to 13 MB a second from a SATA drive that
+  does 100. A file is now read in one request and written through a 1 MB buffer. 3.6.10.6's notes blamed the drive:
+  that was wrong, it was this code. The drive probe times the read alone now (the check was inside the timing).
+- Everything in 3.6.10.6 (below in docs/RELEASES.md): the 360's out-of-memory crash, the slow track change and the
+  hang in the fly-down fixed.
+- Not changed yet: the 360 still keeps previews only. Whether full maps from the drive are worth it there is decided
+  by the next console log, now that the read time means something.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -359,7 +359,7 @@ static void handle(const uint8_t* buf, int len, const sockaddr_in& from, double 
             const float* f = &m.f[j].s.x; bool ok = true; for (int i = 0; i < 6; i++) if (!std::isfinite(f[i])) ok = false; if (!ok) continue;
             if (S[k].heard && m.seq < S[k].seq && S[k].seq - m.seq < 100000) continue; S[k].seq = m.seq; S[k].s = m.f[j].s; S[k].heard = true;
         }
-    } else if (h.type == C_FOOT && len >= (int)sizeof(Foot) && who >= 0 && h.id == who && phase == ROAM) {   // roam: their player on foot
+    } else if (h.type == C_FOOT && len >= (int)sizeof(Foot) && who >= 0 && h.id == who && (phase == ROAM || phase == RACE || phase == RESULTS)) {   // their player on foot (3.6.10.13 in a race and on its results too)
         Foot ft; memcpy(&ft, buf, sizeof ft); Player& p = P[who]; p.lastHeard = t;
         if (ft.seq < p.footSeq && p.footSeq - ft.seq < 100000) return; const float* f = &ft.s.x; for (int i = 0; i < 6; i++) if (!std::isfinite(f[i])) return;
         p.footSeq = ft.seq; p.foot = ft.s; p.footOn = ft.s.flags & FF_ON; p.footHeard = t;
@@ -430,7 +430,8 @@ static void stepVote(double dt, double t) {
 static void sendRoam(uint32_t tick) {
     Roam m; memset(&m, 0, sizeof m); m.h = header(S_ROAM, 0xFF); m.tick = tick; int n = 0; double t = now();
     for (int i = 0; i < MAXP; i++) if (P[i].used && !P[i].bot && t - P[i].footHeard < 2) { RoamFoot& f = m.f[n++]; f.id = (uint8_t)i; f.on = P[i].footOn; f.s = P[i].foot; }
-    m.nfeet = (uint8_t)n; m.nminis = (uint8_t)nMinis; memcpy(m.m, M, sizeof M); m.nhits = HITS; memcpy(m.hits, H, sizeof H);
+    m.nfeet = (uint8_t)n;
+    if (phase == ROAM) { m.nminis = (uint8_t)nMinis; memcpy(m.m, M, sizeof M); m.nhits = HITS; memcpy(m.hits, H, sizeof H); }   // (the mini Wardens only on a roam server)
     for (int i = 0; i < MAXP; i++) if (P[i].used && !P[i].bot) sendTo(sock, P[i].addr, &m, sizeof m);
 }
 static void sendSnapshots(uint32_t tick) {
@@ -564,7 +565,7 @@ int main(int argc, char** argv) {
             break;
         }
         stepVote(dt, t);
-        if (t - lastSnap >= 0.05) { lastSnap = t; sendSnapshots(tick++); if (phase == SHOWDOWN) sendShowdown(tick); sendTrackPieces(); sendEventPieces(tick); if (phase == ROAM && tick % 4 != 0) sendRoam(tick); if (tick % 5 == 0 && (vote.open || t - vote.closedT < 1.5)) sendVote(); }   // (roam: 15 times a second)
+        if (t - lastSnap >= 0.05) { lastSnap = t; sendSnapshots(tick++); if (phase == SHOWDOWN) sendShowdown(tick); sendTrackPieces(); sendEventPieces(tick); if ((phase == ROAM || phase == RACE || phase == RESULTS) && tick % 4 != 0) sendRoam(tick); if (tick % 5 == 0 && (vote.open || t - vote.closedT < 1.5)) sendVote(); }   // (roam: 15 times a second)
         sleepMs(4);
     }
     say("shutting down"); closeSock(sock); return 0;

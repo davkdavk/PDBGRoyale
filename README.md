@@ -92,16 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.6.1
+## What's new in 3.6.10.13
 
-- **The track cache reads and writes its files in large requests.** They went through the C library's default
-  buffer, about 1 KB at a time on the 360: thousands of small requests, 7 to 13 MB a second from a SATA drive that
-  does 100. A file is now read in one request and written through a 1 MB buffer. 3.6.10.6's notes blamed the drive:
-  that was wrong, it was this code. The drive probe times the read alone now (the check was inside the timing).
-- Everything in 3.6.10.6 (below in docs/RELEASES.md): the 360's out-of-memory crash, the slow track change and the
-  hang in the fly-down fixed.
-- Not changed yet: the 360 still keeps previews only. Whether full maps from the drive are worth it there is decided
-  by the next console log, now that the read time means something.
+- **You can see into the sea (HIGH, on OpenGL 4.x).** Refraction, the next part of the author's Quake 3 water mod:
+  the sea's shader looks through the surface at what is behind it, bent a little by the waves and the ripples. The
+  water between takes the red first, then the green, so the sea bed shows turquoise in the shallows and fades to
+  deep blue as it drops away. Anything in the water is seen through it: a car's wheels, the rocks, the fish.
+- **Fish in the shallows.** Shoals like the ones outside the tunnels' glass, in water 1.5 to 9 m deep near you:
+  each circles its own patch, always the same shoal in the same place, in four colours.
+- `--norefr` draws the simulated sea without either, to compare. LEAN, cards without OpenGL 4.x, Android, the web and
+  the 360 are unchanged.
+- Not yet from the mod: the view from under the water.
+- **Online: a player who gets out of the car is seen by the others.** People on foot were only passed on by a roam
+  server; in an ordinary online race, and on its results, the others saw the car standing there with nobody beside
+  it. The server now passes them on in races and results too. It needs the new server as well as the new game.
 
 ## For developers and AI models
 

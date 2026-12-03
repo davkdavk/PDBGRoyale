@@ -17,6 +17,7 @@ static Prog cs; static bool ready = false; static float acc = 0, lastT = -1;
 struct Hit { float x, z, r, a; }; static std::vector<Hit> q;
 static int steps = 0, hits = 0;   // test metrics
 static bool cliOff = false;       // --nowsim: the sea as before, to compare
+static bool cliNoRefr = false;    // --norefr: the simulated sea without its refraction and fish, to compare
 static bool cliDrop = false; static float dropX = 0, dropZ = 0, dropT = 0;   // --wsplash x z (tests): something dropped in there every 0.8 s
 static bool can() { return gl4on && detailHigh() && !g_noGL && !cliOff; }
 static void splash(float x, float z, float r, float a) { if (q.size() < 64) q.push_back({ x, z, r, a }); }
@@ -62,5 +63,5 @@ static void bindTo(Prog& p, int unit) {
 }
 }  // namespace wsim
 #else
-namespace wsim { static int steps = 0, hits = 0; static bool cliOff = false, cliDrop = false; static float dropX = 0, dropZ = 0; static bool can() { return false; } static void splash(float, float, float, float) {} }
+namespace wsim { static int steps = 0, hits = 0; static bool cliOff = false, cliDrop = false, cliNoRefr = false; static float dropX = 0, dropZ = 0; static bool can() { return false; } static void splash(float, float, float, float) {} }
 #endif

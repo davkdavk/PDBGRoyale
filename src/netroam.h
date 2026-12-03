@@ -138,6 +138,9 @@ static int killedByRemote[NSLOT]; static bool rammedRemote[NSLOT];
 // parked under the golden UFO on a roam server: ask for the space race (sent a few times; the server takes the first)
 static void netSpaceRequest() { if (!nc.on) return; net::Header h = net::header(net::C_SPACE, (uint8_t)nc.id); net::sendTo(nc.sock, nc.addr, &h, sizeof h); }
 static bool roamOnline() { return netRace && nc.on && nc.phase == net::ROAM; }
+// 3.6.10.13 people on foot are passed on in a race and on its results too, not only on a roam server: out of your car
+// in an online race, the others saw the car standing there and nobody beside it
+static bool feetOnline() { return netRace && nc.on && (nc.phase == net::ROAM || nc.phase == net::RACE || nc.phase == net::RESULTS); }
 static void netStartRoam() {
     footReset(); miniReset(); for (auto& f : roamPeople) f = Fighter(); for (auto& r : rmini) r = RoamMini(); lastHitSeq = 0;
     for (int i = 0; i < NSLOT; i++) { killedByRemote[i] = -1; rammedRemote[i] = false; }
@@ -249,11 +252,12 @@ static void roamPeopleStep(float dt) {
     for (int i = 0; i < net::MAXP; i++) if (!seen[i]) roamPeople[i].on = false;
 }
 static void netRoamFrame(float dt) {
-    if (!roamOnline()) { roamCarTarget = false; return; }
-    if (state != RACE && state != PAUSED) return;
-    if (!nc.hosts) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !fighters[i].remote) { fighters[i] = Fighter(); fighters[i].id = i; }   // no longer the host: our minis are someone else's to run
-    if (nc.roamGot) { roamPeopleStep(dt); if (nc.hosts) roamTakeHits(); else roamRemoteMinis(dt); }
+    bool roam = roamOnline(); if (!roam) roamCarTarget = false;
+    if (!feetOnline()) { for (Fighter& f : roamPeople) f.on = false; return; }
+    if (state != RACE && state != PAUSED && state != RESULTS) return;
+    if (roam && !nc.hosts) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !fighters[i].remote) { fighters[i] = Fighter(); fighters[i].id = i; }   // no longer the host: our minis are someone else's to run
+    if (nc.roamGot) { roamPeopleStep(dt); if (roam) { if (nc.hosts) roamTakeHits(); else roamRemoteMinis(dt); } }
     roamSendT += dt;
-    if (roamSendT >= 1 / 15.f) { roamSendT = 0; roamFootSend(); if (nc.hosts) roamMinisSend(); }
+    if (roamSendT >= 1 / 15.f) { roamSendT = 0; roamFootSend(); if (roam && nc.hosts) roamMinisSend(); }
 }
-static void netRoamDraw(Prog& p, bool lit) { if (!roamOnline()) return; for (const Fighter& f : roamPeople) if (f.on) drawFighter(p, f, lit); }
+static void netRoamDraw(Prog& p, bool lit) { if (!feetOnline()) return; for (const Fighter& f : roamPeople) if (f.on) drawFighter(p, f, lit); }

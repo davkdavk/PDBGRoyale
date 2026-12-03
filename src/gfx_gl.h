@@ -222,6 +222,11 @@ static Prog makeProgTess(const char* vs, const char* tcs, const char* tes, const
     return p;
 }
 static Prog makeCompute(const char* src) { Prog p; p.id = linkOf({ compile(GL_COMPUTE_SHADER, src, "") }); return p; }
+// 3.6.10.13 the picture and its depth so far, copied to textures (a multisampled target resolved as it goes)
+static void copyTarget(gfx::Target from, gfx::Target to, int w, int h) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gfx::gl::fbo[from]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gfx::gl::fbo[to]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+}
 static void drawMeshPatches(gfx::Buf b, int ni) { if (ni <= 0) return; glBindVertexArray(gfx::gl::buf[b].vao); glPatchParameteri(GL_PATCH_VERTICES, 3); glDrawElements(GL_PATCHES, ni, GL_UNSIGNED_INT, nullptr); }
 #endif
 static Prog makeProg(const char* name, const char* vs, const char* fsCommon, const char* fs) {

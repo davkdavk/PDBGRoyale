@@ -140,6 +140,28 @@ static void buildFish() {
         m.tri(V3(0.5f, -0.2f, 0.9f), V3(1.8f, -0.6f, 0.1f), V3(0.5f, -0.2f, 0.0f), GREY, 0); m.tri(V3(-0.5f, -0.2f, 0.9f), V3(-0.5f, -0.2f, 0.0f), V3(-1.8f, -0.6f, 0.1f), GREY, 0);
         sharkMesh.upload(m, "fish"); }
 }
+// 3.6.10.13 fish in the open sea's shallows (HIGH with the sea's refraction: drawn before the sea, seen through it). The
+// sea is cut into squares of 40 m; a square near the camera whose middle is 1.5 to 9 m deep has a shoal circling in it,
+// the same one every time (its place, size, colour and pace come from the square's number)
+static int seaFishDrawn = 0;
+static void drawSeaFish(Prog& p, V3 cam) {
+    static const V3 COL[4] = { V3(0.20f, 0.45f, 0.75f), V3(0.95f, 0.50f, 0.10f), V3(0.75f, 0.78f, 0.82f), V3(0.85f, 0.75f, 0.15f) };
+    const float C = 40; int cx = (int)floorf(cam.x / C), cz = (int)floorf(cam.z / C); seaFishDrawn = 0;
+    p.f1("uChrome", 0); p.f1("uBurnt", 0); p.f1("uGone", 0); p.f1("uBrake", 0);
+    for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) {
+        int gx = cx + i, gz = cz + j; uint32_t hsh = (uint32_t)(gx * 73856093) ^ (uint32_t)(gz * 19349663); hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15;
+        if (hsh % 3 == 0) continue;   // (not every square)
+        float fx = (gx + 0.3f + 0.4f * ((hsh >> 4) % 100) / 100.0f) * C, fz = (gz + 0.3f + 0.4f * ((hsh >> 12) % 100) / 100.0f) * C;
+        if (fabsf(fx) > 760 || fabsf(fz) > 760) continue;
+        float d = -W.HW(fx, fz); if (d < 1.5f || d > 9) continue;
+        float rad = 3.5f + ((hsh >> 20) % 100) / 100.0f * 4.0f, sp = (0.25f + 0.2f * ((hsh >> 8) % 10) / 10.0f) * ((hsh & 1) ? 1.0f : -1.0f), a = T * sp + (hsh % 628) / 100.0f;
+        V3 q(fx + cosf(a) * rad, -std::min(d * 0.55f, 3.0f) + 0.15f * sinf(T * 0.8f + hsh % 7), fz + sinf(a) * rad);
+        if (-W.HW(q.x, q.z) < 1.0f) continue;   // (its circle runs up the beach here)
+        float yaw = atan2f(-sinf(a) * sp, cosf(a) * sp);
+        int k = (hsh >> 16) % 3; p.v3("uPaint", COL[(hsh >> 24) % 4]);
+        p.m4("uModel", mul(translate(q), mul(rotY(yaw), scale(0.55f, 0.55f, 0.55f)))); shoalMesh[k].draw(); seaFishDrawn++;
+    }
+}
 static void drawFish(Prog& p) {
     if (len(camPos - glassMid()) > 260 || W.glassA < 0) return;
     static const V3 COL[3] = { V3(0.20f, 0.45f, 0.75f), V3(0.95f, 0.50f, 0.10f), V3(0.75f, 0.78f, 0.82f) };
@@ -489,7 +511,21 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
             wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
         }
 #endif
-        Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA); setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
+        // 3.6.10.13 refraction: what has been drawn so far (the sea bed, the fish, anything in the water) and its depth are
+        // copied, and the sea's shader looks through the surface at them, bent by its slope and dimmed by the water between
+        bool refr = false;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        refr = sim && mainPass && refrFBO && hdr > 0.5f && !wsim::cliNoRefr;
+        if (refr) {
+            setCommon(pCar, VP, cam, hdr); pCar.i1("uEnv", 1); drawSeaFish(pCar, cam);
+            copyTarget(sceneFBO, refrFBO, lastRW, lastRH); gfx::use(sceneFBO, lastRW, lastRH);
+        }
+#endif
+        Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) { pw.f1("uRefr", refr ? 1.0f : 0.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+#endif
+        setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
 #ifndef FCF_GFX_XSDK
         pw.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pw.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
         for (int i = 0; i < 8; i++) {

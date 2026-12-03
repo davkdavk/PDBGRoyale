@@ -689,6 +689,8 @@ in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uHeight;
 #ifdef FCF_WSIM
 uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripples (watersim.h): their height, and the window's corner x z, size, a cell
+uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
+float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
 #endif
 uniform float uSea;   // how rough the sea is, from the weather (0 flat calm, 0.18 a clear day, 1 a storm): the swell, its speed, whitecaps
 float wh(vec2 p){ float t = uTime*(1.0 + 0.8*uSea);
@@ -732,12 +734,29 @@ void main(){
   vec3 sky = skyColor(R);
   vec3 deep = vec3(0.012,0.07,0.11), shallow = vec3(0.07,0.30,0.30);
   vec3 body = mix(shallow, deep, smoothstep(0.0, 5.0, depth))*(ambient(n)*1.4 + uSunCol*0.35*sh);
+#ifdef FCF_WSIM
+  // 3.6.10.13 refraction (from the author's Quake 3 water mod): through the surface, what is behind it, looked up a little
+  // to the side by the surface's slope (less far away, nothing in the shallowest water, and not where that would pick up
+  // something in front of the sea). The water between takes the red first, then the green; what is lost becomes the
+  // water's own colour
+  if(uRefr > 0.5){
+    vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
+    vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
+    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
+    float thick = clamp(z1 - zs, 0.0, 60.0);
+    vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
+    body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+  }
+#endif
   vec3 col = mix(body, sky*mix(0.55,1.0,sh), F);
   // shoreline foam, animated
   float fo = 1.0-smoothstep(0.0, 0.45, depth);
   float foam = fo*smoothstep(0.42, 0.75, vnoise(vP.xz*1.6 + vec2(uTime*0.4,0.0)) + fo*0.5 + 0.15*sin(depth*9.0 - uTime*2.5));
   col = mix(col, vec3(0.9)*(ambient(n)+uSunCol*0.6*sh), clamp(foam + crest*crest*0.6,0.0,1.0)*0.85);
   float a = clamp(depth*1.1+0.25, 0.0, 1.0);
+#ifdef FCF_WSIM
+  a = max(a, step(0.5, uRefr));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
+#endif
   finish(applyFog(col, vP), a);
 }
 )";

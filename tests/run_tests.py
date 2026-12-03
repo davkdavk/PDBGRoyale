@@ -829,6 +829,20 @@ def net_roam_server_shares_mini_wardens():
 
 
 @test
+def net_race_shows_a_player_out_of_the_car():
+    """3.6.10.13: in an online race (not only on a --roam server) a player who gets out of the car is passed on: the
+    other game has them on foot."""
+    with Server("--countdown", 1, "--track", 1) as srv:
+        def client(name, secs, *extra):
+            return subprocess.Popen([BIN, "--sim", "--nosave", "--connect", "127.0.0.1:%d" % srv.port, "--name", name, "--ready", "--seconds", str(secs)] + [str(x) for x in extra], stdout=subprocess.PIPE, text=True)
+        walker = client("walker", 16, "--onfoot"); time.sleep(0.5); watcher = client("watcher", 14)
+        w, o = [json.loads(p.communicate(timeout=120)[0].strip().splitlines()[-1]) for p in (walker, watcher)]
+    check(w["netPhase"] == 2 and o["netPhase"] == 2, "both are in the online race", (w["netPhase"], o["netPhase"]))
+    check(w["onFoot"] == 1, "one is out of the car", w["onFoot"])
+    check(o["roamFeet"] == 1, "and the other's game has them on foot", o["roamFeet"])
+
+
+@test
 def space_track_is_a_slime_ring_round_a_planet():
     """The secret space track: a ring of see-through slime with a planet in the middle. The autopilot gets round it
     without falling off; a car put past the edge falls into space and is put back on the road."""
@@ -1776,6 +1790,25 @@ def render_the_sea_ripples_are_simulated():
     _, b, db = run("--detail", 1)
     n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 25) / max(1, n / 3)
     check(n > 0 and diff > 0.004, "the splash is seen on the water (share of pixels changed)", round(diff, 5))
+    # 3.6.10.13 refraction and fish: over the shallows off Twin Isles' town a shoal is drawn and the sea bed shows through;
+    # with --norefr neither (the sea solid as before)
+    def shallows(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea2.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--detail", "1", "--cam", "600", "12", "20", "590", "-3", "64"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}
+    ra, ja = shallows(); rb, jb = shallows("--norefr")
+    check(ja.get("seaFish", 0) >= 1 and jb.get("seaFish", 0) == 0, "shoals in the shallows with refraction, none without", (ja.get("seaFish"), jb.get("seaFish")))
+    n = min(len(ra), len(rb)); diff = sum(1 for i in range(0, n, 3) if abs(ra[i] - rb[i]) > 25 or abs(ra[i + 1] - rb[i + 1]) > 25) / max(1, n / 3)
+    check(n > 0 and diff > 0.02, "the sea bed shows through the shallows (share of pixels changed)", round(diff, 4))
+    blue = sum(1 for i in range(0, n, 3) if ra[i] > ra[i + 2] + 15) / max(1, n / 3)   # (BMP is B G R: bluer than red)
+    check(blue > 0.3, "and the sea is still sea (share of pixels bluer than red)", round(blue, 3))
+    rl, _ = shallows("--detail", "0"); n = len(rl)   # (LEAN's sea too: a slip while writing this left every sea undrawn, and no test saw it)
+    blue = sum(1 for i in range(0, n, 3) if rl[i] > rl[i + 2] + 15) / max(1, n / 3)
+    check(n > 0 and blue > 0.3, "LEAN's sea is drawn (share of pixels bluer than red)", round(blue, 3))
     for args, what in ((("--detail", 0), "LEAN"), (("--detail", 1, "--nowsim"), "--nowsim"), (("--detail", 1, "--gl33"), "--gl33")):
         o, c, dc = run(*args)
         check(dc.get("wsimSteps", -1) == 0 and len(c) > 0 and "ERROR" not in o, "nothing simulated on %s, and the sea is drawn" % what, dc.get("wsimSteps"))
