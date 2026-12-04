@@ -148,7 +148,10 @@ static bool obj(const std::vector<uint8_t>& text, const uint8_t* tex, int tw, in
 static std::vector<std::string> dirs() {
     std::vector<std::string> d;
 #if defined(FCF_GFX_XSDK)
-    d.push_back("models"); d.push_back(".");
+    // (3.6.10.29 the console has no working folder: "game:" is the XEX's own folder, reached as game:\ or \??\game:\
+    // depending on the C library, as events.h finds; each of these ends in its separator)
+    const char* r[] = { "game:\\models\\", "\\??\\game:\\models\\", "GAME:\\models\\", "models/", "game:\\", "\\??\\game:\\" };
+    for (const char* x : r) d.push_back(x);
 #else
     if (char* b = SDL_GetBasePath()) { d.push_back(std::string(b) + "models"); SDL_free(b); }
     d.push_back("models");
@@ -164,8 +167,9 @@ static bool readAll(const std::string& p, std::vector<uint8_t>& out) {
 static void gather(const std::string& dir, const char* want, std::map<std::string, std::vector<uint8_t>>& files) {
     auto has = [](std::string a, std::string b) { for (auto& ch : a) ch = (char)tolower(ch); for (auto& ch : b) ch = (char)tolower(ch); return a.find(b) != std::string::npos; };
 #if defined(FCF_GFX_XSDK)
-    (void)has; const char* names[] = { "jetski.zip", "Jet_Ski.zip", "Jet_Ski.obj", "FINAL_jetski_1001_BaseColor.png" };   // (the 360 can't list a folder)
-    for (const char* n : names) { std::vector<uint8_t> b; if (readAll(dir + "/" + n, b)) { std::string s(n); if (s.size() > 4 && s.substr(s.size() - 4) == ".zip") unzip(b, files); else files[s] = std::move(b); } }
+    (void)has; const char* names[] = { "jetski.zip", "Jet_Ski.zip", "Jet Ski.zip", "Jet_Ski.obj", "FINAL_jetski_1001_BaseColor.png" };   // (the 360 can't list a folder: these names)
+    for (const char* n : names) { std::vector<uint8_t> b; bool got = readAll(dir + n, b); static int logs = 0; if (logs < 12) { logs++; char l[300]; snprintf(l, sizeof l, "models: try %s%s -> %s", dir.c_str(), n, got ? "OPEN" : "no"); plat::logLine(l); }
+        if (got) { std::string s(n); if (s.size() > 4 && s.substr(s.size() - 4) == ".zip") unzip(b, files); else files[s] = std::move(b); } }
 #else
     DIR* d = opendir(dir.c_str()); if (!d) return;
     while (dirent* e = readdir(d)) { std::string n = e->d_name; if (n.empty() || n[0] == '.') continue; std::vector<uint8_t> b;

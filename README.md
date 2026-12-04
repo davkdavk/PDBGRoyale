@@ -92,14 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.28
+## What's new in 3.6.10.29
 
-- **The jetski rides the waves you see.** At racing speed it barely followed them before: measured, its pitch
-  matched the water's slope under it at only 0.16 (1 is exact), because it answered the water at about the same
-  rate the waves passed under it, so it rocked to its own beat. It now holds the water about twice as quickly,
-  with just enough damping to stop it overshooting: 0.99 cruising, about 0.55 racing over the big lap-three waves,
-  where at full speed it leaves the water off the crests as a real ski does. It sits as deep as before. The waves
-  while you roam or wait at the line are a little bigger (15 to 22 cm), so there is something to ride.
+- **Your jetski zip on the 360.** Put `jetski.zip` in a `models` folder beside the XEX (or right beside the XEX). The
+  console has no working folder, so the game now looks in the XEX's own folder (`game:`) the way it finds the
+  events folder. The first tries are written to the log.
 
 ## For developers and AI models
 

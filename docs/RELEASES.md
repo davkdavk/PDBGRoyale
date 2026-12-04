@@ -626,6 +626,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   averages out, it settles straight after a bump, and it rocks about a third as much under way. It still leaves the
   water off a crest, because the water lets go of a hull lifting out of it. The lean into turns is unchanged.
 
+## What's new in 3.6.10.28
+
+- **The jetski rides the waves you see.** At racing speed it barely followed them before: measured, its pitch
+  matched the water's slope under it at only 0.16 (1 is exact), because it answered the water at about the same
+  rate the waves passed under it, so it rocked to its own beat. It now holds the water about twice as quickly,
+  with just enough damping to stop it overshooting: 0.99 cruising, about 0.55 racing over the big lap-three waves,
+  where at full speed it leaves the water off the crests as a real ski does. It sits as deep as before. The waves
+  while you roam or wait at the line are a little bigger (15 to 22 cm), so there is something to ride.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
