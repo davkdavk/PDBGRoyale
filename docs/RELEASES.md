@@ -648,6 +648,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   matches your speed and turning at 0.94 (0.83 before), about 3 degrees off on average instead of 6, and it rocks
   half as much.
 
+## What's new in 3.6.10.31
+
+- **Tidier code, same game.** The test report (618 readings the tests check) is written one reading per line, each
+  with its own value, instead of one 3,121-character format line whose values had to line up by position (one
+  slipped the day before). The jetski's floating is set by one named, commented block of settings, and measuring it
+  is apart from the physics. Nothing plays differently: the report is byte-for-byte the same, a full jetski race
+  included.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

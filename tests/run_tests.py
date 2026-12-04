@@ -2702,7 +2702,17 @@ def a_jetski_waits_on_bayside_breakers_lake():
           "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
     check(d["lakeSets"] >= 4 and d["jskiAirs"] >= 1, "new waves each lap (sets of waves), and air off them", (d["lakeSets"], d["jskiAirs"], d["jskiMaxAir"]))
     check(d["jskiLean"] >= 0.85 and d["jskiLeanErr"] <= 0.07, "3.6.10.30 its roll is the lean the turn asks for, not the waves' (rad off on average)", (d["jskiLean"], d["jskiLeanErr"]))
+    check(d["jskiLandings"] >= 10 and d["jskiClean"] >= 0.75 * d["jskiLandings"] and d["jskiWipeouts"] == 0,
+          "3.6.10.32 setting up its landings with its weight, most are clean and none a wipeout (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
     check(d["jskiFollow"] >= 0.4, "3.6.10.28 at racing speed the hull's pitch follows the water's slope under it (0.16 before: rocking to its own beat)", d["jskiFollow"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--jetlean", 1, seconds=150)
+    check(d["jskiWipeouts"] >= 2 and d["jskiClean"] < 0.6 * max(1, d["jskiLandings"]), "3.6.10.32 leaning forward in the air: nose in and wipeouts (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
+    turn = {}
+    for k in ("I", None, "K"):
+        hold = ["--holdat", "1:W:12", "--holdat", "4:A:8"] + (["--holdat", "4:%s:8" % k] if k else [])
+        turn[k] = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", *hold, seconds=12)
+    check(turn["I"]["jskiYawMax"] > turn[None]["jskiYawMax"] * 1.15 > turn["K"]["jskiYawMax"] * 1.15 and turn["K"]["jskiTop"] > turn["I"]["jskiTop"],
+          "3.6.10.32 leaning forward carves a tighter turn, back a wider and faster one (rad/s; m/s)", {k: (v["jskiYawMax"], v["jskiTop"]) for k, v in turn.items()})
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
@@ -2727,6 +2737,11 @@ def a_jetski_waits_on_bayside_breakers_lake():
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\n"))
         d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
         check(d["jskiLicensed"] == 1 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiHere"]))
+        # 3.6.10.32 the tuning file beside it, read as you get on: a setting it knows is used, others skipped
+        open(os.path.join(mdir, "jetski.cfg"), "w").write("# notes\nMASS = 500   # heavier\nNOPE = 1\nK = abc\n\n")
+        d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=3)
+        check(d["jskiCfg"] == 1 and d["jskiCfgSkipped"] == 2 and d["jskiRiding"] == 1, "jetski.cfg: one setting used, the two bad lines skipped", (d["jskiCfg"], d["jskiCfgSkipped"]))
+        os.remove(os.path.join(mdir, "jetski.cfg"))
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 9/1/1\n"))   # (a corner that isn't there)
         d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
         check(d["jskiLicensed"] == 0 and d["jskiHere"] == 1, "a broken one: the game's own, and no harm done", (d["jskiLicensed"], d["jskiHere"]))
@@ -2736,6 +2751,20 @@ def a_jetski_waits_on_bayside_breakers_lake():
         shutil.rmtree(home, ignore_errors=True)
     d = sim("--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
     check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
+
+
+@test
+def the_jetski_settings_file_is_documented():
+    """3.6.10.32: docs/jetski.cfg (the file you copy beside your model to tune the jetski) has every setting the game
+    has, at the value it is built with, so loading it changes nothing."""
+    out = subprocess.run([BIN, "--jetcfg"], capture_output=True, text=True, timeout=30).stdout
+    built = dict(l.split(" = ") for l in out.splitlines() if " = " in l)
+    doc = {}
+    for l in open(os.path.join(ROOT, "docs", "jetski.cfg")):
+        l = l.split("#")[0].strip()
+        if l: k, v = [x.strip() for x in l.split("=")]; doc[k] = v
+    check(len(built) >= 40 and set(built) == set(doc), "every setting, and only those", (sorted(set(built) - set(doc)), sorted(set(doc) - set(built))))
+    check(all(float(built[k]) == float(doc[k]) for k in built if k in doc), "at the built-in values", [k for k in built if k in doc and float(built[k]) != float(doc[k])])
 
 
 @test

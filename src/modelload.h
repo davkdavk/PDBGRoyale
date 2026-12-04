@@ -148,8 +148,8 @@ static bool obj(const std::vector<uint8_t>& text, const uint8_t* tex, int tw, in
 static std::vector<std::string> dirs() {
     std::vector<std::string> d;
 #if defined(FCF_GFX_XSDK)
-    // (3.6.10.29 the console has no working folder: "game:" is the XEX's own folder, reached as game:\ or \??\game:\
-    // depending on the C library, as events.h finds; each of these ends in its separator)
+    // (3.6.10.29 the console has no working folder: "game:" is the XEX's own folder, reached as game: or through
+    // the object manager depending on the C library, as events.h finds; each of these ends in its separator)
     const char* r[] = { "game:\\models\\", "\\??\\game:\\models\\", "GAME:\\models\\", "models/", "game:\\", "\\??\\game:\\" };
     for (const char* x : r) d.push_back(x);
 #else
@@ -158,6 +158,14 @@ static std::vector<std::string> dirs() {
     { std::string t = tracksDir(); size_t k = t.find_last_of("/\\"); if (k != std::string::npos) d.push_back(t.substr(0, k + 1) + "models"); }
 #endif
     return d;
+}
+// a file in one of dirs()'s folders (the 360's already end in their separator)
+static std::string in(const std::string& dir, const char* name) {
+#if defined(FCF_GFX_XSDK)
+    return dir + name;
+#else
+    return dir + "/" + name;
+#endif
 }
 static bool readAll(const std::string& p, std::vector<uint8_t>& out) {
     FILE* f = fopen(p.c_str(), "rb"); if (!f) return false; fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);

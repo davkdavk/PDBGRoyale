@@ -719,6 +719,13 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"jskiHullPitch\":%.3f,", jet::follow.rmsB());
     fprintf(o, "\"jskiLean\":%.2f,", jet::lean.r());
     fprintf(o, "\"jskiLeanErr\":%.3f,", jet::leanErr());
+    fprintf(o, "\"jskiLandings\":%d,", jet::landings);
+    fprintf(o, "\"jskiClean\":%d,", jet::cleanLandings);
+    fprintf(o, "\"jskiStuffs\":%d,", jet::stuffs);
+    fprintf(o, "\"jskiWipeouts\":%d,", jet::wipeouts);
+    fprintf(o, "\"jskiCfg\":%d,", jet::hull::cfgRead);
+    fprintf(o, "\"jskiYawMax\":%.2f,", jet::yawMax);
+    fprintf(o, "\"jskiCfgSkipped\":%d,", jet::hull::cfgSkipped);
     fprintf(o, "\"jskiPos\":[%.1f,%.1f,%.1f],", jet::pos.x, jet::pos.y, jet::pos.z);
     fprintf(o, "\"craftMade\":%d,", craft::made);
     fprintf(o, "\"craftRefused\":%d,", craft::refused);
