@@ -45,7 +45,7 @@ void main(){
 static const char* VS_WATER = R"(#version 330 core
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
-uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide;
+uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide; uniform vec4 uLakeA, uLakeB, uLakeC;   // (3.6.10.26 a lake's waves: game.cpp lakeH)
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // 2.9.9.16 four swells now, the longest 115 m, and Gerstner: each moves the water round in a circle as well as up and
 // down, so the crests come to points and the troughs are broad and flat. aC.y: 1 on the fine sheet, 0 past 800 m
@@ -60,6 +60,9 @@ void main(){
   vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
+  if(uLakeB.x + uLakeC.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
+      w.y += m*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)); g += m*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))); } }
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 
@@ -130,7 +133,7 @@ void main(){
 static const char* TES_WATER = R"(#version 330 core
 layout(triangles, fractional_odd_spacing, ccw) in;
 in vec3 eP[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
-uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin;   // uSimWin: the window's corner x z, its size, a cell
+uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin, uLakeA, uLakeB, uLakeC;   // uSimWin: the window's corner x z, its size, a cell
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 void main(){
   vec3 b = gl_TessCoord;
@@ -145,6 +148,9 @@ void main(){
   vec2 still = w.xz;   // (where the ripples are looked up: the water's place before the swell pushes it sideways)
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
+  if(uLakeB.x + uLakeC.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
+      w.y += m*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)); g += m*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))); } }
   vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
   if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2]; vMat = b.x*eMat[0] + b.y*eMat[1] + b.z*eMat[2];
@@ -830,7 +836,9 @@ vec4 seaSSR(vec3 P, vec3 R){
       for(int k = 0; k < 5; k++){ float m = 0.5*(a + b); vec4 cm = uVP*vec4(P + R*m, 1.0); vec3 sm = cm.xyz/cm.w*0.5 + 0.5;
         if(linZ(texture(uRefrDep, sm.xy).r) < linZ(sm.z) - 0.05) b = m; else a = m; uv = sm.xy; zr = linZ(sm.z); }
       float zh = linZ(texture(uRefrDep, uv).r);
-      if(abs(zh - zr) < 1.5 + 0.06*zr){ vec2 ed = min(uv, 1.0 - uv); got = smoothstep(0.0, 0.06, min(ed.x, ed.y)); hit = texture(uRefrTex, uv).rgb; }
+      // (3.6.10.26 not what stands in the water itself: a hit within a couple of metres of the surface is the side of
+      // something floating, seen from above, where the water should show its underside: smeared hull. Those fade out)
+      if(abs(zh - zr) < 1.5 + 0.06*zr){ vec2 ed = min(uv, 1.0 - uv); got = smoothstep(0.0, 0.06, min(ed.x, ed.y))*smoothstep(1.8, 4.5, a); hit = texture(uRefrTex, uv).rgb; }
       break;
     }
     tp = t; t += dt; dt *= 1.22;

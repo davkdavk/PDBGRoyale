@@ -187,7 +187,8 @@ The levels count every flower you have ever picked up, so **spending flowers** n
 **The jetski.** On Bayside Breaker a jetski is moored at the edge of the lake between the town and the causeway.
 Get out of the car, walk up to it and press **G** (gamepad: D-pad down) to ride it with the car's controls. Ride
 to the shore and press G again to step off. NITRO (Shift; gamepad RB) is a boost. Once you're on it, a **buoy
-course** appears round the lake: cross the start gate for three laps against the clock, between the red buoys
+course** appears round the lake: stop behind the start gate, in the lane and facing it, for a 3, 2, 1 start
+(moving off early is a false start), then three laps against the clock, with new waves each lap, between the red buoys
 (on your left) and the yellow (on your right). Each second outside them costs a second. Your best time is kept.
 (Offline Roam only for now.)
 

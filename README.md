@@ -92,33 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.25
+## What's new in 3.6.10.26
 
-- **Build ramps with your flowers.** In free roam, in the car, BUILD RAMP (V; on a gamepad, click the right stick) puts
-  a ramp on the ground ahead of you, pointing the way you are going, for 12 flowers. Hold it for half a second for a
-  big jump, for 30. It needs room: on land, on fairly level ground, clear of buildings, walls, other ramps and the
-  water. If there isn't room, or you haven't the flowers, nothing is spent and you are told why. Up to eight stand
-  at once; they go when the track changes or free roam ends. Offline free roam only for now.
-- **Levels count every flower you have ever picked up,** so spending them on ramps never costs a level. Running a
-  mini Warden down still takes away the flowers towards your next level.
-- **A jetski on Bayside Breaker.** In free roam a jetski is moored at the edge of the lake between the town and the
-  causeway. Get out of the car, walk to it and press GET OUT / IN (G; the D-pad's down) to ride it: accelerate, brake
-  and steer as in the car, NITRO for a boost. It handles like a jetski: it steers with its thrust (off the throttle it
-  barely turns), gets up on the plane above about 25 km/h, slides out in a hard turn, banks into it, lifts its nose
-  under power and rides the swell and its own wake. It leaves a wake in the water (simulated on HIGH), has its own
-  engine note, and runs aground at the shore. You sit astride it, feet planted in the footwells and hands on the
-  bars. Ride to the shore and press G to step off onto dry land.
-- **A buoy course appears when you get on it.** It's a loop round the lake about 900 m long, 24 m wide, edged with
-  red buoys on your left and yellow on your right, with a start gate. Cross the line to start: three laps against
-  the clock. Each second outside the buoys adds a second to your time and slows you down. A lap counts only if you
-  went all the way round. Your best time is saved.
-- **Faster track select.** A track's preview, once read, is kept in memory packed, so flicking back to it reads
-  nothing from the drive. Flicking past a track gives up its unpack at once, so the wait before one starts is
-  0.2 s, down from 0.45 s. On the track screen a preview's uploads take up to 10 ms a frame, up from 3. On the 360 a
-  preview is kept in memory only while at least 230 MB stays free, and all are let go below 200 MB.
-- **Your own licensed models (home builds).** `tools/private_model.py` bakes a model you hold a licence for into
-  `src/private/`, which git ignores. A build on a machine that has it uses it; GitHub's builds keep the game's own.
-  The first is the jetski: `python3 tools/private_model.py jetski <your jetski zip>`.
+- **The jetski floats properly.** Four points of its hull are each held up by the water over them, so it sits about
+  20 cm deep, bobs and rocks with its own momentum, dips and rocks as you climb on, rises on the plane (bow first),
+  leans into a turn against the water's push, lifts its nose under power, and leaves the water off a crest to come
+  down nose first with a splash.
+- **Waves on the lake, new each lap.** Like Wave Race, each lap brings a new set: random directions, lengths of 12 to
+  30 m, bigger every lap (a light chop while you wait, up to about 0.8 m on the final lap). The jetski rides exactly
+  the waves that are drawn.
+- **A 3, 2, 1 start.** Stop behind the start gate, in the lane and facing it, and the countdown begins. Moving off
+  before GO, or out of the box, is a false start, and you line up again.
+- **The rider moves with it.** They lean with the jetski and further into the turn, turn their shoulders and push
+  and pull the bars as you steer, take the bumps in their knees, and keep their head level.
+- **Cleaner reflections.** The jetski's own hull no longer smears into the water's reflection right beside it.
 
 ## For developers and AI models
 

@@ -17,6 +17,8 @@ static V3 pos; static float yaw = 0, vf = 0, wakeT = 0, roll = 0, sprayT = 0;
 // 3.6.10.25 the handling: velocity apart from the heading (it slides in a hard turn), a yaw rate with inertia, the
 // hull up on the plane above about 7 m/s, the throttle steering it (a jet steers with its thrust: off the throttle it
 // barely turns), boost on the nitro, riding the swell and the wake, airborne off a crest, nose up under power
+static float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
+static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
 static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0;
 static Mesh mesh; static bool meshBuilt = false;
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
@@ -41,7 +43,7 @@ static bool findHome() {
     home = c + dir * std::max(0.0f, e - 4.0f); homeYaw = atan2f(-dir.x, -dir.z);
     return water(home.x, home.z);
 }
-static void reset() { course::hide(); riding = false; me.riding = false; vf = 0; roll = 0; pos = home; yaw = homeYaw; vel = V3(); vy = yawRate = pitch = gasS = airT = plane = 0; inAir = false; }
+static void reset() { course::hide(); riding = false; me.riding = false; vf = 0; roll = 0; pos = home; pos.y = seaY(home.x, home.z, T, W.seaAmp(home.x, home.z)) - 0.2f; yaw = homeYaw; vel = V3(); vy = yawRate = pitch = gasS = airT = plane = pitchRate = rollRate = 0; inAir = false; }
 
 // a small one of our own: a white hull with a red stripe, a seat, the handlebars
 static bool fromLicensed = false;
@@ -72,7 +74,7 @@ static void buildMesh() {
 
 static float surface(float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)); }
 static void mount() {
-    riding = true; rides++; vf = 0; footYaw = yaw; course::show();
+    riding = true; rides++; vf = 0; footYaw = yaw; vy -= 0.9f; rollRate += 0.6f; course::show();   // (3.6.10.26 it dips and rocks as you climb on)
     say("ON THE JETSKI  -  ACCELERATE, BRAKE, STEER", SAY_COOL, 2.0f); tone(520, 0.1f, 0.3f, 2); tone(780, 0.12f, 0.3f, 2, 0, 0.08f);
 }
 // off it onto the nearest dry ground within 9 m; out on the lake you are told to ride to the shore (a step off there
@@ -82,7 +84,7 @@ static bool dismount() {
     for (int a = 0; a < 32; a++) { V3 d(sinf(a * 0.19635f), 0, cosf(a * 0.19635f));
         for (float r = 1.5f; r <= 9.0f; r += 0.5f) { V3 q = pos + d * r; if (W.HW(q.x, q.z) > 0.05f) { if (r < bd) { bd = r; best = q; } break; } } }
     if (bd > 9) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return false; }
-    riding = false; me.riding = false; course::hide(); vf = 0; me.pos = best + norm(best - pos) * 0.8f; me.pos.y = W.ground(me.pos.x, me.pos.z, pos.y + 4); me.vel = V3(); me.crouch = false; me.crouchK = me.slideK = 0;
+    riding = false; me.riding = false; me.rideRoll = me.ridePitch = me.rideSteer = me.rideBump = 0; course::hide(); vf = 0; me.pos = best + norm(best - pos) * 0.8f; me.pos.y = W.ground(me.pos.x, me.pos.z, pos.y + 4); me.vel = V3(); me.crouch = false; me.crouchK = me.slideK = 0;
     say("OFF THE JETSKI", SAY_INFO, 1.2f); return true;
 }
 // GET OUT / IN on foot: on or off it, if it is near (true: it was this, not the car)
@@ -100,11 +102,34 @@ static bool toggle() {
 // starts as you cross the line. Leaving the
 // buoys: a second added for each second outside, and it slows you. A lap counts only once it has been round every
 // eighth of the loop in order. Your best time is kept ----
+// 3.6.10.26 the lake's waves for the course (game.cpp lakeH draws and floats them): a light chop while you wait, then a
+// new set each lap, bigger lap by lap like Wave Race's weather turning: random directions, lengths 12 to 30 m. They
+// grow and fade over a few seconds
+namespace lake {
+static float tA0 = 0, tA1 = 0; static uint32_t rng = 12345; static int sets = 0;
+static float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (1.0f / 16777216.0f); }
+static void wave(float amp, float& a, float& kx, float& kz, float& w) {
+    float dir = rnd() * 6.2831853f, L = 12 + 18 * rnd(), k = 6.2831853f / L; kx = k * sinf(dir); kz = k * cosf(dir); w = sqrtf(GRAV * k); (void)a; (void)amp; }
+// lap 0: waiting at the line; 1..3 the laps
+static void setFor(int lap, V3 mid, float rx, float rz) {
+    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; sets++;
+    rng ^= (uint32_t)(T * 1000) + (uint32_t)lap * 7919u;
+    float lo = lap == 0 ? 0.08f : lap == 1 ? 0.18f : lap == 2 ? 0.32f : 0.48f, hi = lap == 0 ? 0.12f : lap == 1 ? 0.32f : lap == 2 ? 0.55f : 0.85f;
+    tA0 = lo + (hi - lo) * rnd(); tA1 = tA0 * (0.45f + 0.35f * rnd());
+    wave(tA0, L.a0, L.kx0, L.kz0, L.w0); wave(tA1, L.a1, L.kx1, L.kz1, L.w1);
+}
+static void off() { tA0 = tA1 = 0; }
+static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); L.a0 += (tA0 - L.a0) * k; L.a1 += (tA1 - L.a1) * k; if (L.a0 < 0.002f && tA0 == 0) L.a0 = 0; if (L.a1 < 0.002f && tA1 == 0) L.a1 = 0; }
+static float now() { return lakeW.a0 + lakeW.a1; }
+}   // namespace lake
+
 namespace course {
 static const int LAPS = 3; static const float HALFW = 12.0f, BUOY_EVERY = 14.0f;
 static std::vector<V3> c;             // the centre line, a closed loop (1 m or so apart)
 static std::vector<float> cum;        // the distance along it to each point
 static float total = 0; static int startI = 0; static bool built = false, shown = false;
+static V3 mid; static float lrx = 100, lrz = 100;   // (the lake's ellipse for its waves)
+static float countT = -1, linedT = 0; static int falseStarts = 0, counts = 0; static bool cliGrid = false;   // (3.6.10.26 the countdown; --jetgrid: put on the grid at once)
 static std::vector<V3> buoys; static std::vector<int> buoySide;   // (0 left: red; 1 right: yellow)
 static Mesh mBuoy[2], mGate; static bool meshes = false;
 static int lap = 0, nextSeg = 1, near = 0; static bool running = false; static float t = 0, lapT = 0, outT = 0, pen = 0, lastLap = 0;
@@ -117,6 +142,8 @@ static bool build() {
     for (int a = 0; a < NA; a++) { V3 d(sinf(a * 6.2831853f / NA), 0, cosf(a * 6.2831853f / NA)); float e = 0; while (e < 600 && water(mid.x + d.x * e, mid.z + d.z * e)) e += 1.0f; r[a] = e - 20.0f - HALFW; }
     for (int pass = 0; pass < 6; pass++) { std::vector<float> q(NA); for (int a = 0; a < NA; a++) q[a] = std::min(r[a], (r[(a + NA - 1) % NA] + 2 * r[a] + r[(a + 1) % NA]) / 4); r = q; }
     for (float v : r) if (v < 25) return false;   // (a lake too small, or not a loop)
+    { float maxx = 0, maxz = 0; for (int a = 0; a < NA; a++) { float ang = a * 6.2831853f / NA; maxx = std::max(maxx, fabsf(sinf(ang)) * (r[a] + HALFW)); maxz = std::max(maxz, fabsf(cosf(ang)) * (r[a] + HALFW)); }
+      course::mid = mid; lrx = maxx + 40; lrz = maxz + 40; }
     std::vector<V3> pts; for (int a = 0; a < NA; a++) { float ang = a * 6.2831853f / NA; pts.push_back(mid + V3(sinf(ang), 0, cosf(ang)) * r[a]); }
     c.clear(); for (int a = 0; a < NA; a++) {   // (Catmull-Rom between the points: a smooth loop)
         V3 p0 = pts[(a + NA - 1) % NA], p1 = pts[a], p2 = pts[(a + 1) % NA], p3 = pts[(a + 2) % NA]; int k = std::max(2, (int)(len(p2 - p1) / 1.5f));
@@ -154,31 +181,49 @@ static void buildMeshes() {
         mGate.upload(m, "jetski gate"); }
     meshes = true;
 }
-static void start() { running = false; lap = 0; nextSeg = 1; t = lapT = pen = outT = 0; }
+static void start() { running = false; lap = 0; nextSeg = 1; t = lapT = pen = outT = 0; countT = -1; linedT = 0; lake::setFor(0, mid, lrx, lrz); }
 static void show() {
     if (!built) built = build(); if (!built) return; shown = true; start();
     int n = (int)c.size(); locate(pos, outT); outT = 0; (void)n;
-    char b[96]; snprintf(b, sizeof b, best > 0 ? "BUOY COURSE: %d LAPS  -  BEST %d:%05.2f  -  CROSS THE LINE TO START" : "BUOY COURSE: %d LAPS  -  CROSS THE LINE TO START", LAPS, (int)(best / 60), fmodf(best, 60));
+    if (cliGrid) {   // (tests: straight onto the grid, 15 m behind the line, facing it)
+        int i = startI; float back = 0; while (back < 15) { int j = (i - 1 + n) % n; back += len(c[i] - c[j]); i = j; }
+        V3 t3 = norm(c[(i + 1) % n] - c[i]); pos.x = c[i].x; pos.z = c[i].z; yaw = atan2f(t3.x, t3.z); vel = V3(); yawRate = 0; near = i; }
+    char b[96]; snprintf(b, sizeof b, best > 0 ? "BUOY COURSE: %d LAPS  -  BEST %d:%05.2f  -  LINE UP BEHIND THE GATE" : "BUOY COURSE: %d LAPS  -  LINE UP BEHIND THE GATE", LAPS, (int)(best / 60), fmodf(best, 60));
     say(b, SAY_INFO, 3.0f);
 }
-static void hide() { shown = false; running = false; }
+static void hide() { shown = false; running = false; countT = -1; lake::off(); }
 static void finish() {
     finishes++; float total_ = t + pen; bool nb = best <= 0 || total_ < best; if (nb) best = total_;
     char b[96]; snprintf(b, sizeof b, nb ? "FINISHED  %d:%05.2f  -  A NEW BEST" : "FINISHED  %d:%05.2f  -  BEST %d:%05.2f", (int)(total_ / 60), fmodf(total_, 60), (int)(best / 60), fmodf(best, 60));
-    say(b, nb ? SAY_GOOD : SAY_INFO, 4.0f); tone(880, 0.15f, 0.4f, 2); tone(1320, 0.25f, 0.4f, 2, 0, 0.12f); saveCfg(); start();
+    say(b, nb ? SAY_GOOD : SAY_INFO, 4.0f); tone(880, 0.15f, 0.4f, 2); tone(1320, 0.25f, 0.4f, 2, 0, 0.12f); saveCfg(); start();   // (line up again for another go)
 }
 // each frame while you ride it; out: how far outside the buoys you are (0 inside)
 static float stepCourse(float dt, float prevAlong) {
     if (!shown || c.empty()) return 0;
     float lat; locate(pos, lat); float out = std::max(0.0f, fabsf(lat) - HALFW), a = along(near);
     bool crossed = prevAlong > total - 40 && a < 40 && vf > 0;   // (over the line, going the right way)
-    if (crossed) {
-        if (!running) { running = true; lap = 1; nextSeg = 1; t = lapT = pen = 0; tone(990, 0.12f, 0.35f, 2); say("GO!", SAY_GOOD, 1.0f); }
-        else if (nextSeg >= 8) {
-            laps++; lastLap = lapT; if (bestLap <= 0 || lapT < bestLap) bestLap = lapT;
-            if (lap >= LAPS) { finish(); running = true; lap = 1; nextSeg = 1; t = lapT = pen = 0; return out; }
-            lap++; nextSeg = 1; lapT = 0; char b[48]; snprintf(b, sizeof b, lap == LAPS ? "FINAL LAP" : "LAP %d", lap); say(b, SAY_INFO, 1.2f); tone(660, 0.1f, 0.3f, 2);
+    if (!running) {
+        // 3.6.10.26 the start: stopped behind the gate (up to 35 m back), in the lane, facing along it: 3, 2, 1, GO. Away
+        // before GO (over the line, or out of the box) is a false start, and you line up again
+        int n = (int)c.size(); V3 t3 = norm(c[(near + 1) % n] - c[near]); V3 fw(sinf(yaw), 0, cosf(yaw));
+        bool box = a > total - 35 && a < total - 2 && fabsf(lat) < HALFW - 1;
+        bool lined = box && dot(fw, t3) > 0.82f && len(vel) < 2.5f;
+        if (countT < 0) {
+            linedT = lined ? linedT + dt : 0;
+            if (linedT > 0.6f) { countT = 3.0f; counts++; say("3", SAY_INFO, 0.9f); tone(660, 0.15f, 0.4f, 2); }
+        } else {
+            int before = (int)ceilf(countT); countT -= dt; int now_ = (int)ceilf(countT);
+            if (crossed || !box) { countT = -1; linedT = 0; falseStarts++; say("FALSE START  -  LINE UP AGAIN", SAY_WARN, 1.8f); tone(200, 0.3f, 0.4f, 2); return out; }
+            if (countT <= 0) { countT = -1; running = true; lap = 1; nextSeg = 1; t = lapT = pen = 0; say("GO!", SAY_GOOD, 1.0f); tone(1320, 0.3f, 0.45f, 2); lake::setFor(1, mid, lrx, lrz); }
+            else if (now_ != before) { char b[8]; snprintf(b, sizeof b, "%d", now_); say(b, SAY_INFO, 0.9f); tone(660, 0.15f, 0.4f, 2); }
         }
+        return out;
+    }
+    if (crossed && nextSeg >= 8) {
+        laps++; lastLap = lapT; if (bestLap <= 0 || lapT < bestLap) bestLap = lapT;
+        if (lap >= LAPS) { finish(); return out; }
+        lap++; nextSeg = 1; lapT = 0; lake::setFor(lap, mid, lrx, lrz);
+        char b[48]; snprintf(b, sizeof b, lap == LAPS ? "FINAL LAP  -  THE WAVES ARE UP" : "LAP %d  -  NEW WAVES", lap); say(b, SAY_INFO, 1.4f); tone(660, 0.1f, 0.3f, 2);
     }
     if (running) {
         t += dt; lapT += dt; int seg = (int)(a / total * 8); if (seg == nextSeg) nextSeg++;
@@ -196,7 +241,10 @@ static void draw(Prog& p, bool lit) {
 static void hud(float Wd, float Hd) {
     if (!shown) return; char b[96];
     panel(Wd / 2 - 210, 20, 420, running ? 92 : 50, 0.6f);
-    if (!running) { ui.text(Wd / 2, 36, 2.4f, V3(0.5f, 0.9f, 1), "CROSS THE START LINE", 1); return; }
+    if (!running) {
+        if (countT > 0) { char n[4]; snprintf(n, sizeof n, "%d", (int)ceilf(countT)); ui.text(Wd / 2, 30, 4.0f, V3(1, 0.85f, 0.3f), n, 1); ui.text(Wd / 2, Hd / 2 - 60, 14.0f, V3(1, 0.85f, 0.3f), n, 1); }
+        else ui.text(Wd / 2, 36, 2.1f, V3(0.5f, 0.9f, 1), "STOP BEHIND THE GATE, IN THE LANE, FACING IT", 1);
+        return; }
     snprintf(b, sizeof b, "LAP %d / %d     %d:%05.2f", lap, LAPS, (int)((t + pen) / 60), fmodf(t + pen, 60)); ui.text(Wd / 2, 34, 3.0f, V3(1, 1, 1), b, 1);
     if (best > 0) snprintf(b, sizeof b, "BEST %d:%05.2f%s", (int)(best / 60), fmodf(best, 60), pen > 0.05f ? "" : ""); else snprintf(b, sizeof b, "NO BEST YET");
     ui.text(Wd / 2 - 190, 72, 1.9f, V3(0.75f, 0.8f, 0.9f), b);
@@ -206,16 +254,15 @@ static void hud(float Wd, float Hd) {
 
 static void step(float dt) {
     if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); reset(); }
+    lake::ease(dt);
     if (!have) return;
     if (!active()) { if (riding || len(pos - home) > 0.1f) reset(); return; }
     if (cliOn && me.on && !riding) { cliOn = false; me.pos = pos; mount(); }
     if (riding && (!me.on || !me.alive)) { riding = false; me.riding = false; course::hide(); }
-    float hS = surface(pos.x, pos.z);
-    if (!riding) { vf *= expf(-0.6f * dt); pos.y = hS + 0.02f * sinf(T * 1.7f); roll *= expf(-2 * dt); return; }
-    Input in = readInput(); rideT += dt;
-    if (course::cliAuto && course::built && !course::c.empty()) {   // (tests: round the course on its line)
+    Input in; if (riding) { in = readInput(); rideT += dt; }
+    if (riding && course::cliAuto && course::built && !course::c.empty()) {   // (tests: wait for GO, then round the course on its line)
         int n = (int)course::c.size(); V3 tg = course::c[(course::near + 14) % n]; float want = atan2f(tg.x - pos.x, tg.z - pos.z);
-        in.gas = 1; in.brake = 0; in.steer = clampf(wrapPi(want - yaw) * 2.5f, -1, 1); }
+        in = Input(); if (course::running) { in.gas = 1; in.steer = clampf(wrapPi(want - yaw) * 2.5f, -1, 1); } }
     float prevAlong = course::shown && !course::c.empty() ? course::along(course::near) : 0;
     V3 fw(sinf(yaw), 0, cosf(yaw)), side(cosf(yaw), 0, -sinf(yaw));
     float f = dot(vel, fw), l = dot(vel, side), sp = fabsf(f);
@@ -230,43 +277,53 @@ static void step(float dt) {
         l *= expf(-(1.4f + 3.6f * plane * (0.5f + 0.5f * gasS)) * dt);   // (the hull bites when it is driven; off the throttle it slides)
     } else { f *= expf(-0.05f * dt); l *= expf(-0.3f * dt); }
     vel = fw * f + side * l; sp = fabsf(f);
+    if (!riding) { V3 to = home - pos; to.y = 0; vel = vel + (to * 0.5f - vel * 0.8f) * dt; yawRate += wrapPi(homeYaw - yaw) * 0.3f * dt; }   // (moored: its line holds it)
     // steering: a jet steers with its thrust; tighter at middle speed, a little less flat out; it carries on turning
     float auth = (0.30f + 0.70f * gasS) * clampf(sp / 3.0f, 0.15f, 1.0f) * (inAir ? 0.15f : 1.0f);
     // (full lock driven hard: a circle about 4 m + 0.6 s of travel across, so 10 m at 10 m/s, 16 m flat out)
     float want = in.steer * std::max(sp, 2.0f) / (4.0f + 0.6f * sp) * 1.6f * auth * (f < -0.5f ? -1.0f : 1.0f);
     yawRate += (want - yawRate) * (1 - expf(-(inAir ? 1.0f : 5.0f) * dt)); yaw += yawRate * dt;
-    // the water under it: the swell's slope along it, and it rides on the surface like a spring that only pushes up
     fw = V3(sinf(yaw), 0, cosf(yaw));
-    hS = surface(pos.x, pos.z); float hA = surface(pos.x + fw.x * 1.2f, pos.z + fw.z * 1.2f), hB = surface(pos.x - fw.x * 1.2f, pos.z - fw.z * 1.2f);
-    float rideH = hS + 0.10f * plane, slope = atanf((hA - hB) / 2.4f);
-    vy -= GRAV * dt;
-    if (pos.y <= rideH + 0.02f) {
-        float depth = rideH - pos.y; vy += (depth * 60.0f - vy * 9.0f) * dt;
-        if (inAir) { if (airT > 0.25f) { waterSplash(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
-    } else if (pos.y > rideH + 0.18f && vy > 0.5f) { if (!inAir) { inAir = true; airT = 0; } }
-    if (inAir) { airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }
+    // 3.6.10.26 afloat: four points of the hull's bottom (bow, stern, either side) each pushed up by the water over it,
+    // so it sits about 20 cm deep at rest, bobs and rocks on the waves and its own wake, rises on the plane (the bow most),
+    // dips when you climb on, lifts its nose under power, leans into a turn against the water's push back, and leaves the
+    // water off a crest to come down nose first. Pitch and roll have their own momentum
+    {
+        M4 hb = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll));
+        static const V3 PTS[4] = { V3(0, 0, 1.30f), V3(0, 0, -1.30f), V3(0.48f, 0, 0), V3(-0.48f, 0, 0) };
+        float F[4], sub = 0, lift = 0.16f * plane + 0.05f * boostT;
+        for (int i = 0; i < 4; i++) { V3 q = xfP(hb, PTS[i]); float d = surface(q.x, q.z) + lift * (i == 0 ? 1.3f : 1.0f) - q.y; F[i] = d > 0 ? 49.0f * std::min(d, 0.7f) : 0; if (d > 0) sub += 0.25f; }
+        float Fs = (F[0] + F[1] + F[2] + F[3]) * 0.25f;
+        vy += (Fs - GRAV - vy * 3.5f * sub) * dt;
+        float bankTo = clampf(-yawRate * sp * 0.045f, -0.55f, 0.55f), noseTo = 0.15f * gasS * (1 - 0.6f * plane) + 0.05f * boostT;
+        float pAcc = sub > 0 ? ((F[0] - F[1]) * 0.28f * 1.3f + noseTo * 43.0f * sub - pitchRate * 3.2f * sub) : -0.45f - pitchRate * 0.2f;
+        float rAcc = sub > 0 ? ((F[2] - F[3]) * 4.0f * 0.48f + bankTo * 90.0f * sub - rollRate * 5.7f * sub) : -rollRate * 0.3f;
+        pitchRate += pAcc * dt; rollRate += rAcc * dt; pitch = clampf(pitch + pitchRate * dt, -0.7f, 0.7f); roll = clampf(roll + rollRate * dt, -0.8f, 0.8f);
+        bool out = sub <= 0;
+        if (!out && inAir) { if (airT > 0.25f) { waterSplash(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
+        if (out) { if (!inAir) { inAir = true; airT = 0; } airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }
+    }
     V3 np = pos + vel * dt; np.y = pos.y + vy * dt;
     {   // the shore: it runs aground and stops
-        V3 ah = np + vel * (0.12f / std::max(sp, 0.5f)) * std::max(sp, 0.5f) + fw * (f >= 0 ? 1.6f : -1.6f);
+        V3 ah = np + fw * (f >= 0 ? 1.6f : -1.6f);
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {
             if (sp > 6) { beachings++; tone(160, 0.12f, 0.35f, 2); waterSplash(pos + fw * 1.2f, 0.6f); }
             vel = vel * -0.15f; yawRate *= 0.3f; np.x = pos.x; np.z = pos.z;
         }
     }
-    travelled += len(V3(np.x - pos.x, 0, np.z - pos.z)); pos = np; if (!inAir) pos.y = std::max(pos.y, hS - 0.25f);
+    travelled += len(V3(np.x - pos.x, 0, np.z - pos.z)); pos = np; pos.y = std::max(pos.y, surface(pos.x, pos.z) - 0.9f);
     topSpeed = std::max(topSpeed, sp); vf = f;
+    if (!riding) return;
     { float out = course::stepCourse(dt, prevAlong); if (out > 0) vel = vel * expf(-0.9f * dt); }   // (outside the buoys: the course slows you as well as the clock)
-    // its attitude: nose up under power and off a crest, down on landing; banked into the turn
-    float pw = inAir ? pitch - 0.35f * dt : slope + 0.10f * gasS * (1 - 0.6f * plane) + 0.05f * boostT;
-    pitch += (pw - pitch) * (1 - expf(-(inAir ? 2.0f : 6.0f) * dt));
-    roll += (clampf(-yawRate * sp * 0.045f, -0.55f, 0.55f) - roll) * (1 - expf(-6 * dt));
     // its wake in the simulated water
     wakeT -= dt; if (wakeT <= 0 && sp > 1.5f && !inAir) { wakeT = 0.07f; V3 st = pos - fw * 1.4f; wsim::splash(st.x, st.z, 2.4f, 0.05f + 0.014f * sp); ripple::add(st.x, st.z, 0.5f + 0.03f * sp); }
     // (no spray thrown up behind it: from the camera, just behind, it was a wall of mist over the view)
-    // you, sat on it
     {   // you, sat on it: your hips on the seat (foot.h RIDE_HIP), carried with its pitch and bank; leaning into the turn
         M4 b = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
-        me.pos = seat - V3(0, RIDE_HIP, 0); me.vel = V3(); me.yaw = yaw; me.crouch = false; me.crouchK = clampf(gasS, 0, 1); me.slideK = 0; me.run = 0; me.riding = true; }
+        me.pos = seat - V3(0, RIDE_HIP, 0); me.vel = V3(); me.yaw = yaw; me.crouch = false; me.crouchK = clampf(gasS, 0, 1); me.slideK = 0; me.run = 0; me.riding = true;
+        steerS += (in.steer - steerS) * (1 - expf(-7 * dt)); float acc = dt > 0 ? (vy - lastVy) / dt : 0; lastVy = vy;
+        bumpS += (clampf(acc / 25.0f, -1, 1) - bumpS) * (1 - expf(-12 * dt)); bumpS *= expf(-3 * dt);
+        me.rideRoll = roll * 1.5f; me.ridePitch = pitch; me.rideSteer = steerS; me.rideBump = bumpS; }
     footYaw += wrapPi(yaw - footYaw) * (1 - expf(-3 * dt));
 }
 static void draw(Prog& p, bool lit) {

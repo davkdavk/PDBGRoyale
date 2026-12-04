@@ -880,8 +880,13 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
     if (f.cheer > 0) { float c = clampf(f.cheer, 0, 1), b = sinf(T * 9); P.gunFree = true; P.twist *= 1 - c; for (int k = 0; k < 2; k++) { P.shX[k] += (-2.9f + 0.15f * b - P.shX[k]) * c; P.elbow[k] += (-0.25f - P.elbow[k]) * c; P.shY[k] = 0; } P.hipY += 0.03f * b * c; }
     if (f.riding && f.alive) {   // 3.6.10.25 astride the jetski: sat low, knees forward and bent, feet back on the footwells, leaning to the bars
         // (the thighs forward and out round the seat, the shins straight down to the footwells either side: planted)
-        P.gunFree = true; P.twist = 0; P.bodyX = 0; P.sink = 0; P.hipY = RIDE_HIP; P.lean = 0.30f + 0.10f * f.crouchK; P.legYaw = 0; P.splay = 0.42f; P.headX = -0.12f;
-        for (int k = 0; k < 2; k++) { P.thigh[k] = -1.30f; P.knee[k] = 1.22f; P.shX[k] = -1.05f; P.shY[k] = k ? -0.10f : 0.10f; P.elbow[k] = -0.55f; }
+        // (3.6.10.26 alive on it: the shoulders turn with the bars and each arm pushes or pulls; the knees take the bumps; the
+        // head stays level and looks into the turn)
+        float st = clampf(f.rideSteer, -1, 1), bump = clampf(f.rideBump, -1, 1);
+        P.gunFree = true; P.twist = 0.32f * st; P.bodyX = 0; P.sink = 0; P.hipY = RIDE_HIP - 0.07f * std::max(0.0f, bump); P.lean = 0.30f + 0.10f * f.crouchK + 0.08f * std::max(0.0f, bump); P.legYaw = 0; P.splay = 0.42f;
+        P.headX = -0.12f + 0.25f * f.ridePitch - 0.10f * bump;
+        for (int k = 0; k < 2; k++) { float pull = (k ? -1.0f : 1.0f) * st;   // (left: the left hand comes back, the right goes forward)
+            P.thigh[k] = -1.30f - 0.10f * std::max(0.0f, bump); P.knee[k] = 1.22f + 0.22f * std::max(0.0f, bump); P.shX[k] = -1.05f + 0.20f * pull; P.shY[k] = k ? -0.10f : 0.10f; P.elbow[k] = -0.55f - 0.30f * pull; }
     }
     if (!f.alive) {      // falls backwards, limbs loose, and stays down
         float u = clampf(f.deadT / 0.55f, 0, 1), e = u * u * (3 - 2 * u); P.bodyX = -1.52f * e; P.pivotY = 0.05f; P.sink = 0.13f * e; P.lean = -0.15f * e; P.headX = -0.3f * e; P.gunFree = true; P.twist = 0;
@@ -907,6 +912,7 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
 struct BodyMats { M4 m[FB_PARTS + 6]; int mesh[FB_PARTS + 6]; int n = 0; M4 gun, number; V3 hand[2]; };
 static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
     M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), rotY(f.yaw));
+    if (f.riding) base = mul(base, mul(translate(V3(0, P.hipY, 0)), mul(mul(rotX(-f.ridePitch), rotZ(f.rideRoll)), translate(V3(0, -P.hipY, 0)))));   // (3.6.10.26 tilted with the jetski about the seat, and further into the turn)
     if (P.bodyX != 0) base = mul(base, mul(translate(V3(0, P.pivotY, 0)), mul(rotX(P.bodyX), translate(V3(0, -P.pivotY, 0)))));
     M4 hips = mul(base, translate(V3(0, P.hipY, 0))), torso = mul(hips, mul(rotX(P.lean), rotY(P.twist)));
     B.n = 0; auto put = [&](const M4& m, int mesh) { B.m[B.n] = m; B.mesh[B.n++] = mesh; };

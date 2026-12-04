@@ -55,10 +55,20 @@ static void settleWeather() { wxMixK = 1; wxFrom = weather; }
 static float trackWaves();   // (below: the track's own swell size)
 static float swellNow() { return (0.55f + 1.7f * seaNow()) * trackWaves(); }   // (2.9.9.16 bigger, and each track its own)
 static float tideNow(float t) { return 0.22f * sinf(t * 6.2831853f / 180.0f); }
+// 3.6.10.26 waves on a lake for the jetski's course (jetski.h sets them, a new set each lap, like Wave Race): two long
+// crested trains inside an ellipse, full in its inner half and fading to nothing at its edge. VS_WATER and TES_WATER
+// add the same (uLakeA, uLakeB, uLakeC), so what the jetski rides is what is drawn
+struct LakeWaves { float cx = 0, cz = 0, rx = 1, rz = 1, a0 = 0, kx0 = 0, kz0 = 0, w0 = 0, a1 = 0, kx1 = 0, kz1 = 0, w1 = 0; };
+static LakeWaves lakeW;
+static float lakeMask(float x, float z) { const LakeWaves& L = lakeW; float dx = (x - L.cx) / L.rx, dz = (z - L.cz) / L.rz, q = dx * dx + dz * dz; if (q >= 1) return 0; float m = q < 0.5f ? 1.0f : 1 - (q - 0.5f) / 0.5f; return m * m * (3 - 2 * m); }
+static float lakeH(float x, float z, float t) {
+    const LakeWaves& L = lakeW; if (L.a0 <= 0 && L.a1 <= 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
+    return m * (L.a0 * sinf(L.kx0 * x + L.kz0 * z - L.w0 * t) + L.a1 * sinf(L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f));
+}
 static float seaY(float x, float z, float t, float amp) {   // amp: how much swell there (world.h seaAmp: 0 at the shore)
     float a = swellNow() * amp, p0 = x * 0.0459f - z * 0.0337f - 0.744f * t + 0.6f, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
     float s = std::max(fabsf(x), fabsf(z)) < 800 ? 1.0f : 0.0f;   // (as VS_WATER: the short ones on the fine sheet only)
-    return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t);
+    return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t) + lakeH(x, z, t);
 }
 static float boltT = 4, boltFlash = 0;
 static const int LAPS = 3, NAI = 9, NPAINT = 8;   // nine opponents: ten cars on the grid
@@ -691,7 +701,7 @@ int main(int argc, char** argv) {
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
         else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
         else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
-        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = true; else if (a == "--jetgrid") jet::course::cliGrid = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));

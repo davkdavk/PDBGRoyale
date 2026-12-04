@@ -2675,7 +2675,7 @@ def a_jetski_waits_on_bayside_breakers_lake():
     G is refused; near the shore it puts you on dry land. Not on other tracks, not in a race."""
     d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
     x, y, z = d["jskiPos"]
-    check(d["jskiHere"] == 1 and 150 < x < 260 and abs(y) < 1.0, "moored on the lake, at the water's edge", (d["jskiHere"], d["jskiPos"]))
+    check(d["jskiHere"] == 1 and 150 < x < 260 and abs(y) < 1.0, "moored on the lake, at the water's edge, afloat", (d["jskiHere"], d["jskiPos"]))
     check(sim("--track", 0, "--state", 3, "--mode", 1, seconds=1)["jskiHere"] == 0, "none on Hilltop Heights")
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=8)
     check(d["jskiRiding"] == 1 and d["jskiTravel"] > 80 and d["jskiTop"] > 15 and abs(d["jskiPos"][1]) < 1.0 and d["dead"] == 0,
@@ -2690,10 +2690,18 @@ def a_jetski_waits_on_bayside_breakers_lake():
     # the buoy course: there once you are on it, round the lake on the water; ridden round its line, three laps finish
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=2)
     check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetauto", seconds=140)
+    # 3.6.10.26 the start: stopped behind the gate in the lane, facing it: 3, 2, 1, GO; away early: a false start
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=6)
+    check(d["jcCounts"] == 0 and d["jcRunning"] == 0, "at the mooring (not in the lane): no countdown", (d["jcCounts"], d["jcRunning"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", seconds=6)
+    check(d["jcCounts"] == 1 and d["jcRunning"] == 1 and d["jcFalse"] == 0, "on the grid, stopped: the countdown, then the race is on", (d["jcCounts"], d["jcRunning"], d["jcFalse"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--holdat", "1.5:UP:3", seconds=6)
+    check(d["jcFalse"] == 1 and d["jcRunning"] == 0, "away during the countdown: a false start", (d["jcFalse"], d["jcRunning"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", seconds=150)
     check(d["jcFinishes"] == 1 and d["jcLaps"] >= 3 and d["jcOuts"] == 0 and d["jskiBeach"] == 0 and 60 < d["jcBest"] < 200,
           "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetauto", "--press", "20:G", seconds=24)
+    check(d["lakeSets"] >= 4 and d["jskiAirs"] >= 1, "new waves each lap (sets of waves), and air off them", (d["lakeSets"], d["jskiAirs"], d["jskiMaxAir"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     check(d["jcShown"] == 0, "off the jetski: the course is gone", d["jcShown"])
