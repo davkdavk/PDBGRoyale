@@ -49,7 +49,7 @@ static const float GIB_R = 3.5f, BLAST_R = 7.5f;   // a grenade: kills outright 
 struct FootIn { float mx = 0, mz = 0; bool fire = false, sprint = false, roll = false, ads = false, jump = false, crouch = false; };   // ads: aiming down the sights (you only). jump, crouch: held (2.8)
 struct Fighter {
     float jetT = 0, jetCD = 0;   // a mini Warden's jetpack: seconds of burst left; seconds till it can fire again
-    bool on = false, alive = true, bot = false, mini = false;   // mini: a mini Warden (free roam, minis.h)
+    bool on = false, alive = true, bot = false, mini = false, riding = false;   // (3.6.10.25 riding: sat astride the jetski, hands on its bars)   // mini: a mini Warden (free roam, minis.h)
     int id = 0, paint = 0, car = -1; const char* name = "";   // car: -1 the player's, else ai[car]
     V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1; int nades = 0;   // (nades: hand grenades, 2.9.9.29)
     int gun = G_PISTOL, ammo[NGUNS] = {}; float cd = 0;
@@ -84,6 +84,8 @@ static float footMaxHp = 100, footLungs = 4.5f, footAimMul = 1, footStartArmour 
 static void netRoamHit(int slot, int kind, float dmg);   // (netroam.h) our punch or bumper on a mini Warden another game runs
 static bool roamCarTarget = false, meleeHit = false, ramHit = false;
 static int shotGun = -1;
+static float jetBestSaved = 0;   // 3.6.10.25 the jetski course's best time (jetski.h course::best)
+static int roamFlowersEver = 0;   // 3.6.10.25 every flower picked up (the levels count these): roamFlowers is what you have, and it is spent on ramps
 static int roamFlowers =
         0; // shotGun: the gun whose bullet is landing (shootLine), -1 none.   // meleeHit, ramHit: the damage being dealt is a punch / a car running someone down (a mini Warden takes only those)   // roamFlowers: free roam flowers picked up (saved with the settings)   // free roam: the mini Wardens shoot at your car (target 7)
 

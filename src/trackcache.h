@@ -199,7 +199,9 @@ static bool pack(World& w, uint64_t k, std::vector<uint8_t>& file, bool consume 
 }
 // a file's bytes into w (its build's members and its queue of uploads, deferGPU set); false: not this key, or damaged.
 // file is emptied as soon as it has been unpacked (the 360's memory)
-static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file) {
+static bool lastStopped = false;   // (3.6.10.25 the last unpack was given up because another track was wanted)
+static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file, const std::atomic<bool>* stop = nullptr) {
+    lastStopped = false;
     uint64_t t0 = prof::now(); Head h; if (file.size() < sizeof h) return false; memcpy(&h, file.data(), sizeof h);
     if (memcmp(h.magic, "FCFTRK2", 8) || h.format != FORMAT || h.key != k || h.packed != file.size() - sizeof h || h.raw > (1ull << 31)) return false;
     if ((uint64_t)h.blocks != (h.raw + BLK - 1) / BLK || (uint64_t)h.blocks * 4 > h.packed) return false;
@@ -213,6 +215,7 @@ static bool unpack(World& w, int id, uint64_t k, std::vector<uint8_t>& file) {
     Ar a(nullptr, 0); a.left = h.raw;
     a.more = [&](const uint8_t*& p, const uint8_t*& e) {
         if (next >= nb || !good) return false;
+        if (stop && *stop) { lastStopped = true; good = false; return false; }   // (3.6.10.25 flicked on: not worth finishing)
         int b0 = next, b1 = std::min(nb, next + batch); std::atomic<bool> fine{ true };
         jobs::parallelFor(b1 - b0, 1, [&](int i0, int i1) {
             std::vector<uint8_t> sh(BLK);
@@ -349,6 +352,20 @@ static void init(bool noSave) {
     plat::logLine(m);
 }
 static bool on() { return !dir.empty(); }
+// 3.6.10.25 the previews' files kept in memory as they are on the drive (packed), so flicking through the tracks reads
+// nothing: the agreed first part of "the track layout by distance" (docs/ROADMAP.md). Seven previews are 55 to 70 MB
+// packed. On the 360 one is kept only while that leaves 230 MB free, and all are let go below 200 (a race's full map
+// wants the room); they come back from the drive the next time they are read
+static std::vector<std::pair<std::string, std::vector<uint8_t>>> ram; static jobs::Mx ramMu; static uint64_t ramHits = 0, ramBytes = 0;
+static bool ramGet(const std::string& p, std::vector<uint8_t>& out) {
+    Hold h(ramMu); for (auto& e : ram) if (e.first == p) { out = e.second; ramHits++; lastReadMs = 0; return true; } return false; }
+static void ramDrop() { Hold h(ramMu); ram.clear(); ram.shrink_to_fit(); ramBytes = 0; }
+static void ramPut(const std::string& p, const std::vector<uint8_t>& b) {
+    double f = freeMB(); if (f >= 0 && f - b.size() / 1048576.0 < 230) return;
+    Hold h(ramMu); for (auto& e : ram) if (e.first == p) { ramBytes -= e.second.size(); e.second = b; ramBytes += b.size(); return; }
+    ram.push_back({ p, b }); ramBytes += b.size();
+}
+static void ramCheck() { double f = freeMB(); if (f >= 0 && f < 200 && ramBytes) ramDrop(); }
 // the built-in tracks and a server's tracks are kept; a custom track of your own is built each time (the editor
 // changes it, and its file is right here)
 static bool keeps(int id) { return on() && id >= 0 && id < (int)TRACKS.size() && (id < NTRACKS || TRACKS[id].fromServer) && !TRACKS[id].space; }

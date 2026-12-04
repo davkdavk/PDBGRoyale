@@ -176,6 +176,21 @@ Flowers add up to **levels**, and each level unlocks a lasting bonus:
 | 7 | 190 | Nitro tank: nitro refills faster |
 | 8 | 250 | Green thumb: double flowers |
 
+The levels count every flower you have ever picked up, so **spending flowers** never costs a level:
+
+- **Ramps and jumps.** In the car, press **V** (gamepad: click the right stick) for a ramp on the ground ahead
+  of you, pointing the way you are going: 12 flowers. Hold it for half a second for a **big jump**: 30. It
+  needs room: land, fairly level ground, clear of buildings, walls, other ramps and the water. If there isn't room,
+  or you haven't the flowers, nothing is spent. Up to eight stand at once; they go when the track changes or you
+  leave Roam. (Offline Roam only for now.) The key can be changed in Options, Controls (BUILD RAMP).
+
+**The jetski.** On Bayside Breaker a jetski is moored at the edge of the lake between the town and the causeway.
+Get out of the car, walk up to it and press **G** (gamepad: D-pad down) to ride it with the car's controls. Ride
+to the shore and press G again to step off. NITRO (Shift; gamepad RB) is a boost. Once you're on it, a **buoy
+course** appears round the lake: cross the start gate for three laps against the clock, between the red buoys
+(on your left) and the yellow (on your right). Each second outside them costs a second. Your best time is kept.
+(Offline Roam only for now.)
+
 The bonuses count offline. Online, everyone is equal.
 
 ### The golden UFO and the space race

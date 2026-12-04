@@ -1598,7 +1598,7 @@ def options_controls_can_be_rebound():
     check(run(*drive, "--hold", "V")["dist"] < 1, "default: V does nothing", None)
     d = run(*_presses("F1", "DOWN", "DOWN", "RETURN", "V", "ESCAPE"))     # third row is ACCELERATE, first slot
     binds = [tuple(int(v) for v in b.split(",")) for b in d["binds"].split(";")]
-    check(len(binds) == 14 and binds[2] == (25, 26), "accelerate is now V, with W still as the second key", binds[2])
+    check(len(binds) == 15 and binds[2] == (25, 26), "accelerate is now V, with W still as the second key", binds[2])
     check(run(*drive, "--hold", "V")["dist"] > 10, "V accelerates after rebinding (and after a restart)", None)
     check(run(*drive, "--hold", "Up")["dist"] < 1, "Up no longer does", None)
     check(run(*drive, "--hold", "W")["dist"] > 10, "the second key still works", None)
@@ -1613,7 +1613,7 @@ def options_controls_can_be_rebound():
     d = run("--state", 3, "--mode", 1, "--rockets", 1, *_presses("G"), seconds=2)
     check(d["rocketsFired"] == 1, "after rebinding FIRE ROCKET to G, G fires", d["rocketsFired"])
     d = run(*_presses("F1", "F5", "ESCAPE"))
-    check(d["binds"] == "80,4;79,7;82,26;81,22;44,0;225,229;9,8;21,42;6,0;10,0;20,0;21,0;27,0;29,0", "F5 restores the defaults (2.9.8.3 with X and Z for the shield / ghost)", d["binds"])
+    check(d["binds"] == "80,4;79,7;82,26;81,22;44,0;225,229;9,8;21,42;6,0;10,0;20,0;21,0;27,0;29,0;25,0", "F5 restores the defaults (2.9.8.3 with X and Z for the shield / ghost; 3.6.10.25 V builds a ramp)", d["binds"])
 
 
 # ----------------------------------------------------------------------------- touch screen
@@ -1980,9 +1980,15 @@ def render_the_track_cache_keeps_reads_and_rebuilds():
         # 3.6.10.6 with every file there, a "build" for the cache builds nothing: it must never become the game's world (it
         # did, when its track was the one last looked at: an empty world swapped in; the 360's first cache run crashed).
         # The track select, back out to the car select (the cache is seen to there), wait, then look at the world
-        p, _ = run("--trackcache", "--state", 2, "--press", "0.5:RIGHT", "--press", "3:ESCAPE", "--frames", 420)
+        p, _ = run("--trackcache", "--state", 2, "--press", "0.5:RIGHT", "--press", "3:ESCAPE", "--skip", 418)   # (3.6.10.25 simulated, not drawn: 420 drawn menu frames took 7 minutes on the software renderer)
         rep = [l for l in p.stderr.splitlines() if l.startswith("{")]; j = json.loads(rep[-1]) if rep else {}
         check(j.get("propTris", 0) > 1000 and j.get("track") == 1, "the world is still the track you looked at, whole", (j.get("track"), j.get("propTris"), j.get("state")))
+        # 3.6.10.25 flicking: a preview read once is kept packed in memory, so going back to it reads nothing (drawn, small,
+        # in real time: the background reads run on the clock; where the race ends up is render_the_track_select_...'s)
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 160x90x24", BIN, "--nosave", "--shot", os.path.join(tempfile.gettempdir(), "fcf_flick.bmp"), "--size", "160", "90",
+                            "--trackcache", "--state", "2", "--loadlog", "--frames", "200", "--press", "0.3:RIGHT", "--press", "1.3:RIGHT", "--press", "2.3:LEFT"], capture_output=True, text=True, timeout=600)
+        out = p.stdout + p.stderr; rep = [l for l in out.splitlines() if l.startswith("{")]; j = json.loads(rep[-1]) if rep else {}
+        check(j.get("cacheRamHits", 0) >= 1 and "from memory" in out and j.get("track") == 1, "a preview flicked back to comes from memory, not the drive", (j.get("cacheRamHits"), j.get("cacheRamMB"), j.get("track"), [l[6:90] for l in out.splitlines() if "cache:" in l][-3:]))
         # a server's tracks: kept in remix by their contents, the least recently used dropped over the limit (here 1 MB
         # over the seven tracks: room for one file), and a new build of the game drops the old build's
         stock = sum(os.path.getsize(os.path.join(home, "fcfcache", "stock", f)) for f in os.listdir(os.path.join(home, "fcfcache", "stock")))
@@ -2639,6 +2645,60 @@ def track_files_cannot_crash_the_game():
             check(d["trackLen"] > 400, "random track %d builds and runs" % k, d["trackLen"])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def free_roam_builds_ramps_with_flowers():
+    """3.6.10.25: in free roam BUILD RAMP (V) puts a ramp ahead for 12 flowers; held, a big jump for 30. Nothing is spent
+    when it can't go there or you haven't the flowers; spending them never costs a level; driving over one is a jump."""
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.1", seconds=3)
+    check(d["craftMade"] == 1 and d["craftPieces"] == 1 and d["roamFlowers"] == 38 and d["flowersEver"] == 50, "a tap: a ramp, 12 flowers spent, the 50 picked up still counted", (d["craftMade"], d["roamFlowers"], d["flowersEver"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.8", seconds=3)
+    check(d["craftMade"] == 1 and d["roamFlowers"] == 20, "held: a big jump, 30 spent", (d["craftMade"], d["roamFlowers"]))
+    lv = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, seconds=1)
+    check(d["level"] == lv["level"] and lv["level"] >= 2, "and the level is what 50 flowers give (not 20)", (d["level"], lv["level"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 5, "--holdat", "1.5:V:0.1", seconds=3)
+    check(d["craftMade"] == 0 and d["craftRefused"] == 1 and d["roamFlowers"] == 5, "5 flowers: refused, nothing spent", (d["craftMade"], d["craftRefused"], d["roamFlowers"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.1", "--holdat", "2.2:V:0.1", seconds=3)
+    check(d["craftMade"] == 1 and d["craftRefused"] == 1, "a second in the same place: refused", (d["craftMade"], d["craftRefused"]))
+    a = sim("--track", 0, "--state", 3, "--mode", 1, "--gas", "--flowers", 50, "--holdat", "2.5:V:0.1", seconds=6)
+    b = sim("--track", 0, "--state", 3, "--mode", 1, "--gas", "--flowers", 50, seconds=6)
+    check(a["maxAir"] > 0.4 and b["maxAir"] < 0.1, "driving over it: airborne (s in the air, with and without)", (a["maxAir"], b["maxAir"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--flowers", 50, "--holdat", "4:V:0.1", seconds=6)
+    check(d["craftMade"] == 0 and d["roamFlowers"] == 50, "not in a race", (d["craftMade"], d["roamFlowers"]))
+
+
+@test
+def a_jetski_waits_on_bayside_breakers_lake():
+    """3.6.10.25: in free roam on Bayside Breaker a jetski is moored at the edge of the lake; GET OUT / IN (G) near it puts
+    you on it; the throttle takes it across the lake on the water's surface, and it stops at the shore. Out on the lake
+    G is refused; near the shore it puts you on dry land. Not on other tracks, not in a race."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+    x, y, z = d["jskiPos"]
+    check(d["jskiHere"] == 1 and 150 < x < 260 and abs(y) < 1.0, "moored on the lake, at the water's edge", (d["jskiHere"], d["jskiPos"]))
+    check(sim("--track", 0, "--state", 3, "--mode", 1, seconds=1)["jskiHere"] == 0, "none on Hilltop Heights")
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=8)
+    check(d["jskiRiding"] == 1 and d["jskiTravel"] > 80 and d["jskiTop"] > 15 and abs(d["jskiPos"][1]) < 1.0 and d["dead"] == 0,
+          "ridden: across the lake at speed, on the surface (m, m/s, height)", (d["jskiRiding"], d["jskiTravel"], d["jskiTop"], d["jskiPos"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=25)
+    check(d["jskiBeach"] >= 1 and d["jskiRiding"] == 1 and abs(d["jskiPos"][1]) < 1.0, "at the far shore it runs aground and stays on the water", (d["jskiBeach"], d["jskiPos"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", "--press", "4:G", seconds=6)
+    check(d["jskiRiding"] == 1, "out on the lake you can't step off", d["jskiRiding"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    fy = float(d["fpos"].split(";")[0].split(",")[1])
+    check(d["jskiRiding"] == 0 and d["meOn"] == 1 and fy > 0.2, "at its mooring: off, standing on dry land (height)", (d["jskiRiding"], d["meOn"], fy))
+    # the buoy course: there once you are on it, round the lake on the water; ridden round its line, three laps finish
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=2)
+    check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetauto", seconds=140)
+    check(d["jcFinishes"] == 1 and d["jcLaps"] >= 3 and d["jcOuts"] == 0 and d["jskiBeach"] == 0 and 60 < d["jcBest"] < 200,
+          "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetauto", "--press", "20:G", seconds=24)
+    check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    check(d["jcShown"] == 0, "off the jetski: the course is gone", d["jcShown"])
+    d = sim("--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
+    check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
 
 
 @test

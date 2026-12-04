@@ -92,18 +92,33 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.24
+## What's new in 3.6.10.25
 
-- **Reloads you can watch.** The left hand leaves the gun, pulls the magazine, lets it drop, takes a full one from the
-  pouches on the belt and pushes it home. The AK's, the Suomi's and the sniper rifle's magazines are their own pieces
-  of the models now, so the one in the gun really comes out; the Makarov's magazine is seen out of the grip; the
-  shotgun is fed shell by shell from the belt. Everyone does it: you, bots, other players online. The belt carries
-  magazine pouches.
-- **Car bodies tessellated (HIGH, OpenGL 4.x).** Cars near the camera go through the graphics card's tessellator:
-  curved panels are cut finer the more they bend and pushed out onto the curve, so a wing, roof or bonnet loses its
-  last facets. On HIGH the bodies were already built three times finer (3.6.10.5), so the change is small: it shows
-  in the outline and the highlights up close. `--nocartess` turns it off to compare.
-- LEAN, Android, the web and the 360 get the reloads; the tessellation is HIGH on OpenGL 4.x only.
+- **Build ramps with your flowers.** In free roam, in the car, BUILD RAMP (V; on a gamepad, click the right stick) puts
+  a ramp on the ground ahead of you, pointing the way you are going, for 12 flowers. Hold it for half a second for a
+  big jump, for 30. It needs room: on land, on fairly level ground, clear of buildings, walls, other ramps and the
+  water. If there isn't room, or you haven't the flowers, nothing is spent and you are told why. Up to eight stand
+  at once; they go when the track changes or free roam ends. Offline free roam only for now.
+- **Levels count every flower you have ever picked up,** so spending them on ramps never costs a level. Running a
+  mini Warden down still takes away the flowers towards your next level.
+- **A jetski on Bayside Breaker.** In free roam a jetski is moored at the edge of the lake between the town and the
+  causeway. Get out of the car, walk to it and press GET OUT / IN (G; the D-pad's down) to ride it: accelerate, brake
+  and steer as in the car, NITRO for a boost. It handles like a jetski: it steers with its thrust (off the throttle it
+  barely turns), gets up on the plane above about 25 km/h, slides out in a hard turn, banks into it, lifts its nose
+  under power and rides the swell and its own wake. It leaves a wake in the water (simulated on HIGH), has its own
+  engine note, and runs aground at the shore. You sit astride it, feet planted in the footwells and hands on the
+  bars. Ride to the shore and press G to step off onto dry land.
+- **A buoy course appears when you get on it.** It's a loop round the lake about 900 m long, 24 m wide, edged with
+  red buoys on your left and yellow on your right, with a start gate. Cross the line to start: three laps against
+  the clock. Each second outside the buoys adds a second to your time and slows you down. A lap counts only if you
+  went all the way round. Your best time is saved.
+- **Faster track select.** A track's preview, once read, is kept in memory packed, so flicking back to it reads
+  nothing from the drive. Flicking past a track gives up its unpack at once, so the wait before one starts is
+  0.2 s, down from 0.45 s. On the track screen a preview's uploads take up to 10 ms a frame, up from 3. On the 360 a
+  preview is kept in memory only while at least 230 MB stays free, and all are let go below 200 MB.
+- **Your own licensed models (home builds).** `tools/private_model.py` bakes a model you hold a licence for into
+  `src/private/`, which git ignores. A build on a machine that has it uses it; GitHub's builds keep the game's own.
+  The first is the jetski: `python3 tools/private_model.py jetski <your jetski zip>`.
 
 ## For developers and AI models
 

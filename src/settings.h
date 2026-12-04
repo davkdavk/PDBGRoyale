@@ -3,10 +3,10 @@
 // above its #include there, and what follows the #include can use what is declared here.
 #pragma once
 // ---- settings: key bindings and video options, kept in fogcityfury.cfg beside the save file ----
-enum Bind { B_LEFT, B_RIGHT, B_GAS, B_BRAKE, B_HB, B_NITRO, B_FIRE, B_RESET, B_CAM, B_EXIT, B_WEAPON, B_RELOAD, B_ITEM, B_ITEMSEL, NBIND };   // (2.9.8.3 B_ITEM uses the shield or ghost you hold, B_ITEMSEL switches between them)
-static const char* BIND_NAME[NBIND] = { "STEER LEFT", "STEER RIGHT", "ACCELERATE", "BRAKE / REVERSE", "HANDBRAKE", "NITRO", "FIRE ROCKET / GUN", "BACK ON TRACK", "CHANGE CAMERA", "GET OUT / IN", "LAST WEAPON", "RELOAD (ON FOOT)", "USE SHIELD / GHOST", "SWITCH SHIELD / GHOST" };
+enum Bind { B_LEFT, B_RIGHT, B_GAS, B_BRAKE, B_HB, B_NITRO, B_FIRE, B_RESET, B_CAM, B_EXIT, B_WEAPON, B_RELOAD, B_ITEM, B_ITEMSEL, B_CRAFT, NBIND };   /* (3.6.10.25 B_CRAFT: free roam, a ramp from your flowers; held, a big jump) */   // (2.9.8.3 B_ITEM uses the shield or ghost you hold, B_ITEMSEL switches between them)
+static const char* BIND_NAME[NBIND] = { "STEER LEFT", "STEER RIGHT", "ACCELERATE", "BRAKE / REVERSE", "HANDBRAKE", "NITRO", "FIRE ROCKET / GUN", "BACK ON TRACK", "CHANGE CAMERA", "GET OUT / IN", "LAST WEAPON", "RELOAD (ON FOOT)", "USE SHIELD / GHOST", "SWITCH SHIELD / GHOST", "BUILD RAMP (HOLD: JUMP)" };
 static const int BIND_DEF[NBIND][2] = { { SDL_SCANCODE_LEFT, SDL_SCANCODE_A }, { SDL_SCANCODE_RIGHT, SDL_SCANCODE_D }, { SDL_SCANCODE_UP, SDL_SCANCODE_W }, { SDL_SCANCODE_DOWN, SDL_SCANCODE_S }, { SDL_SCANCODE_SPACE, 0 },
-    { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT }, { SDL_SCANCODE_F, SDL_SCANCODE_E }, { SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE }, { SDL_SCANCODE_C, 0 }, { SDL_SCANCODE_G, 0 }, { SDL_SCANCODE_Q, 0 }, { SDL_SCANCODE_R, 0 }, { SDL_SCANCODE_X, 0 }, { SDL_SCANCODE_Z, 0 } };   // (R: on foot it reloads, in the car it is BACK ON TRACK)
+    { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT }, { SDL_SCANCODE_F, SDL_SCANCODE_E }, { SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE }, { SDL_SCANCODE_C, 0 }, { SDL_SCANCODE_G, 0 }, { SDL_SCANCODE_Q, 0 }, { SDL_SCANCODE_R, 0 }, { SDL_SCANCODE_X, 0 }, { SDL_SCANCODE_Z, 0 }, { SDL_SCANCODE_V, 0 } };   // (R: on foot it reloads, in the car it is BACK ON TRACK)
 static std::vector<int> heldKeys; static int binds[NBIND][2];
 // ---- touch screens: on-screen buttons. Shown once a finger touches the screen (always on Android), or with --touch ----
 enum TouchAct { TA_KEY, TA_RESET, TA_FIRE, TA_CAM, TA_EXIT, TA_WEAPON, TA_RELOAD, TA_GUNSEL, TA_ITEM, TA_ITEMSEL, TA_AIM, TA_NADE };   // (2.9.9.29 TA_AIM toggles aiming down the sights, TA_NADE throws a grenade)   // (2.9.8.3 TA_ITEM uses the shield or ghost you hold, TA_ITEMSEL switches)   // TA_GUNSEL: a gun in the weapon menu (key = which)
@@ -289,6 +289,7 @@ static void loadCfg() {
         if (fscanf(f, " name %16[^\n]", h) == 1 && h[0]) snprintf(nc.name, sizeof nc.name, "%.16s", h);
         int lp = 0; if (fscanf(f, " laps %d", &lp) == 1 && lp >= 1 && lp <= 9) selLaps = lp;
         int fl = 0; if (fscanf(f, " flowers %d", &fl) == 1 && fl >= 0) roamFlowers = fl;
+        roamFlowersEver = roamFlowers; if (fscanf(f, " flowersever %d", &fl) == 1 && fl >= roamFlowers) roamFlowersEver = fl; { float jb = 0; if (fscanf(f, " jetbest %f", &jb) == 1 && jb >= 0 && jb < 36000) jetBestSaved = jb; }   // (3.6.10.25 a save from before: all it had counts)
         char cn[200]; unsigned cm = 0; while (fscanf(f, " ckey %199s %u", cn, &cm) == 2) customKeysSaved.push_back({ cn, cm });
         { int a = 0, b = 0, c = 0, d = 0; if (fscanf(f, " sticks %d %d %d %d", &a, &b, &c, &d) == 4) { optSteerSens = std::max(50, std::min(200, a)); optAimSens = std::max(25, std::min(300, b)); optTouchSteer = c ? 1 : 0; optTouchWide = std::max(0, std::min(2, d)); } }
         int br = 0; if (fscanf(f, " bright %d", &br) == 1) vidBright = std::max(50, std::min(150, br));
@@ -340,7 +341,7 @@ static void saveCfg() {
 #endif
     if (noSave) return; FILE* f = fopen(cfgPath().c_str(), "w"); if (!f) return;
     fprintf(f, "v1\nvideo %d %d %d %d %d %d\n", (int)vidFull, vidW, vidH, vidAA, vidAF, (int)vidVsync); for (int i = 0; i < NBIND; i++) fprintf(f, "bind %d %d %d\n", i, binds[i][0], binds[i][1]);
-    fprintf(f, "servers %d\n", (int)servers.size()); for (auto& e : servers) fprintf(f, "server %s\n", e.host.c_str()); fprintf(f, "name %s\nlaps %d\nflowers %d\n", nc.name, selLaps, roamFlowers);
+    fprintf(f, "servers %d\n", (int)servers.size()); for (auto& e : servers) fprintf(f, "server %s\n", e.host.c_str()); fprintf(f, "name %s\nlaps %d\nflowers %d\nflowersever %d\njetbest %.3f\n", nc.name, selLaps, roamFlowers, roamFlowersEver, jetBestSaved);
     for (int t = NTRACKS; t < (int)TRACKS.size(); t++)
         if (keysGot[t] && !TRACKS[t].file.empty()) {
             std::string n = TRACKS[t].file;

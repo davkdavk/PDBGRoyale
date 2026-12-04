@@ -791,7 +791,8 @@ static void buildFighter() {
 // crouch, kick out into a slide, tuck in the air, give on landing; the hands go to the ledge in a mantle.
 // [0] the left limb, [1] the right. twist turns the chest over the hips. gun: where the gun is, from the hips' frame
 // (base, then up hipY), when held in both hands (gunFree false: it rides in the right hand, as it did)
-struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree; M4 gun; float handErr; };
+static const float RIDE_HIP = 0.46f;   // (3.6.10.25 sat on the jetski: the hips this far above the feet's level, which is the seat's top less this)
+struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree; M4 gun; float handErr; };
 static const float ARM_L1 = 0.29f; static const V3 ARM_HAND(0, -0.335f, 0.02f);   // the upper arm's length; the palm, from the elbow
 static const float LEG_L1 = 0.45f; static const V3 LEG_SOLE(0, -0.48f, 0.02f);    // the thigh; the sole under the ankle, from the knee
 static V3 xfP(const M4& m, V3 p) { return V3(m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12], m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13], m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]); }
@@ -877,6 +878,11 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
         for (int k = 0; k < 2; k++) { P.thigh[k] += (-1.7f - P.thigh[k]) * tuck; P.knee[k] += (2.2f - P.knee[k]) * tuck; P.shX[k] += (-1.0f - P.shX[k]) * tuck; P.elbow[k] += (-1.6f - P.elbow[k]) * tuck; }
     }
     if (f.cheer > 0) { float c = clampf(f.cheer, 0, 1), b = sinf(T * 9); P.gunFree = true; P.twist *= 1 - c; for (int k = 0; k < 2; k++) { P.shX[k] += (-2.9f + 0.15f * b - P.shX[k]) * c; P.elbow[k] += (-0.25f - P.elbow[k]) * c; P.shY[k] = 0; } P.hipY += 0.03f * b * c; }
+    if (f.riding && f.alive) {   // 3.6.10.25 astride the jetski: sat low, knees forward and bent, feet back on the footwells, leaning to the bars
+        // (the thighs forward and out round the seat, the shins straight down to the footwells either side: planted)
+        P.gunFree = true; P.twist = 0; P.bodyX = 0; P.sink = 0; P.hipY = RIDE_HIP; P.lean = 0.30f + 0.10f * f.crouchK; P.legYaw = 0; P.splay = 0.42f; P.headX = -0.12f;
+        for (int k = 0; k < 2; k++) { P.thigh[k] = -1.30f; P.knee[k] = 1.22f; P.shX[k] = -1.05f; P.shY[k] = k ? -0.10f : 0.10f; P.elbow[k] = -0.55f; }
+    }
     if (!f.alive) {      // falls backwards, limbs loose, and stays down
         float u = clampf(f.deadT / 0.55f, 0, 1), e = u * u * (3 - 2 * u); P.bodyX = -1.52f * e; P.pivotY = 0.05f; P.sink = 0.13f * e; P.lean = -0.15f * e; P.headX = -0.3f * e; P.gunFree = true; P.twist = 0;
         for (int k = 0; k < 2; k++) { P.thigh[k] = (k ? -0.25f : 0.1f) * e; P.knee[k] = (k ? 0.5f : 0.15f) * e; P.shX[k] = (k ? -0.5f : -1.0f) * e; P.shY[k] = (k ? -1.0f : 1.0f) * e; P.elbow[k] = -0.4f * e; }
@@ -910,7 +916,7 @@ static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
         float sx = k ? -0.26f : 0.26f, lx = k ? -0.10f : 0.10f;   // someone facing +z has their right hand at -x
         M4 sh = mul(torso, mul(translate(V3(sx, 0.455f, 0)), mul(rotY(P.shY[k]), rotX(P.shX[k])))); put(sh, FB_UPPER);
         M4 el = mul(sh, mul(translate(V3(0, -ARM_L1, 0)), rotX(P.elbow[k]))); put(el, FB_FORE); B.hand[k] = xfP(el, ARM_HAND); if (k) elR = el;
-        M4 hip = mul(base, mul(translate(V3(lx, P.hipY, 0)), mul(rotY(P.legYaw), rotX(P.thigh[k])))); put(hip, FB_THIGH);
+        M4 hip = mul(base, mul(translate(V3(lx, P.hipY, 0)), mul(rotY(P.legYaw + (k ? -P.splay : P.splay)), rotX(P.thigh[k])))); put(hip, FB_THIGH);   // (3.6.10.25 splay: the knees out, each to its own side)
         put(mul(hip, mul(translate(V3(0, -LEG_L1, 0)), rotX(P.knee[k]))), FB_SHIN);
     }
     B.gun = P.gunFree ? mul(elR, mul(translate(V3(0, -0.335f, 0.035f)), rotX((float)M_PI / 2))) : mul(hips, P.gun);
@@ -949,7 +955,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
     if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
-    if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    if (gunInHand(f) != G_FISTS && !f.riding) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
         int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
         V3 well = xfP(B.gun, gunWell(g)); auto carried = [&](V3 at) { M4 m = B.gun; m.m[12] += at.x - well.x; m.m[13] += at.y - well.y; m.m[14] += at.z - well.z; p.m4("uModel", m); gunMag[g].draw(); };
@@ -1058,9 +1064,11 @@ static void footLeaveCar() {
 }
 static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
+namespace jet { static bool toggle(); static bool isRiding(); static void step(float dt); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
     if (showdownOn) { shdToggle(); return; }
+    if (jet::toggle()) return;   // (3.6.10.25 on or off the jetski, when it is the nearer)
     if (me.on) {
         if (!me.alive) return;
         if (flatDist(me.pos, player.pos) < 3.4f && !player.dead) { footEnterCar(); tone(640, 0.1f, 0.35f, 2); say("BACK IN THE CAR", SAY_COOL, 1.2f); }

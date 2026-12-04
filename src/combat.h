@@ -206,32 +206,42 @@ static int wTrack = -1; static bool wPreview = false;   // what is wanted
 static bool fullPending = false;   // a race started on a preview: the full map comes in when it is built
 static uint64_t t0 = 0, t1 = 0;
 static double spreadMs = 0, spreadMax = 0; static int spreadN = 0;   // (the uploads of the handover in progress: in all, the worst frame, frames)
-static const double HANDOVER_MS = 3;   // the uploads' share of a frame while a built track is handed over
+static const double HANDOVER_MS = 3, HANDOVER_MENU_MS = 10;   // the uploads' share of a frame while a built track is handed over
 // 3.6.9 the track cache: what the thread did last, for the log
 static int bFrom = 0;   // 0 built, 1 read from the cache, 2 built and stored
 static std::atomic<bool> bFill{ false };   // a build only for the cache (nobody waiting for it)
 static std::vector<uint8_t> filled;   // per track: bit 0 its preview is kept (or known kept), bit 1 its full map
 static void fillDone(int t, bool preview) { if ((int)filled.size() <= t) filled.resize(t + 1, 0); filled[t] |= preview ? 1 : 2; }
 static void fill();
+static bool bRam = false;   // (3.6.10.25 the preview came from memory)
 static double bReadMs = 0, bUnpackMs = 0, bPackMs = 0, bWriteMs = 0, bFreeBefore = -1; static size_t bBytes = 0;
 static void body() {
 #ifdef FCF_GFX_XSDK
     xsdk_thread_move(2);   // (off the game's hardware thread)
 #endif
-    bFrom = 0; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0; tcache::lowFree = -1; tcache::noteFree(); bFreeBefore = tcache::freeMB();
+    bFrom = 0; bRam = false; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0; tcache::lowFree = -1; tcache::noteFree(); bFreeBefore = tcache::freeMB();
     if (tcache::keeps(bTrack) && (bPreview || tcache::fulls())) {
         uint64_t k = tcache::key(bTrack, TRACKS[bTrack], bPreview, spare->flat); std::string p = tcache::path(bTrack, k, bPreview);
         std::vector<uint8_t> f;
         if (bFill && tcache::fresh(p, k)) { bFrom = 1; t1 = prof::now(); st = 2; return; }   // (already kept: nothing to do)
         size_t sz = 0;
-        if (!bFill && tcache::readFile(p, f) && (sz = f.size(), tcache::unpack(*spare, bTrack, k, f))) {
+        bool inRam = false;
+        if (!bFill && bPreview) inRam = tcache::ramGet(p, f);   // (3.6.10.25 a preview already in memory: nothing read)
+        if (!bFill && (inRam || tcache::readFile(p, f))) {
+            sz = f.size(); if (bPreview && !inRam) tcache::ramPut(p, f);
+            bool got = tcache::unpack(*spare, bTrack, k, f, &stop);
+            if (!got && tcache::lastStopped) { bFrom = 3; t1 = prof::now(); st = 2; return; }   // (another track wanted: given up, and nothing built)
+            if (!got) goto build;
+            bRam = inRam;
             if (bTrack >= NTRACKS) tcache::used(k, 0);
             spare->preview = bPreview; spare->stopFlag = &stop; bFrom = 1; bReadMs = tcache::lastReadMs; bUnpackMs = tcache::lastUnpackMs; bBytes = sz; t1 = prof::now(); st = 2; return; }
+    build:
         spare->build(bTrack);
         // 3.6.10.6 only a build nobody is waiting for is packed and written: a wanted one is handed over at once (it was
         // packed and written first: seconds more before a picked track or the race's map arrived on the 360)
         if (!stop && bFill) {   // (a stopped build is half a world: never kept)
             tcache::pack(*spare, k, f, true); uint64_t w0 = prof::now();
+            if (bPreview) tcache::ramPut(p, f);
             if (tcache::writeFile(p, f)) { bFrom = 2; bPackMs = tcache::lastPackMs; bWriteMs = (prof::now() - w0) * 1000.0 / prof::freq(); bBytes = f.size(); if (bTrack >= NTRACKS) tcache::used(k, f.size()); }
         }
         t1 = prof::now(); st = 2; return;
@@ -240,7 +250,8 @@ static void body() {
 }
 static void logCache(const char* what) {
     char m[420];
-    if (bFrom == 1 && bBytes) snprintf(m, sizeof m, "cache: %s of track %d read from the drive: %.1f MB in %.0f ms, unpacked in %.0f ms", what, bTrack, bBytes / 1048576.0, bReadMs, bUnpackMs);
+    if (bFrom == 1 && bBytes && bRam) snprintf(m, sizeof m, "cache: %s of track %d from memory: %.1f MB, unpacked in %.0f ms (%.0f MB kept)", what, bTrack, bBytes / 1048576.0, bUnpackMs, tcache::ramBytes / 1048576.0);
+    else if (bFrom == 1 && bBytes) snprintf(m, sizeof m, "cache: %s of track %d read from the drive: %.1f MB in %.0f ms, unpacked in %.0f ms", what, bTrack, bBytes / 1048576.0, bReadMs, bUnpackMs);
     else if (bFrom == 2) snprintf(m, sizeof m, "cache: %s of track %d built and kept: %.1f MB packed in %.0f ms, written in %.0f ms (built in %.0f ms)", what, bTrack, bBytes / 1048576.0, bPackMs, bWriteMs, (t1 - t0) * 1000.0 / prof::freq() - bPackMs - bWriteMs);
     else return;
     if (bFreeBefore >= 0) { size_t n = strlen(m); snprintf(m + n, sizeof m - n, "; memory free %.0f MB before, %.0f MB at the lowest", bFreeBefore, tcache::lowFree); }
@@ -311,14 +322,17 @@ static void adopt() {
 #endif
 }
 static void poll() {   // each frame: take a finished build in, or start the one wanted since (or fill the cache)
+    tcache::ramCheck();
     if (st == 0) { fill(); return; }
     if (st != 2) return;
     if (builtWanted()) {   // (3.6.6 its uploads a few ms a frame first, so the handover never stops the game: the menu or the fly-in carries on)
-        uint64_t s = prof::now(); bool done = !spare->deferGPU || spare->finishGPUStep(HANDOVER_MS / 1000.0);
+        // (3.6.10.25 on the track screen a frame can give more: a menu that runs at 40 fps for a moment is not a race)
+        uint64_t s = prof::now(); bool done = !spare->deferGPU || spare->finishGPUStep((state == RACE ? HANDOVER_MS : HANDOVER_MENU_MS) / 1000.0);
         double ms = (prof::now() - s) * 1000.0 / prof::freq(); spreadMs += ms; spreadMax = std::max(spreadMax, ms); spreadN++;
         if (!done) return;
         adopt(); return; }
     join(); st = 0; spreadMs = spreadMax = 0; spreadN = 0;
+    if (bFrom == 3) spare->dropBuild();   // (3.6.10.25 an unpack given up: half a world, let go)
     if (bFill) {   // (3.6.10.6 a build only for the cache leaves nothing behind in memory: its meshes and its data were held until the next build, 100 MB and more of the 360's 512 after a full map)
         if (!stop) { logCache(bPreview ? "the preview" : "the full map"); fillDone(bTrack, bPreview); }
         spare->dropBuild(); }

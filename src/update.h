@@ -344,6 +344,7 @@ static void update(float dt) {
             e.on = true; e.rpm = rpm; e.load = clampf(std::max(in.gas, player.boost), 0, 1);
             e.gain = me.on ? 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1) : 1;   // (on foot: idling behind you)
         } else { e.on = snd.engV > 0.001f; e.rpm = 0.13f; e.load = 0.05f; e.gain = state == TITLE ? 0.25f : 0.45f; }
+        jet::sound(e);   // (3.6.10.25 on the jetski: its engine instead)
         static int slotCar[eng::NV] = { -1, -1, -1, -1 };
         int near[3] = { -1, -1, -1 }; float nd[3] = { 1e9f, 1e9f, 1e9f };
         V3 ear = player.pos; V3 right(-cosf(player.yaw), 0, sinf(player.yaw));   // (the screen's right, as lookAt makes it: cross(forward, up))

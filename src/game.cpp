@@ -313,6 +313,13 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "grenade.h"   // 2.9.9.29 hand grenades; the other shoulder
 #include "jetdrop.h"   // mini Wardens that jetpack down off a rooftop (after foot.h: you can shoot them, they shoot you)
 #include "minis.h"
+#include "crafted.h"   // 3.6.10.25 ramps and jumps built in free roam with flowers
+#if defined(__has_include)
+#if __has_include("private/model_jetski.h")
+#include "private/model_jetski.h"   // (a licensed jetski baked on this machine by tools/private_model.py: never committed)
+#endif
+#endif
+#include "jetski.h"   // 3.6.10.25 a jetski on Bayside Breaker's lake in free roam
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental
 #include "eyeball.h"   // 2.9.9.24 Eyeball Nate, up out of the sand in free roam
@@ -605,7 +612,7 @@ int main(int argc, char** argv) {
         else if (a == "--onfoot") cliOnFoot = true; else if (a == "--aimmini") { cliAim = true; cliAimMini = true; } else if (a == "--aimhead") { cliAim = true; cliAimMini = true; cliAimHead = true; } else if (a == "--aimdolphin") { cliAim = true; cliAimDol = true; } else if (a == "--ads") cliAds = true; else if (a == "--hipfire") cliHip = true;
         else if (a == "--aimat" && i + 3 < argc) { cliAim = true; cliAimAt.x = (float)atof(argv[++i]); cliAimAt.y = (float)atof(argv[++i]); cliAimAt.z = (float)atof(argv[++i]); }
         else if (a == "--flowers")
-            mini::flowers = atoi(argv[++i]); // tests: a mini Warden straight away (40 m ahead, on the road); as if that many flowers were picked up
+            roamFlowersEver = mini::flowers = atoi(argv[++i]); // tests: a mini Warden straight away (40 m ahead, on the road); as if that many flowers were picked up
         else if (a == "--share") shareAuto = true;
         else if (a == "--sharewhen") shareWhen = std::max(1, atoi(argv[++i]));
         else if (a == "--nograss") grassOff = true;
@@ -684,7 +691,7 @@ int main(int argc, char** argv) {
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
         else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
         else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
-        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));

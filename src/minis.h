@@ -27,7 +27,7 @@ static int& flowers = roamFlowers; static int spawned = 0, killed = 0, picked = 
 static int jets = 0, group = 0; static bool outcar = false, hold = false, now = false, counted[NSLOT] = {};   // now: --minisnow (tests)
 static float roofT = 35; static bool roofNow = false; static int roofSnipers = 0;   // 2.9.9.28 the next roof sniper; roofNow: --roofnow (tests)
 
-static int level() { int l = 0; for (const Perk& p : PERKS) if (flowers >= p.need) l++; return l; }
+static int level() { int l = 0; for (const Perk& p : PERKS) if (roamFlowersEver >= p.need) l++; return l; }   // (3.6.10.25 by the flowers ever picked: spending them on ramps never costs a level)
 static bool has(int k) { return !netRace && level() > k; }
 static uint16_t uid[NSLOT] = {}, uidNext = 1; static int remoteTgt[NSLOT] = { -1, -1, -1, -1, -1, -1, -1 };   // online roam: each one's id on the wire; the other player it is after (-1: you)
 static bool active() { return state == RACE && exploreMode && !showdownOn && countdown <= 0 && (netRace ? nc.phase == net::ROAM : !nc.on); }   // offline free roam, or a roam server
@@ -80,7 +80,7 @@ static void land(int want) {
 static int rocketsFired = 0;
 static void penalty() {
     if (trialMode) return;   // (time trial: no rockets)
-    penalties++; int l = level(), floorN = l ? PERKS[l - 1].need : 0, lost = flowers - floorN; flowers = floorN; saveCfg();
+    penalties++; int l = level(), floorN = l ? PERKS[l - 1].need : 0, lost = roamFlowersEver - floorN; roamFlowersEver = floorN; flowers = std::max(0, flowers - lost); saveCfg();
     char s[80]; snprintf(s, sizeof s, lost > 0 ? "RAN IT DOWN  -%d FLOWERS" : "RAN IT DOWN", lost); say(s, SAY_WARN, 2.5f);   // (the Wardens fire on you: INCOMING! says so)
     V3 at = player.pos + V3(0, 140, 0), dir(0, -1, 0); float best = 1e9f;
     for (int u = 0; u < mech::count(); u++) { V3 a, d; mech::muzzle(mech::unit[u], mechT, a, d); float L = len(a - player.pos); if (L < best) { best = L; at = a; dir = norm(player.pos + V3(0, 1, 0) - a); } }
@@ -153,7 +153,7 @@ static void pickUp(float dt) {
     for (size_t k = 0; k < blooms.size(); ) {
         Bloom& b = blooms[k]; b.age += dt;
         if (flatDist(a, b.p) < reach && fabsf(a.y - b.p.y) < 3) {
-            int before = level(); flowers += b.n; picked++; char s[64]; snprintf(s, sizeof s, "+%d FLOWERS", b.n); say(s, SAY_GOOD, 1.4f); tone(1320, 0.08f, 0.3f, 2); tone(1760, 0.1f, 0.3f, 2, 0, 0.06f);
+            int before = level(); flowers += b.n; roamFlowersEver += b.n; picked++; char s[64]; snprintf(s, sizeof s, "+%d FLOWERS", b.n); say(s, SAY_GOOD, 1.4f); tone(1320, 0.08f, 0.3f, 2); tone(1760, 0.1f, 0.3f, 2, 0, 0.06f);
             int after = level(); if (after > before) { const Perk& p = PERKS[after - 1]; snprintf(s, sizeof s, "LEVEL %d: %s - %s", after, p.name, p.what); say(s, SAY_GOOD, 4.0f); tone(880, 0.15f, 0.4f, 2); tone(1320, 0.25f, 0.4f, 2, 0, 0.12f); }
             saveCfg(); blooms.erase(blooms.begin() + k); continue;
         }
@@ -239,7 +239,7 @@ static void hud(float x, float y) {
     { float h = clampf(player.hp / 100, 0, 1), yy = y + (l < NPERK ? 80 : 50); V3 c = h > 0.5f ? V3(0.45f, 1, 0.5f) : h > 0.25f ? V3(1, 0.8f, 0.2f) : V3(1, 0.3f, 0.2f);   // your car's health (it smokes under half, and blows up at none)
       ui.text(x + 14, yy - 2, 1.9f, V3(0.75f, 0.8f, 0.9f), "CAR"); ui.rect(x + 64, yy, 222, 10, V3(0.15f, 0.2f, 0.3f), 0.9f); ui.rect(x + 64, yy, 222 * h, 10, c, 1); }
     snprintf(b, sizeof b, "FLOWERS %d   LEVEL %d", flowers, l); ui.text(x + 14, y + 10, 2.3f, V3(0.5f, 1, 0.55f), b);
-    if (l < NPERK) { int lo = l ? PERKS[l - 1].need : 0, hi = PERKS[l].need; float u = clampf((flowers - lo) / (float)(hi - lo), 0, 1);
+    if (l < NPERK) { int lo = l ? PERKS[l - 1].need : 0, hi = PERKS[l].need; float u = clampf((roamFlowersEver - lo) / (float)(hi - lo), 0, 1);
         ui.rect(x + 14, y + 38, 272, 10, V3(0.15f, 0.2f, 0.3f), 0.9f); ui.rect(x + 14, y + 38, 272 * u, 10, V3(0.45f, 1, 0.5f), 1);
         snprintf(b, sizeof b, "NEXT: %s", PERKS[l].name); ui.text(x + 286, y + 52, 1.8f, V3(0.75f, 0.8f, 0.9f), b, 2); }
 }

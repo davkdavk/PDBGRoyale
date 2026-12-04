@@ -21,3 +21,7 @@ __pycache__/
 # your own music, and what the game writes
 /music/*.mp3
 /fogcityfury.cfg
+
+# 3.6.10.25 models baked from your own licensed copies (tools/private_model.py): never committed
+/src/private/
+/private/

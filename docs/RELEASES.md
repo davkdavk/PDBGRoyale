@@ -557,6 +557,19 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   slows you and waist deep is a slog. A sandbar at mid tide is as it was.
 - The computer's cars are as they were (deep water is the end of them).
 
+## What's new in 3.6.10.24
+
+- **Reloads you can watch.** The left hand leaves the gun, pulls the magazine, lets it drop, takes a full one from the
+  pouches on the belt and pushes it home. The AK's, the Suomi's and the sniper rifle's magazines are their own pieces
+  of the models now, so the one in the gun really comes out; the Makarov's magazine is seen out of the grip; the
+  shotgun is fed shell by shell from the belt. Everyone does it: you, bots, other players online. The belt carries
+  magazine pouches.
+- **Car bodies tessellated (HIGH, OpenGL 4.x).** Cars near the camera go through the graphics card's tessellator:
+  curved panels are cut finer the more they bend and pushed out onto the curve, so a wing, roof or bonnet loses its
+  last facets. On HIGH the bodies were already built three times finer (3.6.10.5), so the change is small: it shows
+  in the outline and the highlights up close. `--nocartess` turns it off to compare.
+- LEAN, Android, the web and the 360 get the reloads; the tessellation is HIGH on OpenGL 4.x only.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

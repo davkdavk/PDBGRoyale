@@ -138,11 +138,11 @@ static void drawHUD() {
                     if (cur && optCapture) { if (fmodf(T, 0.6f) < 0.4f) ui.text(x, y + 4, 2.1f, yel, "PRESS A KEY", 1); } else ui.text(x, y + 4, 2.1f, cur ? white : V3(0.75f, 0.85f, 1), keyName(binds[i][c]), 1);
                 }
             }
-            ui.text(Wd / 2 - 490, 528, 2, yel, "GAMEPAD (FIXED)");
-            ui.text(Wd / 2 - 490, 549, 2, dim, "{LS} STEER   {RT} / {A} ACCELERATE   {LT} / {B} BRAKE   {X} HANDBRAKE");
-            ui.text(Wd / 2 - 490, 569, 2, dim, "{RB} NITRO   {LB} ROCKET   {Y} CAMERA   {DPAD} UP: SHIELD / GHOST   LEFT / RIGHT: SWITCH   {BACK} RESET");
-            ui.text(Wd / 2 - 490, 589, 2, dim, "IN THE MENUS:  {DPAD} MOVE   {A} OK   {B} BACK   {X} OPTIONS");
-            if (!padOnly) ui.text(Wd / 2 + 490, 528, 2, dim, "KEYBOARD, ALWAYS: ESC PAUSE  M MUSIC  F1 OPTIONS  F11 FULL SCREEN", 2);
+            ui.text(Wd / 2 - 490, 538, 2, yel, "GAMEPAD (FIXED)");
+            ui.text(Wd / 2 - 490, 557, 2, dim, "{LS} STEER   {RT} / {A} ACCELERATE   {LT} / {B} BRAKE   {X} HANDBRAKE");
+            ui.text(Wd / 2 - 490, 576, 2, dim, "{RB} NITRO   {LB} ROCKET   {Y} CAMERA   {DPAD} UP: SHIELD / GHOST   LEFT / RIGHT: SWITCH   {BACK} RESET   {RS} RAMP");
+            ui.text(Wd / 2 - 490, 595, 2, dim, "IN THE MENUS:  {DPAD} MOVE   {A} OK   {B} BACK   {X} OPTIONS");
+            if (!padOnly) ui.text(Wd / 2 + 490, 538, 2, dim, "KEYBOARD, ALWAYS: ESC PAUSE  M MUSIC  F1 OPTIONS  F11 FULL SCREEN", 2);
             if (optCapture) ui.text(Wd / 2, 646, 2.2f, white, "PRESS THE KEY TO USE     ESC: CANCEL", 1);
             else { if (!touchOn && !padUI) ui.text(Wd / 2, 634, 2.2f, white, "UP/DOWN: ACTION   LEFT/RIGHT: SLOT   ENTER: CHANGE   DEL: CLEAR   F5: DEFAULTS", 1); if (!touchOn) ui.text(Wd / 2, 664, 2.2f, white, P("TAB: VIDEO AND STICKS     ESC: BACK", "{LB} {RB} VIDEO AND STICKS     {B} BACK"), 1); }
         } else if (optPage == 3) {   // 2.9.9.9 the sound
@@ -461,7 +461,7 @@ static void drawHUD() {
                 ui.text(Wd / 2, 22, 10, tc, b, 1, 1, 0.12f);
                 ui.text(Wd / 2, 100, 2, white, "TIME", 1);
             }
-        } else { panel(20, 20, 230, 50); ui.text(36, 36, 3, V3(0.4f, 1, 0.6f), "FREE ROAM"); if (!netRace || nc.phase == net::ROAM) mini::hud(20, 80); secret::hud(Wd, Hd); }
+        } else { panel(20, 20, 230, 50); ui.text(36, 36, 3, V3(0.4f, 1, 0.6f), "FREE ROAM"); if (!netRace || nc.phase == net::ROAM) { mini::hud(20, 80); craft::hud(20, 80 + (mini::level() < mini::NPERK ? 104 : 74) + 8); jet::hud(Wd, Hd); } secret::hud(Wd, Hd); }
         panel(Wd - 300, 20, 280, 86); fmtTime(t, player.lap > 0 ? raceT - lapStart : 0); snprintf(b, sizeof b, "LAP  %s", t); ui.text(Wd - 284, 34, 3, white, b);
         if (bestLap[W.id] > 0) fmtTime(t, bestLap[W.id]); else snprintf(t, 32, "-:--.--"); snprintf(b, sizeof b, "BEST %s", t); ui.text(Wd - 284, 58, 3, yel, b);
         for (int k = 0; k < (int)W.keys.size(); k++) keyIcon(Wd - 284 + k * 44, 84, 3.6f, (keysGot[W.id] >> k & 1) ? yel : V3(0.35f, 0.35f, 0.4f), (keysGot[W.id] >> k & 1) ? 1 : 0.7f);

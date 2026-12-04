@@ -226,7 +226,7 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !ca
                 if (lit) drawJets(r.car, p);
             }
     drawShowdown(p, lit);
-    mini::drawBlooms(p, lit, T);
+    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit);
     netRoamDraw(p, lit);
     for (int u = 0; u < mech::count(); u++)
         if (!lit || len(mech::unit[u].at - camPos) < 900) mech::draw(mech::unit[u], u, p, lit, mechT);
