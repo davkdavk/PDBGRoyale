@@ -2701,6 +2701,7 @@ def a_jetski_waits_on_bayside_breakers_lake():
     check(d["jcFinishes"] == 1 and d["jcLaps"] >= 3 and d["jcOuts"] == 0 and d["jskiBeach"] == 0 and 60 < d["jcBest"] < 200,
           "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
     check(d["lakeSets"] >= 4 and d["jskiAirs"] >= 1, "new waves each lap (sets of waves), and air off them", (d["lakeSets"], d["jskiAirs"], d["jskiMaxAir"]))
+    check(d["jskiFollow"] >= 0.4, "3.6.10.28 at racing speed the hull's pitch follows the water's slope under it (0.16 before: rocking to its own beat)", d["jskiFollow"])
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)

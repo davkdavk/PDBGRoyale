@@ -613,6 +613,19 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   and pull the bars as you steer, take the bumps in their knees, and keep their head level.
 - **Cleaner reflections.** The jetski's own hull no longer smears into the water's reflection right beside it.
 
+## What's new in 3.6.10.27
+
+- **Your own licensed jetski: put the zip in a `models` folder.** No script and no building. Put the jetski zip you
+  bought, as downloaded (or the files out of it), in a folder called `models` beside the game, or in your game folder
+  (`~/.fogcityfury/models` on Linux, `%APPDATA%\fogcityfury\models` on Windows, beside the XEX on the 360). The game
+  reads the .obj and its colour texture itself when it starts, whichever build you run, GitHub's downloads included.
+  The model is never in the repository or in any download, and the web version never reads it. A broken or missing
+  one means the game's own jetski.
+- **The jetski rides like a heavy boat, not a cork.** It floats on 15 patches of its hull instead of 4, with the mass
+  and inertia of a 420 kg ski and its rider. The water steadies it as it moves, so chop shorter than the ski
+  averages out, it settles straight after a bump, and it rocks about a third as much under way. It still leaves the
+  water off a crest, because the water lets go of a hull lifting out of it. The lean into turns is unchanged.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

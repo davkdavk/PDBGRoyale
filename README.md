@@ -92,18 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.27
+## What's new in 3.6.10.28
 
-- **Your own licensed jetski: put the zip in a `models` folder.** No script and no building. Put the jetski zip you
-  bought, as downloaded (or the files out of it), in a folder called `models` beside the game, or in your game folder
-  (`~/.fogcityfury/models` on Linux, `%APPDATA%\fogcityfury\models` on Windows, beside the XEX on the 360). The game
-  reads the .obj and its colour texture itself when it starts, whichever build you run, GitHub's downloads included.
-  The model is never in the repository or in any download, and the web version never reads it. A broken or missing
-  one means the game's own jetski.
-- **The jetski rides like a heavy boat, not a cork.** It floats on 15 patches of its hull instead of 4, with the mass
-  and inertia of a 420 kg ski and its rider. The water steadies it as it moves, so chop shorter than the ski
-  averages out, it settles straight after a bump, and it rocks about a third as much under way. It still leaves the
-  water off a crest, because the water lets go of a hull lifting out of it. The lean into turns is unchanged.
+- **The jetski rides the waves you see.** At racing speed it barely followed them before: measured, its pitch
+  matched the water's slope under it at only 0.16 (1 is exact), because it answered the water at about the same
+  rate the waves passed under it, so it rocked to its own beat. It now holds the water about twice as quickly,
+  with just enough damping to stop it overshooting: 0.99 cruising, about 0.55 racing over the big lap-three waves,
+  where at full speed it leaves the water off the crests as a real ski does. It sits as deep as before. The waves
+  while you roam or wait at the line are a little bigger (15 to 22 cm), so there is something to ride.
 
 ## For developers and AI models
 
