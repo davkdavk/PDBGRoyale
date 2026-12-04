@@ -19,7 +19,7 @@ static V3 pos; static float yaw = 0, vf = 0, wakeT = 0, roll = 0, sprayT = 0;
 // barely turns), boost on the nitro, riding the swell and the wake, airborne off a crest, nose up under power
 static float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
 static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
-static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0;
+static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0, wobble = 0;   // (wobble: pitch and roll turned through, radians)
 static Mesh mesh; static bool meshBuilt = false;
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
 static int rides = 0; static float rideT = 0, topSpeed = 0, travelled = 0; static int beachings = 0;   // (tests)
@@ -47,20 +47,19 @@ static void reset() { course::hide(); riding = false; me.riding = false; vf = 0;
 
 // a small one of our own: a white hull with a red stripe, a seat, the handlebars
 static bool fromLicensed = false;
-static float SEAT_Y = 0.90f, SEAT_Z = -0.30f; static const float SEAT_Y_LIC = 0.90f, SEAT_Z_LIC = -0.45f;   // the seat's top, on the jetski (the licensed model's is set when it is built)   // drawn from a licensed model baked on this machine (tools/private_model.py)
-static void buildMesh() {
-#if defined(__has_include)
-#if __has_include("private/model_jetski.h")
-    {   // (your own copy of a model you hold a licence for: src/private/, never in the repository)
-        MB m; m.v.reserve(priv_jetski::NV); m.idx.reserve(priv_jetski::NI);
-        for (int i = 0; i < priv_jetski::NV; i++) { Vtx v; memset(&v, 0, sizeof v); v.px = priv_jetski::P[i * 3]; v.py = priv_jetski::P[i * 3 + 1]; v.pz = priv_jetski::P[i * 3 + 2];
-            v.nx = priv_jetski::N[i * 3]; v.ny = priv_jetski::N[i * 3 + 1]; v.nz = priv_jetski::N[i * 3 + 2];
-            v.r = priv_jetski::C[i * 3] / 255.0f; v.g = priv_jetski::C[i * 3 + 1] / 255.0f; v.b = priv_jetski::C[i * 3 + 2] / 255.0f; v.mat = 5; m.v.push_back(v); }
-        for (int i = 0; i < priv_jetski::NI; i++) m.idx.push_back(priv_jetski::I[i]);
-        mesh.upload(m, "jetski"); meshBuilt = true; fromLicensed = true; SEAT_Y = SEAT_Y_LIC; SEAT_Z = SEAT_Z_LIC; return;
+static float SEAT_Y = 0.90f, SEAT_Z = -0.30f; static const float SEAT_Y_LIC = 0.90f, SEAT_Z_LIC = -0.45f;   // the seat's top, on the jetski (the licensed model's is set when it is loaded)
+// 3.6.10.27 your own licensed jetski: the zip you bought, in a "models" folder (modelload.h), read when the game
+// starts, whichever build you run. Without it, the game's own
+static MB licensed; static bool licensedTried = false; static std::string licensedFrom;
+static void loadLicensed() {
+    if (licensedTried) return; licensedTried = true;
+    if (modelload::load("jetski", "+x", 3.1f, licensed, licensedFrom)) {
+        fromLicensed = true; SEAT_Y = SEAT_Y_LIC; SEAT_Z = SEAT_Z_LIC;
+        char b[300]; snprintf(b, sizeof b, "jetski: your model from %s (%d triangles)", licensedFrom.c_str(), (int)licensed.idx.size() / 3); plat::logLine(b);
     }
-#endif
-#endif
+}
+static void buildMesh() {
+    if (fromLicensed) { mesh.upload(licensed, "jetski"); meshBuilt = true; return; }
     MB m; V3 white(0.86f, 0.87f, 0.88f), red(0.78f, 0.10f, 0.08f), dark(0.10f, 0.10f, 0.11f), grey(0.45f, 0.46f, 0.48f);
     mech::rbox(m, V3(0, 0.22f, 0.05f), V3(0.55f, 0.22f, 1.30f), 0, 0, white, 5, 0.18f);           // the hull
     mech::rbox(m, V3(0, 0.20f, 1.38f), V3(0.36f, 0.16f, 0.22f), 0, 0.35f, white, 5, 0.15f);        // the bow, rising
@@ -253,7 +252,7 @@ static void hud(float Wd, float Hd) {
 }   // namespace course
 
 static void step(float dt) {
-    if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); reset(); }
+    if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); if (have) loadLicensed(); reset(); }
     lake::ease(dt);
     if (!have) return;
     if (!active()) { if (riding || len(pos - home) > 0.1f) reset(); return; }
@@ -284,26 +283,39 @@ static void step(float dt) {
     float want = in.steer * std::max(sp, 2.0f) / (4.0f + 0.6f * sp) * 1.6f * auth * (f < -0.5f ? -1.0f : 1.0f);
     yawRate += (want - yawRate) * (1 - expf(-(inAir ? 1.0f : 5.0f) * dt)); yaw += yawRate * dt;
     fw = V3(sinf(yaw), 0, cosf(yaw));
-    // 3.6.10.26 afloat: four points of the hull's bottom (bow, stern, either side) each pushed up by the water over it,
-    // so it sits about 20 cm deep at rest, bobs and rocks on the waves and its own wake, rises on the plane (the bow most),
-    // dips when you climb on, lifts its nose under power, leans into a turn against the water's push back, and leaves the
-    // water off a crest to come down nose first. Pitch and roll have their own momentum
+    // 3.6.10.27 afloat, after Kerner's water model for boats in games: the hull's bottom as 15 patches (5 along, 3 across), each
+    // pushed up by the water over it and held back by the water as it moves up or down, so a hull this heavy (420 kg with
+    // you on it, 3.1 m long) averages out chop shorter than itself, rides the swell, and settles at once instead of rocking
+    // on like a cork. Its pitch and roll have the inertia of its length and width; your lean into a turn and the nose up
+    // under power are pushes on top of it (so the tilting is as it was). Small steps for a slow frame
+    float newY = pos.y;
     {
-        M4 hb = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll));
-        static const V3 PTS[4] = { V3(0, 0, 1.30f), V3(0, 0, -1.30f), V3(0.48f, 0, 0), V3(-0.48f, 0, 0) };
-        float F[4], sub = 0, lift = 0.16f * plane + 0.05f * boostT;
-        for (int i = 0; i < 4; i++) { V3 q = xfP(hb, PTS[i]); float d = surface(q.x, q.z) + lift * (i == 0 ? 1.3f : 1.0f) - q.y; F[i] = d > 0 ? 49.0f * std::min(d, 0.7f) : 0; if (d > 0) sub += 0.25f; }
-        float Fs = (F[0] + F[1] + F[2] + F[3]) * 0.25f;
-        vy += (Fs - GRAV - vy * 3.5f * sub) * dt;
+        const float MASS = 420, IP = 340, IR = 75, K = 1520, C = 330;   // (kg, kg m^2 pitch and roll, N/m and N s/m a patch: about 18 cm deep at rest, ~0.8 of critical damping)
+        static const float XS[3] = { -0.5f, 0, 0.5f }, ZS[5] = { -1.3f, -0.65f, 0, 0.65f, 1.3f };
+        const float KP = 3 * K * (2 * 1.69f + 2 * 0.4225f), KR = 10 * K * 0.25f;   // (its stiffness on flat water: what the pushes are scaled to)
+        float lift = 0.16f * plane + 0.05f * boostT, bite = 1 + 1.5f * plane;   // (on the plane: higher, and steadier)
         float bankTo = clampf(-yawRate * sp * 0.045f, -0.55f, 0.55f), noseTo = 0.15f * gasS * (1 - 0.6f * plane) + 0.05f * boostT;
-        float pAcc = sub > 0 ? ((F[0] - F[1]) * 0.28f * 1.3f + noseTo * 43.0f * sub - pitchRate * 3.2f * sub) : -0.45f - pitchRate * 0.2f;
-        float rAcc = sub > 0 ? ((F[2] - F[3]) * 4.0f * 0.48f + bankTo * 90.0f * sub - rollRate * 5.7f * sub) : -rollRate * 0.3f;
-        pitchRate += pAcc * dt; rollRate += rAcc * dt; pitch = clampf(pitch + pitchRate * dt, -0.7f, 0.7f); roll = clampf(roll + rollRate * dt, -0.8f, 0.8f);
+        int n = std::max(1, (int)ceilf(dt / 0.008f)); float h = dt / n, sub = 0;
+        for (int st = 0; st < n; st++) {
+            M4 hb = mul(mul(mul(translate(V3(pos.x, newY, pos.z)), rotY(yaw)), rotX(-pitch)), rotZ(roll));
+            float Fy = 0, Tp = 0, Tr = 0; sub = 0;
+            for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
+                float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, 0, z));
+                float d = surface(q.x, q.z) + lift * (1 + 0.25f * z / 1.3f) - q.y; if (d <= 0) continue;
+                float spin = pitchRate * z + rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out, so it leaves off a crest)
+                float F = std::max(0.0f, K * std::min(d, 0.5f) - C * bite * spin - C * (vy < 0 ? bite : 0.3f) * vy);
+                Fy += F; Tp += F * z; Tr += F * x; sub += 1.0f / 15;
+            }
+            if (sub > 0) { Tp += KP * noseTo * sub; Tr += KR * bankTo * sub; vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h; }
+            else { vy -= GRAV * h; pitchRate += (-0.45f - pitchRate * 0.2f) * h; rollRate -= rollRate * 0.3f * h; }   // (in the air: the nose drops)
+            newY += vy * h; pitch = clampf(pitch + pitchRate * h, -0.7f, 0.7f); roll = clampf(roll + rollRate * h, -0.8f, 0.8f);
+            wobble += (fabsf(pitchRate) + fabsf(rollRate)) * h;
+        }
         bool out = sub <= 0;
         if (!out && inAir) { if (airT > 0.25f) { waterSplash(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
         if (out) { if (!inAir) { inAir = true; airT = 0; } airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }
     }
-    V3 np = pos + vel * dt; np.y = pos.y + vy * dt;
+    V3 np = pos + vel * dt; np.y = newY;
     {   // the shore: it runs aground and stops
         V3 ah = np + fw * (f >= 0 ? 1.6f : -1.6f);
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {

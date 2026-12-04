@@ -2705,6 +2705,33 @@ def a_jetski_waits_on_bayside_breakers_lake():
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     check(d["jcShown"] == 0, "off the jetski: the course is gone", d["jcShown"])
+    # 3.6.10.27 your own licensed jetski: the zip you bought, put in a "models" folder in the game folder, read when the
+    # game starts (a made-up one here, built like 3DLowPoly's: an .obj and a textures.zip inside, compressed); a broken
+    # one, the game's own
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        import zipfile, zlib, struct, io
+        mdir = os.path.join(home, ".fogcityfury", "models"); os.makedirs(mdir)
+        def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+        rows = b"".join(b"\0" + bytes([200, 40, 40] * 4) for _ in range(4))
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+        def kit(face):
+            tex = io.BytesIO(); zipfile.ZipFile(tex, "w", zipfile.ZIP_DEFLATED).writestr("FINAL_jetski_1001_BaseColor.png", png)
+            objtext = "v 0 0 0\nv 1 0 0\nv 0 0.4 0\nv 1 0.4 0\nvt 0.5 0.5\nvn 0 1 0\n" + face
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("Jet_Ski/Jet_Ski.obj", objtext * 1); z.writestr("Jet_Ski/textures.zip", tex.getvalue())
+            return out.getvalue()
+        open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\n"))
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiLicensed"] == 1 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiHere"]))
+        open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 9/1/1\n"))   # (a corner that isn't there)
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiLicensed"] == 0 and d["jskiHere"] == 1, "a broken one: the game's own, and no harm done", (d["jskiLicensed"], d["jskiHere"]))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+        shutil.rmtree(home, ignore_errors=True)
     d = sim("--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
     check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
 

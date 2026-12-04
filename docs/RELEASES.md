@@ -598,6 +598,21 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   `src/private/`, which git ignores. A build on a machine that has it uses it; GitHub's builds keep the game's own.
   The first is the jetski: `python3 tools/private_model.py jetski <your jetski zip>`.
 
+## What's new in 3.6.10.26
+
+- **The jetski floats properly.** Four points of its hull are each held up by the water over them, so it sits about
+  20 cm deep, bobs and rocks with its own momentum, dips and rocks as you climb on, rises on the plane (bow first),
+  leans into a turn against the water's push, lifts its nose under power, and leaves the water off a crest to come
+  down nose first with a splash.
+- **Waves on the lake, new each lap.** Like Wave Race, each lap brings a new set: random directions, lengths of 12 to
+  30 m, bigger every lap (a light chop while you wait, up to about 0.8 m on the final lap). The jetski rides exactly
+  the waves that are drawn.
+- **A 3, 2, 1 start.** Stop behind the start gate, in the lane and facing it, and the countdown begins. Moving off
+  before GO, or out of the box, is a false start, and you line up again.
+- **The rider moves with it.** They lean with the jetski and further into the turn, turn their shoulders and push
+  and pull the bars as you steer, take the bumps in their knees, and keep their head level.
+- **Cleaner reflections.** The jetski's own hull no longer smears into the water's reflection right beside it.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -92,20 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.26
+## What's new in 3.6.10.27
 
-- **The jetski floats properly.** Four points of its hull are each held up by the water over them, so it sits about
-  20 cm deep, bobs and rocks with its own momentum, dips and rocks as you climb on, rises on the plane (bow first),
-  leans into a turn against the water's push, lifts its nose under power, and leaves the water off a crest to come
-  down nose first with a splash.
-- **Waves on the lake, new each lap.** Like Wave Race, each lap brings a new set: random directions, lengths of 12 to
-  30 m, bigger every lap (a light chop while you wait, up to about 0.8 m on the final lap). The jetski rides exactly
-  the waves that are drawn.
-- **A 3, 2, 1 start.** Stop behind the start gate, in the lane and facing it, and the countdown begins. Moving off
-  before GO, or out of the box, is a false start, and you line up again.
-- **The rider moves with it.** They lean with the jetski and further into the turn, turn their shoulders and push
-  and pull the bars as you steer, take the bumps in their knees, and keep their head level.
-- **Cleaner reflections.** The jetski's own hull no longer smears into the water's reflection right beside it.
+- **Your own licensed jetski: put the zip in a `models` folder.** No script and no building. Put the jetski zip you
+  bought, as downloaded (or the files out of it), in a folder called `models` beside the game, or in your game folder
+  (`~/.fogcityfury/models` on Linux, `%APPDATA%\fogcityfury\models` on Windows, beside the XEX on the 360). The game
+  reads the .obj and its colour texture itself when it starts, whichever build you run, GitHub's downloads included.
+  The model is never in the repository or in any download, and the web version never reads it. A broken or missing
+  one means the game's own jetski.
+- **The jetski rides like a heavy boat, not a cork.** It floats on 15 patches of its hull instead of 4, with the mass
+  and inertia of a 420 kg ski and its rider. The water steadies it as it moves, so chop shorter than the ski
+  averages out, it settles straight after a bump, and it rocks about a third as much under way. It still leaves the
+  water off a crest, because the water lets go of a hull lifting out of it. The lean into turns is unchanged.
 
 ## For developers and AI models
 

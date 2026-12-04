@@ -324,11 +324,7 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "jetdrop.h"   // mini Wardens that jetpack down off a rooftop (after foot.h: you can shoot them, they shoot you)
 #include "minis.h"
 #include "crafted.h"   // 3.6.10.25 ramps and jumps built in free roam with flowers
-#if defined(__has_include)
-#if __has_include("private/model_jetski.h")
-#include "private/model_jetski.h"   // (a licensed jetski baked on this machine by tools/private_model.py: never committed)
-#endif
-#endif
+#include "modelload.h"   // 3.6.10.27 licensed models read from a models folder on your machine (the jetski)
 #include "jetski.h"   // 3.6.10.25 a jetski on Bayside Breaker's lake in free roam
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental

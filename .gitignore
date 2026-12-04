@@ -22,6 +22,7 @@ __pycache__/
 /music/*.mp3
 /fogcityfury.cfg
 
-# 3.6.10.25 models baked from your own licensed copies (tools/private_model.py): never committed
+# models you hold a licence for (3.6.10.27: read from a models folder at run time): never committed
+/models/
 /src/private/
 /private/
