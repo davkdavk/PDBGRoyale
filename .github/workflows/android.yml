@@ -52,9 +52,16 @@ jobs:
   arm64-server:
     name: ARM64 server
     runs-on: ubuntu-22.04
+    timeout-minutes: 15   # (twice on 2026-12-04 the package install hung for 20 minutes: give up and let a rerun try)
     steps:
       - uses: actions/checkout@v6
-      - run: sudo apt-get update && sudo apt-get install -y g++-aarch64-linux-gnu
+      - name: Install the ARM64 cross-compiler (retried; each try limited to 4 minutes)
+        run: |
+          for t in 1 2 3; do
+            timeout 240 sh -c 'sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y g++-aarch64-linux-gnu' && exit 0
+            echo "::warning::try $t to install the cross-compiler failed or hung; trying again"; sleep 10
+          done
+          exit 1
       - run: make fogcityfury-server-arm64
       - uses: actions/upload-artifact@v7
         with:
