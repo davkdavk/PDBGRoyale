@@ -138,6 +138,7 @@ static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] 
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
 static gfx::Target refrFBO = 0; static gfx::Tex refrTex = 0, refrDep = 0;   // 3.6.10.13 what is behind the sea, for its refraction (HIGH, OpenGL 4.x)
+static Prog pCarT;     // 3.6.10.24 the cars' bodies tessellated (HIGH, OpenGL 4.x)
 static Prog pWaterT;   // 3.6.10.3 the sea tessellated, with the simulated ripples (HIGH, OpenGL 4.x)
 #ifdef FCF_XENOS_LEAN
 static Prog pGround, pRoad, pRoadWet, pWall, pMisc, pGroundN, pRoadN, pRoadWetN, pWallN, pMiscN;   // (3.3 ...N: the night programs, with the headlights)
@@ -683,6 +684,7 @@ int main(int argc, char** argv) {
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
         else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
         else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
@@ -825,6 +827,9 @@ int main(int argc, char** argv) {
 #else
     static const std::string FS_CAR_TEX = std::string("#define FCF_TEXMAT 1\n") + FS_CAR;   // (3.4: material 6, a model's own textures)
     FCF_MAKE_PROG(pCar, "car", VS_MESH, FS_COMMON, FS_CAR_TEX.c_str());
+#if !defined(FCF_GLES) && !defined(__EMSCRIPTEN__)
+    if (gl4on) pCarT = makeProgTess(VS_CAR_T, TCS_CAR, TES_CAR, FS_COMMON, FS_CAR_TEX.c_str());
+#endif
 #endif
 #ifndef FCF_GFX_XSDK
     static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n") + FS_WATER;

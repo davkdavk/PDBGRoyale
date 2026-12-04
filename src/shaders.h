@@ -63,6 +63,47 @@ void main(){
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 
+// 3.6.10.24 HIGH on OpenGL 4.x: the cars' bodies tessellated on the graphics card. Each triangle of a car near the camera
+// is cut finer the more its surface bends across it (the angle between its corners' normals) and the nearer it is, and
+// each new point is pushed out onto the curve the normals describe (Phong tessellation: the point is dropped onto each
+// corner's tangent plane and the three are blended). Flat panels stay flat and cost nothing; a rounded wing, roof or
+// bonnet loses its facets and its angular outline. An edge's cuts and its points depend only on that edge's two corners,
+// so neighbours with shared normals meet without cracks. FS_CAR shades it as it does every car
+static const char* VS_CAR_T = R"(#version 330 core
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in float aM;
+uniform mat4 uModel;
+out vec3 cP, cN, cC; out vec2 cUV; out float cMat;
+void main(){ cP = (uModel*vec4(aP,1.0)).xyz; cN = normalize(mat3(uModel)*aN); cC = aC; cUV = aUV; cMat = aM; }
+)";
+static const char* TCS_CAR = R"(#version 330 core
+layout(vertices = 3) out;
+in vec3 cP[]; in vec3 cN[]; in vec3 cC[]; in vec2 cUV[]; in float cMat[];
+out vec3 eP[]; out vec3 eN[]; out vec3 eC[]; out vec2 eUV[]; out float eMat[];
+uniform vec3 uCamPos; uniform float uTessK;
+float cuts(int a, int b){ float d = distance(uCamPos, 0.5*(cP[a] + cP[b])), bend = 1.0 - dot(cN[a], cN[b]);
+  return clamp(1.0 + bend*26.0*uTessK*clamp(14.0/max(d, 1.0), 0.0, 1.0)*step(0.02, distance(cP[a], cP[b])), 1.0, 6.0); }   // (a 30 degree bend, close up: about 4 cuts; nothing under 2 cm long)
+void main(){
+  eP[gl_InvocationID] = cP[gl_InvocationID]; eN[gl_InvocationID] = cN[gl_InvocationID]; eC[gl_InvocationID] = cC[gl_InvocationID]; eUV[gl_InvocationID] = cUV[gl_InvocationID]; eMat[gl_InvocationID] = cMat[gl_InvocationID];
+  if(gl_InvocationID == 0){
+    float e0 = cuts(1, 2), e1 = cuts(2, 0), e2 = cuts(0, 1);
+    gl_TessLevelOuter[0] = e0; gl_TessLevelOuter[1] = e1; gl_TessLevelOuter[2] = e2; gl_TessLevelInner[0] = max(e0, max(e1, e2)); }
+}
+)";
+static const char* TES_CAR = R"(#version 330 core
+layout(triangles, fractional_odd_spacing, ccw) in;
+in vec3 eP[]; in vec3 eN[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
+uniform mat4 uVP; uniform float uTessK;
+out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+void main(){
+  vec3 b = gl_TessCoord; vec3 p = b.x*eP[0] + b.y*eP[1] + b.z*eP[2];
+  vec3 q = b.x*(p - dot(p - eP[0], eN[0])*eN[0]) + b.y*(p - dot(p - eP[1], eN[1])*eN[1]) + b.z*(p - dot(p - eP[2], eN[2])*eN[2]);
+  vec3 w = mix(p, q, 0.62*clamp(uTessK, 0.0, 1.0));
+  vP = w; vN = normalize(b.x*eN[0] + b.y*eN[1] + b.z*eN[2]); vC = b.x*eC[0] + b.y*eC[1] + b.z*eC[2]; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2];
+  vMat = eMat[0];   // (a triangle is of one material)
+  gl_Position = uVP*vec4(w, 1.0);
+}
+)";
+
 // 3.6.10.3 HIGH on OpenGL 4.x: the sea tessellated near the camera and its ripples simulated (watersim.h). VS_WATER_T hands
 // the sheet's corners on; TCS_WATER cuts each triangle finer the nearer it is (an edge's cuts depend only on that edge,
 // so neighbours meet without cracks); TES_WATER moves each new point by the swell, exactly as VS_WATER does (keep the

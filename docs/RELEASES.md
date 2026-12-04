@@ -544,6 +544,19 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   the wet and nothing in the dry; the sea uses the copy its refraction already takes.
 - LEAN, cards without OpenGL 4.x, Android, the web and the 360 are unchanged.
 
+## What's new in 3.6.10.23
+
+- **Islets in the track editor.** A seventh tool, ISLETS: click the sea within 300 m of a shore and a small flat
+  island rises there, with a sandbar of shallow turquoise water from the nearest land that cars and people can cross.
+  Drag it, + and - for its size, R for a lighthouse, up to six a track. Hide a key on it with the KEYS tool: the key is
+  reached along the bar. In the file: `islet x z  radius R  lighthouse`.
+- **A car floats.** Deep water no longer swallows a car at once. It plunges, bobs up and rides the real surface (the
+  swell and the tide) for about three seconds, the water slowing it, with a little paddle from the throttle and a
+  little steering: enough to get back to the shallows if they are close. Then it takes water, settles and sinks.
+- **Water drags by its depth.** A car in the shallows is slowed more the deeper it is; on foot, ankle deep hardly
+  slows you and waist deep is a slog. A sandbar at mid tide is as it was.
+- The computer's cars are as they were (deep water is the end of them).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

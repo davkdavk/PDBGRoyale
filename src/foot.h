@@ -254,6 +254,26 @@ static float handDipWant(const Fighter& f) {
 }
 static float swapDip(const Fighter& f) { if (f.swapT <= 0) return 0; return f.swapT > SWAP_UP ? clampf(1 - (f.swapT - SWAP_UP) / SWAP_DOWN, 0, 1) : f.swapT / SWAP_UP; }   // 0 up .. 1 at the hip
 static int gunInHand(const Fighter& f) { return f.swapT > SWAP_UP && f.prevGun >= 0 ? f.prevGun : f.gun; }   // (the old one, on its way down)
+// 3.6.10.24 a reload you can watch. The left hand leaves the fore-end, takes the magazine at the well and draws it out;
+// lets it fall; goes to the pouches on the belt, comes back with a full one, pushes it home and returns to the fore-end.
+// A shotgun: the hand brings each shell from the belt to the port under the receiver. reloadU: how far through (0..1),
+// or -1 (no reload, a gun without one of its own, or the gun in hand is the one going away)
+static bool reloadShown(int g) { return g == G_PISTOL || g == G_RIFLE || g == G_SMG || g == G_SNIPER || g == G_SHOTGUN; }
+static float reloadU(const Fighter& f) { return f.alive && f.reloadT > 0 && f.reloadLen > 0 && f.swapT <= 0 && reloadShown(f.gun) ? clampf(1 - f.reloadT / f.reloadLen, 0, 1) : -1.0f; }
+static const float RL_GRAB = 0.14f, RL_OUT = 0.26f, RL_BELT = 0.50f, RL_TAKE = 0.56f, RL_BACK = 0.78f, RL_IN = 0.88f;   // (the moments of a magazine's reload)
+static const V3 RL_BELTP(0.20f, 0.035f, 0.075f);   // the pouches on the left hip (the hips' frame)
+// where the hand takes hold of each gun's magazine (a shotgun: its loading port), in the gun's frame
+static V3 gunWell(int g) {
+    static const V3 Wl[NGUNS] = { V3(), V3(0, -0.075f, 0.004f), V3(-0.003f, -0.085f, 0.18f), V3(-0.005f, -0.06f, 0.208f), V3(0, -0.03f, 0.10f), V3(), V3(-0.004f, -0.045f, 0.19f) };
+    return Wl[g]; }
+static const float RL_DRAW = 0.17f;   // how far down the magazine is drawn out before it is clear
+// 0 in the gun, 1 in the left hand, 2 falling (*fall: for how many seconds), 3 none to be seen
+static int magState(const Fighter& f, float u, float* fall) {
+    if (u < 0 || MAG[f.gun].shells) return 0;
+    if (u < RL_GRAB) return 0; if (u < RL_OUT) return 1;
+    if (u < RL_TAKE) { float t = (u - RL_OUT) * f.reloadLen; if (fall) *fall = t; return t < 0.75f ? 2 : 3; }
+    return u < RL_IN ? 1 : 0;
+}
 static void stepHandling(Fighter& f, float dt) {   // the clocks, and the dip eased so nothing pops
     f.swapT = std::max(0.0f, f.swapT - dt); for (float& c : f.gunCd) c = std::max(0.0f, c - dt);
     if (&f == &me && swapClock >= 0) { swapClock += dt; if (f.swapT <= 0) { swapTook = swapClock; swapClock = -1; } }
@@ -566,6 +586,8 @@ static FootIn readFootInput(float& turn, float dt) {
 // ------------------------------------------------------------------ the driver's body
 // Six parts, each a smooth loft with its origin at the joint it turns about: torso (pelvis), helmet (neck), upper arm
 // (shoulder), forearm and glove (elbow), thigh (hip), shin and boot (knee). The race suit takes the car's paint.
+static bool fGearOn = true;   // (the belt's pouches; --nogear: without, to compare)
+static Mesh gunMag[NGUNS], fGear; static bool gunMagApart[NGUNS] = {};   // 3.6.10.24 each gun's magazine (a shotgun's shell), apart from the gun where the model has it as its own piece; the pouches on the belt
 static Mesh fTorso, fHead, fUpperArm, fForeArm, fThigh, fShin, gunMesh[NGUNS];   // (2.8: built by bodyMB below)
 struct LoftSec { float y, rx, rz, oz; };                                    // one cross-section: height, half-width, half-depth, how far forward its centre is
 static void loft(MB& m, const std::vector<LoftSec>& s, int seg, const std::function<void(int, float, V3&, float&)>& paint) {   // paint(section, angle round the body: 0 = +x, pi/2 = front)
@@ -704,6 +726,24 @@ static void gunModelMB(const gun_models::GunModel& g, MB& m) {
     for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), 0, 0, 0); }
     for (int i = 0; i < g.ni; i++) m.idx.push_back((uint32_t)g.idx[i]);
 }
+// 3.6.10.24 the magazine out of a gun's model: the models are made of separate pieces, and the magazine is the piece whose
+// box is (y0..y1, z0..z1) in the gun's frame. Its triangles leave m and become gunMag[g], drawn in the gun, in the hand or
+// falling. No such piece (a model changed): the gun stays whole and the reload shows the hand alone
+static void splitMag(int g, MB& m, float y0, float y1, float z0, float z1) {
+    size_t nv = m.v.size(); std::vector<int> par(nv); for (size_t i = 0; i < nv; i++) par[i] = (int)i;
+    auto root = [&](int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    std::unordered_map<long long, int> at;
+    for (size_t i = 0; i < nv; i++) { const Vtx& v = m.v[i]; long long k = ((long long)lroundf(v.px * 4000) + 20000) * 100000LL * 100000LL + ((long long)lroundf(v.py * 4000) + 20000) * 100000LL + ((long long)lroundf(v.pz * 4000) + 20000);
+        auto it = at.find(k); if (it == at.end()) at[k] = (int)i; else par[root((int)i)] = root(it->second); }
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { par[root((int)m.idx[t])] = root((int)m.idx[t + 1]); par[root((int)m.idx[t + 1])] = root((int)m.idx[t + 2]); }
+    struct Bx { float y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f; }; std::unordered_map<int, Bx> bx;
+    for (unsigned i : m.idx) { Bx& b = bx[root((int)i)]; const Vtx& v = m.v[i]; b.y0 = std::min(b.y0, v.py); b.y1 = std::max(b.y1, v.py); b.z0 = std::min(b.z0, v.pz); b.z1 = std::max(b.z1, v.pz); }
+    int pick = -1; const float e = 0.008f; for (auto& kv : bx) { const Bx& b = kv.second; if (fabsf(b.y0 - y0) < e && fabsf(b.y1 - y1) < e && fabsf(b.z0 - z0) < e && fabsf(b.z1 - z1) < e) pick = kv.first; }
+    gunMagApart[g] = pick >= 0; if (pick < 0) return;
+    MB mg; mg.v = m.v; std::vector<unsigned> keep;
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { std::vector<unsigned>& to = root((int)m.idx[t]) == pick ? mg.idx : keep; to.push_back(m.idx[t]); to.push_back(m.idx[t + 1]); to.push_back(m.idx[t + 2]); }
+    m.idx.swap(keep); gunMag[g].upload(mg);
+}
 static void buildFighter() {
     const V3 dark(0.035f, 0.035f, 0.04f);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
@@ -729,12 +769,20 @@ static void buildFighter() {
     // 3.6.7 HIGH: the Makarov, the Suomi and the shotgun in their real textures too (the same converter, the same pack)
     auto real = [](int g, const texmodel::Model& t, const gun_models::GunModel& lean, MB& m) { if (detailHigh()) { gunTexMB(t, m); gtex::load(gtex::gun[g], t); } else gunModelMB(lean, m); };
     { MB m; real(G_PISTOL, gun_models_tex::pistol, gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
+    // 3.6.10.24 what the left hand carries in a reload: the Makarov's magazine (in the grip, so only seen out of it), a shell
+    // for the shotgun; the AK's, the Suomi's and the sniper rifle's magazines are cut from their models below. The pouches
+    // on the belt (two for magazines on the left hip, one behind the right)
+    { const V3 steel(0.16f, 0.16f, 0.17f), brass(0.72f, 0.55f, 0.20f), red(0.62f, 0.08f, 0.06f), web(0.10f, 0.10f, 0.09f);
+      { MB m; m.abox(V3(0, -0.032f, 0.004f), V3(0.0065f, 0.043f, 0.011f), steel, 5); m.abox(V3(0, -0.077f, 0.006f), V3(0.008f, 0.004f, 0.014f), steel, 0); m.abox(V3(0, 0.012f, 0.004f), V3(0.004f, 0.003f, 0.008f), brass, 0); gunMag[G_PISTOL].upload(m); }
+      { MB m; m.abox(V3(0, -0.03f, 0.10f), V3(0.009f, 0.009f, 0.022f), red, 5); m.abox(V3(0, -0.03f, 0.076f), V3(0.0095f, 0.0095f, 0.005f), brass, 0); gunMag[G_SHOTGUN].upload(m); }
+      { MB m; for (float z : { 0.035f, 0.105f }) { m.abox(V3(0.168f, 0.035f, z), V3(0.016f, 0.05f, 0.028f), web, 5); m.abox(V3(0.170f, 0.078f, z), V3(0.019f, 0.012f, 0.030f), web * 0.7f, 5); }
+        m.abox(V3(-0.150f, 0.03f, -0.095f), V3(0.045f, 0.04f, 0.022f), web, 5); fGear.upload(m); } }
     { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::rifle, m); gtex::load(gtex::gun[G_RIFLE], gun_models_tex::rifle); } else gunModelMB(gun_models::rifle, m);   // (3.4 HIGH: its real textures)
-      noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
-    { MB m; real(G_SMG, gun_models_tex::smg, gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
+      splitMag(G_RIFLE, m, -0.147f, 0.037f, 0.106f, 0.259f); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
+    { MB m; real(G_SMG, gun_models_tex::smg, gun_models::smg, m); splitMag(G_SMG, m, -0.105f, 0.037f, 0.189f, 0.227f); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
     { MB m; real(G_SHOTGUN, gun_models_tex::shotgun, gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
     { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::sniper, m); gtex::load(gtex::gun[G_SNIPER], gun_models_tex::sniper); } else gunModelMB(gun_models::sniper, m);
-      noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
+      splitMag(G_SNIPER, m, -0.072f, 0.023f, 0.149f, 0.236f); noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -836,7 +884,15 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
     if (!P.gunFree) {   // the hands to the gun: the gun is placed in the hips' frame; the arms hang from the chest, which leans and turns
         P.gun = mul(translate(V3(0, 0.455f * (cosf(P.lean) - 1), 0.455f * sinf(P.lean))), P.gun);   // (it goes where the shoulders go when he leans; it still points the same way)
         M4 chestInv = mul(rotY(-P.twist), rotX(-P.lean)); P.handErr = 0;
-        for (int k = 0; k < 2; k++) { V3 t = xfP(chestInv, xfP(P.gun, k ? gunGrip(hg) : gunFore(hg))), sh(k ? -0.26f : 0.26f, 0.455f, 0);
+        float ru = hg == f.gun ? reloadU(f) : -1.0f; V3 lh = xfP(P.gun, gunFore(hg));
+        if (ru >= 0) {   // (3.6.10.24 the left hand's way through a reload, in the hips' frame)
+            auto ease = [](float a, float b, float u) { float q = clampf((u - a) / (b - a), 0, 1); return q * q * (3 - 2 * q); };
+            V3 F = lh, Wp = xfP(P.gun, gunWell(hg)), O = xfP(P.gun, gunWell(hg) + V3(0, -RL_DRAW, 0)), Bt = RL_BELTP;
+            if (MAG[hg].shells) lh = ru < 0.45f ? Bt + (Wp - Bt) * ease(0.0f, 0.45f, ru) : ru < 0.65f ? Wp + (xfP(P.gun, gunWell(hg) + V3(0, 0.012f, 0.03f)) - Wp) * ease(0.45f, 0.65f, ru) : Wp + (Bt - Wp) * ease(0.65f, 1.0f, ru);
+            else lh = ru < RL_GRAB ? F + (Wp - F) * ease(0, RL_GRAB, ru) : ru < RL_OUT ? Wp + (O - Wp) * ease(RL_GRAB, RL_OUT, ru) : ru < RL_BELT ? O + (Bt - O) * ease(RL_OUT + 0.02f, RL_BELT, ru) : ru < RL_TAKE ? Bt
+                : ru < RL_BACK ? Bt + (O - Bt) * ease(RL_TAKE, RL_BACK, ru) : ru < RL_IN ? O + (Wp - O) * ease(RL_BACK, RL_IN, ru) : Wp + (F - Wp) * ease(RL_IN, 1.0f, ru);
+        }
+        for (int k = 0; k < 2; k++) { V3 t = xfP(chestInv, k ? xfP(P.gun, gunGrip(hg)) : lh), sh(k ? -0.26f : 0.26f, 0.455f, 0);
             P.handErr = std::max(P.handErr, ikArm(t - sh, P.shY[k], P.shX[k], P.elbow[k])); }
     }
     return P;
@@ -860,7 +916,7 @@ static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
     B.gun = P.gunFree ? mul(elR, mul(translate(V3(0, -0.335f, 0.035f)), rotX((float)M_PI / 2))) : mul(hips, P.gun);
 }
 // 2.9.9.22 --shotpose N U (screenshots): you, held in one of the poses the pose check uses, U (0..1) through it
-static int shotPose = -1; static float shotPoseU = 0.5f;
+static int shotPose = -1; static float shotPoseU = 0.5f, shotReload = -1;   // (--shotreload U: you, held U of the way through a reload)
 static void holdPose(Fighter& q, int st, float u) {
     q.stride = u * 6.3f;
     switch (st) {
@@ -882,7 +938,8 @@ static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinA
 static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
 static float skinAuditStray() { skinAuditRun(); return skinAuditS; }
 static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
-    Fighter held; const Fighter* fp = &f0; if (shotPose >= 0 && &f0 == &fighters[0]) { held = f0; holdPose(held, shotPose, shotPoseU); fp = &held; }
+    Fighter held; const Fighter* fp = &f0; if ((shotPose >= 0 || shotReload >= 0) && &f0 == &fighters[0]) { held = f0; if (shotPose >= 0) holdPose(held, shotPose, shotPoseU);
+        if (shotReload >= 0) { held.reloadLen = MAG[held.gun].reload > 0 ? MAG[held.gun].reload : 1; held.reloadT = held.reloadLen * (1 - shotReload); held.swapT = 0; held.dip = handDipWant(held); } fp = &held; }
     if (lit && &f0 == &fighters[0] && scopeSeen()) return;   // (2.9.9.27 looking through the AK's scope: you aren't in your own view; your shadow still is)
     const Fighter& f = *fp;
     if (!f.on || f.gibbed) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;
@@ -893,11 +950,22 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
     if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
+        int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
+        V3 well = xfP(B.gun, gunWell(g)); auto carried = [&](V3 at) { M4 m = B.gun; m.m[12] += at.x - well.x; m.m[13] += at.y - well.y; m.m[14] += at.z - well.z; p.m4("uModel", m); gunMag[g].draw(); };
+        if (g == G_SHOTGUN) { if (ru > 0.08f && ru < 0.62f) carried(B.hand[0]); }
+        else if (gunMagApart[g] || g == G_PISTOL) {
+            if (st == 0) { if (gunMagApart[g]) { p.m4("uModel", B.gun); gunMag[g].draw(); } }
+            else if (st == 1) carried(B.hand[0]);
+            else if (st == 2) { V3 o = xfP(B.gun, gunWell(g) + V3(0, -RL_DRAW, 0)) + V3(0, -4.9f * fall * fall, 0); if (o.y > f.pos.y + 0.03f) carried(o); }
+        }
+        if (fGearOn) { p.m4("uModel", B.m[0]); fGear.draw(); }
+    }
     if (lit) p.f1("uGone", 0);
 }
 // 2.8 tests: every pose the body can take (each gun, standing to sprinting, crouched, in the air, landing, sliding, mantling,
 // rolling, cheering, down, down the sights), checked for broken numbers, and how far each hand is from where it holds the gun
-static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0; float handErr = 0, legTurn = 0; } poseAudit;   // (legTurn: the most a thigh or knee is turned, radians)
+static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0, mags = 0, reloads = 0; float handErr = 0, legTurn = 0, reloadReach = 0, reloadBelt = 9, reloadWell = 9; } poseAudit;   // (3.6.10.24 mags: guns whose magazine is its own piece; reloadReach: the most the left hand falls short in a reload; reloadBelt, reloadWell: how near it comes to the pouches and to the magazine, the worst gun)   // (legTurn: the most a thigh or knee is turned, radians)
 static void runPoseAudit() {
     PoseAudit& R = poseAudit; R = PoseAudit(); R.parts = FB_PARTS;
     for (int k = 0; k < FB_PARTS; k++) { MB m; bodyMB(k, m); R.tris += (int)m.idx.size() / 3; }
@@ -926,6 +994,27 @@ static void runPoseAudit() {
         if (!P.gunFree && g != G_FISTS) {   // a gun in both hands: each hand where it holds it
             float e0 = len(B.hand[0] - xfP(B.gun, gunFore(g))), e1 = len(B.hand[1] - xfP(B.gun, gunGrip(g))); R.handErr = std::max(R.handErr, std::max(e0, e1));
         }
+    }
+}
+// 3.6.10.24 every shown gun's reload, standing, crouched and running, 24 moments through: sound numbers, the left hand
+// never out of reach of where it is going, at the pouches when it takes the new magazine and at the well when it seats it
+static void runReloadAudit() {
+    PoseAudit& R = poseAudit; R.mags = 0; for (int g = 0; g < NGUNS; g++) R.mags += gunMagApart[g] ? 1 : 0;
+    R.reloads = 0; R.reloadReach = 0; R.reloadBelt = 0; R.reloadWell = 0;
+    Fighter f; f.on = true; f.id = 1; f.pos = V3(3, 2, -4); f.yaw = 0.7f;
+    for (int g = 0; g < NGUNS; g++) if (reloadShown(g)) for (int st = 0; st < 3; st++) {
+        float belt = 9, wl = 9;
+        for (int i = 0; i <= 24; i++) {
+            Fighter q = f; q.gun = g; q.stride = i * 0.4f; if (st == 1) { q.crouch = true; q.crouchK = 1; } if (st == 2) q.run = FOOT_RUN;
+            float u = i / 24.0f * 0.999f; q.reloadLen = 1; q.reloadT = 1 - u; q.dip = handDipWant(q);
+            Pose P = poseOf(q, 0); BodyMats B; bodyMats(q, P, B); R.reloads++; bool bad = !std::isfinite(P.handErr) || P.gunFree;
+            for (int k = 0; k < B.n; k++) for (int e = 0; e < 16; e++) if (!std::isfinite(B.m[k].m[e])) bad = true;
+            if (bad) { R.bad++; continue; }
+            R.reloadReach = std::max(R.reloadReach, P.handErr);
+            M4 hips = mul(mul(translate(q.pos + V3(0, P.sink, 0)), rotY(q.yaw)), translate(V3(0, P.hipY, 0)));
+            belt = std::min(belt, len(B.hand[0] - xfP(hips, RL_BELTP))); wl = std::min(wl, len(B.hand[0] - xfP(B.gun, gunWell(g))));
+        }
+        R.reloadBelt = std::max(R.reloadBelt, belt); R.reloadWell = std::max(R.reloadWell, wl);
     }
 }
 static void drawFighters(Prog& p, bool lit) {

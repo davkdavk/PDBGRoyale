@@ -1875,6 +1875,50 @@ def render_high_reflections_show_the_world():
     a, o = run(road, "--detail", "1", "--weather", "1", "--gl33"); check("ERROR" not in o and len(a) > 0, "and OpenGL 3.3 draws without them", o[-200:])
 
 
+def render_a_reload_is_seen():
+    """3.6.10.24: the AK's, the Suomi's and the sniper rifle's magazines are their own pieces (on HIGH and LEAN), and a
+    reload shows: held part way through one (--shotreload) the picture is not the one of the gun at rest."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_reload.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x300x24", BIN, "--nosave", "--shot", out, "--size", "320", "300", "--skip", "120", "--frames", "3", "--track", "1", "--state", "3", "--mode", "1",
+                            "--onfoot", "--cam", "-513.4", "3.3", "-356.6", "-514.2", "3.15", "-354.9"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    for det in ("1", "0"):
+        rest, j, o = run("--detail", det, "--gun", "2")
+        check("ERROR" not in o and j.get("magsApart") == 3, "detail %s: three guns' magazines are their own pieces" % det, j.get("magsApart"))
+        for gun, u in (("2", "0.2"), ("2", "0.53"), ("1", "0.7"), ("4", "0.3")):
+            base = rest if gun == "2" else run("--detail", det, "--gun", gun)[0]
+            mid, _, o = run("--detail", det, "--gun", gun, "--shotreload", u); n = min(len(base), len(mid))
+            ch = sum(1 for i in range(0, n, 3) if abs(base[i + 1] - mid[i + 1]) > 20) / max(1, n / 3)
+            check("ERROR" not in o and n > 0 and ch > 0.004, "detail %s gun %s: %s of the way through its reload the arm and magazine have moved (share of pixels)" % (det, gun, u), round(ch, 4))
+
+
+def render_high_car_bodies_are_tessellated():
+    """3.6.10.24: on HIGH with OpenGL 4.x the cars near the camera go through the tessellator (their curved panels cut
+    finer and pushed onto the curve). The picture differs a little from --nocartess, nothing errs; on LEAN, with
+    --gl33 and with --nocartess no car is tessellated."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_ctess.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 480x270x24", BIN, "--nosave", "--shot", out, "--size", "480", "270", "--skip", "60", "--frames", "4",
+                            "--track", "0", "--state", "3", "--mode", "1", "--car", "0", "--cam", "-464.9", "10.6", "-237.9", "-463.8", "10.4", "-235.4"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    a, ja, o = run("--detail", "1")
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o and ja.get("carTess", 0) >= 1, "the player's car goes through the tessellator on HIGH", (ja.get("carTess"), o[-200:]))
+    b, jb, _ = run("--detail", "1", "--nocartess"); n = min(len(a), len(b))
+    ch = sum(1 for i in range(0, n, 3) if abs(a[i + 1] - b[i + 1]) > 12) / max(1, n / 3)
+    check(jb.get("carTess", -1) == 0 and n > 0 and 0.0005 < ch < 0.1, "with --nocartess it is not; the body's curves change a little, nothing else (share of pixels)", (jb.get("carTess"), round(ch, 4)))
+    for args, what in ((("--detail", "0"), "LEAN"), (("--detail", "1", "--gl33"), "--gl33")):
+        c, jc, oc = run(*args)
+        check("ERROR" not in oc and len(c) > 0 and jc.get("carTess", -1) == 0, "no car tessellated on %s, and the car is drawn" % what, jc.get("carTess"))
+
+
 def render_high_detail_cars_have_glass_lamps_and_round_tyres():
     """3.6.10.5: on HIGH the cars are built finer (the body three times finer from its curves, round-shouldered tyres
     with tread) and their lamps are glass lenses with reflectors drawn behind them. Close up, the car looks different on
@@ -2141,6 +2185,8 @@ def main():
             tests.append(render_high_detail_cars_have_glass_lamps_and_round_tyres)
             tests.append(render_high_detail_walls_are_brick_stone_concrete_and_steel)
             tests.append(render_high_reflections_show_the_world)
+            tests.append(render_a_reload_is_seen)
+            tests.append(render_high_car_bodies_are_tessellated)
             tests.append(render_opengl_4_draws_the_same_as_3_3)
             tests.append(render_the_sea_ripples_are_simulated)
         else:
@@ -2311,6 +2357,9 @@ def character_model_poses_are_sound():
     check(d["poseParts"] == 6 and d["poseTris"] < 4000, "the body: six rigid parts, well inside the 360's budget", (d["poseParts"], d["poseTris"]))
     check(d["poseChecked"] >= 1000 and d["poseBad"] == 0, "every pose (each gun; stand, run, sprint, crouch, air, land, slide, mantle, roll, down, cheer, ADS) has sound numbers", (d["poseChecked"], d["poseBad"]))
     check(d["poseHandErr"] < 0.05, "the hands are on the gun in every two-handed pose (m)", d["poseHandErr"])
+    # 3.6.10.24 a reload you can watch: the left hand's way from the fore-end to the magazine, the belt and back
+    check(d["reloadPoses"] >= 300 and d["reloadReach"] < 0.09, "in every gun's reload (standing, crouched, running) the left hand reaches where it is going (m short at most)", (d["reloadPoses"], d["reloadReach"]))
+    check(d["reloadBelt"] < 0.03 and d["reloadWell"] < 0.04, "it comes to the pouches on the belt, and to the magazine in the gun (m, the worst gun)", (d["reloadBelt"], d["reloadWell"]))
     check(d["poseLegTurn"] < 3.2, "2.9.9.26 no leg turned more than half round (a crouch swung one a whole turn)", d["poseLegTurn"])
 
 

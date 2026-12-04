@@ -8,6 +8,7 @@ static bool showAI();
 // 3.6.10.22 wet roads mirror the world: last frame's picture and depth (the copy the sea's refraction uses), and the
 // view it was taken with. ssrHave: there is one from the frame before; ssrPass: this pass is the main picture
 static M4 ssrVP, ssrVPnext; static bool ssrHave = false, ssrCopied = false, ssrPass = false;
+static bool g_noCarTess = false, carTessPass = false; static int carTessDrawn = 0;   // --nocartess: the cars as their meshes are (to compare); this pass tessellates them; how many were (tests)
 static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
@@ -121,6 +122,12 @@ static void drawCar(const Car& c, Prog& p, bool lit) {
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", c.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", c.braking ? 1.0f : 0.0f); }
     const CarModel* cm = carModel(c.type);
     if (lit) gfx::bind(9, carTex[c.type] ? carTex[c.type] : whiteTex);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (lit && carTessPass && len(c.pos - camPos) < 40.0f) {   // (3.6.10.24 near the camera, in the main picture: its body through the tessellator)
+        pCarT.use(); pCarT.m4("uModel", M); pCarT.v3("uPaint", PAINTS[c.paint]); pCarT.f1("uChrome", c.paint == 7 ? 1.0f : 0.0f); pCarT.f1("uBrake", c.braking ? 1.0f : 0.0f);
+        drawMeshPatches(carMesh[c.type].buf, carMesh[c.type].n); carTessDrawn++; p.use();
+    } else
+#endif
     carMesh[c.type].draw();
     if (lit && carTex[c.type]) gfx::bind(9, whiteTex);   // (the wheels have no baked shading)
     for (int w = 0; w < 4; w++) {
@@ -511,9 +518,14 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
     }
     if (mainPass && (DRAW_MASK & DM_CARS)) {
         traceDraw((DRAW_MASK & DM_SINGLE_CAR) ? "car" : "cars");
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        carTessPass = gl4on && pCarT.id && detailHigh() && !g_noCarTess && !envPass;
+        if (carTessPass) { setCommon(pCarT, VP, cam, hdr); pCarT.i1("uEnv", 1); pCarT.f1("uTessK", 1.0f); pCarT.f1("uBurnt", 0); pCarT.f1("uGone", 0); }
+#endif
         setCommon(pCar, VP, cam, hdr); pCar.i1("uEnv", 1);
         if (DRAW_MASK & DM_SINGLE_CAR) drawCar(player, pCar, true);
         else drawCars(pCar, true, playerCarDrawn());
+        carTessPass = false;
     }
     if (mainPass && (DRAW_MASK & DM_WRECKAGE)) {
         traceDraw("wreckage+pickups");

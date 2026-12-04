@@ -92,18 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.23
+## What's new in 3.6.10.24
 
-- **Islets in the track editor.** A seventh tool, ISLETS: click the sea within 300 m of a shore and a small flat
-  island rises there, with a sandbar of shallow turquoise water from the nearest land that cars and people can cross.
-  Drag it, + and - for its size, R for a lighthouse, up to six a track. Hide a key on it with the KEYS tool: the key is
-  reached along the bar. In the file: `islet x z  radius R  lighthouse`.
-- **A car floats.** Deep water no longer swallows a car at once. It plunges, bobs up and rides the real surface (the
-  swell and the tide) for about three seconds, the water slowing it, with a little paddle from the throttle and a
-  little steering: enough to get back to the shallows if they are close. Then it takes water, settles and sinks.
-- **Water drags by its depth.** A car in the shallows is slowed more the deeper it is; on foot, ankle deep hardly
-  slows you and waist deep is a slog. A sandbar at mid tide is as it was.
-- The computer's cars are as they were (deep water is the end of them).
+- **Reloads you can watch.** The left hand leaves the gun, pulls the magazine, lets it drop, takes a full one from the
+  pouches on the belt and pushes it home. The AK's, the Suomi's and the sniper rifle's magazines are their own pieces
+  of the models now, so the one in the gun really comes out; the Makarov's magazine is seen out of the grip; the
+  shotgun is fed shell by shell from the belt. Everyone does it: you, bots, other players online. The belt carries
+  magazine pouches.
+- **Car bodies tessellated (HIGH, OpenGL 4.x).** Cars near the camera go through the graphics card's tessellator:
+  curved panels are cut finer the more they bend and pushed out onto the curve, so a wing, roof or bonnet loses its
+  last facets. On HIGH the bodies were already built three times finer (3.6.10.5), so the change is small: it shows
+  in the outline and the highlights up close. `--nocartess` turns it off to compare.
+- LEAN, Android, the web and the 360 get the reloads; the tessellation is HIGH on OpenGL 4.x only.
 
 ## For developers and AI models
 
