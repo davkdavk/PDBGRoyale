@@ -92,11 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.29
+## What's new in 3.6.10.30
 
-- **Your jetski zip on the 360.** Put `jetski.zip` in a `models` folder beside the XEX (or right beside the XEX). The
-  console has no working folder, so the game now looks in the XEX's own folder (`game:`) the way it finds the
-  events folder. The first tries are written to the log.
+- **The jetski leans with your turn, not the waves.** On the plane the rider holds the lean the turn asks for, and
+  the waves' side slope tips it far less; in the air the rider levels it so it lands flat. Racing, its roll now
+  matches your speed and turning at 0.94 (0.83 before), about 3 degrees off on average instead of 6, and it rocks
+  half as much.
 
 ## For developers and AI models
 

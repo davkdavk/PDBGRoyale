@@ -19,7 +19,7 @@ static V3 pos; static float yaw = 0, vf = 0, wakeT = 0, roll = 0, sprayT = 0;
 // barely turns), boost on the nitro, riding the swell and the wake, airborne off a crest, nose up under power
 static float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
 static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
-static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0, wobble = 0; static double fN = 0, fWP = 0, fHP = 0, fWW = 0, fHH = 0, fWH = 0, fAmp = 0;   // (how the hull follows the water: tests)   // (wobble: pitch and roll turned through, radians)
+static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0, wobble = 0; static double lN = 0, lA = 0, lB = 0, lAA = 0, lBB = 0, lAB = 0, lE = 0; static double fN = 0, fWP = 0, fHP = 0, fWW = 0, fHH = 0, fWH = 0, fAmp = 0;   // (how the hull follows the water: tests)   // (wobble: pitch and roll turned through, radians)
 static Mesh mesh; static bool meshBuilt = false;
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
 static int rides = 0; static float rideT = 0, topSpeed = 0, travelled = 0; static int beachings = 0;   // (tests)
@@ -306,14 +306,17 @@ static void step(float dt) {
                 float F = std::max(0.0f, K * std::min(d, 0.5f) - C * bite * spin - C * (vy < 0 ? bite : 0.6f) * vy);
                 Fy += F; Tp += F * z; Tr += F * x; sub += 1.0f / 15;
             }
-            if (sub > 0) { Tp += KP * noseTo * sub; Tr += KR * bankTo * sub; vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h; }
-            else { vy -= GRAV * h; pitchRate += (-0.45f - pitchRate * 0.2f) * h; rollRate -= rollRate * 0.3f * h; }   // (in the air: the nose drops)
+            // 3.6.10.30 the rider holds the lean the turn asks for: on the plane the hull skims, so the waves' side slope
+            // tips it much less than the lean you put in (it would otherwise rock it ~6 degrees off what the turn wants)
+            if (sub > 0) { Tp += KP * noseTo * sub; Tr = Tr * (1 - 0.65f * plane) + KR * bankTo * sub * (1 - 0.65f * plane) + IR * plane * (80 * (bankTo - roll) - 14 * rollRate);
+                vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h; }
+            else { vy -= GRAV * h; pitchRate += (-0.45f - pitchRate * 0.2f) * h; rollRate += (-14 * roll - 5 * rollRate) * h; }   // (in the air: the nose drops, and the rider levels it so it lands flat)
             newY += vy * h; pitch = clampf(pitch + pitchRate * h, -0.7f, 0.7f); roll = clampf(roll + rollRate * h, -0.8f, 0.8f);
             wobble += (fabsf(pitchRate) + fabsf(rollRate)) * h;
         }
         { V3 f3(sinf(yaw), 0, cosf(yaw)), r3(cosf(yaw), 0, -sinf(yaw));   // (the water's own pitch under the hull, and the hull's)
           float wp = (surface(pos.x + f3.x * 1.3f, pos.z + f3.z * 1.3f) - surface(pos.x - f3.x * 1.3f, pos.z - f3.z * 1.3f)) / 2.6f;
-          if (riding && sub > 0) { fN++; fWW += wp * wp; fHH += pitch * pitch; fWH += wp * pitch; fWP += wp; fHP += pitch; fAmp = std::max(fAmp, (double)lake::now()); } (void)r3; }
+          if (riding && sub > 0) { lN++; lA += bankTo; lB += roll; lAA += bankTo * bankTo; lBB += roll * roll; lAB += bankTo * roll; lE += fabsf(roll - bankTo); } if (riding && sub > 0) { fN++; fWW += wp * wp; fHH += pitch * pitch; fWH += wp * pitch; fWP += wp; fHP += pitch; fAmp = std::max(fAmp, (double)lake::now()); } (void)r3; }
         bool out = sub <= 0;
         if (!out && inAir) { if (airT > 0.25f) { waterSplash(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
         if (out) { if (!inAir) { inAir = true; airT = 0; } airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }
