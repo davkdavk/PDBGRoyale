@@ -641,6 +641,13 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   console has no working folder, so the game now looks in the XEX's own folder (`game:`) the way it finds the
   events folder. The first tries are written to the log.
 
+## What's new in 3.6.10.30
+
+- **The jetski leans with your turn, not the waves.** On the plane the rider holds the lean the turn asks for, and
+  the waves' side slope tips it far less; in the air the rider levels it so it lands flat. Racing, its roll now
+  matches your speed and turning at 0.94 (0.83 before), about 3 degrees off on average instead of 6, and it rocks
+  half as much.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

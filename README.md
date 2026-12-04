@@ -92,12 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.30
+## What's new in 3.6.10.31
 
-- **The jetski leans with your turn, not the waves.** On the plane the rider holds the lean the turn asks for, and
-  the waves' side slope tips it far less; in the air the rider levels it so it lands flat. Racing, its roll now
-  matches your speed and turning at 0.94 (0.83 before), about 3 degrees off on average instead of 6, and it rocks
-  half as much.
+- **Tidier code, same game.** The test report (618 readings the tests check) is written one reading per line, each
+  with its own value, instead of one 3,121-character format line whose values had to line up by position (one
+  slipped the day before). The jetski's floating is set by one named, commented block of settings, and measuring it
+  is apart from the physics. Nothing plays differently: the report is byte-for-byte the same, a full jetski race
+  included.
 
 ## For developers and AI models
 

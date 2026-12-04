@@ -16,6 +16,8 @@ layout has grown); the docs in `docs/` cover each part.
    `python3 tests/run_tests.py every_360_shader` before it is pushed. It runs the 360's real shader compiler (xsdk's
    xsc) on every 360 shader and prints each one's registers out of 64. See "Shaders and models on the 360" in
    `xenon/PORT.md`. New models need no shader work: they go through the standard model path there.
+8. The test report (`printJSON` in `src/input.h`) is one `fprintf` per reading: its name and its values on one line.
+   Never pack several readings into one format string; values matched by position slip.
 
 ## If you are applying patches (not writing code)
 

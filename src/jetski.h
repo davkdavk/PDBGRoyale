@@ -19,7 +19,50 @@ static V3 pos; static float yaw = 0, vf = 0, wakeT = 0, roll = 0, sprayT = 0;
 // barely turns), boost on the nitro, riding the swell and the wake, airborne off a crest, nose up under power
 static float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
 static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
-static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0, wobble = 0; static double lN = 0, lA = 0, lB = 0, lAA = 0, lBB = 0, lAB = 0, lE = 0; static double fN = 0, fWP = 0, fHP = 0, fWW = 0, fHH = 0, fWH = 0, fAmp = 0;   // (how the hull follows the water: tests)   // (wobble: pitch and roll turned through, radians)
+static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0;
+
+// ---- how it floats: every setting in one place (3.6.10.27 after Kerner's water model for boats in games; tuned in
+// .28 so it lies on the waves at speed, and .30 so its roll is the lean the turn asks for) ----
+namespace hull {
+static const float MASS = 420;          // kg, the ski and you
+static const float IP = 340, IR = 75;   // kg m^2: pitch (its 3.1 m length) and roll (its width and you on it)
+// its bottom as 15 patches, 5 along and 3 across, each pushed up by the water over it
+static const float XS[3] = { -0.5f, 0, 0.5f }, ZS[5] = { -1.3f, -0.65f, 0, 0.65f, 1.3f };
+static const float K = 6000;            // N/m a patch: it answers the water at about 2.3 Hz, well above the waves it meets
+                                        // at speed, so it lies on them instead of lagging and rocking to its own beat
+static const float C = 570;             // N s/m a patch: about 0.7 of critical, so it settles without overshooting
+static const float KEEL = 0.134f;       // m, the patches above its middle, so it still sits about 18 cm deep
+static const float DEPTH_MAX = 0.5f;    // m: deeper than this a patch pushes no harder
+static const float LIFT_OUT = 0.6f;     // the water's hold on a hull rising out of it, against 1 going in: let go a little,
+                                        // so it leaves the water off a crest
+static const float PLANE_LIFT = 0.16f, BOOST_LIFT = 0.05f, BOW_LIFT = 0.25f;   // m: up on the plane, the bow the most
+static const float PLANE_BITE = 0.3f;   // more damping on the plane (more and it lags the waves)
+// what you do to it: the lean into a turn and the nose up under power
+static const float BANK_PER = 0.045f, BANK_MAX = 0.55f;   // rad of lean per m/s^2 sideways, and the most
+static const float NOSE_GAS = 0.15f, NOSE_PLANE = 0.6f, NOSE_BOOST = 0.05f;   // rad
+// the rider on the plane: the waves' side slope tips it this much less, and the rider holds the lean
+static const float SKIM = 0.65f, HOLD_K = 80, HOLD_C = 14;
+// in the air: the nose drops, and the rider levels it so it lands flat
+static const float AIR_NOSE = -0.45f, AIR_PITCH_DAMP = 0.2f, AIR_LEVEL_K = 14, AIR_LEVEL_C = 5;
+static const float PITCH_MAX = 0.7f, ROLL_MAX = 0.8f;   // rad
+static const float STEP = 0.008f;       // s: small steps for a slow frame
+// its stiffness on flat water, which the pushes above are scaled to
+static const float KP = 3 * K * (2 * 1.69f + 2 * 0.4225f), KR = 10 * K * 0.25f;
+}   // namespace hull
+
+// ---- measuring it (tests): how the hull follows the water, and its roll the lean ----
+struct Corr {   // a running correlation of a with b
+    double n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+    void add(float x, float y) { n++; a += x; b += y; aa += x * x; bb += y * y; ab += x * y; }
+    float r() const { return n > 10 ? (float)((ab / n - a * b / (n * n)) / sqrt(std::max(1e-9, (aa / n - a * a / (n * n)) * (bb / n - b * b / (n * n))))) : 0.0f; }
+    float rmsA() const { return n > 0 ? (float)sqrt(aa / n) : 0.0f; }
+    float rmsB() const { return n > 0 ? (float)sqrt(bb / n) : 0.0f; }
+};
+static Corr follow;   // the water's pitch under the hull, and the hull's
+static Corr lean;     // the lean the turn asks for, and its roll
+static double leanOff = 0;   // summed |roll - lean asked for|
+static float wobble = 0;     // pitch and roll turned through, radians
+static float leanErr() { return lean.n > 0 ? (float)(leanOff / lean.n) : 0.0f; }
 static Mesh mesh; static bool meshBuilt = false;
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
 static int rides = 0; static float rideT = 0, topSpeed = 0, travelled = 0; static int beachings = 0;   // (tests)
@@ -283,40 +326,37 @@ static void step(float dt) {
     float want = in.steer * std::max(sp, 2.0f) / (4.0f + 0.6f * sp) * 1.6f * auth * (f < -0.5f ? -1.0f : 1.0f);
     yawRate += (want - yawRate) * (1 - expf(-(inAir ? 1.0f : 5.0f) * dt)); yaw += yawRate * dt;
     fw = V3(sinf(yaw), 0, cosf(yaw));
-    // 3.6.10.27 afloat, after Kerner's water model for boats in games: the hull's bottom as 15 patches (5 along, 3 across), each
-    // pushed up by the water over it and held back by the water as it moves up or down, so a hull this heavy (420 kg with
-    // you on it, 3.1 m long) averages out chop shorter than itself, rides the swell, and settles at once instead of rocking
-    // on like a cork. Its pitch and roll have the inertia of its length and width; your lean into a turn and the nose up
-    // under power are pushes on top of it (so the tilting is as it was). Small steps for a slow frame
+    // afloat (hull:: above): each patch pushed up by the water over it and held back by the water as it moves, the
+    // whole as heavy and as long as a ski, so it averages out chop shorter than itself and settles at once
     float newY = pos.y;
     {
-        const float MASS = 420, IP = 340, IR = 75, K = 6000, C = 570, KEEL = 0.134f;   // (kg, kg m^2 pitch and roll, N/m and N s/m a patch: it answers the water at about 2.3 Hz, well above the waves it meets at speed, so it lies on them instead of lagging and rocking to its own beat; ~0.7 of critical. KEEL: the patches above its middle, so it still sits about 18 cm deep)
-        static const float XS[3] = { -0.5f, 0, 0.5f }, ZS[5] = { -1.3f, -0.65f, 0, 0.65f, 1.3f };
-        const float KP = 3 * K * (2 * 1.69f + 2 * 0.4225f), KR = 10 * K * 0.25f;   // (its stiffness on flat water: what the pushes are scaled to)
-        float lift = 0.16f * plane + 0.05f * boostT, bite = 1 + 0.3f * plane;   // (on the plane: higher, a little steadier; more and it lags the waves)
-        float bankTo = clampf(-yawRate * sp * 0.045f, -0.55f, 0.55f), noseTo = 0.15f * gasS * (1 - 0.6f * plane) + 0.05f * boostT;
-        int n = std::max(1, (int)ceilf(dt / 0.008f)); float h = dt / n, sub = 0;
+        using namespace hull;
+        float lift = PLANE_LIFT * plane + BOOST_LIFT * boostT, bite = 1 + PLANE_BITE * plane;
+        float bankTo = clampf(-yawRate * sp * BANK_PER, -BANK_MAX, BANK_MAX), noseTo = NOSE_GAS * gasS * (1 - NOSE_PLANE * plane) + NOSE_BOOST * boostT;
+        int n = std::max(1, (int)ceilf(dt / STEP)); float h = dt / n, sub = 0;
         for (int st = 0; st < n; st++) {
             M4 hb = mul(mul(mul(translate(V3(pos.x, newY, pos.z)), rotY(yaw)), rotX(-pitch)), rotZ(roll));
             float Fy = 0, Tp = 0, Tr = 0; sub = 0;
             for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
                 float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, KEEL, z));
-                float d = surface(q.x, q.z) + lift * (1 + 0.25f * z / 1.3f) - q.y; if (d <= 0) continue;
-                float spin = pitchRate * z + rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out, so it leaves off a crest)
-                float F = std::max(0.0f, K * std::min(d, 0.5f) - C * bite * spin - C * (vy < 0 ? bite : 0.6f) * vy);
+                float d = surface(q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y; if (d <= 0) continue;
+                float spin = pitchRate * z + rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
+                float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (vy < 0 ? bite : LIFT_OUT) * vy);
                 Fy += F; Tp += F * z; Tr += F * x; sub += 1.0f / 15;
             }
-            // 3.6.10.30 the rider holds the lean the turn asks for: on the plane the hull skims, so the waves' side slope
-            // tips it much less than the lean you put in (it would otherwise rock it ~6 degrees off what the turn wants)
-            if (sub > 0) { Tp += KP * noseTo * sub; Tr = Tr * (1 - 0.65f * plane) + KR * bankTo * sub * (1 - 0.65f * plane) + IR * plane * (80 * (bankTo - roll) - 14 * rollRate);
-                vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h; }
-            else { vy -= GRAV * h; pitchRate += (-0.45f - pitchRate * 0.2f) * h; rollRate += (-14 * roll - 5 * rollRate) * h; }   // (in the air: the nose drops, and the rider levels it so it lands flat)
-            newY += vy * h; pitch = clampf(pitch + pitchRate * h, -0.7f, 0.7f); roll = clampf(roll + rollRate * h, -0.8f, 0.8f);
+            if (sub > 0) {
+                Tp += KP * noseTo * sub;
+                Tr = Tr * (1 - SKIM * plane) + KR * bankTo * sub * (1 - SKIM * plane) + IR * plane * (HOLD_K * (bankTo - roll) - HOLD_C * rollRate);
+                vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h;
+            } else { vy -= GRAV * h; pitchRate += (AIR_NOSE - pitchRate * AIR_PITCH_DAMP) * h; rollRate += (-AIR_LEVEL_K * roll - AIR_LEVEL_C * rollRate) * h; }
+            newY += vy * h; pitch = clampf(pitch + pitchRate * h, -PITCH_MAX, PITCH_MAX); roll = clampf(roll + rollRate * h, -ROLL_MAX, ROLL_MAX);
             wobble += (fabsf(pitchRate) + fabsf(rollRate)) * h;
         }
-        { V3 f3(sinf(yaw), 0, cosf(yaw)), r3(cosf(yaw), 0, -sinf(yaw));   // (the water's own pitch under the hull, and the hull's)
-          float wp = (surface(pos.x + f3.x * 1.3f, pos.z + f3.z * 1.3f) - surface(pos.x - f3.x * 1.3f, pos.z - f3.z * 1.3f)) / 2.6f;
-          if (riding && sub > 0) { lN++; lA += bankTo; lB += roll; lAA += bankTo * bankTo; lBB += roll * roll; lAB += bankTo * roll; lE += fabsf(roll - bankTo); } if (riding && sub > 0) { fN++; fWW += wp * wp; fHH += pitch * pitch; fWH += wp * pitch; fWP += wp; fHP += pitch; fAmp = std::max(fAmp, (double)lake::now()); } (void)r3; }
+        if (riding && sub > 0) {   // (measuring: tests)
+            V3 f3(sinf(yaw), 0, cosf(yaw));
+            float wp = (surface(pos.x + f3.x * 1.3f, pos.z + f3.z * 1.3f) - surface(pos.x - f3.x * 1.3f, pos.z - f3.z * 1.3f)) / 2.6f;
+            lean.add(bankTo, roll); leanOff += fabsf(roll - bankTo); follow.add(wp, pitch);
+        }
         bool out = sub <= 0;
         if (!out && inAir) { if (airT > 0.25f) { waterSplash(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
         if (out) { if (!inAir) { inAir = true; airT = 0; } airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }

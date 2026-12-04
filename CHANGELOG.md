@@ -7,6 +7,7 @@ releases keep these milestones only. Full notes for each version are in the READ
 
 | Version | Game | Engine |
 | --- | --- | --- |
+| 3.6.10.31 | (nothing plays differently) | input.h printJSON: one fprintf per reading, the name and its values together (28 many-field calls split by a script that keeps the output byte-identical; longest line 3,121 to 359); jetski.h: hull:: named settings, Corr (a running correlation) for follow and lean, leanErr(); AGENTS.md: report readings one per line |
 | 3.6.10.30 | The jetski leans with the turn, not the waves; it lands flat | jetski.h: on the plane the water roll torque and lean push scaled by 1 - 0.65 plane, a rider hold IR plane (80 (bankTo - roll) - 14 rollRate); in the air rollRate += -14 roll - 5 rollRate; report jskiLean, jskiLeanErr (the report slots fixed); test: lean >= 0.85, off <= 0.07 rad |
 | 3.6.10.29 | The licensed jetski zip found beside the XEX on the 360 | modelload.h dirs on the 360: game:\\models\\, \\??\\game:\\models\\, GAME:, models/, game:\\ (as events.h); names jetski.zip, Jet_Ski.zip, Jet Ski.zip, Jet_Ski.obj, the base colour; tries logged |
 | 3.6.10.28 | The jetski rides the waves you see (it rocked to its own beat at speed); a little more swell while roaming | jetski.h float: K 6000, C 570 a patch (about 2.3 Hz, ~0.7 critical), KEEL 0.134 m to keep its draft, plane damping 1 + 0.3 plane, a lifting hull held at 0.6; lap 0 waves 0.15 to 0.22 m; report jskiFollow, jskiWaterPitch, jskiHullPitch; test: follow at racing speed at least 0.4 |
