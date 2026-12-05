@@ -2832,6 +2832,7 @@ def marine_mayhem_is_a_jetski_race():
         d = sim("--trackfile", mm, "--state", st, seconds=1)
         check(d["mmPark"][0] == 1 and d["mmPark"][2] > 0.5 and d["carY"] > 0.5 and abs(d["carX"] - d["mmPark"][1]) < 0.5, "menu %d: your car on dry land by the water, not under it" % st, (d["mmPark"], d["carX"], d["carY"]))
     check(d["mmPark"][4] < 160, "near the start (m)", d["mmPark"][4])
+    check(d["mmParkGap"] < 0.05 and d["mmMenuGap"] < 0.05, "3.6.10.39 all four wheels on the ground, in the race and on the menus (worst gap, m)", (d["mmParkGap"], d["mmMenuGap"]))
     # off the jetski at a shore, as on the lake (the race goes on), and back on from the water's edge; your rider not
     # drawn while you're off it
     d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", seconds=8)

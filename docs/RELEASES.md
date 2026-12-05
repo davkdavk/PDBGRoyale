@@ -734,6 +734,18 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - For builders: `python3 tools/bake_models.py <your jetski zip>` bakes a model you own into your own build
   (`src/private/`, which git ignores).
 
+## What's new in 3.6.10.38
+
+- **Calmer, livelier water for the jetski.** The rolling sets on Bayside Breaker's lake and Marine Mayhem are half the
+  height they were (0.15 to 0.4 m), and each set now surges and lulls every few seconds, so no two passes over it are
+  the same. Marine Mayhem's open-sea swell is halved too.
+- **Get off your jetski in a water race.** Slow down at a shore and press the exit key to step onto the beach; press
+  it again by the water's edge to get back on. Out on open water you're told to ride to the shore.
+- **Your car is parked by the water.** On the car and track screens, a water track shows your car on the shore beside
+  the start, not on the seabed under the grid; in the race it stays parked there while you ride.
+- **Fixes:** after a water race, roaming on no longer leaves the other riders sitting in mid-air where their jetskis
+  were; pausing a water race keeps the jetskis as jetskis (they turned into cars behind the pause menu).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

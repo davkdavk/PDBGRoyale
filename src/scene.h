@@ -216,7 +216,7 @@ static void keepInTube(V3& c) {
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
 static void drawCars(Prog& p, bool lit, bool withPlayer) {
     { V3 pp; float py; if (marine::on() && state != TITLE && marine::parked(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start
-        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.pos = pp; pc.yaw = py; pc.type = player.type; pc.paint = player.paint;
+        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.type = player.type; pc.paint = player.paint; marine::parkCar(pc);
         marine::drawingParked = true; drawCar(pc, p, lit); marine::drawingParked = false; } } if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
     if (showAI()) for (auto& a : ai) drawCar(a, p, lit);
     if (trialMode && lit && !ghostBest.empty() && player.lap > 0 && (state == RACE || state == PAUSED)) {   // manic: your best lap's ghost, see-through, in step with this lap

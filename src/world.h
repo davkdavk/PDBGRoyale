@@ -541,6 +541,22 @@ struct World {
     // ---- construction helpers ----
     void addExcl(float x, float z, float r) { excl.push_back({ x, z, r }); }
     void lane(V3 a, V3 b, float r) { float L = len(b - a); for (float e = 0; e <= L; e += r * 0.9f) { V3 p = a + (b - a) * (L > 0 ? e / L : 0); addExcl(p.x, p.z, r); } }
+    // 3.6.10.39 a water track: where your car parks, on the bank nearest the start (marine.h), worked out from the
+    // heights alone so the build can keep trees and buildings off it (and the menus' camera round it clear)
+    bool parkSpot(V3& p, float& yaw) const {
+        if (!def || !def->water || space || ts.empty()) return false;
+        V3 s(ts[0].x, 0, ts[0].z), dir; float bd = 1e9f; bool have = false;
+        for (int a = 0; a < 72; a++) { V3 d(sinf(a * 0.0872665f), 0, cosf(a * 0.0872665f));
+            for (float r = 4; r <= 300; r += 1.5f) { V3 q = s + d * r; if (HW(q.x, q.z) > 0.6f) { if (r < bd) { bd = r; dir = d; } break; } } }
+        float bestSl = 1e9f;
+        if (bd < 300) for (float in = 5; in <= 30; in += 1) {
+            V3 q = s + dir * (bd + in);
+            float sl = std::max(fabsf(H(q.x + 2.5f, q.z) - H(q.x - 2.5f, q.z)), fabsf(H(q.x, q.z + 2.5f) - H(q.x, q.z - 2.5f))) / 5 + in * 0.004f;
+            if (sl < bestSl) { bestSl = sl; p = V3(q.x, H(q.x, q.z), q.z); yaw = atan2f(-dir.x, -dir.z) + 0.7f; have = true; }
+        }
+        return have;
+    }
+    bool nearPark(float x, float z, float r) const { V3 p; float y; if (!def || !def->water || !parkSpot(p, y)) return false; float dx = x - p.x, dz = z - p.z; return dx * dx + dz * dz < r * r; }
     bool excluded(float x, float z, float pad) const { for (auto& e : excl) { float dx = x - e.x, dz = z - e.z; if (dx * dx + dz * dz < (e.r + pad) * (e.r + pad)) return true; } return false; }
     void addBox(float cx, float cz, float hx, float hz, float ang, float y0, float top) {
         boxes.push_back({ cx, cz, hx, hz, cosf(ang), sinf(ang), y0, top }); int bi = (int)boxes.size() - 1;
@@ -1893,7 +1909,7 @@ struct World {
             float d = RD(x, z); bool ct = city(x, z);
             if (!((d < 75 && r1 < 0.62f) || (ct && r1 < 0.85f))) continue;
             if (!townBlk.empty() && (!ct || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 14))) continue;   // custom tracks: buildings only in town (out in the fields they stood on bare grass, no paving)
-            if (d < ROADW + 5 + std::max(hx, hz) * 1.25f || excluded(x, z, 13)) continue;
+            if (d < ROADW + 5 + std::max(hx, hz) * 1.25f || excluded(x, z, 13) || nearPark(x, z, 14 + std::max(hx, hz))) continue;
             float mn = 1e9f, mx = -1e9f; for (int k = 0; k < 4; k++) { float hh = H(x + (k & 1 ? hx : -hx), z + (k & 2 ? hz : -hz)); mn = std::min(mn, hh); mx = std::max(mx, hh); }
             if (mn < 2.6f || mx - mn > 7) continue;
             float ht = ct ? 11 + r2 * r2 * 52 : 7 + r2 * 11; 
@@ -1936,8 +1952,10 @@ struct World {
         lmark("trees");
         // --- trees ---
         struct TreeAt { float x, z, s; Rng r; }; std::vector<TreeAt> trees;   // (3.1 each tree, and where the random numbers stood for it)
+        V3 pk; float pky; const bool park = parkSpot(pk, pky);   // (3.6.10.39 none round where your car parks on a water track)
         for (int k = 0; k < 5500; k++) {
             float x = rng.r(-720, 720), z = rng.r(-720, 720), s = rng.r(0.9f, 1.9f);
+            if (park && (x - pk.x) * (x - pk.x) + (z - pk.z) * (z - pk.z) < 13 * 13) continue;
             if (H(x, z) < 1.6f || RD(x, z) < ROADW + 4 || (city(x, z) && rng.f() < 0.8f) || excluded(x, z, 3)) continue;
             if (city(x, z) && std::min(alleyDist(x), alleyDist(z)) < ALLEY + 1.5f) continue;   // never in a backstreet
             bool in = false; for (int bi : cell(x, z)) { const Box& b = boxes[bi]; float dx = x - b.cx, dz = z - b.cz; if (fabsf(dx * b.ca - dz * b.sa) < b.hx + 2.5f && fabsf(dx * b.sa + dz * b.ca) < b.hz + 2.5f) in = true; }

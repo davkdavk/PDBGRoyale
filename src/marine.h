@@ -19,18 +19,24 @@ static bool on() { State st = viewState(); return W.def && W.def->water && !W.sp
 static const void* parkDef = nullptr; static int parkN = -1; static V3 parkP; static float parkYaw = 0; static bool parkHave = false, drawingParked = false;
 static bool parked(V3& p, float& yaw) {
     if (!W.def || !W.def->water || W.space || W.n == 0) return false;
-    if (parkDef != W.def || parkN != W.n) {
-        parkDef = W.def; parkN = W.n; parkHave = false;
-        const TS& t = W.ts[0]; V3 s(t.x, 0, t.z), dir; float bd = 1e9f;
-        for (int a = 0; a < 72; a++) { V3 d(sinf(a * 0.0872665f), 0, cosf(a * 0.0872665f));
-            for (float r = 4; r <= 300; r += 1.5f) { V3 q = s + d * r; if (W.HW(q.x, q.z) > 0.6f) { if (r < bd) { bd = r; dir = d; } break; } } }
-        if (bd < 300) for (float in = 5; in <= 30; in += 1) {   // (up the bank to level ground)
-            V3 q = s + dir * (bd + in); float g = W.ground(q.x, q.z, 60);
-            float sl = std::max(fabsf(W.ground(q.x + 2, q.z, 60) - W.ground(q.x - 2, q.z, 60)), fabsf(W.ground(q.x, q.z + 2, 60) - W.ground(q.x, q.z - 2, 60))) / 4;
-            if (sl < 0.2f || in >= 30) { parkP = V3(q.x, g, q.z); parkYaw = atan2f(-dir.x, -dir.z) + 0.7f; parkHave = true; break; }   // (side-on to the water, looking out at the start)
-        }
-    }
+    if (parkDef != W.def || parkN != W.n) { parkDef = W.def; parkN = W.n; parkHave = W.parkSpot(parkP, parkYaw); if (parkHave) parkP.y = W.ground(parkP.x, parkP.z, 60); }   // (3.6.10.39 world.h: the build keeps trees off it)
     p = parkP; yaw = parkYaw; return parkHave;
+}
+// the car stood there: its wheels on the ground under them (3.6.10.39: it sat level over the slope, wheels in the air)
+static bool parkCar(Car& c) {
+    V3 p; float yaw; if (!parked(p, yaw)) return false; const CarSpec& S = SPECS[c.type];
+    V3 f(sinf(yaw), 0, cosf(yaw)), sd(cosf(yaw), 0, -sinf(yaw)); auto G = [&](float lx, float lz) { return W.ground(p.x + sd.x * lx + f.x * lz, p.z + sd.z * lx + f.z * lz, 60); };
+    float fl = G(S.tw, S.wbF), fr = G(-S.tw, S.wbF), rl = G(S.tw, -S.wbR), rr = G(-S.tw, -S.wbR);
+    c.pitch = atan2f((fl + fr - rl - rr) / 2, S.wbF + S.wbR); c.roll = atan2f((fl + rl - fr - rr) / 2, 2 * S.tw);
+    float mid = (fl + fr + rl + rr) / 4 - tanf(c.pitch) * (S.wbF - S.wbR) / 2;   // (the car's origin is not midway between its axles)
+    c.pos = V3(p.x, mid, p.z); c.yaw = yaw; c.vel = V3(); c.heave = c.ride = c.squat = c.lean = 0; for (float& w : c.wy) w = 0;
+    return true;
+}
+// (tests) how far its wheels' feet are from the ground under them, the worst of the four (m)
+static float parkGap(const Car& c) {
+    const CarSpec& S = SPECS[c.type]; M4 M = mul(translate(c.pos), mul(rotY(c.yaw), mul(rotX(-c.pitch), rotZ(c.roll)))); float worst = 0;
+    for (int w = 0; w < 4; w++) { V3 q = xfP(M, V3((w & 1 ? 1 : -1) * S.tw, 0, w < 2 ? S.wbF : -S.wbR)); worst = std::max(worst, fabsf(q.y - W.ground(q.x, q.z, 60))); }
+    return worst;
 }
 static jet::Ski skis[NAI];
 static float lastLat[NAI], lastSpeed[NAI], stuckT[NAI]; static bool wasDead[NAI];

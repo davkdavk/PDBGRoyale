@@ -741,6 +741,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"mmRespawns\":%d,", marine::respawns);
     { V3 pp; float py; bool h = marine::parked(pp, py); fprintf(o, "\"mmPark\":[%d,%.1f,%.1f,%.1f,%.1f],", (int)h, pp.x, pp.y, pp.z, h && W.n ? flatDist(pp, V3(W.ts[0].x, 0, W.ts[0].z)) : -1.0f); }
     fprintf(o, "\"mmRiders\":%d,", marine::ridersShown());
+    { Car pc = player; pc.type = player.type; fprintf(o, "\"mmParkGap\":%.3f,", marine::parkCar(pc) ? marine::parkGap(pc) : -1.0f); }
+    fprintf(o, "\"mmMenuGap\":%.3f,", marine::parkGap(player));
     fprintf(o, "\"carX\":%.1f,", player.pos.x);
     fprintf(o, "\"carY\":%.1f,", player.pos.y);
     fprintf(o, "\"carZ\":%.1f,", player.pos.z);

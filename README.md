@@ -92,17 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.38
+## What's new in 3.6.10.39
 
-- **Calmer, livelier water for the jetski.** The rolling sets on Bayside Breaker's lake and Marine Mayhem are half the
-  height they were (0.15 to 0.4 m), and each set now surges and lulls every few seconds, so no two passes over it are
-  the same. Marine Mayhem's open-sea swell is halved too.
-- **Get off your jetski in a water race.** Slow down at a shore and press the exit key to step onto the beach; press
-  it again by the water's edge to get back on. Out on open water you're told to ride to the shore.
-- **Your car is parked by the water.** On the car and track screens, a water track shows your car on the shore beside
-  the start, not on the seabed under the grid; in the race it stays parked there while you ride.
-- **Fixes:** after a water race, roaming on no longer leaves the other riders sitting in mid-air where their jetskis
-  were; pausing a water race keeps the jetskis as jetskis (they turned into cars behind the pause menu).
+- **Your parked car sits properly by the water.** On Marine Mayhem it stood level over the sloping promenade with its
+  wheels in the air; now each wheel rests on the ground under it, on the flattest bit of paving near the start, and no
+  tree grows through it (the camera on the car and track screens no longer circles into one).
 
 ## For developers and AI models
 
