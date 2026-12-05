@@ -611,7 +611,7 @@ static void footFrame(float dt) {
     for (auto& f : fighters) {
         if (!f.on) continue; if (f.remote) { if (!f.mini) netStepRemote(f, dt); continue; } FootIn in;   // (a remote mini Warden: netroam.h moves it)
         if (act && f.alive) { if (f.mini) in = mini::think(f, dt); else if (f.bot) in = &f == &me && !showdownOn && exploreMode ? mini::youThink(f, dt) : botThink(f, dt); else if (!(simMode && heldKeys.empty() && fingers.empty() && !tstick.on && !taim.on)) in = readFootInput(footTurn, dt); else if (&f == &me && cliAds) { in.ads = in.fire = true; footAdsNow = true; } else if (&f == &me && cliHip) in.fire = true; }   // (--ads, tests: down the sights, firing; --hipfire: firing from the hip, the lock-on aiming)
-        if (&f == &me && jet::isRiding()) continue;   // (3.6.10.25 sat on the jetski: jetski.h moves you)
+        if (&f == &me && jet::isRiding()) { jet::stepGun(in, dt, canFire); continue; }   // (3.6.10.25 sat on the jetski: jetski.h moves you; 3.6.10.33 and your gun there)
         stepFighter(f, in, dt, canFire, canMove);
     }
     for (int i = 0; i < NFIGHT; i++) for (int j = i + 1; j < NFIGHT; j++) {   // nobody stands inside anybody
@@ -856,7 +856,7 @@ static void drawFootHUD(float Hb) {
     if (shdSpectate) { snprintf(b, sizeof b, touchOn ? "WATCHING %s" : "WATCHING %s   -   %s: NEXT FIGHTER", fighters[shdWatch].name, keyName(binds[B_CAM][0])); ui.text(Wd / 2, Hb - 60, 2.6f, white, b, 1); }
     // 2.7 the gun: its name in its rarity's colour, the magazine (big) over what is left to load (small), a ring that fills
     // as a reload goes in, and the five slots with the keys that pick them
-    if (me.alive && !shdSpectate && !jet::isRiding()) { float x = Wd - 300, y = Hb - 118;   // (3.6.10.25 not on the jetski: no gun in hand)
+    if (me.alive && !shdSpectate && (!jet::isRiding() || jet::gunOut())) { float x = Wd - 300, y = Hb - 118;   // (3.6.10.25 not on the jetski: no gun in hand)
     panel(x, y, 280, 98, 0.55f); int gn = me.gun; const GunSpec& g = GUNS[gn]; const GunMag& mg = MAG[gn];
       V3 rc = RAR[me.rar[gn]].col; if (me.rar[gn]) ui.text(x + 14, y + 6, 1.2f, rc, RAR[me.rar[gn]].name); ui.text(x + 14, y + 18, 3.2f, gn == G_FISTS ? yel : rc, g.name);
       bool rel = me.reloadT > 0 && me.reloadLen > 0; float prog = rel ? clampf(1 - me.reloadT / me.reloadLen, 0, 1) : 0;

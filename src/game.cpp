@@ -699,7 +699,7 @@ int main(int argc, char** argv) {
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
         else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
         else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
-        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = true; else if (a == "--jetgrid") jet::course::cliGrid = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = jet::course::on = true; else if (a == "--jetgrid") jet::course::cliGrid = jet::course::on = true; else if (a == "--jetcourse") jet::course::on = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
@@ -1048,7 +1048,8 @@ int main(int argc, char** argv) {
                     if (state != RACE) onKey(SDLK_ESCAPE);
                     break;
                 case SDL_CONTROLLER_BUTTON_Y:
-                    if (state == RACE && me.on) lastGunToggle();   // (on foot Y swaps back to the last gun)
+                    if (state == RACE && jet::isRiding()) jet::holster();   // (3.6.10.33 on the jetski Y draws and holsters)
+                    else if (state == RACE && me.on) lastGunToggle();   // (on foot Y swaps back to the last gun)
                     else if (state == RACE) camMode = (camMode + 1) % 3;
                     else onKey(state == TITLE ? SDLK_o : state == NETLOBBY ? SDLK_t : SDLK_q);
                     break;
@@ -1057,10 +1058,10 @@ int main(int argc, char** argv) {
                     doReset();
                     break;
                 case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: if (state == OPTS) onKey(SDLK_PAGEUP); else if (!me.on) fireRocket(); break;   // (2.7.1 on foot LB is held to aim down the sights: foot.h; RB and Y change guns)
-                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (state == OPTS) onKey(SDLK_TAB); else if (state == RACE && me.on) cycleGunDir(1); else if (state == PAUSED || state == TITLE) onKey(SDLK_m); break;   // (2.9.9.8 RB paused or on the title: the music, as M)
+                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (state == OPTS) onKey(SDLK_TAB); else if (state == RACE && me.on && !jet::isRiding()) cycleGunDir(1); else if (state == PAUSED || state == TITLE) onKey(SDLK_m); break;   // (2.9.9.8 RB paused or on the title: the music, as M)
                 case SDL_CONTROLLER_BUTTON_X: if (state == TITLE || state == PAUSED) handleKey(SDLK_F1, SDL_SCANCODE_F1); else if (state == NETJOIN) onKey(SDLK_r); else if (state == RACE && me.on) reloadMe(); break;   // (on foot X reloads)
                 case SDL_CONTROLLER_BUTTON_DPAD_LEFT: if (state == RACE && !me.on) switchItem(); else onKey(SDLK_LEFT); break;   // (2.9.8.3 in the car the D-pad: left / right switch shield and ghost, up uses it)
-                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (state == RACE && !me.on) switchItem(); else if (state == RACE && me.on) swapShoulder(); else onKey(SDLK_RIGHT); break;   // (2.9.9.29 on foot: the other shoulder)
+                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (state == RACE && !me.on) switchItem(); else if (state == RACE && jet::isRiding()) cycleGunDir(1); else if (state == RACE && me.on) swapShoulder(); else onKey(SDLK_RIGHT); break;   // (2.9.9.29 on foot: the other shoulder)
                 case SDL_CONTROLLER_BUTTON_DPAD_UP:
                     if (state == RACE && !me.on) useItem();
                     else if (state == RACE && me.on) throwGrenade();   // (2.9.9.29 on foot: a grenade; RB still changes guns)

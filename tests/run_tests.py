@@ -2687,11 +2687,14 @@ def a_jetski_waits_on_bayside_breakers_lake():
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     fy = float(d["fpos"].split(";")[0].split(",")[1])
     check(d["jskiRiding"] == 0 and d["meOn"] == 1 and fy > 0.2, "at its mooring: off, standing on dry land (height)", (d["jskiRiding"], d["meOn"], fy))
-    # the buoy course: there once you are on it, round the lake on the water; ridden round its line, three laps finish
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=2)
+    # 3.6.10.33 the course is off for now: getting on is just a ride, on the lake's gentle waves
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=4)
+    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.1, "on the jetski: no course, gentle waves (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
+    # the buoy course (--jetcourse): there once you are on it, round the lake on the water; ridden round its line, three laps finish
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
     check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
     # 3.6.10.26 the start: stopped behind the gate in the lane, facing it: 3, 2, 1, GO; away early: a false start
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=6)
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=6)
     check(d["jcCounts"] == 0 and d["jcRunning"] == 0, "at the mooring (not in the lane): no countdown", (d["jcCounts"], d["jcRunning"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", seconds=6)
     check(d["jcCounts"] == 1 and d["jcRunning"] == 1 and d["jcFalse"] == 0, "on the grid, stopped: the countdown, then the race is on", (d["jcCounts"], d["jcRunning"], d["jcFalse"]))
@@ -2751,6 +2754,32 @@ def a_jetski_waits_on_bayside_breakers_lake():
         shutil.rmtree(home, ignore_errors=True)
     d = sim("--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
     check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
+
+
+@test
+def a_gun_on_the_jetski():
+    """3.6.10.33: on the jetski, Q (Y on a pad) draws whatever gun you have and puts it away. Out, it is held one-handed,
+    the left hand on the bars, pointing where you aim to either side (not behind) and firing; down the sights both hands
+    are on it, the bars let go, so it coasts. With no gun there is nothing to draw."""
+    base = ("--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*base, "--keys", 20, "--press", "1:Q", seconds=3)
+    check(d["jskiGunOut"] == 1 and d["jskiOneHand"] == 1 and d["jskiHandErr"] < 0.05, "Q: a gun out, in one hand, the hand on its grip (m off)", (d["jskiGunOut"], d["jskiOneHand"], d["jskiHandErr"]))
+    d = sim(*base, "--keys", 20, "--press", "1:Q", "--press", "2.5:Q", seconds=4)
+    check(d["jskiGunOut"] == 0 and d["jskiHolsters"] == 2, "Q again: put away", (d["jskiGunOut"], d["jskiHolsters"]))
+    d = sim(*base, "--press", "1:Q", seconds=3)
+    check(d["jskiGunOut"] == 0, "no gun yet: nothing to draw", d["jskiGunOut"])
+    d = sim(*base, "--keys", 20, seconds=2); yaw = d["jskiYaw"]; x0, _, z0 = d["jskiPos"]
+    for name, rel, shoots in (("ahead", 0.0, True), ("to the left", 1.2, True), ("to the right", -1.2, True), ("behind", 3.0, False)):
+        x, z = x0 + 30 * math.sin(yaw + rel), z0 + 30 * math.cos(yaw + rel)
+        d = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "2:F:3", "--aimat", x, 1.5, z, seconds=5)
+        if shoots:
+            check(d["jskiGunShots"] >= 1 and abs(d["jskiAimRel"] - rel) < 0.15 and d["jskiHandErr"] < 0.05, "one-handed, aimed %s: it points there and fires (rad, shots, m)" % name, (d["jskiAimRel"], d["jskiGunShots"], d["jskiHandErr"]))
+        else:
+            check(d["jskiGunShots"] == 0, "aimed behind: no shot", d["jskiGunShots"])
+    go = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "1:UP:6", seconds=7)
+    ads = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "1:UP:6", "--ads", seconds=7)
+    check(ads["adsK"] > 0.9 and ads["jskiOneHand"] == 0 and ads["jskiHandErr"] < 0.05, "down the sights: both hands on it", (ads["adsK"], ads["jskiOneHand"], ads["jskiHandErr"]))
+    check(ads["jskiTop"] < 2 and go["jskiTop"] > 15, "down the sights the bars are let go: throttle held, it coasts (m/s, against without)", (ads["jskiTop"], go["jskiTop"]))
 
 
 @test

@@ -22,6 +22,7 @@ static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
 static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0;
 static float leanS = 0, wipeT = 0;   // (3.6.10.32 your weight fore and aft, smoothed; a wipeout's time left)
 static int landings = 0, cleanLandings = 0, stuffs = 0, wipeouts = 0; static float yawMax = 0;   // (tests: landings after real air, and how they went)
+static bool drawn = false; static int seenGun = -1, gunShots = 0, holsters = 0;   // 3.6.10.33 a gun out on it (tests: shots from the seat, holsters and draws)
 static float cliLeanAir = 2;   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
 
 // ---- how it floats: every setting in one place (3.6.10.27 after Kerner's water model for boats in games; tuned in
@@ -145,7 +146,7 @@ static bool findHome() {
     home = c + dir * std::max(0.0f, e - 4.0f); homeYaw = atan2f(-dir.x, -dir.z);
     return water(home.x, home.z);
 }
-static void reset() { course::hide(); riding = false; me.riding = false; vf = 0; roll = 0; pos = home; pos.y = seaY(home.x, home.z, T, W.seaAmp(home.x, home.z)) - 0.2f; yaw = homeYaw; vel = V3(); vy = yawRate = pitch = gasS = airT = plane = pitchRate = rollRate = 0; inAir = false; }
+static void reset() { course::hide(); riding = false; me.riding = false; drawn = false; me.rideGun = false; vf = 0; roll = 0; pos = home; pos.y = seaY(home.x, home.z, T, W.seaAmp(home.x, home.z)) - 0.2f; yaw = homeYaw; vel = V3(); vy = yawRate = pitch = gasS = airT = plane = pitchRate = rollRate = 0; inAir = false; }
 
 // a small one of our own: a white hull with a red stripe, a seat, the handlebars
 static bool fromLicensed = false;
@@ -176,8 +177,8 @@ static void buildMesh() {
 static float surface(float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)); }
 static void mount() {
     hull::loadCfg();   // (3.6.10.32 models/jetski.cfg, read again each time you get on)
-    riding = true; rides++; vf = 0; footYaw = yaw; vy -= 0.9f; rollRate += 0.6f; leanS = 0; wipeT = 0; course::show();   // (3.6.10.26 it dips and rocks as you climb on)
-    say(padUI ? "ON THE JETSKI  -  STICK UP AND DOWN: LEAN" : "ON THE JETSKI  -  I AND K: LEAN FORWARD AND BACK", SAY_COOL, 2.5f); tone(520, 0.1f, 0.3f, 2); tone(780, 0.12f, 0.3f, 2, 0, 0.08f);
+    riding = true; rides++; vf = 0; drawn = false; seenGun = me.gun; footYaw = yaw; vy -= 0.9f; rollRate += 0.6f; leanS = 0; wipeT = 0; course::show();   // (3.6.10.26 it dips and rocks as you climb on)
+    say(padUI ? "ON THE JETSKI  -  {Y}: GUN  -  STICK UP AND DOWN: LEAN" : "ON THE JETSKI  -  Q: GUN  -  I AND K: LEAN", SAY_COOL, 2.5f); tone(520, 0.1f, 0.3f, 2); tone(780, 0.12f, 0.3f, 2, 0, 0.08f);
 }
 // off it onto the nearest dry ground within 9 m; out on the lake you are told to ride to the shore (a step off there
 // is down to the lake's bed)
@@ -186,7 +187,7 @@ static bool dismount() {
     for (int a = 0; a < 32; a++) { V3 d(sinf(a * 0.19635f), 0, cosf(a * 0.19635f));
         for (float r = 1.5f; r <= 9.0f; r += 0.5f) { V3 q = pos + d * r; if (W.HW(q.x, q.z) > 0.05f) { if (r < bd) { bd = r; best = q; } break; } } }
     if (bd > 9) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return false; }
-    riding = false; me.riding = false; me.rideRoll = me.ridePitch = me.rideSteer = me.rideBump = 0; course::hide(); vf = 0; me.pos = best + norm(best - pos) * 0.8f; me.pos.y = W.ground(me.pos.x, me.pos.z, pos.y + 4); me.vel = V3(); me.crouch = false; me.crouchK = me.slideK = 0;
+    riding = false; me.riding = false; drawn = false; me.rideGun = false; me.rideRoll = me.ridePitch = me.rideSteer = me.rideBump = me.rideAimRel = 0; course::hide(); vf = 0; me.pos = best + norm(best - pos) * 0.8f; me.pos.y = W.ground(me.pos.x, me.pos.z, pos.y + 4); me.vel = V3(); me.crouch = false; me.crouchK = me.slideK = 0;
     say("OFF THE JETSKI", SAY_INFO, 1.2f); return true;
 }
 // GET OUT / IN on foot: on or off it, if it is near (true: it was this, not the car)
@@ -238,6 +239,7 @@ static int lap = 0, nextSeg = 1, near = 0; static bool running = false; static f
 static float& best = jetBestSaved; static float bestLap = 0;   // (best: saved as jetbest)
 static int laps = 0, finishes = 0, outs = 0;   // (tests)
 static bool cliAuto = false;   // --jetauto (tests): the throttle on and the bars steered along the line
+static bool on = false;   // 3.6.10.33 the course is off for now (the user: the jetski as a vehicle to ride); --jetcourse turns it on (--jetauto and --jetgrid too)
 static bool build() {
     V3 mid; { double sx = 0, sz = 0; int n = 0; for (float x = 40; x <= 250; x += 8) for (float z = -260; z <= 280; z += 8) if (water(x, z)) { sx += x; sz += z; n++; } if (n < 40) return false; mid = V3((float)(sx / n), 0, (float)(sz / n)); }
     const int NA = 72; std::vector<float> r(NA);
@@ -285,7 +287,9 @@ static void buildMeshes() {
 }
 static void start() { running = false; lap = 0; nextSeg = 1; t = lapT = pen = outT = 0; countT = -1; linedT = 0; lake::setFor(0, mid, lrx, lrz); }
 static void show() {
-    if (!built) built = build(); if (!built) return; shown = true; start();
+    if (!built) built = build(); if (!built) return;
+    if (!on) { lake::setFor(0, mid, lrx, lrz); return; }   // (3.6.10.33 no course: just the lake's gentle waves)
+    shown = true; start();
     int n = (int)c.size(); locate(pos, outT); outT = 0; (void)n;
     if (cliGrid) {   // (tests: straight onto the grid, 15 m behind the line, facing it)
         int i = startI; float back = 0; while (back < 15) { int j = (i - 1 + n) % n; back += len(c[i] - c[j]); i = j; }
@@ -354,6 +358,47 @@ static void hud(float Wd, float Hd) {
 }
 }   // namespace course
 
+// ---- 3.6.10.33 a gun on the jetski: Y (Q on a keyboard) draws and holsters whatever you have. Out, it is held in the
+// right hand while the left keeps the bars: it points where you look (to about 110 degrees either side, not behind you),
+// RB (the mouse, F) fires it, with the lock-on you have on foot and a wider spread. LB held (the right mouse button) is
+// down the sights with both hands: the bars let go, so it coasts straight, and a sniper's scope comes up ----
+static bool gunOut() { return riding && drawn && me.gun != G_FISTS; }
+static void holster() {
+    if (!riding || !me.alive) return;
+    if (drawn) { drawn = false; sfx(me.pos, 380, 0.05f, 0.22f, 1, 400); holsters++; return; }
+    if (me.gun == G_FISTS) { int g = bestGun(me); if (g != G_FISTS) selectGun(me, g); }
+    if (me.gun == G_FISTS) { say("NO GUN", SAY_INFO, 0.9f); tone(180, 0.06f, 0.25f, 2); return; }
+    drawn = true; me.swapT = std::max(me.swapT, SWAP_UP); seenGun = me.gun; placedSfx(gsfx::raiseOf(me.gun), me.pos + V3(0, 1.3f, 0), 0.6f); holsters++;
+}
+static const float ONE_HAND_BLOOM = 0.35f;   // (one-handed from a moving ski: never settled)
+static void stepGun(FootIn in, float dt, bool canFire) {
+    Fighter& f = me;
+    f.sinceShot += dt; if (f.sinceShot > 0.18f) f.bloom = std::max(0.0f, f.bloom - dt * FEEL[f.gun].bloomBack * 0.6f);
+    f.cd = std::max(0.0f, f.cd - dt); f.hurtT = std::max(0.0f, f.hurtT - dt); f.kick = std::max(0.0f, f.kick - dt * 7);
+    stepHandling(f, dt);
+    if (f.gun != seenGun) { if (seenGun >= 0 && f.gun != G_FISTS) drawn = true; seenGun = f.gun; }   // (a gun picked, by its number or the next: it comes out)
+    if (f.gun == G_FISTS || !f.alive) drawn = false;
+    f.rideGun = drawn;
+    if (!drawn) { f.aim *= expf(-10 * dt); f.target = -1; f.aimHold = 0; f.rideAimRel *= expf(-6 * dt); footAdsNow = false; return; }
+    bool ads = in.ads, trigger = in.fire && canFire; float aimYaw = footYaw;
+    if (ads) f.target = -1; else if (trigger || f.aimHold > 0) f.target = pickFoe(f, footYaw, 1.05f); else f.target = -1;
+    if (f.target >= 0 && !tgtAlive(f.target)) f.target = -1;
+    if (f.target >= 0) { V3 d = tgtPos(f.target) - f.pos; aimYaw = atan2f(d.x, d.z); }
+    if (trigger) f.aimHold = 0.6f; else f.aimHold = std::max(0.0f, f.aimHold - dt);
+    bool aiming = trigger || f.aimHold > 0 || ads;
+    { float want = aiming ? footPitch * 0.8f : 0.0f; if (!ads && f.target >= 0) { V3 d = tgtPos(f.target) - (f.pos + V3(0, 1.4f * bodyK(f), 0)); want = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }
+      f.aimPitch += (clampf(want, -0.8f, 0.8f) - f.aimPitch) * (1 - expf(-14 * dt)); }
+    f.aim += ((aiming ? 1.0f : 0.0f) - f.aim) * (1 - expf(-24 * dt));
+    float rel = wrapPi(aimYaw - yaw);
+    f.rideAimRel = aiming ? clampf(rel, -1.9f, 1.9f) : f.rideAimRel * expf(-6 * dt);   // (put up: back to pointing ahead)
+    bool ready = f.cd <= 0 && f.aim > 0.45f && fabsf(rel) <= 1.9f;
+    if (trigger && ready && f.reloadT > 0 && MAG[f.gun].shells && f.mag[f.gun] > 0) f.reloadT = 0;
+    if (trigger && ready && f.reloadT <= 0 && f.swapT <= 0 && (!usesMag(f) || f.mag[f.gun] > 0)) {
+        if (!ads) f.bloom = std::max(f.bloom, ONE_HAND_BLOOM + 0.015f * fabsf(vf));
+        float sy = f.yaw; f.yaw = aimYaw; fireGun(f, aimYaw); f.yaw = sy; gunShots++;
+    }
+    if (usesMag(f) && f.mag[f.gun] <= 0 && f.reloadT <= 0 && f.swapT <= 0) startReload(f);
+}
 // 3.6.10.32 its own spray as it hits the water: two low sheets thrown out to the sides and back from where it lands,
 // gone in under a second, with no mist left hanging. (combat.h's waterSplash is for an explosion or a car going in:
 // a column 15 m high and mist that hangs for seconds, which the ski then drove straight through, the camera with it)
@@ -376,12 +421,15 @@ static void step(float dt) {
     if (!have) return;
     if (!active()) { if (riding || len(pos - home) > 0.1f) reset(); return; }
     if (cliOn && me.on && !riding) { cliOn = false; me.pos = pos; mount(); }
-    if (riding && (!me.on || !me.alive)) { riding = false; me.riding = false; course::hide(); }
+    if (riding && (!me.on || !me.alive)) { riding = false; me.riding = false; drawn = false; me.rideGun = false; course::hide(); }
     Input in; if (riding) { in = readInput(); rideT += dt; }
     if (riding && course::cliAuto && course::built && !course::c.empty()) {   // (tests: wait for GO, then round the course on its line)
         int n = (int)course::c.size(); V3 tg = course::c[(course::near + 14) % n]; float want = atan2f(tg.x - pos.x, tg.z - pos.z);
         in = Input(); if (course::running) { in.gas = 1; in.steer = clampf(wrapPi(want - yaw) * 2.5f, -1, 1); }
         if (inAir) { const float w = 6, a = hull::AIR_LEAN; in.lean = cliLeanAir <= 1 ? cliLeanAir : clampf(((pitch - waterPitch()) * w * w + pitchRate * 2 * w + hull::AIR_NOSE) / a, -1, 1); } }   // (3.6.10.32 in the air: its nose to the water's slope below, for a flat landing; --jetlean F: held at F)
+    if (riding && pad) { const Uint8* k = SDL_GetKeyboardState(nullptr); auto key = [&](int sc) { if (!sc) return false; for (int h : heldKeys) if (h == sc) return true; return k[sc] != 0; };
+        in.nitro = key(binds[B_NITRO][0]) || key(binds[B_NITRO][1]) || plat::padButton(pad, plat::BT_A); }   // (3.6.10.33 on a pad A boosts: RB fires the gun)
+    if (gunOut() && footAdsNow) { in.steer = 0; in.gas = 0; in.nitro = false; in.lean = 0; }   // (3.6.10.33 both hands on the gun: nothing on the bars, it coasts)
     if (wipeT > 0) { wipeT -= dt; in = Input(); }   // (3.6.10.32 wiped out: a moment back on the seat before you can go again)
     leanS += (clampf(in.lean, -1, 1) - leanS) * (1 - expf(-6 * dt));
     float prevAlong = course::shown && !course::c.empty() ? course::along(course::near) : 0;
@@ -470,7 +518,7 @@ static void step(float dt) {
         steerS += (in.steer - steerS) * (1 - expf(-7 * dt)); float acc = dt > 0 ? (vy - lastVy) / dt : 0; lastVy = vy;
         bumpS += (clampf(acc / 25.0f, -1, 1) - bumpS) * (1 - expf(-12 * dt)); bumpS *= expf(-3 * dt);
         me.rideRoll = roll * 1.5f; me.ridePitch = pitch; me.rideSteer = steerS; me.rideBump = bumpS; }
-    footYaw += wrapPi(yaw - footYaw) * (1 - expf(-3 * dt));
+    if (!gunOut() || (me.aimHold <= 0 && !footAdsNow)) footYaw += wrapPi(yaw - footYaw) * (1 - expf(-3 * dt));   // (3.6.10.33 the view stays where you aim)
 }
 static void draw(Prog& p, bool lit) {
     if (!have || !active()) return; course::draw(p, lit); if (lit && flatDist(pos, camPos) > 700) return; if (!meshBuilt) buildMesh();
@@ -485,10 +533,17 @@ static void sound(eng::In& e) {
 // a hint when you are near it on foot
 static void hud(float Wd, float Hd) {
     if (riding && active()) {   // (its speed, where the car's speedometer is; BOOST while the nitro is on)
-        char b[48]; snprintf(b, sizeof b, "%d KM/H", (int)(fabsf(vf) * 3.6f + 0.5f)); panel(Wd - 270, Hd - 120, 250, 96, 0.6f);
-        ui.text(Wd - 145, Hd - 108, 2.0f, V3(0.5f, 0.9f, 1), "JETSKI", 1); ui.text(Wd - 145, Hd - 80, 4.2f, V3(1, 1, 1), b, 1);
-        if (boostT > 0.05f) ui.text(Wd - 145, Hd - 40, 2.0f, V3(0.6f, 0.85f, 1), "BOOST", 1);
-        else ui.text(Wd - 145, Hd - 40, 1.7f, V3(0.6f, 0.62f, 0.68f), padUI ? "{RB} BOOST" : "NITRO: BOOST", 1);
+        float up = gunOut() ? 150.0f : 0.0f;   // (3.6.10.33 a gun out: its panel takes the corner, this goes above it)
+        char b[48]; snprintf(b, sizeof b, "%d KM/H", (int)(fabsf(vf) * 3.6f + 0.5f)); panel(Wd - 270, Hd - 120 - up, 250, 96, 0.6f);
+        ui.text(Wd - 145, Hd - 108 - up, 2.0f, V3(0.5f, 0.9f, 1), "JETSKI", 1); ui.text(Wd - 145, Hd - 80 - up, 4.2f, V3(1, 1, 1), b, 1);
+        if (boostT > 0.05f) ui.text(Wd - 145, Hd - 40 - up, 2.0f, V3(0.6f, 0.85f, 1), "BOOST", 1);
+        else ui.text(Wd - 145, Hd - 40 - up, 1.7f, V3(0.6f, 0.62f, 0.68f), padUI ? "{A} BOOST" : "SHIFT: BOOST", 1);
+        {   // 3.6.10.33 the controls, along the bottom
+            char h[200]; bool g = gunOut();
+            if (padUI) snprintf(h, sizeof h, g ? "{Y}: AWAY    {RB}: FIRE    {LB}: AIM, BOTH HANDS" : "{Y}: GUN    {A}: BOOST    STICK UP / DOWN: LEAN    {DPAD} DOWN: GET OFF");
+            else snprintf(h, sizeof h, g ? "Q: AWAY    MOUSE: FIRE    RIGHT MOUSE: AIM, BOTH HANDS" : "Q: GUN    SHIFT: BOOST    I / K: LEAN    %s: GET OFF", keyName(binds[B_EXIT][0] ? binds[B_EXIT][0] : binds[B_EXIT][1]));
+            if (!touchOn) ui.text(Wd / 2, Hd - 84, 1.8f, V3(0.7f, 0.72f, 0.78f), h, 1);
+        }
         course::hud(Wd, Hd); return;
     }
     if (!have || !active() || !me.on || flatDist(me.pos, pos) > 6) return;

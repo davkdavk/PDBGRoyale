@@ -574,6 +574,10 @@ static FootIn readFootInput(float& turn, float dt) {
         if (plat::padButton(pad, plat::BT_LSTICK)) in.sprint = true;   // (2.7/2.8 on foot: A jumps, B crouches (slide out of a sprint), the right stick rolls; X reloads, the bumpers and Y change guns)
         if (plat::padButton(pad, plat::BT_A)) in.jump = true; if (plat::padButton(pad, plat::BT_B)) in.crouch = true; if (plat::padButton(pad, plat::BT_RSTICK)) in.roll = true;
     }
+    if (jet::isRiding()) {   // 3.6.10.33 on the jetski the triggers are its throttle and brake: RB fires, LB held is down the sights (both hands)
+        in.fire = dn(B_FIRE) || footMouseFire || (pad && plat::padButton(pad, plat::BT_RB)); in.ads = footMouseAds || cliAds || touchAds || (pad && plat::padButton(pad, plat::BT_LB));
+        in.jump = in.crouch = in.roll = in.sprint = false; if (!jet::gunOut()) in.fire = in.ads = false;
+    }
     if ((in.sprint && !prevSprint) || in.jump || !me.alive) duckTog = false; prevSprint = in.sprint; if (duckTog) in.crouch = true;
     // 2.8 sideways is a pure strafe whenever something else turns the view (the mouse, a pad's right stick), so you can circle
     // someone: strafe one way, look the other. Only keys or a touch stick alone still swing the view round as you sidestep
@@ -792,7 +796,7 @@ static void buildFighter() {
 // [0] the left limb, [1] the right. twist turns the chest over the hips. gun: where the gun is, from the hips' frame
 // (base, then up hipY), when held in both hands (gunFree false: it rides in the right hand, as it did)
 static const float RIDE_HIP = 0.46f;   // (3.6.10.25 sat on the jetski: the hips this far above the feet's level, which is the seat's top less this)
-struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree; M4 gun; float handErr; };
+struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree, oneHand; M4 gun; float handErr; };   // (3.6.10.33 oneHand: the right hand alone on the gun, the left on the jetski's bars)
 static const float ARM_L1 = 0.29f; static const V3 ARM_HAND(0, -0.335f, 0.02f);   // the upper arm's length; the palm, from the elbow
 static const float LEG_L1 = 0.45f; static const V3 LEG_SOLE(0, -0.48f, 0.02f);    // the thigh; the sole under the ankle, from the knee
 static V3 xfP(const M4& m, V3 p) { return V3(m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12], m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13], m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]); }
@@ -887,13 +891,33 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
         P.headX = -0.12f + 0.25f * f.ridePitch - 0.10f * bump;
         for (int k = 0; k < 2; k++) { float pull = (k ? -1.0f : 1.0f) * st;   // (left: the left hand comes back, the right goes forward)
             P.thigh[k] = -1.30f - 0.10f * std::max(0.0f, bump); P.knee[k] = 1.22f + 0.22f * std::max(0.0f, bump); P.shX[k] = -1.05f + 0.20f * pull; P.shY[k] = k ? -0.10f : 0.10f; P.elbow[k] = -0.55f - 0.30f * pull; }
+        // 3.6.10.33 a gun out on it. One-handed: the left stays on the bars, the right arm points the gun where you aim (to
+        // about 110 degrees either side, the shoulders turning with it). Down the sights: both hands on it, shouldered as on
+        // foot, the shoulders turned to it (the bars let go)
+        if (f.rideGun && hg != G_FISTS) {
+            float rel = clampf(f.rideAimRel, -1.9f, 1.9f), pit = clampf(f.aimPitch, -0.8f, 0.8f);
+            if (adsK > 0.5f) {
+                P.twist = clampf(0.85f * rel, -1.1f, 1.1f); P.lean = 0.12f; P.headX = -0.05f;
+                V3 piv(0, 0.455f, 0); P.gun = mul(translate(piv), mul(rotY(rel), mul(translate(V3() - piv), P.gun))); P.gunFree = false;   // (turned about the chest to where you aim)
+            } else {
+                P.twist = clampf(0.32f * st + 0.45f * rel, -0.9f, 0.9f);
+                float dip = clampf(f.dip + swapDip(f), 0, 1);   // (a reload or the draw: the arm comes down to the hip)
+                V3 db(sinf(rel) * cosf(pit), -sinf(pit), cosf(rel) * cosf(pit));
+                M4 chest = mul(rotX(P.lean), rotY(P.twist)), chestInv = mul(rotY(-P.twist), rotX(-P.lean));
+                V3 sh(-0.26f, 0.455f, 0), dc = xfP(chestInv, db), tc = sh + dc * 0.52f;
+                tc = tc + (V3(-0.20f, 0.12f, 0.18f) - tc) * dip;   // (down by the right hip while it reloads or comes out)
+                V3 hand = xfP(chest, tc);
+                P.gun = mul(translate(hand), mul(rotY(rel), mul(rotX(pit + 0.9f * dip), translate(V3() - gunGrip(hg)))));
+                P.gunFree = false; P.oneHand = true;
+            }
+        }
     }
     if (!f.alive) {      // falls backwards, limbs loose, and stays down
         float u = clampf(f.deadT / 0.55f, 0, 1), e = u * u * (3 - 2 * u); P.bodyX = -1.52f * e; P.pivotY = 0.05f; P.sink = 0.13f * e; P.lean = -0.15f * e; P.headX = -0.3f * e; P.gunFree = true; P.twist = 0;
         for (int k = 0; k < 2; k++) { P.thigh[k] = (k ? -0.25f : 0.1f) * e; P.knee[k] = (k ? 0.5f : 0.15f) * e; P.shX[k] = (k ? -0.5f : -1.0f) * e; P.shY[k] = (k ? -1.0f : 1.0f) * e; P.elbow[k] = -0.4f * e; }
     }
     if (!P.gunFree) {   // the hands to the gun: the gun is placed in the hips' frame; the arms hang from the chest, which leans and turns
-        P.gun = mul(translate(V3(0, 0.455f * (cosf(P.lean) - 1), 0.455f * sinf(P.lean))), P.gun);   // (it goes where the shoulders go when he leans; it still points the same way)
+        if (!P.oneHand) P.gun = mul(translate(V3(0, 0.455f * (cosf(P.lean) - 1), 0.455f * sinf(P.lean))), P.gun);   // (it goes where the shoulders go when he leans; it still points the same way)
         M4 chestInv = mul(rotY(-P.twist), rotX(-P.lean)); P.handErr = 0;
         float ru = hg == f.gun ? reloadU(f) : -1.0f; V3 lh = xfP(P.gun, gunFore(hg));
         if (ru >= 0) {   // (3.6.10.24 the left hand's way through a reload, in the hips' frame)
@@ -903,7 +927,7 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
             else lh = ru < RL_GRAB ? F + (Wp - F) * ease(0, RL_GRAB, ru) : ru < RL_OUT ? Wp + (O - Wp) * ease(RL_GRAB, RL_OUT, ru) : ru < RL_BELT ? O + (Bt - O) * ease(RL_OUT + 0.02f, RL_BELT, ru) : ru < RL_TAKE ? Bt
                 : ru < RL_BACK ? Bt + (O - Bt) * ease(RL_TAKE, RL_BACK, ru) : ru < RL_IN ? O + (Wp - O) * ease(RL_BACK, RL_IN, ru) : Wp + (F - Wp) * ease(RL_IN, 1.0f, ru);
         }
-        for (int k = 0; k < 2; k++) { V3 t = xfP(chestInv, k ? xfP(P.gun, gunGrip(hg)) : lh), sh(k ? -0.26f : 0.26f, 0.455f, 0);
+        for (int k = P.oneHand ? 1 : 0; k < 2; k++) { V3 t = xfP(chestInv, k ? xfP(P.gun, gunGrip(hg)) : lh), sh(k ? -0.26f : 0.26f, 0.455f, 0);
             P.handErr = std::max(P.handErr, ikArm(t - sh, P.shY[k], P.shX[k], P.elbow[k])); }
     }
     return P;
@@ -961,7 +985,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
     if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
-    if (gunInHand(f) != G_FISTS && !f.riding) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun)) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
         int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
         V3 well = xfP(B.gun, gunWell(g)); auto carried = [&](V3 at) { M4 m = B.gun; m.m[12] += at.x - well.x; m.m[13] += at.y - well.y; m.m[14] += at.z - well.z; p.m4("uModel", m); gunMag[g].draw(); };
@@ -1070,7 +1094,7 @@ static void footLeaveCar() {
 }
 static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
-namespace jet { static bool toggle(); static bool isRiding(); static void step(float dt); }   // (3.6.10.25 jetski.h)
+namespace jet { static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
     if (showdownOn) { shdToggle(); return; }

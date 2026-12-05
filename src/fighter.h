@@ -46,10 +46,11 @@ static const float ROLL_LEN = 0.55f;         // a dodge roll, seconds
 static const float SLIDE_LEN = 0.8f;         // 2.8 a slide, seconds
 static const float GIB_R = 3.5f, BLAST_R = 7.5f;   // a grenade: kills outright within GIB_R metres, hurts out to BLAST_R
 // what a fighter wants to do this step. mx, mz: where to run, in world axes (length up to 1)
+namespace jet { static bool isRiding(); static bool gunOut(); }   // (3.6.10.33 jetski.h: sat on the jetski, and a gun out on it)
 struct FootIn { float mx = 0, mz = 0; bool fire = false, sprint = false, roll = false, ads = false, jump = false, crouch = false; };   // ads: aiming down the sights (you only). jump, crouch: held (2.8)
 struct Fighter {
     float jetT = 0, jetCD = 0;   // a mini Warden's jetpack: seconds of burst left; seconds till it can fire again
-    bool on = false, alive = true, bot = false, mini = false, riding = false; float rideRoll = 0, ridePitch = 0, rideSteer = 0, rideBump = 0;   // (3.6.10.25 riding: sat astride the jetski, hands on its bars)   // mini: a mini Warden (free roam, minis.h)
+    bool on = false, alive = true, bot = false, mini = false, riding = false, rideGun = false; float rideRoll = 0, ridePitch = 0, rideSteer = 0, rideBump = 0, rideAimRel = 0;   /* (3.6.10.33 rideGun: a gun out on the jetski, held one-handed or both down the sights; rideAimRel: where it points, from the way the ski faces) */   // (3.6.10.25 riding: sat astride the jetski, hands on its bars)   // mini: a mini Warden (free roam, minis.h)
     int id = 0, paint = 0, car = -1; const char* name = "";   // car: -1 the player's, else ai[car]
     V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1; int nades = 0;   // (nades: hand grenades, 2.9.9.29)
     int gun = G_PISTOL, ammo[NGUNS] = {}; float cd = 0;

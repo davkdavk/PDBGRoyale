@@ -656,6 +656,23 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   is apart from the physics. Nothing plays differently: the report is byte-for-byte the same, a full jetski race
   included.
 
+## What's new in 3.6.10.32
+
+- **Lean on the jetski.** Left stick up and down (I and K on a keyboard) moves your weight. Forward, the nose digs
+  in: it turns about a third tighter and grips. Back, the nose lifts: a wider turn but more speed, and more air off
+  a crest. In the air, it is how you set up the landing.
+- **Landings count.** Come down flat and you keep your speed and gain a little. Nose in and it digs and loses
+  speed. Very crooked, nose deep or rolled hard, and you wipe out: thrown, the ski stopped, a moment to get going
+  again. Setting up its landings, the autopilot lands 83% of them clean; leaning forward in the air, it wipes out
+  and doesn't finish.
+- **Tune it yourself.** Every setting of the jetski is in `docs/jetski.cfg`, each with a note on what it does.
+  Copy it into your models folder as `jetski.cfg`, change a number, get off the jetski and back on, and ride it:
+  no restart and no rebuild, on the 360 too. A line the game doesn't understand is skipped and logged.
+- **Spray that doesn't blind you.** Landings threw up the splash meant for an explosion: a 15 m column and mist
+  that hung for seconds, which the ski then drove through with the camera. It now throws two low sheets of spray to
+  the sides that are gone in under a second (found in the first video of a ride: 0.7 s of white screen in 18 s).
+- **Videos of a ride.** `tools/jetvideo.sh out.mp4` records the jetski round the course without a display.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

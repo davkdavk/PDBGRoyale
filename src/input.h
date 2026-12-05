@@ -123,7 +123,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         else if (bindHit(B_CAM, sc) && !me.on) camMode = (camMode + 1) % 3;
         if (showdownOn && k == SDLK_RETURN) showdownSkip();
         if (bindHit(B_EXIT, sc)) footToggle();
-        if (bindHit(B_WEAPON, sc)) lastGunToggle();   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
+        if (bindHit(B_WEAPON, sc)) { if (jet::isRiding()) jet::holster(); else lastGunToggle(); }   // (3.6.10.33 on the jetski Q draws and holsters)   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
         if (me.on && k >= SDLK_1 && k < SDLK_1 + NGSLOT) slotGun((int)(k - SDLK_1) + 1);
         if (me.on && k == SDLK_g) throwGrenade(); if (me.on && k == SDLK_h) swapShoulder();   // (2.9.9.29 on foot: G throws a grenade, H moves you to the other side of the screen)
         if (me.on && me.alive && bindHit(B_RELOAD, sc)) reloadMe();   // on foot R reloads; in the car it is still BACK ON TRACK
@@ -725,8 +725,15 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"jskiWipeouts\":%d,", jet::wipeouts);
     fprintf(o, "\"jskiCfg\":%d,", jet::hull::cfgRead);
     fprintf(o, "\"jskiYawMax\":%.2f,", jet::yawMax);
+    fprintf(o, "\"jskiGunOut\":%d,", (int)jet::gunOut());
+    fprintf(o, "\"jskiGunShots\":%d,", jet::gunShots);
+    fprintf(o, "\"jskiHolsters\":%d,", jet::holsters);
+    fprintf(o, "\"jskiAimRel\":%.2f,", me.rideAimRel);
+    fprintf(o, "\"jskiHandErr\":%.3f,", jet::gunOut() ? poseOf(me).handErr : 0.0f);
+    fprintf(o, "\"jskiOneHand\":%d,", jet::gunOut() ? (int)poseOf(me).oneHand : 0);
     fprintf(o, "\"jskiCfgSkipped\":%d,", jet::hull::cfgSkipped);
     fprintf(o, "\"jskiPos\":[%.1f,%.1f,%.1f],", jet::pos.x, jet::pos.y, jet::pos.z);
+    fprintf(o, "\"jskiYaw\":%.3f,", jet::yaw);
     fprintf(o, "\"craftMade\":%d,", craft::made);
     fprintf(o, "\"craftRefused\":%d,", craft::refused);
     fprintf(o, "\"craftPieces\":%d,", (int)craft::pieces.size());
