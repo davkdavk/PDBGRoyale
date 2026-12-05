@@ -452,6 +452,7 @@ static float h(float x, float z) {
     float s = 0;
     for (const R& r : rs) { float age = T - r.t0; if (age < 0 || age >= LIFE || r.amp <= 0) continue;
         float dx = x - r.x, dz = z - r.z, d = sqrtf(dx * dx + dz * dz) + 0.001f, rad = age * (3.0f + 1.6f * r.amp), life = clampf(1 - age / 2.6f, 0, 1);
+        if ((d - rad) * (d - rad) > 9 * (1 + age * 1.4f)) continue;   // (3.6.10.43 well off its ring: under a ten-thousandth of it, no expf or sinf)
         float w = expf(-(d - rad) * (d - rad) / (1 + age * 1.4f)) * life * life * r.amp * RINGS_GAIN * 0.05f; s += sinf((d - rad) * 4.2f) * w; }
     return s;
 }

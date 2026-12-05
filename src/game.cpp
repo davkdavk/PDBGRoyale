@@ -97,7 +97,12 @@ static bool ring(int t, int k, float now, float& x, float& z, float& r, float& a
 }
 static bool ring(int k, float now, float& x, float& z, float& r, float& a) { return ring(0, k, now, x, z, r, a); }   // (yours)
 // one ring's height at distance d (FS_WATER and lean_shaders' wk() are this)
-static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (expf(-u * u) - 0.45f * expf(-v * v)); }
+// 3.6.10.43 exp(-u*u) from a table (u to 8, 128 steps a unit, straight between them): expf is slow on the 360's in-order
+// cores and this is asked for every ring near every hull patch, many times a frame
+static float gTab[1026]; static bool gMade = false;
+static inline float gauss(float u) { if (!gMade) { for (int i = 0; i < 1026; i++) { float x = i / 128.0f; gTab[i] = expf(-x * x); } gMade = true; }
+    float x = fabsf(u) * 128.0f; if (x >= 1024.0f) return 0; int i = (int)x; float f = x - i; return gTab[i] + (gTab[i + 1] - gTab[i]) * f; }
+static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (gauss(u) - 0.45f * gauss(v)); }
 // the wakes' height there: every trail, but trail `own`'s points only once they are minAge old (a boat leaves out its own
 // newest: it would ride on itself)
 // 3.6.10.42 every ring is worked out once a moment (h is asked for each patch of every hull, ten hulls, 120 times a

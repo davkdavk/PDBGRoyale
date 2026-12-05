@@ -92,19 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.42
+## What's new in 3.6.10.43
 
-- **No stutter going into the countdown.** The camera's pan down over the grid now waits at its end until the whole
-  track has finished loading *and* the game is running smoothly again (eight smooth frames in a row), then the
-  3, 2, 1 starts. Before, the last of the loading landed on the countdown and it stuttered. On a slow machine it waits
-  5 seconds at most.
-- **Marine Mayhem runs much faster** (on the 360 it fell to 2 to 5 frames a second while the others raced):
-  - feeling the wakes cost most of the riders' physics: each hull now picks out the wake rings that can reach it once
-    a step, and the wakes are worked out once a moment, not for every patch of every hull (3.5 times less work);
-  - a rider more than 70 m from you rides the swell and the lake's sets without the wakes' ripples, which can't be
-    seen from there;
-  - a jetski more than 45 m from the camera is drawn as the game's own simple model rather than the 25,000-triangle
-    licensed one: a few pixels tall at that distance, it looks the same.
+- **Marine Mayhem on the 360, again.** Its log showed the race starting at about 33 frames a second and sinking to 13
+  over the first few seconds, as the ten boats' wakes built up behind them: the CPU, not the graphics chip. Three
+  things fed on the wakes, and each is far cheaper now:
+  - the wake's shape is read from a table rather than worked out with `expf`, which the 360's cores do slowly, for
+    every wake ring near every patch of every hull;
+  - a splash ripple too faint to matter is passed over before any `expf` or `sinf`;
+  - the foam strips take the sea's height once a point along the wake, not once for every corner of every strip.
 
 ## For developers and AI models
 

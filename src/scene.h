@@ -602,27 +602,28 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if (!envPass && wake::made > 0) {
             static std::vector<float> st; st.clear(); const V3 foam(0.92f, 0.95f, 1.0f);
             auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.03f; };
-            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab) {   // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab)
-                V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
-                for (int k : ix) { float d[11] = { p[k].x, y(p[k].x, p[k].z), p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
+            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {   // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab; the water's height at a and b: 3.6.10.43 once a point, not once a corner)
+                V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }, hy[4] = { ya, ya, yb, yb }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
+                for (int k : ix) { float d[11] = { p[k].x, hy[k], p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
             for (int tr = firstStrip; tr < wake::TRAILS; tr++) {
             const wake::Trail& TR = wake::trails[tr]; if (!TR.made) continue;
             if (flatDist(V3(TR.sternX, 0, TR.sternZ), cam) > 350 && TR.sternA > 0) continue;   // (far off: not worth its triangles)
-            struct K { V3 p, dir; float r, a; bool on; }; K ks[wake::N + 1]; int n = 0;
-            ks[n++] = { V3(TR.sternX, 0, TR.sternZ), V3(), wake::R0, TR.sternA, TR.sternA > 0 };
-            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(tr, k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true }; }
+            struct K { V3 p, dir; float r, a; bool on; float y; }; K ks[wake::N + 1]; int n = 0;
+            ks[n++] = { V3(TR.sternX, 0, TR.sternZ), V3(), wake::R0, TR.sternA, TR.sternA > 0, y(TR.sternX, TR.sternZ) };
+            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(tr, k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true, y(x, z) }; }
             for (int i = 1; i < n; i++) { V3 d = ks[i - 1].p - ks[i].p; float l = len(d); ks[i].dir = l > 0.01f ? d * (1 / l) : (i > 1 ? ks[i - 1].dir : V3(0, 0, 1)); }
             if (n > 1) ks[0].dir = ks[1].dir;
             for (int i = 0; i + 1 < n; i++) {
                 const K& A = ks[i]; const K& B = ks[i + 1]; if (!A.on && i > 0) continue;
                 V3 na(A.dir.z, 0, -A.dir.x), nb(B.dir.z, 0, -B.dir.x);
                 auto trailA = [](const K& k) { return clampf(2.2f * k.a * clampf(1 - k.r * 0.055f, 0, 1), 0, 0.55f); };
-                quad(A.p, B.p, na, nb, 0.4f + 0.12f * A.r, 0.4f + 0.12f * B.r, i == 0 ? trailA(B) : trailA(A), trailA(B));   // the churned trail
+                quad(A.p, B.p, na, nb, 0.4f + 0.12f * A.r, 0.4f + 0.12f * B.r, i == 0 ? trailA(B) : trailA(A), trailA(B), A.y, B.y);   // the churned trail
                 for (int s = -1; s <= 1; s += 2) {   // the V's arms: each ring's edge 70 degrees off its way, joined to the next one's
                     auto arm = [&](const K& k) { V3 nn(k.dir.z, 0, -k.dir.x); return k.p + (k.dir * 0.33f + nn * (0.943f * s)) * k.r; };
                     auto armA = [](const K& k) { return clampf(1.6f * k.a * clampf(1 - k.r * 0.08f, 0, 1) * clampf((k.r - 1.0f) / 2.0f, 0, 1), 0, 0.4f); };   // (fading in off the hull)
                     if (i == 0) continue; V3 pa = arm(A), pb = arm(B), dd = pb - pa; float l = len(dd); if (l < 0.01f) continue; V3 ac = dd * (1 / l), across(ac.z, 0, -ac.x);
-                    quad(pa, pb, across, across, 0.25f + 0.05f * A.r, 0.25f + 0.05f * B.r, armA(A), armA(B));
+                    float aa = armA(A), ab = armA(B); if (aa < 0.004f && ab < 0.004f) continue;   // (3.6.10.43 faded to nothing: no triangles, no heights)
+                    quad(pa, pb, across, across, 0.25f + 0.05f * A.r, 0.25f + 0.05f * B.r, aa, ab, y(pa.x, pa.z), y(pb.x, pb.z));
                 }
             }
             }
