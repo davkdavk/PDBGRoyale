@@ -2687,9 +2687,14 @@ def a_jetski_waits_on_bayside_breakers_lake():
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     fy = float(d["fpos"].split(";")[0].split(",")[1])
     check(d["jskiRiding"] == 0 and d["meOn"] == 1 and fy > 0.2, "at its mooring: off, standing on dry land (height)", (d["jskiRiding"], d["meOn"], fy))
-    # 3.6.10.33 the course is off for now: getting on is just a ride, on the lake's gentle waves
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=4)
-    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.1, "on the jetski: no course, gentle waves (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
+    # 3.6.10.33 the course is off for now: getting on is just a ride; 3.6.10.35 on the lake's roaming sets, as big as the
+    # course's last laps had, there whether you ride or not, a new one every 25 to 50 s, the water never jumping
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=12)
+    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.5, "on the jetski: no course, the roaming sets (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
+    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=12)
+    check(d["lakeAmp"] > 0.5, "roaming on foot: the sets are there too (m)", d["lakeAmp"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=150)
+    check(d["lakeSets"] >= 4 and 0.4 < d["lakeAmp"] < 1.7, "they change as you roam (sets made, m now)", (d["lakeSets"], d["lakeAmp"]))
     # the buoy course (--jetcourse): there once you are on it, round the lake on the water; ridden round its line, three laps finish
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
     check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))

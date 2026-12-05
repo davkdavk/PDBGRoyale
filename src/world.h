@@ -63,7 +63,12 @@ struct TrackDef {
     bool deleted = false;   // a custom track deleted on the track screen (its file is gone; it stays in the list, hidden, so no other track moves)
     bool fromServer = false;   // 3.6.9 sent by a server: kept built in the track cache (remix), loaded when the server names it
     bool space = false;     // the secret space track (spaceTrack()): a ring of slime round a planet, nothing under it but stars
+    // 3.6.10.36 a water track (Marine Mayhem): the racing line is the sea's surface, everyone on a jetski (marine.h). The
+    // line is dug WATER_DEPTH under the sea (a channel wherever it meets land); no road, kerbs, grid paint or gantries:
+    // buoys mark it
+    bool water = false;
 };
+static const float WATER_DEPTH = 2.6f;
 static const int MAXCUSTOM = 40, MAXT = NTRACKS + 1 + MAXCUSTOM;   // (+1: the space track, made with the built-in ones)   // (the list never grows past MAXT, so a TrackDef never moves once made)
 static std::vector<TrackDef> TRACKS;
 
@@ -1763,7 +1768,7 @@ struct World {
             ts[i].tx = t.x;
             ts[i].tz = t.z;
             ts[i].y = space ? SPACE_Y + 6 * sinf(3 * atan2f(ts[i].z, ts[i].x) + 0.4f) + 3.5f * sinf(7 * atan2f(ts[i].z, ts[i].x) + 1.3f)
-                            : std::max(H(ts[i].x, ts[i].z), 2.2f);
+                            : def->water ? 0.0f : std::max(H(ts[i].x, ts[i].z), 2.2f);   // (3.6.10.36 a water track: the line is the sea's surface)
         }
         for (int pass = 0; pass < 3; pass++) { std::vector<float> y(n); for (int i = 0; i < n; i++) { float s = 0; for (int k = -5; k <= 5; k++) s += ts[(i + k + n) % n].y; y[i] = s / 11; } for (int i = 0; i < n; i++) ts[i].y = y[i]; }
         for (int i = 0; i < n; i++) { const TS& a = ts[(i + n - 6) % n], & b = ts[(i + 6) % n]; ts[i].curv = fabsf(wrapPi(atan2f(b.tx, b.tz) - atan2f(a.tx, a.tz))) / 12; }
@@ -1833,7 +1838,7 @@ struct World {
             }
         } });
         for (int q = 0; q < GN * GN; q++) {
-            if (rdh[q] < ROADW + 34) h[q] = lerpf(h[q], by[q], 1 - smooth(ROADW + 2.5f, ROADW + 34, rdh[q]));
+            if (rdh[q] < ROADW + 34) h[q] = lerpf(h[q], def->water ? std::min(h[q], -WATER_DEPTH) : by[q], 1 - smooth(ROADW + 2.5f, ROADW + 34, rdh[q]));   // (3.6.10.36 a water track: dug under the sea, never raised)
             // the drawn terrain dips under the road ribbon so the two never fight (ground() knows about the dip just outside the ribbon's edge)
             hr[q] = h[q] - 0.28f * (1 - smooth(ROADW - 1.6f, ROADW + 0.6f, rdh[q]));
         }
@@ -1850,7 +1855,7 @@ struct World {
         lmark("ribbon");
         // --- road ribbon ---
         V3 kerb(0.5f, 0.5f, 0.5f);
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < (def->water ? 0 : n); i++) {   // (3.6.10.36 a water track: none)
             const TS& a = ts[i], & b = ts[(i + 1) % n]; float w = ROADW + 0.7f;
             V3 al(a.x + a.tz * w, a.y + 0.03f, a.z - a.tx * w), ar(a.x - a.tz * w, a.y + 0.03f, a.z + a.tx * w), bl(b.x + b.tz * w, b.y + 0.03f, b.z - b.tx * w), br(b.x - b.tz * w, b.y + 0.03f, b.z + b.tx * w);
             V3 nrm(0, 1, 0);
@@ -1871,8 +1876,9 @@ struct World {
         for (const Branch& br : brs) branchRibbon(br.ts);
         for (int j : cross) bridge(j);
         buildTube();
+        if (!def->water) {   // (3.6.10.36 a water track: no gantries or grid paint; marine.h floats a start gate and buoys)
         for (int c = 0; c < NCP; c++) if (!ts[c * n / NCP].tun) gate(c * n / NCP, c == 0);   // (no gantry inside a tunnel: it would stand through the roof; the checkpoint still counts)
-        paintGrid();
+        paintGrid(); }
         lmark("shore");
         buildShore(); decorate();
         if (stopNow()) return;

@@ -92,18 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.34
+## What's new in 3.6.10.35
 
-- **A wake that cuts through the water.** The jetski's wake now starts right at its stern: a white trail of churned
-  water from the back, and a V of waves spreading off it at the classic angle, curving with your turns and lasting
-  about six seconds. It used to be round ripples pushed in a little way behind it, only on a PC at HIGH, so it
-  seemed to start late; the 360, phones and the web had none.
-- **The jetski rides over wakes.** The wake is real water to it: come round and cross your own, or cut through a
-  wake in your path, and it bumps and rocks (about a third more rocking through a fresh wake). It also feels the rings
-  from splashes. What it feels is exactly what is drawn, on every machine.
-- How: one description of the wake, which the game and the graphics both work out. A PC works it out for every
-  pixel of water and moves the surface itself at HIGH; the 360, phones and the web lay the trail and the V on the
-  water as soft strips of foam, so the 360's water shader costs no more than before.
+- **Rolling waves on Bayside Breaker's lake.** Since the buoy course was switched off, the lake only had its gentle
+  waves, too small to ride. Now it has rolling sets as big as the course's last lap had (about half a metre to 85 cm),
+  there whenever you roam, on the jetski or not. Every 25 to 50 s one of its two wave trains dies away and comes back
+  from a new direction, length and size, so the lake keeps changing; one at a time, so the water never jumps.
+- Under the bonnet, for what comes next: the jetski's physics is its own function, and a track file can say a track
+  is raced on the water (`water`) and have up to six islands centred off the map.
 
 ## For developers and AI models
 
