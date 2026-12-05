@@ -973,7 +973,7 @@ static int skinAuditN = -2; static float skinAuditS = 0;
 static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinAuditS); }
 static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
 static float skinAuditStray() { skinAuditRun(); return skinAuditS; }
-static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
+static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {   // (slot: its place for the smooth body; -1: its place in fighters. 3.6.10.36 a water race's riders have their own)
     Fighter held; const Fighter* fp = &f0; if ((shotPose >= 0 || shotReload >= 0) && &f0 == &fighters[0]) { held = f0; if (shotPose >= 0) holdPose(held, shotPose, shotPoseU);
         if (shotReload >= 0) { held.reloadLen = MAG[held.gun].reload > 0 ? MAG[held.gun].reload : 1; held.reloadT = held.reloadLen * (1 - shotReload); held.swapT = 0; held.dip = handDipWant(held); } fp = &held; }
     if (lit && &f0 == &fighters[0] && scopeSeen()) return;   // (2.9.9.27 looking through the AK's scope: you aren't in your own view; your shadow still is)
@@ -983,7 +983,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
     Pose P = poseOf(f); BodyMats B; bodyMats(f, P, B);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
-    if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
+    if (!skin::draw(p, slot >= 0 ? slot : (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
     if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun)) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
@@ -1053,8 +1053,10 @@ static void runReloadAudit() {
         R.reloadBelt = std::max(R.reloadBelt, belt); R.reloadWell = std::max(R.reloadWell, wl);
     }
 }
+namespace marine { static void drawRiders(Prog& p, bool lit); }
 static void drawFighters(Prog& p, bool lit) {
     for (auto& f : fighters) drawFighter(p, f, lit);
+    marine::drawRiders(p, lit);   // (3.6.10.36 a water race: the racers on their jetskis)
     for (auto& g : gibs) {   // what a grenade leaves
         float gone = clampf((g.age - 11) / 3, 0, 1); if (!lit && gone > 0.5f) continue;
         if (lit) { p.v3("uPaint", PAINTS[g.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); p.f1("uGone", gone); }
@@ -1097,6 +1099,7 @@ static void shdToggle();
 namespace jet { static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
+    if (W.def && W.def->water && !exploreMode) return;   // (3.6.10.36 a water race: no getting off your jetski into the sea)
     if (showdownOn) { shdToggle(); return; }
     if (jet::toggle()) return;   // (3.6.10.25 on or off the jetski, when it is the nearer)
     if (me.on) {

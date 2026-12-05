@@ -399,7 +399,7 @@ static void finishRace(bool tu) {
     if (!exploreMode) { int lv = level(); xpGot = xpFor(tu ? 0 : trialMode ? 3 : finalPlace); xp += xpGot; levelledUp = level() > lv;   // 2.9.8.3 experience: more the higher you place
         if (levelledUp) { char b[64]; snprintf(b, sizeof b, "LEVEL %d: YOU HOLD %d ROCKETS NOW", level(), rocketCap()); say(b, SAY_GOOD, 3); } career::save(); }
     if (champOn && !tu) champRaceEnd();
-    if (rampage && !tu && showdownStart(finalPlace)) return;
+    if (rampage && !tu && !(W.def && W.def->water) && showdownStart(finalPlace)) return;   // (3.6.10.36 a water race: no showdown on foot in the sea)
     if (trialMode && !tu) trialNewRecord = trialSave(W.id, raceLaps, raceT);   // rampage: the showdown takes over from here (you fight if you made the top five, and watch if not)
     state = RESULTS; resultsT = 0;
     if (!tu) { tone(523, 0.3f, 0.5f, 2); tone(659, 0.3f, 0.5f, 2, 0, 0.15f); tone(784, 0.6f, 0.5f, 2, 0, 0.3f); } else tone(200, 0.9f, 0.6f, 2, -80);

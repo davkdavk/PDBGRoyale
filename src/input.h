@@ -735,6 +735,12 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"jskiPos\":[%.1f,%.1f,%.1f],", jet::pos.x, jet::pos.y, jet::pos.z);
     fprintf(o, "\"jskiYaw\":%.3f,", jet::yaw);
     fprintf(o, "\"wakePts\":%d,", wake::made);
+    fprintf(o, "\"mmOn\":%d,", (int)marine::on());
+    fprintf(o, "\"mmRespawns\":%d,", marine::respawns);
+    fprintf(o, "\"mmDry\":%d,", [] { int n = 0; if (W.def && W.def->water) for (int i = 0; i < W.n; i += 4) for (int s = -1; s <= 1; s++) { const TS& t = W.ts[i]; float x = t.x + t.tz * ROADW * s, z = t.z - t.tx * ROADW * s; n += W.HW(x, z) > -1.0f; } return n; }());   // (a water track: points of its line, and its edges, less than a metre deep)
+    { int a, l, c, w; float m, t; marine::aiTotals(a, l, c, w, m, t);
+      fprintf(o, "\"mmAi\":[%d,%d,%d,%d,%.2f,%.1f],", a, l, c, w, m, t); }   // (the computer riders together: airs, landings, clean, wipeouts, most air s, top m/s)
+    fprintf(o, "\"mmAiTrails\":%d,", [] { int n = 0; for (int t = 1; t <= NAI; t++) n += wake::trails[t].made > 0; return n; }());
     fprintf(o, "\"jskiWakeFelt\":%.3f,", jet::wakeFelt);
     fprintf(o, "\"craftMade\":%d,", craft::made);
     fprintf(o, "\"craftRefused\":%d,", craft::refused);

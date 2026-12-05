@@ -114,14 +114,14 @@ static void update(float dt) {
         const int sub = std::max(1, (int)ceilf(dt / (1 / 120.f)));
         for (int s = 0; s < sub; s++) {
             float h = dt / sub; Input pin = in; if (!go && !career::toGrid) { pin.gas = 0; pin.nitro = false; } else if (!go) pin.nitro = false;   // on the grid: no throttle and no nitro (nitro pushes the car with the throttle up)
-            { PROF("player car"); stepPlayer(player, pin, h); }
+            { PROF("player car"); if (marine::on()) marine::stepPlayer(pin, h, go || career::toGrid); else stepPlayer(player, pin, h); }   // (3.6.10.36 a water race: your jetski)
             if (netRace && !ghosting()) for (auto& r : nc.r) {   // other players: push our own car out of theirs (2.9.8.3 not as a ghost)
                 if (!r.present || !r.racing || r.car.dead || player.dead) continue; const Car& a = r.car;
                 Contact k; if (carContact(player, a, k)) bumpPlayer(k, a.vel, 1);   // their own game knocks them about
             }
             if ((!exploreMode || state == TITLE) && !nc.on && !showdownOn && !trialMode) for (auto& a : ai) {   // the racers stop for the showdown (manic: there are none)
                 if (a.dead) { a.deadT -= h; if (a.deadT <= 0) { a.dead = false; a.hp = 100; a.hurtShow = 0; a.latV = 0; a.stot += 8; a.lat = a.latT = clampf(a.lat > 0 ? a.lat - 4.5f : a.lat + 4.5f, -(ROADW - 2.5f), ROADW - 2.5f); } continue; }   // (2.9.2 whole again, and on the road)   // hit by a rocket: back on the road beside its wreck
-                { PROF("ai drive"); stepAI(a, h, go, player.progress); }
+                { PROF("ai drive"); if (marine::on()) marine::stepAI(a, h, go, player.progress); else stepAI(a, h, go, player.progress); }
                 a.hp = std::min(100.0f, a.hp + CAR_MEND * h); a.hurtShow = std::max(0.0f, a.hurtShow - h);   // (2.9.2 it mends as it goes, as yours does)
                 float dx = player.pos.x - a.pos.x, dz = player.pos.z - a.pos.z, d = sqrtf(dx * dx + dz * dz); int ak = (int)(&a - ai); whooshCD[ak] -= h;
                 if (d < 7 && d > 2.3f && fabsf(player.vf - a.speed) > 9 && whooshCD[ak] <= 0 && state == RACE) { whooshCD[ak] = 2; tone(700, 0.35f, 0.22f, 1, 5000); }
@@ -344,7 +344,7 @@ static void update(float dt) {
             e.on = true; e.rpm = rpm; e.load = clampf(std::max(in.gas, player.boost), 0, 1);
             e.gain = me.on ? 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1) : 1;   // (on foot: idling behind you)
         } else { e.on = snd.engV > 0.001f; e.rpm = 0.13f; e.load = 0.05f; e.gain = state == TITLE ? 0.25f : 0.45f; }
-        jet::sound(e);   // (3.6.10.25 on the jetski: its engine instead)
+        jet::sound(e); marine::sound(e);   // (3.6.10.25 on the jetski: its engine instead; 3.6.10.36 in a water race, too)
         static int slotCar[eng::NV] = { -1, -1, -1, -1 };
         int near[3] = { -1, -1, -1 }; float nd[3] = { 1e9f, 1e9f, 1e9f };
         V3 ear = player.pos; V3 right(-cosf(player.yaw), 0, sinf(player.yaw));   // (the screen's right, as lookAt makes it: cross(forward, up))
@@ -361,6 +361,7 @@ static void update(float dt) {
             V3 dv = c->pos - ear; float d = std::max(0.5f, len(dv)); V3 dir = dv * (1 / d); float sp = len(c->vel);
             bool pushing = c->vf >= c->prevVf - 0.02f && sp > 3;
             o.on = true; o.type = c->type; o.rpm = eng::rpmFromSpeed(sp, SPECS[c->type].top, pushing); o.load = pushing ? 0.85f : 0.15f; o.boost = c->boost;
+            marine::soundOf(*c, o);   // (3.6.10.36 a jetski's)
             o.gain = 0.85f / (1 + powf(d / 14, 1.4f)); o.pan = clampf(dot(dir, right), -1, 1) * 0.85f;
             float vr = dot(c->vel - player.vel, dir); o.dop = clampf(343 / (343 + vr), 0.8f, 1.25f);   // (coming at you: higher; going away: lower)
         }

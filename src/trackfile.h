@@ -197,11 +197,21 @@ static void trackMkdir(const std::string& p) { _mkdir(p.c_str()); }
 #else
 static void trackMkdir(const std::string& p) { mkdir(p.c_str(), 0755); }
 #endif
-// 2.9.9.21 the bundled tracks into the player's folder, once (the marker remembers; a deleted one stays deleted)
+// 2.9.9.21 the bundled tracks into the player's folder. 3.6.10.36 each once, by name: .bundled lists those put there,
+// so a track that comes with a newer game goes in the first time that game runs, and one the player deleted stays
+// deleted (it is on the list). Before, a single marker (.bundled-2.9.9.21) said all of them had been, so a new one never
+// reached anyone who had played before: with that marker and no list, the two it had are taken as done
 static void tracksInstallBundled(const std::string& dir) {
-    std::string mark = dir + "/.bundled-2.9.9.21"; if (FILE* m = fopen(mark.c_str(), "r")) { fclose(m); return; }
-    for (const BundledTrack& b : BUNDLED) { std::string p = dir + "/" + b.file; if (FILE* e = fopen(p.c_str(), "r")) { fclose(e); continue; } if (FILE* f = fopen(p.c_str(), "w")) { fputs(b.text, f); fclose(f); } }
-    if (FILE* m = fopen(mark.c_str(), "w")) { fputs("the tracks that came with 2.9.9.21 were put here\n", m); fclose(m); }
+    std::string list = dir + "/.bundled"; std::vector<std::string> done; bool had = false;
+    if (FILE* l = fopen(list.c_str(), "r")) { had = true; char line[256]; while (fgets(line, sizeof line, l)) { std::string n = line; while (!n.empty() && (n.back() == '\n' || n.back() == '\r' || n.back() == ' ')) n.pop_back(); if (!n.empty()) done.push_back(n); } fclose(l); }
+    if (!had) if (FILE* m = fopen((dir + "/.bundled-2.9.9.21").c_str(), "r")) { fclose(m); done.push_back("dust-bowl.fcft"); done.push_back("frostbite.fcft"); }
+    bool changed = !had;
+    for (const BundledTrack& b : BUNDLED) {
+        if (std::find(done.begin(), done.end(), std::string(b.file)) != done.end()) continue;
+        std::string p = dir + "/" + b.file; if (FILE* e = fopen(p.c_str(), "r")) fclose(e); else if (FILE* f = fopen(p.c_str(), "w")) { fputs(b.text, f); fclose(f); }
+        done.push_back(b.file); changed = true;
+    }
+    if (changed) if (FILE* l = fopen(list.c_str(), "w")) { for (const std::string& n : done) fprintf(l, "%s\n", n.c_str()); fclose(l); }
 }
 // every .fcft in the folder, in name order
 static void tracksLoadDir(const std::string& dir) {

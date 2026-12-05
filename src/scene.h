@@ -116,6 +116,7 @@ static void drawJets(const Car& c, Prog& p) {
     gfx::depthWrite(true); gfx::blend(gfx::B_OFF);
 }
 static void drawCar(const Car& c, Prog& p, bool lit) {
+    if (marine::on()) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
     if (c.dead) return; const CarSpec& S = SPECS[c.type];
     M4 M = mul(translate(c.pos + V3(0, 0.03f + c.heave + c.ride, 0)), mul(rotY(c.yaw), mul(rotX(-c.pitch - c.squat), rotZ(c.roll + c.lean))));
     p.m4("uModel", M);
@@ -226,7 +227,7 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !ca
                 if (lit) drawJets(r.car, p);
             }
     drawShowdown(p, lit);
-    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit);
+    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit); marine::drawCourse(p, lit);
     netRoamDraw(p, lit);
     for (int u = 0; u < mech::count(); u++)
         if (!lit || len(mech::unit[u].at - camPos) < 900) mech::draw(mech::unit[u], u, p, lit, mechT);
@@ -566,7 +567,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)   // (a PC: worked out on every pixel; elsewhere strips, below)
             for (int i = 0; i < wake::N; i++) { float x = 0, z = 0, r = 0, a = 0; char nm[8]; snprintf(nm, sizeof nm, "uWk%d", i);
                 if (!wake::ring(i, T, x, z, r, a)) x = z = r = a = 0; pw.v4(nm, x, z, r, a); }
-            pw.v4("uWkHead", wake::sternX, wake::sternZ, wake::sternA, 0);
+            pw.v4("uWkHead", wake::trails[0].sternX, wake::trails[0].sternZ, wake::trails[0].sternA, 0);
 #endif
         }
         { const LakeWaves& L = lakeW; pw.v4("uLakeA", L.cx, L.cz, L.rx, L.rz); pw.v4("uLakeB", L.a0, L.kx0, L.kz0, L.w0); pw.v4("uLakeC", L.a1, L.kx1, L.kz1, L.w1); }   // (3.6.10.26 the jetski course's waves)
@@ -585,20 +586,28 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if (sim) { wsim::bindTo(pw, 9); drawMeshPatches(W.water.buf, W.water.n); } else
 #endif
         W.water.draw();
-#if defined(FCF_GLES) || defined(FCF_GFX_XSDK) || defined(__EMSCRIPTEN__)
         // 3.6.10.34 a boat's wake on the 360, a phone or the web: strips of foam laid on the water (as skid marks are), only
         // where the wake is: the churned trail from the stern along its points, and the V's two arms where each ring's
-        // edge piles up (70 degrees off the way it went: the rings' speed is a third of the boat's). A PC works it out on
-        // every pixel (FS_WATER wk()) and moves the surface; this costs the same few triangles anywhere
+        // edge piles up (70 degrees off the way it went: the rings' speed is a third of the boat's). A PC works yours out
+        // on every pixel (FS_WATER wk()) and moves the surface; 3.6.10.36 every other boat's (a water race's riders) is
+        // strips there too. A few triangles a boat, anywhere
+#if defined(FCF_GLES) || defined(FCF_GFX_XSDK) || defined(__EMSCRIPTEN__)
+        const int firstStrip = 0;
+#else
+        const int firstStrip = 1;
+#endif
         if (!envPass && wake::made > 0) {
             static std::vector<float> st; st.clear(); const V3 foam(0.92f, 0.95f, 1.0f);
             auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.03f; };
             auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab) {   // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab)
                 V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
                 for (int k : ix) { float d[11] = { p[k].x, y(p[k].x, p[k].z), p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
+            for (int tr = firstStrip; tr < wake::TRAILS; tr++) {
+            const wake::Trail& TR = wake::trails[tr]; if (!TR.made) continue;
+            if (flatDist(V3(TR.sternX, 0, TR.sternZ), cam) > 350 && TR.sternA > 0) continue;   // (far off: not worth its triangles)
             struct K { V3 p, dir; float r, a; bool on; }; K ks[wake::N + 1]; int n = 0;
-            ks[n++] = { V3(wake::sternX, 0, wake::sternZ), V3(), wake::R0, wake::sternA, wake::sternA > 0 };
-            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true }; }
+            ks[n++] = { V3(TR.sternX, 0, TR.sternZ), V3(), wake::R0, TR.sternA, TR.sternA > 0 };
+            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(tr, k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true }; }
             for (int i = 1; i < n; i++) { V3 d = ks[i - 1].p - ks[i].p; float l = len(d); ks[i].dir = l > 0.01f ? d * (1 / l) : (i > 1 ? ks[i - 1].dir : V3(0, 0, 1)); }
             if (n > 1) ks[0].dir = ks[1].dir;
             for (int i = 0; i + 1 < n; i++) {
@@ -613,10 +622,10 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
                     quad(pa, pb, across, across, 0.25f + 0.05f * A.r, 0.25f + 0.05f * B.r, armA(A), armA(B));
                 }
             }
+            }
             if (!st.empty()) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); gfx::offset(-2, -2); setCommon(pMark, VP, cam, hdr);
                 gfx::data(partBuf, st.data(), st.size() * 4, true); gfx::draw(partBuf, 0, (int)(st.size() / 11)); gfx::offset(0, 0); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }
         }
-#endif
     }
     if (W.space && W.hasSlime && (DRAW_MASK & DM_PROPS)) {   // the see-through road, over the planet and the stars
         traceDraw("slime"); gfx::depthWrite(false);

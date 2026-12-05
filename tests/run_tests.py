@@ -2809,6 +2809,41 @@ def the_jetski_leaves_a_wake_it_can_feel():
 
 
 @test
+def marine_mayhem_is_a_jetski_race():
+    """3.6.10.36: Marine Mayhem (tracks/marine-mayhem.fcft, bundled): a race on the water, round a bay and through the
+    narrows between two islands, ten racers on jetskis. All its line is water; the race runs as any other (three laps,
+    places); every ski rides the jetski's own physics (the others jump, land and wipe out like yours) and leaves its own
+    wake; none is left stuck."""
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    d = sim("--trackfile", mm, "--state", 3, "--auto", seconds=330)
+    check(d["mmOn"] == 1 and 1300 < d["trackLen"] < 1700, "a water race, about a minute a lap (m)", (d["mmOn"], d["trackLen"]))
+    check(d["mmDry"] == 0, "its line, and its edges, all water at least a metre deep", d["mmDry"])
+    check(d["finished"] == 1 and d["lap"] >= 4 and 50 < d["bestLap"] < 95, "three laps raced, a lap about a minute (s)", (d["finished"], d["lap"], d["bestLap"]))
+    a, l, c, w, mx, top = d["mmAi"]
+    check(a >= 200 and c >= 0.5 * l and w < 40 and mx > 0.4, "the others ride the physics: jumps, landings mostly clean, a few wipeouts (airs, landings, clean, wipeouts, most air s)", (a, l, c, w, mx))
+    check(20 < top < 33, "at a jetski's speed (m/s)", top)
+    check(d["mmAiTrails"] == 9 and d["jskiAirs"] >= 10, "each of the others leaves its own wake; yours rides the swell", (d["mmAiTrails"], d["jskiAirs"]))
+    check(d["mmRespawns"] <= 2, "none stuck on a shore or lost", d["mmRespawns"])
+    check(d["lakeAmp"] > 0.4, "rolling sets over the course (m)", d["lakeAmp"])
+    d = sim("--trackfile", mm, "--state", 3, seconds=330)
+    check(d["finished"] == 0 or d["finalPlace"] >= 1, "(no autopilot: still a race)", d["finished"])
+
+
+@test
+def bundled_tracks_reach_players_who_had_them_before():
+    """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
+    said all were in); one they delete stays deleted; a new player gets them all."""
+    def run(home): subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x480x24", BIN, "--size", "320", "200", "--frames", "3", "--shot", os.path.join(home, "x.bmp")], env=dict(os.environ, HOME=home), capture_output=True, timeout=120)
+    home = tempfile.mkdtemp(); tdir = os.path.join(home, ".fogcityfury", "tracks"); os.makedirs(tdir); open(os.path.join(tdir, ".bundled-2.9.9.21"), "w").close()
+    run(home); have = sorted(f for f in os.listdir(tdir) if f.endswith(".fcft"))
+    check(have == ["marine-mayhem.fcft"], "a player from before: only the new one put in", have)
+    os.remove(os.path.join(tdir, "marine-mayhem.fcft")); run(home)
+    check(not os.path.exists(os.path.join(tdir, "marine-mayhem.fcft")), "deleted: it stays deleted")
+    home = tempfile.mkdtemp(); run(home); tdir = os.path.join(home, ".fogcityfury", "tracks")
+    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"], "a new player: all of them")
+
+
+@test
 def the_jetski_settings_file_is_documented():
     """3.6.10.32: docs/jetski.cfg (the file you copy beside your model to tune the jetski) has every setting the game
     has, at the value it is built with, so loading it changes nothing."""
@@ -2911,7 +2946,7 @@ def bundled_tracks_match():
     """2.9.9.21: the desert and ice tracks are baked into the game (src/tracks_bundled.h) and put into the player's
     own tracks folder the first time it runs; the copies must match tracks/. A game run with a fresh HOME gets them."""
     h = open(os.path.join(ROOT, "src", "tracks_bundled.h")).read()
-    for f in ("dust-bowl.fcft", "frostbite.fcft"):
+    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"):
         t = open(os.path.join(ROOT, "tracks", f)).read()
         check(('{ "%s", R"FCFT(' % f) + t + ')FCFT" }' in h, "%s baked in, the same as tracks/%s" % (f, f))
     home = tempfile.mkdtemp(); env = dict(os.environ, HOME=home)

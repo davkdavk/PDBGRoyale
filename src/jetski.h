@@ -13,18 +13,32 @@ namespace jet {
 static const int TRACK = 1;   // Bayside Breaker
 static bool have = false, riding = false; static int worldGen = -1;
 static V3 home; static float homeYaw = 0;   // the mooring
-static V3 pos; static float yaw = 0, vf = 0, wakeT = 0, roll = 0, sprayT = 0;
+// 3.6.10.36 a jetski: everything one is, so a race can have ten (marine.h) and each rides the same physics, ride(). Yours
+// is `mine`; the names below (pos, yaw, ...) are yours, as they were before there could be more than one
+struct Ski {
+    V3 pos, vel; float yaw = 0, vf = 0, wakeT = 0, roll = 0;
+    float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
+    float pitchRate = 0, rollRate = 0;          // (3.6.10.26 afloat)
+    float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; bool inAir = false; int airs = 0; float maxAirT = 0;
+    float leanS = 0, wipeT = 0;                 // (3.6.10.32 the rider's weight fore and aft, smoothed; a wipeout's time left)
+    int landings = 0, cleanLandings = 0, stuffs = 0, wipeouts = 0; float yawMax = 0, travelled = 0, topSpeed = 0; int beachings = 0; float wakeFelt = 0, wobble = 0;   // (tests)
+    int trail = 0;     // its wake: wake::trails[trail]
+    int spec = 0;      // which ski it is (SKIS: its top speed, thrust, turn, grip)
+    bool mine = false; // yours: you hear its landings, see WIPEOUT, and the tests measure it
+};
+static Ski mine = [] { Ski k; k.mine = true; return k; }();
+static V3& pos = mine.pos; static float& yaw = mine.yaw; static float& vf = mine.vf; static float& wakeT = mine.wakeT; static float& roll = mine.roll; static float sprayT = 0;
 // 3.6.10.25 the handling: velocity apart from the heading (it slides in a hard turn), a yaw rate with inertia, the
 // hull up on the plane above about 7 m/s, the throttle steering it (a jet steers with its thrust: off the throttle it
 // barely turns), boost on the nitro, riding the swell and the wake, airborne off a crest, nose up under power
-static float steerS = 0, bumpS = 0, lastVy = 0;   // (3.6.10.26 for the rider: the bars, the bumps)
-static float pitchRate = 0, rollRate = 0;   // (3.6.10.26 afloat)
-static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, boostT = 0, plane = 0; static bool inAir = false; static int airs = 0; static float maxAirT = 0;
-static float leanS = 0, wipeT = 0;   // (3.6.10.32 your weight fore and aft, smoothed; a wipeout's time left)
-static int landings = 0, cleanLandings = 0, stuffs = 0, wipeouts = 0; static float yawMax = 0;   // (tests: landings after real air, and how they went)
+static float& steerS = mine.steerS; static float& bumpS = mine.bumpS; static float& lastVy = mine.lastVy; static float& pitchRate = mine.pitchRate; static float& rollRate = mine.rollRate;
+static V3& vel = mine.vel; static float& vy = mine.vy; static float& yawRate = mine.yawRate; static float& pitch = mine.pitch; static float& gasS = mine.gasS; static float& airT = mine.airT;
+static float& boostT = mine.boostT; static float& plane = mine.plane; static bool& inAir = mine.inAir; static int& airs = mine.airs; static float& maxAirT = mine.maxAirT;
+static float& leanS = mine.leanS; static float& wipeT = mine.wipeT;
+static int& landings = mine.landings; static int& cleanLandings = mine.cleanLandings; static int& stuffs = mine.stuffs; static int& wipeouts = mine.wipeouts; static float& yawMax = mine.yawMax;
 static bool drawn = false; static int seenGun = -1, gunShots = 0, holsters = 0;   // 3.6.10.33 a gun out on it (tests: shots from the seat, holsters and draws)
 static float cliLeanAir = 2;
-static const float OWN_WAKE = 0.5f; static float wakeFelt = 0; static bool cliNoWakeFeel = false;   // (tests: the most wake under it, m; --nowakefeel: the water as before)   // 3.6.10.34 s before its own wake is under it to feel (younger, the stern would sit on its own crest)   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
+static const float OWN_WAKE = 0.5f; static float& wakeFelt = mine.wakeFelt; static bool cliNoWakeFeel = false;   // (tests: the most wake under it, m; --nowakefeel: the water as before)   // 3.6.10.34 s before its own wake is under it to feel (younger, the stern would sit on its own crest)   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
 
 // ---- how it floats: every setting in one place (3.6.10.27 after Kerner's water model for boats in games; tuned in
 // .28 so it lies on the waves at speed, and .30 so its roll is the lean the turn asks for) ----
@@ -122,11 +136,11 @@ struct Corr {   // a running correlation of a with b
 static Corr follow;   // the water's pitch under the hull, and the hull's
 static Corr lean;     // the lean the turn asks for, and its roll
 static double leanOff = 0;   // summed |roll - lean asked for|
-static float wobble = 0;     // pitch and roll turned through, radians
+static float& wobble = mine.wobble;     // pitch and roll turned through, radians
 static float leanErr() { return lean.n > 0 ? (float)(leanOff / lean.n) : 0.0f; }
 static Mesh mesh; static bool meshBuilt = false;
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
-static int rides = 0; static float rideT = 0, topSpeed = 0, travelled = 0; static int beachings = 0;   // (tests)
+static int rides = 0; static float rideT = 0; static float& topSpeed = mine.topSpeed; static float& travelled = mine.travelled; static int& beachings = mine.beachings;   // (tests)
 
 static bool isRiding() { return riding; }
 namespace course { static void show(); static void hide(); }   // (the buoy course, below)
@@ -177,7 +191,8 @@ static void buildMesh() {
 
 // the water it rides: the swell and the lake's waves, and (3.6.10.34) the wakes in it, its own once it has left it, and
 // the rings from splashes: what is drawn
-static float surface(float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + (cliNoWakeFeel ? 0.0f : wake::h(x, z, T, OWN_WAKE) + ripple::h(x, z)); }
+static float surfaceFor(int trail, float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + (cliNoWakeFeel ? 0.0f : wake::h(x, z, T, trail, OWN_WAKE) + ripple::h(x, z)); }
+static float surface(float x, float z) { return surfaceFor(mine.trail, x, z); }   // (yours)
 static void mount() {
     hull::loadCfg();   // (3.6.10.32 models/jetski.cfg, read again each time you get on)
     riding = true; rides++; vf = 0; drawn = false; seenGun = me.gun; footYaw = yaw; vy -= 0.9f; rollRate += 0.6f; leanS = 0; wipeT = 0; course::show();   // (3.6.10.26 it dips and rocks as you climb on)
@@ -423,113 +438,133 @@ static void stepGun(FootIn in, float dt, bool canFire) {
 // 3.6.10.32 its own spray as it hits the water: two low sheets thrown out to the sides and back from where it lands,
 // gone in under a second, with no mist left hanging. (combat.h's waterSplash is for an explosion or a car going in:
 // a column 15 m high and mist that hangs for seconds, which the ski then drove straight through, the camera with it)
-static void spray(V3 p, float k) {
+static void spray(const Ski& sk, V3 p, float k) {
     if (g_noGL) return;
     ripple::add(p.x, p.z, clampf(0.6f + k * 0.7f, 0.5f, 2.0f));
-    V3 fw(sinf(yaw), 0, cosf(yaw)), sd(cosf(yaw), 0, -sinf(yaw)), w(0.88f, 0.94f, 1.0f);
-    int n = (int)((10 + 16 * std::min(k, 2.0f)) * optMist * 0.01f * MIST_GAIN); float y = surface(p.x, p.z) + 0.1f;
+    V3 fw(sinf(sk.yaw), 0, cosf(sk.yaw)), sd(cosf(sk.yaw), 0, -sinf(sk.yaw)), w(0.88f, 0.94f, 1.0f);
+    int n = (int)((10 + 16 * std::min(k, 2.0f)) * optMist * 0.01f * MIST_GAIN); float y = surfaceFor(sk.trail, p.x, p.z) + 0.1f;
     for (int i = 0; i < n && parts.size() < 5200; i++) {
         float side = (i & 1) ? 1.0f : -1.0f, u = (i + 0.5f) / n, out = 3.0f + 4.0f * k * (0.5f + 0.5f * u);
         V3 at = p + sd * (side * (0.5f + 0.3f * u)) - fw * (0.8f * u); at.y = y;
-        ::spawn(at, sd * (side * out) - fw * (1.5f + 2.0f * u) + vel * 0.3f + V3(0, 2.0f + 2.5f * k * (1 - u), 0), 0.45f + 0.25f * u, 0.25f + 0.15f * k, 1.4f, w, 0.45f, 0, -9.0f);
+        ::spawn(at, sd * (side * out) - fw * (1.5f + 2.0f * u) + sk.vel * 0.3f + V3(0, 2.0f + 2.5f * k * (1 - u), 0), 0.45f + 0.25f * u, 0.25f + 0.15f * k, 1.4f, w, 0.45f, 0, -9.0f);
     }
 }
+static void spray(V3 p, float k) { spray(mine, p, k); }   // (yours)
 // the water's own pitch under the hull (rad, nose up +): what a landing is judged against
-static float waterPitch() { V3 f(sinf(yaw), 0, cosf(yaw)); return (surface(pos.x + f.x * 1.3f, pos.z + f.z * 1.3f) - surface(pos.x - f.x * 1.3f, pos.z - f.z * 1.3f)) / 2.6f; }
+static float waterPitch(const Ski& k) { V3 f(sinf(k.yaw), 0, cosf(k.yaw)); return (surfaceFor(k.trail, k.pos.x + f.x * 1.3f, k.pos.z + f.z * 1.3f) - surfaceFor(k.trail, k.pos.x - f.x * 1.3f, k.pos.z - f.z * 1.3f)) / 2.6f; }
+static float waterPitch() { return waterPitch(mine); }
 // 3.6.10.36 its physics, given what you do: steering, thrust, the hull afloat, landings, the shore, its wake. The jetski
 // on Bayside Breaker's lake rides it from step(); a water race (marine.h) rides your jetski with it (raceRide)
 static bool raceRide = false;
-static void ride(Input in, float dt) {
-    const bool rd = riding || raceRide;
-    if (wipeT > 0) { wipeT -= dt; in = Input(); }   // (3.6.10.32 wiped out: a moment back on the seat before you can go again)
-    leanS += (clampf(in.lean, -1, 1) - leanS) * (1 - expf(-6 * dt));
-    V3 fw(sinf(yaw), 0, cosf(yaw)), side(cosf(yaw), 0, -sinf(yaw));
-    float f = dot(vel, fw), l = dot(vel, side), sp = fabsf(f);
-    gasS += (in.gas - gasS) * (1 - expf(-8 * dt));
-    bool boost = in.nitro && in.gas > 0.2f && !inAir; boostT = boost ? std::min(1.0f, boostT + dt * 3) : std::max(0.0f, boostT - dt * 2);
-    plane += (clampf((sp - 5.0f) / 4.0f, 0, 1) - plane) * (1 - expf(-3 * dt));   // (up on the plane: less of the hull in the water)
-    if (!inAir) {
-        float top = 24 + 7 * boostT, thrust = in.gas * (8.5f + 4.0f * plane) * (1 + 0.45f * boostT) * clampf((top - f) / 6.0f, 0, 1);
-        float drag = (f * (0.50f * (1 - plane) + 0.10f * plane) + 0.006f * f * fabsf(f)) * (1 + hull::LEAN_DRAG * leanS);
+// 3.6.10.36 the skis there are: as the car screen's cars, each its own top speed, thrust, turn and grip (times the
+// physics' own; yours on Bayside Breaker's lake is the first)
+struct SkiSpec { const char* name; float top, thrust, turn, grip; };
+static const SkiSpec SKIS[] = {
+    { "WAVE RUNNER", 1.00f, 1.00f, 1.00f, 1.00f },   // all-round
+    { "RIPTIDE",     1.06f, 1.06f, 0.92f, 0.88f },   // fast, loose in the turns
+    { "SURGE",       0.97f, 1.14f, 1.00f, 1.05f },   // punches out of the corners
+    { "MANTA",       0.98f, 0.96f, 1.12f, 1.16f },   // carves
+};
+static const int NSKIS = (int)(sizeof SKIS / sizeof SKIS[0]);
+// a sound from a ski: yours as it was; another's from where it is on the water
+static void skiTone(const Ski& s, float f, float d, float v, int type) { if (s.mine) tone(f, d, v, type); else sfx(s.pos, f, d, v, type); }
+static void ride(Ski& s, Input in, float dt, bool rd) {
+    const SkiSpec& SS = SKIS[s.spec];
+    if (s.wipeT > 0) { s.wipeT -= dt; in = Input(); }   // (3.6.10.32 wiped out: a moment back on the seat before you can go again)
+    s.leanS += (clampf(in.lean, -1, 1) - s.leanS) * (1 - expf(-6 * dt));
+    V3 fw(sinf(s.yaw), 0, cosf(s.yaw)), side(cosf(s.yaw), 0, -sinf(s.yaw));
+    float f = dot(s.vel, fw), l = dot(s.vel, side), sp = fabsf(f);
+    s.gasS += (in.gas - s.gasS) * (1 - expf(-8 * dt));
+    bool boost = in.nitro && in.gas > 0.2f && !s.inAir; s.boostT = boost ? std::min(1.0f, s.boostT + dt * 3) : std::max(0.0f, s.boostT - dt * 2);
+    s.plane += (clampf((sp - 5.0f) / 4.0f, 0, 1) - s.plane) * (1 - expf(-3 * dt));   // (up on the plane: less of the hull in the water)
+    if (!s.inAir) {
+        float top = 24 * SS.top + 7 * s.boostT, thrust = in.gas * (8.5f + 4.0f * s.plane) * SS.thrust * (1 + 0.45f * s.boostT) * clampf((top - f) / 6.0f, 0, 1);
+        float drag = (f * (0.50f * (1 - s.plane) + 0.10f * s.plane) + 0.006f * f * fabsf(f)) * (1 + hull::LEAN_DRAG * s.leanS);
         float rev = in.brake * (f > 0.5f ? 9.0f : 3.0f) * (f > -4 ? 1 : 0);   // (the reverse bucket: slows it, then backs it off)
         f += (thrust - drag - rev) * dt;
-        l *= expf(-(1.4f + 3.6f * plane * (0.5f + 0.5f * gasS)) * (1 + hull::LEAN_GRIP * std::max(0.0f, leanS)) * dt);   // (the hull bites when it is driven; off the throttle it slides)
+        l *= expf(-(1.4f + 3.6f * s.plane * (0.5f + 0.5f * s.gasS)) * (1 + hull::LEAN_GRIP * std::max(0.0f, s.leanS)) * SS.grip * dt);   // (the hull bites when it is driven; off the throttle it slides)
     } else { f *= expf(-0.05f * dt); l *= expf(-0.3f * dt); }
-    vel = fw * f + side * l; sp = fabsf(f);
-    if (!rd) { V3 to = home - pos; to.y = 0; vel = vel + (to * 0.5f - vel * 0.8f) * dt; yawRate += wrapPi(homeYaw - yaw) * 0.3f * dt; }   // (moored: its line holds it)
+    s.vel = fw * f + side * l; sp = fabsf(f);
+    if (!rd && s.mine) { V3 to = home - s.pos; to.y = 0; s.vel = s.vel + (to * 0.5f - s.vel * 0.8f) * dt; s.yawRate += wrapPi(homeYaw - s.yaw) * 0.3f * dt; }   // (moored: its line holds it)
     // steering: a jet steers with its thrust; tighter at middle speed, a little less flat out; it carries on turning
-    float auth = (0.30f + 0.70f * gasS) * clampf(sp / 3.0f, 0.15f, 1.0f) * (inAir ? 0.15f : 1.0f);
+    float auth = (0.30f + 0.70f * s.gasS) * clampf(sp / 3.0f, 0.15f, 1.0f) * (s.inAir ? 0.15f : 1.0f);
     // (full lock driven hard: a circle about 4 m + 0.6 s of travel across, so 10 m at 10 m/s, 16 m flat out)
-    float want = in.steer * std::max(sp, 2.0f) / (4.0f + 0.6f * sp) * 1.6f * auth * (f < -0.5f ? -1.0f : 1.0f) * (inAir ? 1.0f : 1 + hull::LEAN_CARVE * leanS);
-    yawRate += (want - yawRate) * (1 - expf(-(inAir ? 1.0f : 5.0f) * dt)); yaw += yawRate * dt; if (rd && !inAir) yawMax = std::max(yawMax, fabsf(yawRate));
-    fw = V3(sinf(yaw), 0, cosf(yaw));
+    float want = in.steer * std::max(sp, 2.0f) / (4.0f + 0.6f * sp) * 1.6f * SS.turn * auth * (f < -0.5f ? -1.0f : 1.0f) * (s.inAir ? 1.0f : 1 + hull::LEAN_CARVE * s.leanS);
+    s.yawRate += (want - s.yawRate) * (1 - expf(-(s.inAir ? 1.0f : 5.0f) * dt)); s.yaw += s.yawRate * dt; if (rd && !s.inAir) s.yawMax = std::max(s.yawMax, fabsf(s.yawRate));
+    fw = V3(sinf(s.yaw), 0, cosf(s.yaw));
     // afloat (hull:: above): each patch pushed up by the water over it and held back by the water as it moves, the
     // whole as heavy and as long as a ski, so it averages out chop shorter than itself and settles at once
-    float newY = pos.y;
+    float newY = s.pos.y;
     {
         using namespace hull;
-        float lift = PLANE_LIFT * plane + BOOST_LIFT * boostT, bite = 1 + PLANE_BITE * plane;
-        float bankTo = clampf(-yawRate * sp * BANK_PER, -BANK_MAX, BANK_MAX), noseTo = NOSE_GAS * gasS * (1 - NOSE_PLANE * plane) + NOSE_BOOST * boostT - LEAN_NOSE * leanS;
+        float lift = PLANE_LIFT * s.plane + BOOST_LIFT * s.boostT, bite = 1 + PLANE_BITE * s.plane;
+        float bankTo = clampf(-s.yawRate * sp * BANK_PER, -BANK_MAX, BANK_MAX), noseTo = NOSE_GAS * s.gasS * (1 - NOSE_PLANE * s.plane) + NOSE_BOOST * s.boostT - LEAN_NOSE * s.leanS;
         int n = std::max(1, (int)ceilf(dt / STEP)); float h = dt / n, sub = 0;
         for (int st = 0; st < n; st++) {
-            M4 hb = mul(mul(mul(translate(V3(pos.x, newY, pos.z)), rotY(yaw)), rotX(-pitch)), rotZ(roll));
+            M4 hb = mul(mul(mul(translate(V3(s.pos.x, newY, s.pos.z)), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll));
             float Fy = 0, Tp = 0, Tr = 0; sub = 0;
             for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
                 float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, KEEL, z));
-                float d = surface(q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y; if (d <= 0) continue;
-                float spin = pitchRate * z + rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
-                float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (vy < 0 ? bite : LIFT_OUT) * vy);
+                float d = surfaceFor(s.trail, q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y; if (d <= 0) continue;
+                float spin = s.pitchRate * z + s.rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
+                float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (s.vy < 0 ? bite : LIFT_OUT) * s.vy);
                 Fy += F; Tp += F * z; Tr += F * x; sub += 1.0f / 15;
             }
             if (sub > 0) {
                 Tp += KP() * noseTo * sub;
-                Tr = Tr * (1 - SKIM * plane) + KR() * bankTo * sub * (1 - SKIM * plane) + IR * plane * (HOLD_K * (bankTo - roll) - HOLD_C * rollRate);
-                vy += (Fy / MASS - GRAV) * h; pitchRate += Tp / IP * h; rollRate += Tr / IR * h;
-            } else { vy -= GRAV * h; pitchRate += (AIR_NOSE - AIR_LEAN * leanS - pitchRate * AIR_PITCH_DAMP) * h; rollRate += (-AIR_LEVEL_K * roll - AIR_LEVEL_C * rollRate) * h; }
-            newY += vy * h; pitch = clampf(pitch + pitchRate * h, -PITCH_MAX, PITCH_MAX); roll = clampf(roll + rollRate * h, -ROLL_MAX, ROLL_MAX);
-            wobble += (fabsf(pitchRate) + fabsf(rollRate)) * h;
+                Tr = Tr * (1 - SKIM * s.plane) + KR() * bankTo * sub * (1 - SKIM * s.plane) + IR * s.plane * (HOLD_K * (bankTo - s.roll) - HOLD_C * s.rollRate);
+                s.vy += (Fy / MASS - GRAV) * h; s.pitchRate += Tp / IP * h; s.rollRate += Tr / IR * h;
+            } else { s.vy -= GRAV * h; s.pitchRate += (AIR_NOSE - AIR_LEAN * s.leanS - s.pitchRate * AIR_PITCH_DAMP) * h; s.rollRate += (-AIR_LEVEL_K * s.roll - AIR_LEVEL_C * s.rollRate) * h; }
+            newY += s.vy * h; s.pitch = clampf(s.pitch + s.pitchRate * h, -PITCH_MAX, PITCH_MAX); s.roll = clampf(s.roll + s.rollRate * h, -ROLL_MAX, ROLL_MAX);
+            s.wobble += (fabsf(s.pitchRate) + fabsf(s.rollRate)) * h;
         }
-        if (rd && sub > 0) {   // (measuring: tests)
-            V3 f3(sinf(yaw), 0, cosf(yaw));
-            float wp = (surface(pos.x + f3.x * 1.3f, pos.z + f3.z * 1.3f) - surface(pos.x - f3.x * 1.3f, pos.z - f3.z * 1.3f)) / 2.6f;
-            lean.add(bankTo, roll); leanOff += fabsf(roll - bankTo); follow.add(wp, pitch);
+        if (rd && s.mine && sub > 0) {   // (measuring: tests)
+            V3 f3(sinf(s.yaw), 0, cosf(s.yaw));
+            float wp = (surfaceFor(s.trail, s.pos.x + f3.x * 1.3f, s.pos.z + f3.z * 1.3f) - surfaceFor(s.trail, s.pos.x - f3.x * 1.3f, s.pos.z - f3.z * 1.3f)) / 2.6f;
+            lean.add(bankTo, s.roll); leanOff += fabsf(s.roll - bankTo); follow.add(wp, s.pitch);
         }
         bool out = sub <= 0;
-        if (!out && inAir && rd && airT >= LAND_AIR) {   // 3.6.10.32 how it came down
-            float wp = waterPitch(), rel = pitch - wp; landings++;
-            if (rel < -WIPE_NOSE || fabsf(roll) > WIPE_ROLL) {   // a wipeout: thrown, the ski stopped, a moment to get back on
-                wipeouts++; vel = vel * WIPE_KEEP; wipeT = WIPE_TIME; spray(pos, 2.0f); tone(110, 0.25f, 0.4f, 2); say("WIPEOUT", SAY_INFO, 1.2f);
-                pitch = wp; pitchRate = rollRate = 0; roll *= 0.3f;
-            } else if (rel < -LAND_STUFF) { stuffs++; vel = vel * LAND_STUFF_KEEP; spray(pos + V3(sinf(yaw), 0, cosf(yaw)) * 1.3f, 0.9f); }   // nose in: it digs and stops hard
-            else if (fabsf(rel) <= LAND_FLAT && fabsf(roll) <= LAND_FLAT_ROLL) { cleanLandings++; vel = vel * LAND_GAIN; tone(880, 0.06f, 0.18f, 2); }   // flat: it keeps going, and a little more
-            else if (rel > LAND_FLAT) vel = vel * LAND_TAIL_KEEP;   // tail first: it slaps down
+        if (!out && s.inAir && rd && s.airT >= LAND_AIR) {   // 3.6.10.32 how it came down
+            float wp = waterPitch(s), rel = s.pitch - wp; s.landings++;
+            if (rel < -WIPE_NOSE || fabsf(s.roll) > WIPE_ROLL) {   // a wipeout: thrown, the ski stopped, a moment to get back on
+                s.wipeouts++; s.vel = s.vel * WIPE_KEEP; s.wipeT = WIPE_TIME; spray(s, s.pos, 2.0f); skiTone(s, 110, 0.25f, 0.4f, 2); if (s.mine) say("WIPEOUT", SAY_INFO, 1.2f);
+                s.pitch = wp; s.pitchRate = s.rollRate = 0; s.roll *= 0.3f;
+            } else if (rel < -LAND_STUFF) { s.stuffs++; s.vel = s.vel * LAND_STUFF_KEEP; spray(s, s.pos + V3(sinf(s.yaw), 0, cosf(s.yaw)) * 1.3f, 0.9f); }   // nose in: it digs and stops hard
+            else if (fabsf(rel) <= LAND_FLAT && fabsf(s.roll) <= LAND_FLAT_ROLL) { s.cleanLandings++; s.vel = s.vel * LAND_GAIN; skiTone(s, 880, 0.06f, 0.18f, 2); }   // flat: it keeps going, and a little more
+            else if (rel > LAND_FLAT) s.vel = s.vel * LAND_TAIL_KEEP;   // tail first: it slaps down
         }
-        if (!out && inAir) { if (airT > 0.25f) { spray(pos, 0.35f + 0.4f * clampf(airT, 0, 1.5f)); tone(140, 0.1f, 0.3f, 2); wsim::splash(pos.x, pos.z, 3.5f, 0.4f * clampf(airT, 0, 1.5f)); } inAir = false; airT = 0; }
-        if (out) { if (!inAir) { inAir = true; airT = 0; } airT += dt; maxAirT = std::max(maxAirT, airT); if (airT > 0.3f && airT - dt <= 0.3f) airs++; }
+        if (!out && s.inAir) { if (s.airT > 0.25f) { spray(s, s.pos, 0.35f + 0.4f * clampf(s.airT, 0, 1.5f)); skiTone(s, 140, 0.1f, 0.3f, 2); wsim::splash(s.pos.x, s.pos.z, 3.5f, 0.4f * clampf(s.airT, 0, 1.5f)); } s.inAir = false; s.airT = 0; }
+        if (out) { if (!s.inAir) { s.inAir = true; s.airT = 0; } s.airT += dt; s.maxAirT = std::max(s.maxAirT, s.airT); if (s.airT > 0.3f && s.airT - dt <= 0.3f) s.airs++; }
     }
-    V3 np = pos + vel * dt; np.y = newY;
+    V3 np = s.pos + s.vel * dt; np.y = newY;
     {   // the shore: it runs aground and stops
         V3 ah = np + fw * (f >= 0 ? 1.6f : -1.6f);
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {
-            if (sp > 6) { beachings++; tone(160, 0.12f, 0.35f, 2); spray(pos + fw * 1.2f, 0.6f); }
-            vel = vel * -0.15f; yawRate *= 0.3f; np.x = pos.x; np.z = pos.z;
+            if (sp > 6) { s.beachings++; skiTone(s, 160, 0.12f, 0.35f, 2); spray(s, s.pos + fw * 1.2f, 0.6f); }
+            s.vel = s.vel * -0.15f; s.yawRate *= 0.3f; np.x = s.pos.x; np.z = s.pos.z;
         }
     }
-    travelled += len(V3(np.x - pos.x, 0, np.z - pos.z)); pos = np; pos.y = std::max(pos.y, surface(pos.x, pos.z) - 0.9f);
-    topSpeed = std::max(topSpeed, sp); vf = f;
+    s.travelled += len(V3(np.x - s.pos.x, 0, np.z - s.pos.z)); s.pos = np; s.pos.y = std::max(s.pos.y, surfaceFor(s.trail, s.pos.x, s.pos.z) - 0.9f);
+    s.topSpeed = std::max(s.topSpeed, sp); s.vf = f;
     // its wake in the simulated water
     // 3.6.10.34 its wake (game.cpp wake::): a point from the stern every wake::STEP s while it moves on the water, and the
     // stern itself, where the churned trail starts
-    if (wake::cliLine && rd && sp > 8) { wake::cliLine = false; wake::layLine(T); }   // (tests: a wake laid across it once it is going)
-    { V3 st = pos - fw * 1.45f; bool on = sp > 1.5f && !inAir && rd;
-      wake::sternX = st.x; wake::sternZ = st.z; wake::sternA = on ? clampf(0.025f + 0.011f * sp, 0, 0.3f) : 0;
-      wakeT -= dt; if (wakeT <= 0 && on) { wakeT = wake::STEP; wake::drop(st.x, st.z, sp, T); }
-      if (rd) wakeFelt = std::max(wakeFelt, fabsf(wake::h(pos.x, pos.z, T, OWN_WAKE))); }
+    if (wake::cliLine && s.mine && rd && sp > 8) { wake::cliLine = false; wake::layLine(T); }   // (tests: a wake laid across it once it is going)
+    { V3 st = s.pos - fw * 1.45f; bool on = sp > 1.5f && !s.inAir && rd;
+      wake::Trail& tr = wake::trails[s.trail]; tr.sternX = st.x; tr.sternZ = st.z; tr.sternA = on ? clampf(0.025f + 0.011f * sp, 0, 0.3f) : 0;
+      s.wakeT -= dt; if (s.wakeT <= 0 && on) { s.wakeT = wake::STEP; wake::drop(s.trail, st.x, st.z, sp, T); }
+      if (rd) s.wakeFelt = std::max(s.wakeFelt, fabsf(wake::h(s.pos.x, s.pos.z, T, s.trail, OWN_WAKE))); }
 }
+static void ride(Input in, float dt) { ride(mine, in, dt, riding || raceRide); }   // (yours)
 static void step(float dt) {
     if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); if (have) loadLicensed(); reset(); }
     lake::ease(dt);
-    if (!have) { lake::roam(dt, false, V3(), 1, 1); return; }
+    if (!have) {   // (3.6.10.36 a water race: the same rolling sets over its course, which is all water)
+        bool wt = W.def && W.def->water && !W.space && (state == RACE || state == RESULTS || state == TITLE);
+        static V3 wm; static float wr = 1; static int wg = -1;
+        if (wt && wg != W.gen && W.n > 0) { wg = W.gen; float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f; for (const TS& t : W.ts) { x0 = std::min(x0, t.x); x1 = std::max(x1, t.x); z0 = std::min(z0, t.z); z1 = std::max(z1, t.z); }
+            wm = V3((x0 + x1) * 0.5f, 0, (z0 + z1) * 0.5f); wr = std::max(x1 - x0, z1 - z0) * 0.75f + 60; }
+        lake::roam(dt, wt, wm, wr, wr); return; }
     if (!course::built) course::built = course::build();
     lake::roam(dt, active() && course::built && !course::shown, course::mid, course::lrx, course::lrz);   // (3.6.10.35 the roaming sets)
     if (!active()) { if (riding || len(pos - home) > 0.1f) reset(); return; }

@@ -78,33 +78,39 @@ static float seaY(float x, float z, float t, float amp) {   // amp: how much swe
 // 360's lean shader every fourth). The
 // shaders get the points newest first as (x, z, ring radius, height) and the stern as uWkHead
 namespace wake {
-static const int N = 32; static const float STEP = 0.2f, LIFE = 6.4f, R0 = 0.55f;   // (32 points: 6.4 s of it, long enough to cross it again coming round)
-struct P { float x = 0, z = 0, t0 = -99, c = 0, a = 0; }; static P pts[N]; static int head = 0, made = 0;
-static float sternX = 0, sternZ = 0, sternA = 0;   // (where the trail starts: the stern now, and how strong)
-static void drop(float x, float z, float speed, float now) {
-    P& p = pts[head]; head = (head + 1) % N; made++;
+static const int N = 32; static const float STEP = 0.2f, LIFE = 6.4f, R0 = 0.55f;   // (32 points a boat: 6.4 s of it, long enough to cross it again coming round)
+// 3.6.10.36 one trail a boat (trail 0: yours; a water race's other riders the rest), so every jetski feels every wake
+struct P { float x = 0, z = 0, t0 = -99, c = 0, a = 0; };
+struct Trail { P pts[N]; int head = 0, made = 0; float sternX = 0, sternZ = 0, sternA = 0; };   // (stern: where its churned trail starts, and how strong)
+static const int TRAILS = 12; static Trail trails[TRAILS]; static int made = 0;   // (made: points dropped by all, tests)
+static void drop(int t, float x, float z, float speed, float now) {
+    Trail& tr = trails[t]; P& p = tr.pts[tr.head]; tr.head = (tr.head + 1) % N; tr.made++; made++;
     p.x = x; p.z = z; p.t0 = now; p.c = clampf(0.33f * speed, 1.2f, 7.0f); p.a = clampf(0.025f + 0.011f * speed, 0, 0.3f);
 }
-// the k-th newest point now (k = 0 the newest): its ring radius and height; false when it has faded
-static bool ring(int k, float now, float& x, float& z, float& r, float& a) {
-    const P& p = pts[((head - 1 - k) % N + N) % N]; float age = now - p.t0;
-    if (age < 0 || age >= LIFE || p.a <= 0) return false;
-    r = R0 + p.c * age; float f = 1 - age / LIFE; a = p.a * f / (1 + 0.06f * r); x = p.x; z = p.z; return true;
+static void clear() { for (Trail& t : trails) t = Trail(); }
+// trail t's k-th newest point now (k = 0 the newest): its ring radius and height; false when it has faded
+static bool ring(int t, int k, float now, float& x, float& z, float& r, float& a, float* age = nullptr) {
+    const Trail& tr = trails[t]; const P& p = tr.pts[((tr.head - 1 - k) % N + N) % N]; float ag = now - p.t0;
+    if (ag < 0 || ag >= LIFE || p.a <= 0) return false;
+    r = R0 + p.c * ag; float f = 1 - ag / LIFE; a = p.a * f / (1 + 0.06f * r); x = p.x; z = p.z; if (age) *age = ag; return true;
 }
+static bool ring(int k, float now, float& x, float& z, float& r, float& a) { return ring(0, k, now, x, z, r, a); }   // (yours)
 // one ring's height at distance d (FS_WATER and lean_shaders' wk() are this)
 static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (expf(-u * u) - 0.45f * expf(-v * v)); }
-// the wake's height there, from the points at least minAge old (the jetski leaves out its own newest: it would ride on itself)
-static float h(float x, float z, float now, float minAge = 0) {
+// the wakes' height there: every trail, but trail `own`'s points only once they are minAge old (a boat leaves out its own
+// newest: it would ride on itself)
+static float h(float x, float z, float now, int own = -1, float minAge = 0) {
     float s = 0;
-    for (int k = 0; k < N; k++) { float px, pz, r, a; if (!ring(k, now, px, pz, r, a)) continue; if (now - pts[((head - 1 - k) % N + N) % N].t0 < minAge) continue;
-        float dx = x - px, dz = z - pz, d = sqrtf(dx * dx + dz * dz); if (fabsf(d - r) < 4) s += profile(d, r, a); }
+    for (int t = 0; t < TRAILS; t++) { if (!trails[t].made) continue;
+        for (int k = 0; k < N; k++) { float px, pz, r, a, ag; if (!ring(t, k, now, px, pz, r, a, &ag)) break; if (t == own && ag < minAge) continue;
+            float dx = x - px, dz = z - pz; if (fabsf(dx) > r + 4 || fabsf(dz) > r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - r) < 4) s += profile(d, r, a); } }
     return s;
 }
-// --wakeline X0 Z0 X1 Z1 (tests): a boat passed from X0 Z0 to X1 Z1 at 18 m/s just before, its wake left in the water
+// --wakeline X0 Z0 X1 Z1 (tests): a boat passed from X0 Z0 to X1 Z1 at 18 m/s just before, its wake (the last trail) left in the water
 static float lineX0 = 0, lineZ0 = 0, lineX1 = 0, lineZ1 = 0; static bool cliLine = false;
 static void layLine(float now) {
     float dx = lineX1 - lineX0, dz = lineZ1 - lineZ0, L = sqrtf(dx * dx + dz * dz), sp = 18; int n = std::min(N, (int)(L / (sp * STEP)) + 1);
-    for (int i = 0; i < n; i++) { float u = n > 1 ? (float)i / (n - 1) : 0; drop(lineX0 + dx * u, lineZ0 + dz * u, sp, now - (n - 1 - i) * STEP); }
+    for (int i = 0; i < n; i++) { float u = n > 1 ? (float)i / (n - 1) : 0; drop(TRAILS - 1, lineX0 + dx * u, lineZ0 + dz * u, sp, now - (n - 1 - i) * STEP); }
 }
 }   // namespace wake
 static float boltT = 4, boltFlash = 0;
@@ -363,6 +369,7 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "crafted.h"   // 3.6.10.25 ramps and jumps built in free roam with flowers
 #include "modelload.h"   // 3.6.10.27 licensed models read from a models folder on your machine (the jetski)
 #include "jetski.h"   // 3.6.10.25 a jetski on Bayside Breaker's lake in free roam
+#include "marine.h"   // 3.6.10.36 a race on the water: ten racers on jetskis (Marine Mayhem)
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental
 #include "eyeball.h"   // 2.9.9.24 Eyeball Nate, up out of the sand in free roam

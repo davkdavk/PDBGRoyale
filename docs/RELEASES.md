@@ -697,6 +697,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   pixel of water and moves the surface itself at HIGH; the 360, phones and the web lay the trail and the V on the
   water as soft strips of foam, so the 360's water shader costs no more than before.
 
+## What's new in 3.6.10.35
+
+- **Rolling waves on Bayside Breaker's lake.** Since the buoy course was switched off, the lake only had its gentle
+  waves, too small to ride. Now it has rolling sets as big as the course's last lap had (about half a metre to 85 cm),
+  there whenever you roam, on the jetski or not. Every 25 to 50 s one of its two wave trains dies away and comes back
+  from a new direction, length and size, so the lake keeps changing; one at a time, so the water never jumps.
+- Under the bonnet, for what comes next: the jetski's physics is its own function, and a track file can say a track
+  is raced on the water (`water`) and have up to six islands centred off the map.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
