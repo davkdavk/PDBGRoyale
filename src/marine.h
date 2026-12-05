@@ -101,7 +101,8 @@ static void stepPlayer(const Input& in0, float dt, bool go) {
 
 // ---- a computer rider: it rides its ski as you do ----
 static void stepAI(Car& c, float dt, bool go, float playerProg) {
-    int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; MM_ONCE("stepAI: first rider"); jet::Ski& s = skis[k]; s.trail = 1 + k; s.spec = (k * 3 + 1) % jet::NSKIS;
+    int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; MM_ONCE("stepAI: first rider"); jet::Ski& s = skis[k]; s.trail = 1 + k;
+    jet::wakeFar[s.trail] = flatDist(s.pos, jet::mine.pos) > 70;   // 3.6.10.42 (jetski.h surfaceFor) far off: no wakes felt s.spec = (k * 3 + 1) % jet::NSKIS;
     const int n = W.n;
     if (flatDist(c.pos, s.pos) > 6 && !c.dead) { put(s, c.pos, c.yaw); lastLat[k] = c.lat; lastSpeed[k] = c.speed; }   // (a new race: onto the grid)
     if (c.dead) { wasDead[k] = true; return; }   // (wrecked: gone till it comes back, driving.h)
@@ -163,7 +164,9 @@ static void drawSki(const Car& c, Prog& p, bool lit) {
     const jet::Ski* s = skiOf(c); if (!s || c.dead) return;
     if (!jet::meshBuilt) { MM_ONCE("drawSki: building the jetski mesh"); jet::buildMesh(); MM_ONCE("drawSki: mesh built"); }
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
-    p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); MM_ONCE("drawSki: first draw"); jet::mesh.draw(); MM_ONCE("drawSki: first draw done");
+    p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); MM_ONCE("drawSki: first draw");
+    bool lo = jet::fromLicensed && s != &jet::mine && flatDist(s->pos, camPos) > jet::LO_FROM;   // 3.6.10.42 far off: the game's own model (a 360's frame rate)
+    (lo ? jet::meshLo : jet::mesh).draw(); (lo ? jet::loDrawn : jet::hiDrawn)++; MM_ONCE("drawSki: first draw done");
 }
 // 3.6.10.38 a rider is drawn only on a ski that is: the others' while the field is shown (not when you roam on after the
 // race, when their skis are gone: they were left sat in the air), yours while you're on it

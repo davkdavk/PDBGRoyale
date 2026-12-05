@@ -768,6 +768,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - This is the campaign's first pass, the skeleton that runs start to finish. Bosses, story moments and rewards for each
   district come next.
 
+## What's new in 3.6.10.41
+
+- **Tracking down the 360 locking up on Marine Mayhem and Bayside Breaker.** The 360 build now logs, once each, every step a water race and the jetski
+  takes the first time it takes it (the licensed jetski loading, its mesh, the first ski and rider drawn, the buoys,
+  the wake), so its log shows where it stops. And because the 360 takes no command line, an `fcf-args.txt` beside the
+  XEX now gives it one: `--campdone 7,7,7,7,7,0 --camp 5 0` starts it straight into Marine Mayhem, in Xenia too.
+- Building a water track is quicker: the check that keeps buildings off your parking spot worked the spot out again
+  for every building it tried (68 ms to 10 ms on a PC; the same world).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

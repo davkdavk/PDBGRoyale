@@ -83,11 +83,12 @@ static const int N = 32; static const float STEP = 0.2f, LIFE = 6.4f, R0 = 0.55f
 struct P { float x = 0, z = 0, t0 = -99, c = 0, a = 0; };
 struct Trail { P pts[N]; int head = 0, made = 0; float sternX = 0, sternZ = 0, sternA = 0; };   // (stern: where its churned trail starts, and how strong)
 static const int TRAILS = 12; static Trail trails[TRAILS]; static int made = 0;   // (made: points dropped by all, tests)
+static unsigned gen = 1;   // (3.6.10.42 changes when any trail does: h's worked-out rings are then out of date)
 static void drop(int t, float x, float z, float speed, float now) {
-    Trail& tr = trails[t]; P& p = tr.pts[tr.head]; tr.head = (tr.head + 1) % N; tr.made++; made++;
+    gen++; Trail& tr = trails[t]; P& p = tr.pts[tr.head]; tr.head = (tr.head + 1) % N; tr.made++; made++;
     p.x = x; p.z = z; p.t0 = now; p.c = clampf(0.33f * speed, 1.2f, 7.0f); p.a = clampf(0.025f + 0.011f * speed, 0, 0.3f);
 }
-static void clear() { for (Trail& t : trails) t = Trail(); }
+static void clear() { for (Trail& t : trails) t = Trail(); gen++; }
 // trail t's k-th newest point now (k = 0 the newest): its ring radius and height; false when it has faded
 static bool ring(int t, int k, float now, float& x, float& z, float& r, float& a, float* age = nullptr) {
     const Trail& tr = trails[t]; const P& p = tr.pts[((tr.head - 1 - k) % N + N) % N]; float ag = now - p.t0;
@@ -99,11 +100,35 @@ static bool ring(int k, float now, float& x, float& z, float& r, float& a) { ret
 static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (expf(-u * u) - 0.45f * expf(-v * v)); }
 // the wakes' height there: every trail, but trail `own`'s points only once they are minAge old (a boat leaves out its own
 // newest: it would ride on itself)
+// 3.6.10.42 every ring is worked out once a moment (h is asked for each patch of every hull, ten hulls, 120 times a
+// second: the 360 ran a water race at a few frames a second), with a box round each trail's rings, so a trail nowhere
+// near is passed over whole; a ring under 3 mm high (the old, wide, faded ones) is left out
+struct RC { float x, z, r, a, ag; };
+static RC rc[TRAILS][N]; static int rn[TRAILS]; static float bx0[TRAILS], bx1[TRAILS], bz0[TRAILS], bz1[TRAILS]; static float rcNow = -1e30f; static unsigned rcGen = 0;
+static void prepare(float now) {
+    if (now == rcNow && gen == rcGen) return; rcNow = now; rcGen = gen;
+    for (int t = 0; t < TRAILS; t++) { rn[t] = 0; if (!trails[t].made) continue; bx0[t] = bz0[t] = 1e30f; bx1[t] = bz1[t] = -1e30f;
+        for (int k = 0; k < N; k++) { RC& c = rc[t][rn[t]]; if (!ring(t, k, now, c.x, c.z, c.r, c.a, &c.ag)) break; if (c.a < 0.003f) continue; rn[t]++;   // (under 3 mm high: old, wide and flat; nothing to feel)
+            float e = c.r + 4; bx0[t] = std::min(bx0[t], c.x - e); bx1[t] = std::max(bx1[t], c.x + e); bz0[t] = std::min(bz0[t], c.z - e); bz1[t] = std::max(bz1[t], c.z + e); } }
+}
+// a hull's patches all lie within R of its middle: the rings whose crest can reach that circle are picked out once a
+// step (focus), and its patches sum only those, in the same order (a ring left out has nothing within 4 m of any of them)
+static const RC* cand[TRAILS * N]; static int candN = 0; static bool fOn = false; static float fX = 0, fZ = 0, fR = 0, fNow = 0; static int fOwn = -1;
+static void focus(float x, float z, float R, float now, int own, float minAge) {
+    prepare(now); candN = 0; fOn = true; fX = x; fZ = z; fR = R; fNow = now; fOwn = own;
+    for (int t = 0; t < TRAILS; t++) { if (!rn[t] || x < bx0[t] - R || x > bx1[t] + R || z < bz0[t] - R || z > bz1[t] + R) continue;
+        for (int k = 0; k < rn[t]; k++) { const RC& c = rc[t][k]; if (t == own && c.ag < minAge) continue;
+            float dx = x - c.x, dz = z - c.z, d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4 + R) cand[candN++] = &c; } }
+}
+static void unfocus() { fOn = false; }
 static float h(float x, float z, float now, int own = -1, float minAge = 0) {
-    float s = 0;
-    for (int t = 0; t < TRAILS; t++) { if (!trails[t].made) continue;
-        for (int k = 0; k < N; k++) { float px, pz, r, a, ag; if (!ring(t, k, now, px, pz, r, a, &ag)) break; if (t == own && ag < minAge) continue;
-            float dx = x - px, dz = z - pz; if (fabsf(dx) > r + 4 || fabsf(dz) > r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - r) < 4) s += profile(d, r, a); } }
+    if (fOn && now == fNow && own == fOwn && (x - fX) * (x - fX) + (z - fZ) * (z - fZ) <= fR * fR) { float s = 0;
+        for (int i = 0; i < candN; i++) { const RC& c = *cand[i]; float dx = x - c.x, dz = z - c.z; if (fabsf(dx) > c.r + 4 || fabsf(dz) > c.r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4) s += profile(d, c.r, c.a); }
+        return s; }
+    prepare(now); float s = 0;
+    for (int t = 0; t < TRAILS; t++) { if (!rn[t] || x < bx0[t] || x > bx1[t] || z < bz0[t] || z > bz1[t]) continue;
+        for (int k = 0; k < rn[t]; k++) { const RC& c = rc[t][k]; if (t == own && c.ag < minAge) continue;
+            float dx = x - c.x, dz = z - c.z; if (fabsf(dx) > c.r + 4 || fabsf(dz) > c.r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4) s += profile(d, c.r, c.a); } }
     return s;
 }
 // --wakeline X0 Z0 X1 Z1 (tests): a boat passed from X0 Z0 to X1 Z1 at 18 m/s just before, its wake (the last trail) left in the water

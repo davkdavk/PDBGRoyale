@@ -60,7 +60,7 @@ static bool puHere(const ShieldPU& u) { return u.holder == -2 || carDist(u.holde
 #include "mech.h"
 static float mechT = 0;   // the mech's clock: the race clock in a race (the same on every machine), else the game's
 static bool startShield = false; static int startBotAmmo = 0; static bool botGuns = true;   // --nobotguns: bots never fire (driving tests)   // --botrockets N: every bot starts with N (for tests)   // --shield: start every race with one up (for tests)
-static float introT = 0; static const float INTRO_LEN = 3.4f;   // race intro: the camera starts high above the grid and comes down behind the car; the countdown waits for it
+static float introT = 0, introHeld = 0; static const float INTRO_LEN = 3.4f;   // race intro: the camera starts high above the grid and comes down behind the car; the countdown waits for it
 static V3 aiGrid[NAI]; static bool fullCountdown = false;   // where each opponent was put on the grid; --countdown keeps the real countdown with --state 3
 static void placeOnGrid(Car& c, float s, float lat) {
     V3 p; float yaw; W.at(s, lat, p, yaw); c.pos = V3(p.x, W.ground(p.x, p.z, p.y + 1), p.z); c.yaw = yaw; c.vel = V3(); c.pitch = c.roll = c.lean = c.steer = c.vf = c.slip = 0;

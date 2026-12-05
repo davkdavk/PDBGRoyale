@@ -52,7 +52,18 @@ static void update(float dt) {
     evx::tape::stepBegins();   // (fcfedit's preview: a step on its tape)
 #endif
     Input in; bool go = true; career::step(dt); camp::step(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
-    if (state == RACE && introT > 0) introT = std::max(bgbuild::fullPending ? 0.3f : 0.0f, introT - dt);   // (3.6.4 the fly-in waits at its end for the full map: the countdown waits for the fly-in)
+    {   // 3.6.10.42 the fly-in waits at its end until the full map is in AND the frames have settled: swapping the map in
+        // (and the first draw of anything new) costs a few long frames, which landed on the countdown. Eight smooth frames
+        // in a row (under 50 ms each, by the clock), or 5 s at most of waiting, then 3, 2, 1. Tests keep their own time
+        static uint64_t lastT = 0; static int smooth = 0; static float held = 0;
+        uint64_t now = plat::ticks(); double ms = lastT ? (double)(now - lastT) * 1000.0 / (double)plat::tickFreq() : 999; lastT = now;
+        smooth = ms < 50 ? smooth + 1 : 0;
+        if (state == RACE && introT > 0) {
+            bool wait = bgbuild::fullPending || (!simMode && !netRace && smooth < 8 && held < 5);
+            if (wait && introT <= 0.3f) held += dt; else if (introT > 0.3f) held = 0;
+            introT = std::max(wait ? 0.3f : 0.0f, introT - dt); introHeld = held;
+        }
+    }
     if (state == RACE) { if (countdown > 0) { float c0 = countdown; countdown -= ((introT > 0 && !netRace) || career::toGrid) ? 0 : dt;   // offline the countdown waits for the fly-in; online the server's clock runs on
         go = false; for (int k = 3; k >= 1; k--) if (c0 > k - 0.4f + 0.0f && countdown <= k - 0.4f) tone(440, 0.25f, 0.5f, 2); if (countdown <= 0) { tone(880, 0.6f, 0.6f, 2); say("GO!", SAY_GOOD, 1.2f);
             if (gasHold > 0.01f && gasHold < 0.4f) {

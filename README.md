@@ -92,14 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.41
+## What's new in 3.6.10.42
 
-- **Tracking down the 360 locking up on Marine Mayhem and Bayside Breaker.** The 360 build now logs, once each, every step a water race and the jetski
-  takes the first time it takes it (the licensed jetski loading, its mesh, the first ski and rider drawn, the buoys,
-  the wake), so its log shows where it stops. And because the 360 takes no command line, an `fcf-args.txt` beside the
-  XEX now gives it one: `--campdone 7,7,7,7,7,0 --camp 5 0` starts it straight into Marine Mayhem, in Xenia too.
-- Building a water track is quicker: the check that keeps buildings off your parking spot worked the spot out again
-  for every building it tried (68 ms to 10 ms on a PC; the same world).
+- **No stutter going into the countdown.** The camera's pan down over the grid now waits at its end until the whole
+  track has finished loading *and* the game is running smoothly again (eight smooth frames in a row), then the
+  3, 2, 1 starts. Before, the last of the loading landed on the countdown and it stuttered. On a slow machine it waits
+  5 seconds at most.
+- **Marine Mayhem runs much faster** (on the 360 it fell to 2 to 5 frames a second while the others raced):
+  - feeling the wakes cost most of the riders' physics: each hull now picks out the wake rings that can reach it once
+    a step, and the wakes are worked out once a moment, not for every patch of every hull (3.5 times less work);
+  - a rider more than 70 m from you rides the swell and the lake's sets without the wakes' ripples, which can't be
+    seen from there;
+  - a jetski more than 45 m from the camera is drawn as the game's own simple model rather than the 25,000-triangle
+    licensed one: a few pixels tall at that distance, it looks the same.
 
 ## For developers and AI models
 

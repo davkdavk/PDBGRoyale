@@ -144,7 +144,7 @@ static Corr lean;     // the lean the turn asks for, and its roll
 static double leanOff = 0;   // summed |roll - lean asked for|
 static float& wobble = mine.wobble;     // pitch and roll turned through, radians
 static float leanErr() { return lean.n > 0 ? (float)(leanOff / lean.n) : 0.0f; }
-static Mesh mesh; static bool meshBuilt = false;
+static Mesh mesh, meshLo; static bool meshBuilt = false;   // (3.6.10.42 meshLo: the game's own, for a far-off ski when the licensed one is in use)
 static bool cliOn = false;   // --onjet (tests): out of the car and on the jetski once free roam is on
 static int rides = 0; static float rideT = 0; static float& topSpeed = mine.topSpeed; static float& travelled = mine.travelled; static int& beachings = mine.beachings;   // (tests)
 
@@ -209,7 +209,6 @@ static void loadLicensed() {
 }
 static void buildMesh() {
     JET_ONCE("buildMesh");
-    if (fromLicensed) { JET_ONCE("buildMesh: uploading the licensed model"); mesh.upload(licensed, "jetski"); meshBuilt = true; JET_ONCE("buildMesh: uploaded"); return; }
     MB m; V3 white(0.86f, 0.87f, 0.88f), red(0.78f, 0.10f, 0.08f), dark(0.10f, 0.10f, 0.11f), grey(0.45f, 0.46f, 0.48f);
     mech::rbox(m, V3(0, 0.22f, 0.05f), V3(0.55f, 0.22f, 1.30f), 0, 0, white, 5, 0.18f);           // the hull
     mech::rbox(m, V3(0, 0.20f, 1.38f), V3(0.36f, 0.16f, 0.22f), 0, 0.35f, white, 5, 0.15f);        // the bow, rising
@@ -218,12 +217,19 @@ static void buildMesh() {
     mech::rbox(m, V3(0, 0.80f, 0.58f), V3(0.30f, 0.22f, 0.22f), 0, -0.4f, white, 5, 0.10f);        // the console
     mech::rbox(m, V3(0, 1.08f, 0.62f), V3(0.36f, 0.025f, 0.025f), 0, 0, grey, 5, 0.02f);           // the handlebars
     for (float s : { -1.0f, 1.0f }) mech::rbox(m, V3(s * 0.36f, 1.08f, 0.62f), V3(0.06f, 0.035f, 0.035f), 0, 0, dark, 5, 0.02f);   // the grips
-    mesh.upload(m, "jetski"); meshBuilt = true;
+    meshLo.upload(m, "jetski-lo");
+    if (fromLicensed) { JET_ONCE("buildMesh: uploading the licensed model"); mesh.upload(licensed, "jetski"); JET_ONCE("buildMesh: uploaded"); } else mesh.upload(m, "jetski");
+    meshBuilt = true;
 }
+static const float LO_FROM = 45;   // m from the camera: past this, another rider's ski is the game's own (a few pixels tall there)
+static int loDrawn = 0, hiDrawn = 0;   // (tests)
 
 // the water it rides: the swell and the lake's waves, and (3.6.10.34) the wakes in it, its own once it has left it, and
 // the rings from splashes: what is drawn
-static float surfaceFor(int trail, float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + (cliNoWakeFeel ? 0.0f : wake::h(x, z, T, trail, OWN_WAKE) + ripple::h(x, z)); }
+// 3.6.10.42 a computer rider well away from you (wakeFar) rides the swell and the lake's sets alone: the wakes' ripples
+// on a ski 70 m off can't be seen, and feeling them was most of a water race's physics (the 360: a few frames a second)
+static bool wakeFar[wake::TRAILS] = {};
+static float surfaceFor(int trail, float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + (cliNoWakeFeel || (trail >= 0 && trail < wake::TRAILS && wakeFar[trail]) ? 0.0f : wake::h(x, z, T, trail, OWN_WAKE) + ripple::h(x, z)); }
 static float surface(float x, float z) { return surfaceFor(mine.trail, x, z); }   // (yours)
 static void mount() {
     hull::loadCfg();   // (3.6.10.32 models/jetski.cfg, read again each time you get on)
@@ -513,6 +519,7 @@ static const int NSKIS = (int)(sizeof SKIS / sizeof SKIS[0]);
 static void skiTone(const Ski& s, float f, float d, float v, int type) { if (s.mine) tone(f, d, v, type); else sfx(s.pos, f, d, v, type); }
 static void ride(Ski& s, Input in, float dt, bool rd) {
     const SkiSpec& SS = SKIS[s.spec];
+    if (!cliNoWakeFeel && !(s.trail >= 0 && s.trail < wake::TRAILS && wakeFar[s.trail])) wake::focus(s.pos.x, s.pos.z, 4.5f, T, s.trail, OWN_WAKE);   // (3.6.10.42 its hull's rings, once)
     if (s.wipeT > 0) { s.wipeT -= dt; in = Input(); }   // (3.6.10.32 wiped out: a moment back on the seat before you can go again)
     s.leanS += (clampf(in.lean, -1, 1) - s.leanS) * (1 - expf(-6 * dt));
     V3 fw(sinf(s.yaw), 0, cosf(s.yaw)), side(cosf(s.yaw), 0, -sinf(s.yaw));
@@ -597,6 +604,7 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
       wake::Trail& tr = wake::trails[s.trail]; tr.sternX = st.x; tr.sternZ = st.z; tr.sternA = on ? clampf(0.025f + 0.011f * sp, 0, 0.3f) : 0;
       s.wakeT -= dt; if (s.wakeT <= 0 && on) { s.wakeT = wake::STEP; wake::drop(s.trail, st.x, st.z, sp, T); }
       if (rd) s.wakeFelt = std::max(s.wakeFelt, fabsf(wake::h(s.pos.x, s.pos.z, T, s.trail, OWN_WAKE))); }
+    wake::unfocus();
 }
 static void ride(Input in, float dt) { ride(mine, in, dt, riding || raceRide); }   // (yours)
 static void step(float dt) {
