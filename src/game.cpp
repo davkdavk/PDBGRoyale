@@ -557,6 +557,17 @@ static void buildCarMeshes() {
 }
 int main(int argc, char** argv) {
 #endif
+#ifdef FCF_GFX_XSDK
+    // 3.6.10.41 the 360 takes no command line: fcf-args.txt beside the XEX, if it is there, gives one (whitespace
+    // between the options), so Xenia can be started straight into a race to find what goes wrong there. E.g.
+    // "--campdone 7,7,7,7,7,0 --camp 5 0" for Marine Mayhem's first race
+    static std::vector<std::string> fileArgs; static std::vector<char*> fileArgv;
+    if (argc <= 1) if (FILE* af = fopen("fcf-args.txt", "r")) {
+        fileArgs.push_back("fogcityfury"); char tok[256]; while (fscanf(af, " %255s", tok) == 1) fileArgs.push_back(tok); fclose(af);
+        for (auto& x : fileArgs) fileArgv.push_back(&x[0]); fileArgv.push_back(nullptr); argc = (int)fileArgs.size(); argv = fileArgv.data();
+        xsdk_log_write("boot: %d options from fcf-args.txt", argc - 1);
+    }
+#endif
     std::vector<const char*> cliServers;
     bool netWanted = false, wxSet = false;
     int keyrun = -1;

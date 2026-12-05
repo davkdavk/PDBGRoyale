@@ -12,6 +12,12 @@
 // checkpoints, places, the chase camera and the speedometer go on as they do for a car. A respawn (BACK ON TRACK)
 // moves the car, and the ski goes where the car went. ai[k]'s ski is skis[k] (trail k + 1).
 namespace marine {
+// 3.6.10.41 the 360: each step a water race takes, logged the first time it is taken (Marine Mayhem locked it up)
+#ifdef FCF_GFX_XSDK
+#define MM_ONCE(what) do { static bool said = false; if (!said) { said = true; xsdk_log_write("marine: %s", what); } } while (0)
+#else
+#define MM_ONCE(what) do {} while (0)
+#endif
 static bool on() { State st = viewState(); return W.def && W.def->water && !W.space && (st == RACE || st == RESULTS || st == TITLE || st == PAUSED); }   // (3.6.10.38 paused too: the skis stay skis)
 // 3.6.10.38 your own car, parked on the shore nearest the start: shown on the menus (not on the seabed under the grid)
 // and left there through the race while you ride. The nearest dry ground to the start line, a few metres up the bank,
@@ -71,7 +77,8 @@ static void hold(int k, jet::Ski& s, const Car& c, bool go) {
 
 // ---- yours: the race's controls ride it; the car follows ----
 static void stepPlayer(const Input& in0, float dt, bool go) {
-    jet::loadLicensed();   // (your jetski model, if you have it: models/, once)
+    MM_ONCE("stepPlayer: loading the licensed model"); jet::loadLicensed();   // (your jetski model, if you have it: models/, once)
+    MM_ONCE("stepPlayer: the model done");
     jet::Ski& s = jet::mine; s.trail = 0; s.spec = player.type % jet::NSKIS;
     if (!held[NAI] || go) {   // what happened to the car since: put back on the line (far), or knocked by another racer (near)
         float d = flatDist(player.pos, s.pos);
@@ -94,7 +101,7 @@ static void stepPlayer(const Input& in0, float dt, bool go) {
 
 // ---- a computer rider: it rides its ski as you do ----
 static void stepAI(Car& c, float dt, bool go, float playerProg) {
-    int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; jet::Ski& s = skis[k]; s.trail = 1 + k; s.spec = (k * 3 + 1) % jet::NSKIS;
+    int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; MM_ONCE("stepAI: first rider"); jet::Ski& s = skis[k]; s.trail = 1 + k; s.spec = (k * 3 + 1) % jet::NSKIS;
     const int n = W.n;
     if (flatDist(c.pos, s.pos) > 6 && !c.dead) { put(s, c.pos, c.yaw); lastLat[k] = c.lat; lastSpeed[k] = c.speed; }   // (a new race: onto the grid)
     if (c.dead) { wasDead[k] = true; return; }   // (wrecked: gone till it comes back, driving.h)
@@ -154,9 +161,9 @@ static void stepAI(Car& c, float dt, bool go, float playerProg) {
 static const jet::Ski* skiOf(const Car& c) { if (&c == &player) return &jet::mine; if (&c >= ai && &c < ai + NAI) return &skis[&c - ai]; return nullptr; }
 static void drawSki(const Car& c, Prog& p, bool lit) {
     const jet::Ski* s = skiOf(c); if (!s || c.dead) return;
-    if (!jet::meshBuilt) jet::buildMesh();
+    if (!jet::meshBuilt) { MM_ONCE("drawSki: building the jetski mesh"); jet::buildMesh(); MM_ONCE("drawSki: mesh built"); }
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
-    p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); jet::mesh.draw();
+    p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); MM_ONCE("drawSki: first draw"); jet::mesh.draw(); MM_ONCE("drawSki: first draw done");
 }
 // 3.6.10.38 a rider is drawn only on a ski that is: the others' while the field is shown (not when you roam on after the
 // race, when their skis are gone: they were left sat in the air), yours while you're on it
@@ -171,14 +178,14 @@ static void drawRiders(Prog& p, bool lit) {
         M4 b = mul(mul(mul(translate(s.pos), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll)); V3 seat = xfP(b, V3(0, jet::SEAT_Y, jet::SEAT_Z));
         f.pos = seat - V3(0, RIDE_HIP, 0); f.vel = V3(); f.yaw = s.yaw; f.crouch = false; f.crouchK = clampf(s.gasS, 0, 1); f.slideK = 0; f.run = 0;
         f.rideRoll = s.roll * 1.5f; f.ridePitch = s.pitch; f.rideSteer = s.steerS; f.rideBump = s.bumpS;
-        drawFighter(p, f, lit, NSLOT + 4 + k);
+        MM_ONCE("drawRiders: first rider"); drawFighter(p, f, lit, NSLOT + 4 + k); MM_ONCE("drawRiders: first rider done");
     }
 }
 // the course on the water: buoys along both edges of the line (red on the left, yellow on the right, as on the lake's
 // course), bobbing on the swell, and the floating start gate on the line
 static const float BUOY_EVERY = 22, BUOY_OUT = ROADW + 2;
 static void drawCourse(Prog& p, bool lit) {
-    if (!on() || W.n == 0) return; if (!jet::course::meshes) jet::course::buildMeshes(); (void)lit; p.v3("uPaint", V3(1, 1, 1));
+    if (!on() || W.n == 0) return; if (!jet::course::meshes) { MM_ONCE("drawCourse: building the buoys"); jet::course::buildMeshes(); MM_ONCE("drawCourse: buoys built"); } (void)lit; p.v3("uPaint", V3(1, 1, 1));
     for (int i = 0; i < W.n; i += (int)BUOY_EVERY) {
         const TS& t = W.ts[i]; V3 left(t.tz, 0, -t.tx);
         for (int sd = 0; sd < 2; sd++) {

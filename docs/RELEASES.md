@@ -752,6 +752,22 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   wheels in the air; now each wheel rests on the ground under it, on the flattest bit of paving near the start, and no
   tree grows through it (the camera on the car and track screens no longer circles into one).
 
+## What's new in 3.6.10.40
+
+- **A campaign: take back Fog City.** Press ENTER on the title and you get the district map. Fog City has six
+  districts, each held by the Wardens: Hilltop Heights, Bayside Breaker, Midnight Mile, Dust Bowl, Frostbite and Marine
+  Mayhem. Each has three events, each opened by the one before:
+  1. **Race:** finish in the top three.
+  2. **Roam:** take down six mini Wardens in free roam. Once they're down you're taken back to the map.
+  3. **Rampage:** the race with guns, then win the showdown on foot. On the water, where there's no showdown, win
+     the race.
+
+  Taking a district opens the next. Take all six and the finale opens: a race on the Space Ring to win. Your progress
+  is saved (on a PC; the 360 keeps no files yet).
+- **Free play** is the map's last row: the car screen, any track, any mode, as before.
+- This is the campaign's first pass, the skeleton that runs start to finish. Bosses, story moments and rewards for each
+  district come next.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

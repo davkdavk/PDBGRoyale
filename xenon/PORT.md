@@ -355,6 +355,15 @@ Each program's vertex layout now comes from the shader table (transform.py -> pa
   white and black once per second for 5 s before normal rendering.
 
 
+## Starting the XEX somewhere other than the title (3.6.10.41)
+- The 360 has no command line. Put `fcf-args.txt` beside the XEX (whitespace between options) and the game reads
+  it as one; the log says `boot: N options from fcf-args.txt`. Remove the file for a normal start.
+- Marine Mayhem's first race: `--campdone 7,7,7,7,7,0 --camp 5 0`. Any campaign district D's event E: `--camp D E`
+  with `--campdone` opening it (one mask per district, bits 1, 2, 4 for its three events).
+- A water race logs `marine: ...` once at each step the first time it is taken: the last one in the log is where it
+  stopped.
+
+
 ## Later (don't start unless asked)
 - Big-endian data: save files, network packets, anything read from disk.
 - Saves on the 360.

@@ -92,21 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.40
+## What's new in 3.6.10.41
 
-- **A campaign: take back Fog City.** Press ENTER on the title and you get the district map. Fog City has six
-  districts, each held by the Wardens: Hilltop Heights, Bayside Breaker, Midnight Mile, Dust Bowl, Frostbite and Marine
-  Mayhem. Each has three events, each opened by the one before:
-  1. **Race:** finish in the top three.
-  2. **Roam:** take down six mini Wardens in free roam. Once they're down you're taken back to the map.
-  3. **Rampage:** the race with guns, then win the showdown on foot. On the water, where there's no showdown, win
-     the race.
-
-  Taking a district opens the next. Take all six and the finale opens: a race on the Space Ring to win. Your progress
-  is saved (on a PC; the 360 keeps no files yet).
-- **Free play** is the map's last row: the car screen, any track, any mode, as before.
-- This is the campaign's first pass, the skeleton that runs start to finish. Bosses, story moments and rewards for each
-  district come next.
+- **Tracking down the 360 locking up on Marine Mayhem.** The 360 build now logs, once each, every step a water race
+  takes the first time it takes it (the licensed jetski loading, its mesh, the first ski and rider drawn, the buoys,
+  the wake), so its log shows where it stops. And because the 360 takes no command line, an `fcf-args.txt` beside the
+  XEX now gives it one: `--campdone 7,7,7,7,7,0 --camp 5 0` starts it straight into Marine Mayhem, in Xenia too.
+- Building a water track is quicker: the check that keeps buildings off your parking spot worked the spot out again
+  for every building it tried (68 ms to 10 ms on a PC; the same world).
 
 ## For developers and AI models
 

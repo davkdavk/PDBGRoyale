@@ -626,6 +626,9 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
                 }
             }
             }
+#ifdef FCF_GFX_XSDK
+            { static bool said = false; if (!said && !st.empty()) { said = true; xsdk_log_write("marine: wake strips, %u vertices", (unsigned)(st.size() / 11)); } }
+#endif
             if (!st.empty()) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); gfx::offset(-2, -2); setCommon(pMark, VP, cam, hdr);
                 gfx::data(partBuf, st.data(), st.size() * 4, true); gfx::draw(partBuf, 0, (int)(st.size() / 11)); gfx::offset(0, 0); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }
         }

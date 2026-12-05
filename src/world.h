@@ -556,7 +556,6 @@ struct World {
         }
         return have;
     }
-    bool nearPark(float x, float z, float r) const { V3 p; float y; if (!def || !def->water || !parkSpot(p, y)) return false; float dx = x - p.x, dz = z - p.z; return dx * dx + dz * dz < r * r; }
     bool excluded(float x, float z, float pad) const { for (auto& e : excl) { float dx = x - e.x, dz = z - e.z; if (dx * dx + dz * dz < (e.r + pad) * (e.r + pad)) return true; } return false; }
     void addBox(float cx, float cz, float hx, float hz, float ang, float y0, float top) {
         boxes.push_back({ cx, cz, hx, hz, cosf(ang), sinf(ang), y0, top }); int bi = (int)boxes.size() - 1;
@@ -1899,6 +1898,7 @@ struct World {
         buildShore(); decorate();
         if (stopNow()) return;
         lmark("buildings");
+        V3 bPk; float bPky; const bool bPark = parkSpot(bPk, bPky);   // (3.6.10.41 once: it was worked out again for every building tried)
         // --- random buildings ---
         static const V3 pal[8] = { {0.62f,0.52f,0.38f},{0.40f,0.46f,0.55f},{0.66f,0.36f,0.26f},{0.36f,0.44f,0.38f},{0.70f,0.64f,0.52f},{0.30f,0.28f,0.29f},{0.55f,0.34f,0.22f},{0.36f,0.50f,0.66f} };
         fr.s = def->seed * 977u + 5;   // street furniture has its own random stream, so adding some never moves a building or a tree
@@ -1909,7 +1909,7 @@ struct World {
             float d = RD(x, z); bool ct = city(x, z);
             if (!((d < 75 && r1 < 0.62f) || (ct && r1 < 0.85f))) continue;
             if (!townBlk.empty() && (!ct || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 14))) continue;   // custom tracks: buildings only in town (out in the fields they stood on bare grass, no paving)
-            if (d < ROADW + 5 + std::max(hx, hz) * 1.25f || excluded(x, z, 13) || nearPark(x, z, 14 + std::max(hx, hz))) continue;
+            if (d < ROADW + 5 + std::max(hx, hz) * 1.25f || excluded(x, z, 13) || (bPark && (x - bPk.x) * (x - bPk.x) + (z - bPk.z) * (z - bPk.z) < (14 + std::max(hx, hz)) * (14 + std::max(hx, hz)))) continue;
             float mn = 1e9f, mx = -1e9f; for (int k = 0; k < 4; k++) { float hh = H(x + (k & 1 ? hx : -hx), z + (k & 2 ? hz : -hz)); mn = std::min(mn, hh); mx = std::max(mx, hh); }
             if (mn < 2.6f || mx - mn > 7) continue;
             float ht = ct ? 11 + r2 * r2 * 52 : 7 + r2 * 11; 
