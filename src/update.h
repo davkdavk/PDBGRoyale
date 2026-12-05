@@ -36,7 +36,7 @@ static void update(float dt) {
 #endif
     bool driving = state == RACE || state == RESULTS || state == TITLE || (netRace && state == PAUSED);
     snd.musicDuck = state == PAUSED ? 0.35f : (state == RACE || state == RESULTS ? 0.85f : 1.0f);
-    mus::want = (state == TITLE || state == CARSEL || state == OPTS || state == NETJOIN || state == NETLOBBY) ? 0 : showdownOn ? 5 : trackSong(state == TRACKSEL ? selTrack : W.id);   // each track has its own song, the showdown too; the menus keep the title song
+    mus::want = (state == TITLE || state == CAMPMAP || state == CARSEL || state == OPTS || state == NETJOIN || state == NETLOBBY) ? 0 : showdownOn ? 5 : trackSong(state == TRACKSEL ? selTrack : W.id);   // each track has its own song, the showdown too; the menus keep the title song
     {   // 2.9.9.5 and the mp3 for it, if there is one: music/main.mp3 (the menus), showdown.mp3, track0.mp3.. (a custom track: its name),
         // or what the track's event file names on a "music" line (online: the server's file, so the server's choice)
         int t = state == TRACKSEL ? selTrack : W.id; std::string m;
@@ -51,7 +51,7 @@ static void update(float dt) {
 #ifdef FCF_EDITOR
     evx::tape::stepBegins();   // (fcfedit's preview: a step on its tape)
 #endif
-    Input in; bool go = true; career::step(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
+    Input in; bool go = true; career::step(dt); camp::step(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
     if (state == RACE && introT > 0) introT = std::max(bgbuild::fullPending ? 0.3f : 0.0f, introT - dt);   // (3.6.4 the fly-in waits at its end for the full map: the countdown waits for the fly-in)
     if (state == RACE) { if (countdown > 0) { float c0 = countdown; countdown -= ((introT > 0 && !netRace) || career::toGrid) ? 0 : dt;   // offline the countdown waits for the fly-in; online the server's clock runs on
         go = false; for (int k = 3; k >= 1; k--) if (c0 > k - 0.4f + 0.0f && countdown <= k - 0.4f) tone(440, 0.25f, 0.5f, 2); if (countdown <= 0) { tone(880, 0.6f, 0.6f, 2); say("GO!", SAY_GOOD, 1.2f);

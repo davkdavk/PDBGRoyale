@@ -76,7 +76,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             applyVideo(); saveCfg();
         }
         break; }
-    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); selMode = 0; exploreMode = false; state = CARSEL; setupCars(false); } if (k == SDLK_ESCAPE) {
+    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); if (WEBGAME) { selMode = 0; exploreMode = false; state = CARSEL; setupCars(false); } else camp::open(); /* 3.6.10.40 the campaign's map (FREE PLAY there: the old menus); the web game is online only */ } if (k == SDLK_ESCAPE) {
 #ifndef __EMSCRIPTEN__
             quit = true;   // (in the browser there is nothing to quit to: the page stays)
 #endif
@@ -115,6 +115,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_RETURN && selMode == 5) { flushPendingTrack(); if (selTrack >= NTRACKS) { say("THE CAREER IS ON THE BUILT-IN TRACKS", SAY_WARN, 2.5f); break; } ok(); career::enter(selTrack); break; }   // 2.9.8.3 the track's garage
         if (k == SDLK_RETURN) { ok(); if (selMode == 3 || selMode == 1 || !bgbuild::raceOnPreview(selTrack)) flushPendingTrack(); else pendingTrack = -1; if (selMode == 3) champBegin(); else startRace(); } if (k == SDLK_ESCAPE) { flushPendingTrack(); state = CARSEL; } break;   // (3.6.4 a race: on the preview, the full map built during the fly-in)
     case GARAGE: career::key(k); break;
+    case CAMPMAP: camp::key(k); break;
     case RACE:
         if (k == SDLK_ESCAPE) { state = PAUSED; break; }
         if (career::toGrid && k == SDLK_RETURN) { career::snapToGrid(); break; }   // 2.9.8.3 straight to your grid spot
@@ -146,6 +147,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
                 secret::comeBack();
                 state = TITLE;
                 setupCars(false);
+            } else if (camp::backFromPause()) {   // 3.6.10.40 quitting a campaign event: back to the map
             } else if (career::on) career::openGarage();   // 2.9.8.3 quitting a career race: back to its garage
             else {
                 champOn = champDone = false;
@@ -158,6 +160,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (netRace) {
             if (k == SDLK_ESCAPE) netLeave("");
         } else if ((k == SDLK_RETURN || k == SDLK_ESCAPE) && resultsT > 1) {
+            if (camp::backFromResults()) { ok(); return; }   // 3.6.10.40 a campaign event: back to the map
             if (k == SDLK_RETURN && !champOn && roamAfterOk()) { ok(); roamAfter(); return; }
             if (career::on && k == SDLK_ESCAPE) { ok(); career::openGarage(); return; }   // 2.9.8.3 back to the garage   // 2.9.3 ENTER: the race's world carries on as roam; ESC: the menus
             if (champOn) champAdvance(k == SDLK_ESCAPE);
@@ -641,6 +644,13 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"footYaw\":%.3f,", footYaw);
     fprintf(o, "\"walkSpeed\":%.2f,", me.run);
     fprintf(o, "\"state\":%d,", (int)state);
+    fprintf(o, "\"campOn\":%d,", (int)camp::on);
+    fprintf(o, "\"campAt\":[%d,%d,%d,%d],", camp::sel, camp::row, camp::curD, camp::curE);
+    fprintf(o, "\"campDone\":[%d,%d,%d,%d,%d,%d,%d],", camp::done[0], camp::done[1], camp::done[2], camp::done[3], camp::done[4], camp::done[5], camp::done[6]);
+    fprintf(o, "\"campEvents\":%d,", camp::events);
+    fprintf(o, "\"campTaken\":%d,", camp::taken);
+    fprintf(o, "\"campTracks\":[%d,%d,%d,%d,%d,%d,%d],", camp::trackOf(0), camp::trackOf(1), camp::trackOf(2), camp::trackOf(3), camp::trackOf(4), camp::trackOf(5), -2);
+    fprintf(o, "\"miniKilled\":%d,", mini::killed);
     fprintf(o, "\"finished\":%d,", (int)(state == RESULTS && !timeUp));
     fprintf(o, "\"timeUp\":%d,", (int)timeUp);
     fprintf(o, "\"raceT\":%.2f,", raceT);

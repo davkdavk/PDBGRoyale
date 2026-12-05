@@ -180,7 +180,7 @@ static void spawn(V3 p, V3 v, float life, float size, float grow, V3 col, float 
 #include "audio.h"
 
 // ------------------------------------------------------------------ game state
-enum State { TITLE, CARSEL, TRACKSEL, RACE, PAUSED, RESULTS, NETJOIN, NETLOBBY, OPTS, EDIT, EVEDIT, GARAGE };   // GARAGE (2.9.8.3): a track's garage, its five races (career.h)   // EVEDIT: the event editor (fcfedit)   // OPTS: the options screens (controls, video)
+enum State { TITLE, CARSEL, TRACKSEL, RACE, PAUSED, RESULTS, NETJOIN, NETLOBBY, OPTS, EDIT, EVEDIT, GARAGE, CAMPMAP };   // CAMPMAP (3.6.10.40): the campaign's district map (campaign.h)   // GARAGE (2.9.8.3): a track's garage, its five races (career.h)   // EVEDIT: the event editor (fcfedit)   // OPTS: the options screens (controls, video)
 static State state = TITLE;
 static World W;
 static float trackWaves() { return W.def ? W.def->waves : 1.0f; }
@@ -257,6 +257,7 @@ static bool champOn = false, champDone = false, cliChamp = false; static int cha
 static const int CHAMP_TRACK[4] = { 0, 1, 2, 3 }, CHAMP_LAPS[4] = { 1, 2, 2, 3 }, CHAMP_PTS[10] = { 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
 static bool rampage = false, showdownOn = false;
 #include "fighter.h"
+static int cliCampD = -1, cliCampE = 0;   // (3.6.10.40 --camp D E)
 static bool exploreMode = false, timeUp = false, chromeUnlocked = false, quit = false, debugTop = false, autoDrive = false, hideUI = false;
 static float rpm = 0, camYaw = 0, topH = 900; static V3 camPos, camTgt; static float camFovNow = 62, camAspNow = 16.0f / 9; static bool camInit = false, fixedCam = false;
 static unsigned keysGot[MAXT] = {}; static float bestLap[MAXT] = {};
@@ -454,6 +455,7 @@ static void hud(float Wd, float Hd) {
 }   // namespace secret
 #include "champ.h"
 #include "career.h"   // 2.9.8.3 the career: a track's five races, and where you start
+#include "campaign.h"   // 3.6.10.40 the campaign: six districts to take back from the Wardens, then the finale
 // 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
 // and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
@@ -636,6 +638,9 @@ int main(int argc, char** argv) {
         else if (a == "--jetlean" && i + 1 < argc) jet::cliLeanAir = (float)atof(argv[++i]);   // 3.6.10.32 tests: the jetski autopilot's lean in the air held at this
         else if (a == "--jetcfg") { jet::hull::dumpCfg(stdout); exit(0); }   // 3.6.10.32 print the jetski's settings as a jetski.cfg (docs/jetski.cfg is this) and stop
         else if (a == "--holdat") { std::string q = argv[++i]; size_t c = q.find(':'), c2 = q.find(':', c + 1); if (c != std::string::npos) { int sc = SDL_GetScancodeFromName(q.substr(c + 1, c2 == std::string::npos ? std::string::npos : c2 - c - 1).c_str()); if (sc) holdAts.push_back({ (float)atof(q.c_str()), c2 == std::string::npos ? 0.15f : (float)atof(q.c_str() + c2 + 1), sc }); } }
+        else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
+        else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);
+        else if (a == "--camp" && i + 2 < argc) { cliCampD = atoi(argv[i + 1]); cliCampE = atoi(argv[i + 2]); i += 2; }   // (tests: straight into district D's event E)
         else if (a == "--press") { const char* q = argv[++i]; const char* c = strchr(q, ':'); if (c) presses.push_back({ (float)atof(q), std::string(c + 1) });
         } else if (a == "--seed") {
             grng.s = (uint32_t)atoi(argv[++i]) * 2654435761u + 1u;
@@ -790,6 +795,8 @@ int main(int argc, char** argv) {
         if (cliSurvey) { survey(); fflush(stdout); exit(0); }
         if (startState == 8) { state = OPTS; findSongs(); optReturn = TITLE; }
         if (startState == 1) { state = CARSEL; setupCars(false); } if (startState == 2) { state = TRACKSEL; setupCars(false); } if (startState == 3) { if (cliChamp) champBegin(); else startRace(); if (!fullCountdown) { countdown = 0.01f; introT = 0; } }
+        if (startState == 12) camp::open();   // (3.6.10.40 the district map)
+        if (cliCampD >= 0) { camp::loadOnce(); camp::start(cliCampD, cliCampE); if (state == RACE && !fullCountdown && countdown > 0) { countdown = 0.01f; introT = 0; } }
 #ifdef FCF_EDITOR
         if (cliEdit) {
             ed::open(cliEdNew ? -1 : selTrack, cliEdCopy);

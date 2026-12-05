@@ -1636,8 +1636,11 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--rockets", 1, "--tap", "0.5:ROCKET", "--tap", "1.0:II", seconds=2)
     check(d["rocketsFired"] == 1 and d["state"] == 4, "ROCKET fires and II pauses", (d["rocketsFired"], d["state"]))
     check(d["touchBtns"] == "RESUME,RESET,OPTIONS,QUIT", "the pause screen has its own buttons", d["touchBtns"])
-    d = sim("--touch", "--tap", "0.3:RACE", "--tap", "0.6:>", "--tap", "0.9:OK", "--tap", "1.2:>", "--tap", "1.5:START", seconds=2.5)
-    check(d["state"] == 3 and d["car"] == 1 and d["track"] == 1, "title, car select and track select can be worked by tapping alone", (d["state"], d["car"], d["track"]))
+    # (3.6.10.40 PLAY opens the campaign's map: GO starts its first event; FREE PLAY, its last row, the car and track screens)
+    d = sim("--touch", "--tap", "0.3:PLAY", "--tap", "0.6:GO", seconds=1.5)
+    check(d["state"] == 3 and d["campAt"][2] == 0 and d["track"] == 0, "title and the campaign map by tapping: its first race", (d["state"], d["campAt"], d["track"]))
+    d = sim("--touch", "--tap", "0.3:PLAY", "--tap", "0.5:UP", "--tap", "0.7:GO", "--tap", "0.9:>", "--tap", "1.2:OK", "--tap", "1.5:>", "--tap", "1.8:START", seconds=2.8)
+    check(d["state"] == 3 and d["car"] == 1 and d["track"] == 1, "title, free play, car select and track select can be worked by tapping alone", (d["state"], d["car"], d["track"]))
     d = sim("--touch", "--tap", "0.3:OPTIONS", "--tap", "0.6:VIDEO", "--tap", "0.9:DOWN", "--tap", "1.2:DOWN", "--tap", "1.5:<", seconds=2)
     check(d["state"] == 8 and d["aa"] == 2, "so can the options", (d["state"], d["aa"]))
     d = sim("--touch", "--state", 3, "--mode", 0, "--track", 0, "--faceai", "--tap", "0.2:OUT", "--touchhold", "FIRE", seconds=2)
@@ -3756,6 +3759,41 @@ def the_racers_cars_take_damage_and_get_knocked_off():
         check(calm["aiOffT"] < 25 and calm["aiDmgWrecks"] == 0 and calm["wrecks"] == 0, "a race without guns: off the road only briefly after a hard knock, nobody wrecked", (seed, calm["aiOffT"], calm["aiDmgWrecks"], calm["wrecks"]))
     m = sim("--track", 1, "--state", 3, "--mode", 4, "--auto", seconds=20)
     check(m["aiDmgTaken"] == 0, "not in MANIC", m["aiDmgTaken"])
+
+
+@test
+def the_campaign_takes_fog_city_back():
+    """3.6.10.40 (campaign.h): ENTER on the title opens the district map. Six districts, each three events opened in
+    turn (a race: top three; roam: six Wardens down; rampage: win the showdown, or on the water the race), then the
+    finale on the Space Ring once all six are taken. The results, or quitting from the pause menu, go back to the map;
+    its last row is FREE PLAY, the old menus."""
+    d = sim("--state", 0, "--press", "0.5:RETURN", seconds=1.5)
+    check(d["state"] == 12 and d["campOn"] == 1 and d["campAt"][0] == 0, "ENTER on the title: the map, at the first district", (d["state"], d["campAt"]))
+    check(all(t >= 0 for t in d["campTracks"][:6]), "every district's track is there (the bundled ones from the game itself, with no tracks folder)", d["campTracks"])
+    d = sim("--state", 12, "--press", "0.5:RIGHT", "--press", "0.7:RIGHT", seconds=1)
+    check(d["campAt"][0] == 0, "the others locked: the map stays on the first", d["campAt"])
+    d = sim("--state", 12, "--press", "0.5:UP", "--press", "0.8:RETURN", seconds=1.2)
+    check(d["state"] == 1 and d["campOn"] == 0, "its last row, FREE PLAY: the car screen, as before", (d["state"], d["campOn"]))
+    d = sim("--camp", 0, 1, seconds=1)
+    check(d["state"] != 3 and d["campAt"][2] == -1, "an event not yet open doesn't start", (d["state"], d["campAt"]))
+    d = sim("--campdone", "1", "--camp", 0, 1, "--campkills", 0, seconds=8)
+    check(d["state"] == 12 and d["campDone"][0] == 3 and d["campAt"][1] == 2, "roam: the Wardens down, back to the map, the rampage next", (d["state"], d["campDone"], d["campAt"]))
+    d = sim("--campdone", "1", "--camp", 0, 1, seconds=6)
+    check(d["state"] == 3 and d["explore"] == 1 and d["campDone"][0] == 1, "(until then: roaming, not done)", (d["state"], d["explore"], d["campDone"]))
+    d = sim("--seed", 1, "--ai", 0, "--campdone", "7", "--camp", 1, 0, "--auto", seconds=260)
+    check(d["state"] == 5 and 1 <= d["finalPlace"] <= 3 and d["campDone"][1] == 1 and d["campEvents"] == 1, "a race in the top three: done", (d["finalPlace"], d["campDone"]))
+    d = sim("--seed", 1, "--ai", 0, "--camp", 0, 0, "--auto", seconds=260)
+    check(d["state"] == 5 and d["finalPlace"] > 3 and d["campDone"][0] == 0, "lower down: not done, try again", (d["finalPlace"], d["campDone"]))
+    win = sim("--seed", 1, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, seconds=200)
+    check(win["shdWinner"] == 0 and win["campDone"][0] == 7 and win["campTaken"] == 1, "the showdown won: the district taken", (win["shdWinner"], win["campDone"], win["campTaken"]))
+    lost = sim("--seed", 2, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, "--press", "199:RETURN", seconds=201)
+    check(lost["campDone"][0] == 3 and lost["state"] == 12, "lost: still to take; the results go back to the map", (lost["campDone"], lost["state"]))
+    d = sim("--campdone", "7,7,7,7,7,7,0", "--state", 12, seconds=1)
+    check(d["campAt"][0] == 6, "all six taken: the finale open, and picked", d["campAt"])
+    d = sim("--campdone", "7,7,7,7,7,7,0", "--camp", 6, 0, seconds=3)
+    check(d["state"] == 3 and d["campAt"][2] == 6 and d["space"] == 1, "the finale: a race on the Space Ring", (d["state"], d["campAt"], d.get("space")))
+    d = sim("--campdone", "7,7,7,7,7,3,0", "--camp", 6, 0, seconds=2)
+    check(d["state"] != 3, "(not before)", d["state"])
 
 
 @test

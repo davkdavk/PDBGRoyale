@@ -746,6 +746,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - **Fixes:** after a water race, roaming on no longer leaves the other riders sitting in mid-air where their jetskis
   were; pausing a water race keeps the jetskis as jetskis (they turned into cars behind the pause menu).
 
+## What's new in 3.6.10.39
+
+- **Your parked car sits properly by the water.** On Marine Mayhem it stood level over the sloping promenade with its
+  wheels in the air; now each wheel rests on the ground under it, on the flattest bit of paving near the start, and no
+  tree grows through it (the camera on the car and track screens no longer circles into one).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

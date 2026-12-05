@@ -121,10 +121,11 @@ static void voteSpline(const TrackDef& d, std::vector<V3>& out, int per) {
 }
 
 static bool roamAfterOk();
-static const char* resultsPrompt() { if (career::on && roamAfterOk()) return P("ENTER: ROAM ON     ESC: THE GARAGE", "{A} ROAM ON     {B} THE GARAGE"); return !champOn && roamAfterOk() ? P("ENTER: ROAM ON     ESC: MENU", "{A} ROAM ON     {B} MENU") : P("PRESS ENTER", "PRESS {A}"); }   // (2.9.3)
+static const char* resultsPrompt() { if (camp::on && camp::curD >= 0) return P("ENTER: THE MAP", "{A} THE MAP"); if (career::on && roamAfterOk()) return P("ENTER: ROAM ON     ESC: THE GARAGE", "{A} ROAM ON     {B} THE GARAGE"); return !champOn && roamAfterOk() ? P("ENTER: ROAM ON     ESC: MENU", "{A} ROAM ON     {B} MENU") : P("PRESS ENTER", "PRESS {A}"); }   // (2.9.3)
 static void drawHUD() {
     float Wd = ui.W, Hd = ui.H; char b[160]; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), org(1, 0.5f, 0.1f);
     if (state == GARAGE) { career::drawGarage(Wd, Hd); return; }   // 2.9.8.3
+    if (state == CAMPMAP) { camp::draw(Wd, Hd); return; }   // 3.6.10.40
     if (state == OPTS) {
         ui.rect(0, 0, Wd, Hd, V3(0, 0, 0), 0.62f); ui.text(Wd / 2, 30, 6, yel, "OPTIONS", 1, 1, 0.12f); V3 dim(0.55f, 0.58f, 0.65f), hi(0.10f, 0.32f, 0.55f);
         { static const char* tabs[4] = { "CONTROLS", "VIDEO", "STICKS", "AUDIO" }; for (int q = 0; q < 4; q++) ui.text(Wd / 2 + (q - 1.5f) * 260.0f, 100, 3.5f, optPage == q ? yel : dim, tabs[q], 1); ui.rect(Wd / 2 + (optPage - 1.5f) * 260.0f - 90, 130, 180, 3, org, 1); }
@@ -567,7 +568,7 @@ static void render(int fbw, int fbh) {
     // ---- camera ----
     if (fixedCam) { /* set from the command line */ }
     else if (debugTop) { camPos = V3(camTgt.x, topH, camTgt.z + 0.01f); }
-    else if (state == CARSEL || state == TRACKSEL || state == NETJOIN || state == NETLOBBY || state == GARAGE) {
+    else if (state == CARSEL || state == TRACKSEL || state == NETJOIN || state == NETLOBBY || state == GARAGE || state == CAMPMAP) {
         float a = T * 0.35f + 0.6f, r = state == CARSEL || state == GARAGE ? 7.2f : 11.0f; camTgt = player.pos + V3(0, 0.7f, 0); camPos = player.pos + V3(sinf(a) * r, state == CARSEL ? 1.9f : 3.6f, cosf(a) * r); fov = 48;
     } else {
         float dt = frameDt; const CarSpec& S = SPECS[player.type];
