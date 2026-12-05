@@ -9,6 +9,12 @@
 // GET OUT / IN again near the shore: you step off onto it (out on the lake you are told to ride to the shore). It stays where you left it until
 // free roam ends or the track changes; then it is back at its mooring.
 // Offline free roam only for now (online, the others' games would not show it).
+// 3.6.10.41 the 360: each jetski step logged the first time it is taken (Bayside Breaker and Marine Mayhem locked it up)
+#ifdef FCF_GFX_XSDK
+#define JET_ONCE(what) do { static bool said = false; if (!said) { said = true; xsdk_log_write("jetski: %s", what); } } while (0)
+#else
+#define JET_ONCE(what) do {} while (0)
+#endif
 namespace jet {
 static const int TRACK = 1;   // Bayside Breaker
 static bool have = false, riding = false; static int worldGen = -1;
@@ -179,6 +185,7 @@ static float SEAT_Y = 0.90f, SEAT_Z = -0.30f; static const float SEAT_Y_LIC = 0.
 static MB licensed; static bool licensedTried = false, licensedBaked = false; static std::string licensedFrom;
 static bool loadBaked(MB& m) {
 #ifdef FCF_BAKED_JETSKI
+    JET_ONCE("loadBaked: unscrambling");
     using namespace baked_jetski; m = MB(); m.v.resize(NV); m.idx.resize(NI); uint32_t k = KEY; size_t w = 0;
     auto next = [&]() { k = k * 1664525u + 1013904223u; return D[w++] ^ k; };
     for (unsigned i = 0; i < NV; i++) { float f[9]; for (int j = 0; j < 9; j++) { uint32_t u = next(); memcpy(&f[j], &u, 4); }
@@ -191,6 +198,7 @@ static bool loadBaked(MB& m) {
 }
 static void loadLicensed() {
     if (licensedTried) return; licensedTried = true;
+    JET_ONCE("loadLicensed: a models folder?");
     if (modelload::load("jetski", "+x", 3.1f, licensed, licensedFrom)) {
         fromLicensed = true; SEAT_Y = SEAT_Y_LIC; SEAT_Z = SEAT_Z_LIC;
         char b[300]; snprintf(b, sizeof b, "jetski: your model from %s (%d triangles)", licensedFrom.c_str(), (int)licensed.idx.size() / 3); plat::logLine(b);
@@ -200,7 +208,8 @@ static void loadLicensed() {
     }
 }
 static void buildMesh() {
-    if (fromLicensed) { mesh.upload(licensed, "jetski"); meshBuilt = true; return; }
+    JET_ONCE("buildMesh");
+    if (fromLicensed) { JET_ONCE("buildMesh: uploading the licensed model"); mesh.upload(licensed, "jetski"); meshBuilt = true; JET_ONCE("buildMesh: uploaded"); return; }
     MB m; V3 white(0.86f, 0.87f, 0.88f), red(0.78f, 0.10f, 0.08f), dark(0.10f, 0.10f, 0.11f), grey(0.45f, 0.46f, 0.48f);
     mech::rbox(m, V3(0, 0.22f, 0.05f), V3(0.55f, 0.22f, 1.30f), 0, 0, white, 5, 0.18f);           // the hull
     mech::rbox(m, V3(0, 0.20f, 1.38f), V3(0.36f, 0.16f, 0.22f), 0, 0.35f, white, 5, 0.15f);        // the bow, rising
@@ -275,6 +284,7 @@ static void off() { tA0 = tA1 = 0; }
 // half to one and a half times its own, so no two passes over it are the same
 static float rA[2] = { 0, 0 }, rBase[2] = { 0, 0 }, rSurge[2] = { 0, 0 }, rT = 0; static int rWhich = 0; static bool rOut = false, rOn = false;
 static void pick(int k) {
+    JET_ONCE("lake: the first rolling set");
     LakeWaves& L = lakeW; float amp = 0.15f + 0.25f * rnd(), dir = rnd() * 6.2831853f, len = 15 + 20 * rnd(), kk = 6.2831853f / len;
     float& kx = k ? L.kx1 : L.kx0; float& kz = k ? L.kz1 : L.kz0; float& w = k ? L.w1 : L.w0;
     kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = rBase[k] = amp; rSurge[k] = 3 + 5 * rnd(); sets++;
@@ -342,6 +352,7 @@ static void locate(V3 p, float& lat) {
     near = b; V3 t3 = norm(c[(b + 1) % n] - c[b]), lft(t3.z, 0, -t3.x); lat = dot(p - c[b], lft);
 }
 static void buildMeshes() {
+    JET_ONCE("course::buildMeshes");
     V3 red(0.85f, 0.12f, 0.08f), yel(0.98f, 0.78f, 0.10f), white(0.92f, 0.92f, 0.92f), dark(0.10f, 0.10f, 0.11f);
     for (int k = 0; k < 2; k++) { MB m; V3 col = k ? yel : red;
         mech::cyl(m, V3(0, -0.4f, 0), V3(0, 0.55f, 0), 0.55f, 0.48f, 12, col, 5); mech::cyl(m, V3(0, 0.55f, 0), V3(0, 1.15f, 0), 0.48f, 0.05f, 12, col, 5);
@@ -589,6 +600,7 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
 }
 static void ride(Input in, float dt) { ride(mine, in, dt, riding || raceRide); }   // (yours)
 static void step(float dt) {
+    JET_ONCE("step: first");
     if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); if (have) loadLicensed(); reset(); }
     lake::ease(dt);
     if (!have) {   // (3.6.10.36 a water race: the same rolling sets over its course, which is all water)
@@ -625,6 +637,7 @@ static void step(float dt) {
     if (!gunOut() || (me.aimHold <= 0 && !footAdsNow)) footYaw += wrapPi(yaw - footYaw) * (1 - expf(-3 * dt));   // (3.6.10.33 the view stays where you aim)
 }
 static void draw(Prog& p, bool lit) {
+    JET_ONCE("draw: first");
     if (!have || !active()) return; course::draw(p, lit); if (lit && flatDist(pos, camPos) > 700) return; if (!meshBuilt) buildMesh();
     p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll))); mesh.draw();
 }

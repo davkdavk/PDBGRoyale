@@ -94,7 +94,7 @@ in the options.
 
 ## What's new in 3.6.10.41
 
-- **Tracking down the 360 locking up on Marine Mayhem.** The 360 build now logs, once each, every step a water race
+- **Tracking down the 360 locking up on Marine Mayhem and Bayside Breaker.** The 360 build now logs, once each, every step a water race and the jetski
   takes the first time it takes it (the licensed jetski loading, its mesh, the first ski and rider drawn, the buoys,
   the wake), so its log shows where it stops. And because the 360 takes no command line, an `fcf-args.txt` beside the
   XEX now gives it one: `--campdone 7,7,7,7,7,0 --camp 5 0` starts it straight into Marine Mayhem, in Xenia too.
