@@ -125,7 +125,7 @@ static void update(float dt) {
         const int sub = std::max(1, (int)ceilf(dt / (1 / 120.f)));
         for (int s = 0; s < sub; s++) {
             float h = dt / sub; Input pin = in; if (!go && !career::toGrid) { pin.gas = 0; pin.nitro = false; } else if (!go) pin.nitro = false;   // on the grid: no throttle and no nitro (nitro pushes the car with the throttle up)
-            { PROF("player car"); if (marine::on()) marine::stepPlayer(pin, h, go || career::toGrid); else stepPlayer(player, pin, h); }   // (3.6.10.36 a water race: your jetski)
+            { PROF("player car"); marine::cliFootTo(); if (marine::onSki()) marine::stepPlayer(pin, h, go || career::toGrid); else { stepPlayer(player, pin, h); if (marine::inCar) marine::idleSki(h); } }   // (3.6.10.44 in your car: it drives; your ski floats where you left it)   // (3.6.10.36 a water race: your jetski)
             if (netRace && !ghosting()) for (auto& r : nc.r) {   // other players: push our own car out of theirs (2.9.8.3 not as a ghost)
                 if (!r.present || !r.racing || r.car.dead || player.dead) continue; const Car& a = r.car;
                 Contact k; if (carContact(player, a, k)) bumpPlayer(k, a.vel, 1);   // their own game knocks them about

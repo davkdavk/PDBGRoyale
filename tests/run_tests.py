@@ -2845,6 +2845,16 @@ def marine_mayhem_is_a_jetski_race():
     check(d["onFoot"] == 0 and d["mmRiders"] == 10, "and back on", (d["onFoot"], d["mmRiders"]))
     d = sim("--trackfile", mm, "--state", 3, "--hold", "UP", "--press", "9:G", seconds=11)
     check(d["onFoot"] == 0, "out on the water you can't step off", d["onFoot"])
+    # 3.6.10.44 roaming its track: off the ski at the shore, walk to your car, drive it; out, and back to the ski (left
+    # floating where it was). In a race, only the ski
+    road = ("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254)
+    d = sim(*road, "--press", "8:G", "--hold", "UP", seconds=12)
+    check(d["mmInCar"] == 1 and d["onFoot"] == 0 and abs(d["carX"] - d["mmSkiAt"][0]) + abs(d["carZ"] - d["mmSkiAt"][1]) > 15 and d["mmRiders"] == 0,
+          "roaming: in your car, driving it away; the ski left behind, no one on it", (d["mmInCar"], d["carX"], d["carZ"], d["mmSkiAt"], d["mmRiders"]))
+    d = sim(*road, "--press", "8:G", "--press", "10:G", "--footto", 11, 58, -250, "--press", "12:G", seconds=13)
+    check(d["mmInCar"] == 0 and d["onFoot"] == 0 and d["mmRiders"] == 1, "out of it and back on the ski", (d["mmInCar"], d["onFoot"], d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254, "--press", "8:G", seconds=9)
+    check(d["mmInCar"] == 0 and d["onFoot"] == 1, "in a race: the car stays parked", (d["mmInCar"], d["onFoot"]))
     # roaming on after the race: the field goes, and their riders with it (they were left sat in the air)
     d = sim("--trackfile", mm, "--state", 3, "--auto", "--laps", 1, "--press", "95:RETURN", seconds=100)
     check(d["state"] == 3 and d["explore"] == 1 and d["mmOn"] == 1 and d["mmRiders"] == 1, "roam on: only you, still on your jetski", (d["state"], d["explore"], d["mmRiders"]))

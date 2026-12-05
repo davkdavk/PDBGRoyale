@@ -374,7 +374,7 @@ static void drawHUD() {
         if (!trialMode && !exploreMode && !showdownOn && (!netRace || player.hp < 100)) {   // (2.9.9.15 online too, once a rocket has hurt you) 2.6.3 the car's health: green, then amber, then red and blinking; white for a moment when it is mended
             float nx = Wd - 300, ny = Hb - 326, nw = 280, nh = 38, h = clampf(player.hp / 100, 0, 1); V3 hc = h > 0.55f ? V3(0.45f, 1, 0.5f) : h > 0.25f ? V3(1, 0.75f, 0.2f) : V3(1, 0.25f, 0.15f);
             if (carFix > 0 && fmodf(T, 0.16f) < 0.08f) hc = V3(1, 1, 1); bool blink = h <= 0.25f && !player.dead && fmodf(T, 0.5f) < 0.2f;
-            ui.rect(nx, ny, nw, nh, V3(0.02f, 0.03f, 0.06f), 0.55f); ui.text(nx + 10, ny + 13, 2.0f, blink ? V3(1, 1, 1) : h > 0.55f ? V3(0.75f, 0.8f, 0.9f) : hc, marine::on() ? "JETSKI" : "CAR");   // (3.6.10.36 a water race)
+            ui.rect(nx, ny, nw, nh, V3(0.02f, 0.03f, 0.06f), 0.55f); ui.text(nx + 10, ny + 13, 2.0f, blink ? V3(1, 1, 1) : h > 0.55f ? V3(0.75f, 0.8f, 0.9f) : hc, marine::onSki() ? "JETSKI" : "CAR");   // (3.6.10.36 a water race)
             ui.rect(nx + 98, ny + 13, 170, 12, V3(0.18f, 0.2f, 0.24f), 0.8f); if (!blink) ui.rect(nx + 98, ny + 13, 170 * h, 12, hc, 1);
             if (player.shield > 0) ui.rect(nx + 98, ny + 11, 170, 2, V3(0.4f, 0.85f, 1), 0.9f);   // (the shield keeps knocks off it)
         }
@@ -423,7 +423,7 @@ static void drawHUD() {
             ui.rect(nx, ny, nw, 3, burn ? V3(0.6f, 0.9f, 1) : V3(1, 0.55f, 0.1f), 0.9f);
         }
         panel(Wd - 300, Hb - 150, 280, 130); snprintf(b, sizeof b, "%3d", (int)kmh); ui.text(Wd - 110, Hb - 130, 10, white, b, 2, 1, 0.12f); ui.text(Wd - 100, Hb - 92, 3, yel, "KM/H");
-        snprintf(b, sizeof b, "%d", player.vf < -0.5f ? 0 : gear); if (!marine::on()) ui.text(Wd - 62, Hb - 134, 5, player.vf < -0.5f ? V3(1, 0.3f, 0.3f) : white, player.vf < -0.5f ? "R" : b, 1);   // (3.6.10.36 a jetski has no gears)
+        snprintf(b, sizeof b, "%d", player.vf < -0.5f ? 0 : gear); if (!marine::onSki()) ui.text(Wd - 62, Hb - 134, 5, player.vf < -0.5f ? V3(1, 0.3f, 0.3f) : white, player.vf < -0.5f ? "R" : b, 1);   // (3.6.10.36 a jetski has no gears)
         for (int k = 0; k < 20; k++) { bool on = k < rpm * 20; ui.rect(Wd - 286 + k * 13, Hb - 48, 10, 16 + k * 0.5f, on ? (k > 15 ? V3(1, 0.15f, 0.1f) : k > 11 ? yel : V3(0.3f, 1, 0.4f)) : V3(0.2f, 0.2f, 0.25f), on ? 1 : 0.6f); }
         }
         if (!arena) {

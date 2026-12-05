@@ -753,6 +753,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"mmRiders\":%d,", marine::ridersShown());
     { int n = 0; for (int t = 0; t < wake::TRAILS; t++) n += jet::wakeFar[t]; fprintf(o, "\"mmWakeFar\":%d,", n); }
     fprintf(o, "\"mmSkisDrawn\":[%d,%d],", jet::hiDrawn, jet::loDrawn);
+    fprintf(o, "\"mmInCar\":%d,", (int)marine::inCar);
+    fprintf(o, "\"mmSkiAt\":[%.1f,%.1f],", jet::mine.pos.x, jet::mine.pos.z);
     { Car pc = player; pc.type = player.type; fprintf(o, "\"mmParkGap\":%.3f,", marine::parkCar(pc) ? marine::parkGap(pc) : -1.0f); }
     fprintf(o, "\"mmMenuGap\":%.3f,", marine::parkGap(player));
     fprintf(o, "\"carX\":%.1f,", player.pos.x);

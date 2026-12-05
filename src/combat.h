@@ -84,9 +84,9 @@ static void placeOnGrid(Car& c, float s, float lat) {
 }
 static void footReset();
 static void setupWorldSide();
-namespace marine { static bool parkCar(Car& c); }   // (3.6.10.38 marine.h)
+namespace marine { static bool parkCar(Car& c); static void resetCar(); }   // (3.6.10.38 marine.h)
 static void setupCars(bool race) {
-    footReset();
+    footReset(); marine::resetCar();   // (3.6.10.44 back on your ski)
     for (int k = 0; k < NAI; k++) { ai[k].type = (selCar + 1 + k) % NBASECARS; ai[k].paint = (selPaint + 1 + k) % 7; placeOnGrid(ai[k], gridS(k), gridLat(k)); aiGrid[k] = ai[k].pos; ai[k].aiTop = SPECS[selCar].top * (0.995f - 0.014f * k); }
     player.type = selCar; player.paint = selPaint; placeOnGrid(player, race ? (trialMode ? -3.0f : gridS(NAI)) : -6.0f, race && !trialMode ? gridLat(NAI) : 0);   // (manic: alone, the middle of the start line)
     if (!race) marine::parkCar(player);   // (3.6.10.38 a water track's menus: your car on the shore by the start, not on the seabed)

@@ -116,7 +116,7 @@ static void drawJets(const Car& c, Prog& p) {
     gfx::depthWrite(true); gfx::blend(gfx::B_OFF);
 }
 static void drawCar(const Car& c, Prog& p, bool lit) {
-    if (marine::on() && !marine::drawingParked) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
+    if (marine::on() && !marine::drawingParked && !(marine::inCar && &c == &player)) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
     if (c.dead) return; const CarSpec& S = SPECS[c.type];
     M4 M = mul(translate(c.pos + V3(0, 0.03f + c.heave + c.ride, 0)), mul(rotY(c.yaw), mul(rotX(-c.pitch - c.squat), rotZ(c.roll + c.lean))));
     p.m4("uModel", M);
@@ -215,8 +215,9 @@ static void keepInTube(V3& c) {
 // sit in it, and not when it is off the road for a spectator (carHidden). 2.6.3: on foot in the bonnet camera it vanished
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
 static void drawCars(Prog& p, bool lit, bool withPlayer) {
-    { V3 pp; float py; if (marine::on() && state != TITLE && marine::parked(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start
-        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.type = player.type; pc.paint = player.paint; marine::parkCar(pc);
+    marine::drawMine(p, lit);   // (3.6.10.44 in your car: your ski where you left it)
+    { V3 pp; float py; if (marine::on() && !marine::inCar && state != TITLE && marine::carSpot(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start (3.6.10.44 or where you left it)
+        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.type = player.type; pc.paint = player.paint; if (marine::carLeft) pc = marine::leftCar; else marine::parkCar(pc);
         marine::drawingParked = true; drawCar(pc, p, lit); marine::drawingParked = false; } } if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
     if (showAI()) for (auto& a : ai) drawCar(a, p, lit);
     if (trialMode && lit && !ghostBest.empty() && player.lap > 0 && (state == RACE || state == PAUSED)) {   // manic: your best lap's ghost, see-through, in step with this lap
@@ -544,7 +545,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if (sim) {   // wakes: a car or a person moving through the water pushes it
             auto wake = [](V3 p, V3 v, float r) { float sp = sqrtf(v.x * v.x + v.z * v.z); if (sp > 1.5f && W.HW(p.x, p.z) < -0.05f && p.y < 1.2f) wsim::splash(p.x, p.z, r, std::min(0.05f, sp * 0.004f)); };
             if (me.on) { if (!jet::isRiding()) wake(me.pos, me.vel, 0.9f); } else wake(player.pos, player.vel, 1.8f);   // (3.6.10.34 the jetski's wake is wake::)
-            for (int i = 0; i < NAI; i++) wake(ai[i].pos, ai[i].vel, 1.8f);
+            if (showAI()) for (int i = 0; i < NAI; i++) if (!ai[i].dead) wake(ai[i].pos, ai[i].vel, 1.8f);   // (3.6.10.44 only while they're there: hidden after the race, they kept pushing the water down where they stopped)
             for (int i = 1; i < NSLOT; i++) if (fighters[i].on && fighters[i].alive) wake(fighters[i].pos, fighters[i].vel, 0.9f);   // (3.6.10.20 the mini Wardens and anyone else on foot)
             wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
         }
@@ -606,6 +607,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
                 V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }, hy[4] = { ya, ya, yb, yb }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
                 for (int k : ix) { float d[11] = { p[k].x, hy[k], p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
             for (int tr = firstStrip; tr < wake::TRAILS; tr++) {
+                if (tr >= 1 && tr <= NAI && !showAI()) continue;   // (3.6.10.44 the others' wakes go with them after the race)
             const wake::Trail& TR = wake::trails[tr]; if (!TR.made) continue;
             if (flatDist(V3(TR.sternX, 0, TR.sternZ), cam) > 350 && TR.sternA > 0) continue;   // (far off: not worth its triangles)
             struct K { V3 p, dir; float r, a; bool on; float y; }; K ks[wake::N + 1]; int n = 0;

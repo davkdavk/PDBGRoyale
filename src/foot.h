@@ -1096,7 +1096,7 @@ static void footLeaveCar() {
 }
 static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
-namespace marine { static bool on(); }   // (3.6.10.38 marine.h)
+namespace marine { static bool on(); static bool carIn(); static V3 skiAt(); static bool carSpot(V3& p, float& yaw); static void takeCar(); static void takeSki(); }   // (3.6.10.38 marine.h; 3.6.10.44 your car)
 namespace jet { static bool shoreBy(V3 p, V3& best); static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
@@ -1104,8 +1104,17 @@ static void footToggle() {
     if (marine::on()) {   // 3.6.10.38 a water race (or roaming its track after): off at a shore, as on the lake; back on from the water's edge
         if (me.on) {
             if (!me.alive) return;
-            if (flatDist(me.pos, player.pos) < 10 && !player.dead) { footEnterCar(); tone(640, 0.1f, 0.35f, 2); say("BACK ON THE JETSKI", SAY_COOL, 1.2f); }
-            else say("GET CLOSER TO THE JETSKI", SAY_INFO, 1.2f);
+            // 3.6.10.44 roaming: your car too (by its spot, or where you left it); the nearer of the two if both are close
+            V3 cp; float cy; float carD = marine::carIn() ? (player.dead ? 1e9f : flatDist(me.pos, player.pos)) : (exploreMode && marine::carSpot(cp, cy) ? flatDist(me.pos, cp) : 1e9f);
+            float skiD = marine::carIn() ? flatDist(me.pos, marine::skiAt()) : (player.dead ? 1e9f : flatDist(me.pos, player.pos));
+            if (carD < 3.4f && (skiD >= 10 || carD < skiD)) { marine::takeCar(); tone(640, 0.1f, 0.35f, 2); say("IN YOUR CAR", SAY_COOL, 1.2f); }
+            else if (skiD < 10) { marine::takeSki(); tone(640, 0.1f, 0.35f, 2); say("BACK ON THE JETSKI", SAY_COOL, 1.2f); }
+            else say(exploreMode ? "GET CLOSER TO THE JETSKI OR YOUR CAR" : "GET CLOSER TO THE JETSKI", SAY_INFO, 1.2f);
+            return;
+        }
+        if (marine::carIn()) {   // (3.6.10.44 out of your car, as anywhere)
+            if (!player.dead && player.grounded && fabsf(player.vf) < 4) { footLeaveCar(); tone(420, 0.1f, 0.35f, 2); say("ON FOOT", SAY_INFO, 1.2f); }
+            else say("SLOW DOWN TO GET OUT", SAY_INFO, 1.2f);
             return;
         }
         if (player.dead || fabsf(player.vf) > 4 || countdown > 0) { say(countdown > 0 ? "WAIT FOR THE START" : "SLOW DOWN TO GET OFF", SAY_INFO, 1.2f); return; }

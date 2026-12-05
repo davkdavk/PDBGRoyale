@@ -70,10 +70,38 @@ static void mirror(Car& c, const jet::Ski& s, const Input& in) {
 // the grid: each ski held at its car's box until the start (bobbing on the swell), its kind from the car's
 static void hold(int k, jet::Ski& s, const Car& c, bool go) {
     if (!go) {
-        if (!held[k] || flatDist(c.pos, gridAt[k]) > 0.5f) { held[k] = true; gridAt[k] = c.pos; gridYaw[k] = c.yaw; put(s, c.pos, c.yaw); if (k == NAI) { wake::clear(); jet::hull::loadCfg(); } }   // (yours on the grid: a new race; models/jetski.cfg read again)
+        if (!held[k] || flatDist(c.pos, gridAt[k]) > 0.5f) { held[k] = true; gridAt[k] = c.pos; gridYaw[k] = c.yaw; put(s, c.pos, c.yaw); if (k == NAI) { wake::clear(); jet::hull::loadCfg(); resetCar(); } }   // (yours on the grid: a new race; models/jetski.cfg read again)
         s.pos.x = gridAt[k].x; s.pos.z = gridAt[k].z; s.vel = V3(0, s.vel.y, 0); s.yaw = gridYaw[k]; s.yawRate = 0;
     } else held[k] = false;
 }
+
+// ---- 3.6.10.44 roaming a water track: your car, to drive. Off the ski at a shore, walk to it, the exit key: you drive it
+// (the ski left floating where it was); out of it and back to the ski the same way. inCar: the player Car is your car,
+// not the ski's stand-in. Where you left the car, if you have, else its spot by the start ----
+static bool inCar = false, carLeft = false; static Car leftCar;
+static bool onSki() { return on() && !inCar; }
+static bool carIn() { return inCar; } static V3 skiAt() { return jet::mine.pos; }
+static void resetCar() { inCar = carLeft = false; }
+static bool carSpot(V3& p, float& yaw) { if (carLeft) { p = leftCar.pos; yaw = leftCar.yaw; return true; } return parked(p, yaw); }
+static void takeCar() {   // (on foot by it)
+    if (!inCar) {
+        inCar = true;
+        if (carLeft) { player.pos = leftCar.pos; player.yaw = leftCar.yaw; player.pitch = leftCar.pitch; player.roll = leftCar.roll; }
+        else parkCar(player);
+        player.vel = V3(); player.vf = player.speed = 0; player.yawRate = 0; player.steer = 0; player.boost = 0; player.grounded = true; carLeft = false;
+    }
+    footEnterCar();
+}
+static void takeSki() {   // (on foot by it)
+    if (inCar) {
+        leftCar = player; carLeft = true; inCar = false;
+        const jet::Ski& s = jet::mine; player.pos = s.pos; player.yaw = s.yaw; player.vel = s.vel; player.vf = player.speed = s.vf;
+    }
+    footEnterCar();
+}
+static float cliFootT = -1, cliFootX = 0, cliFootZ = 0;   // (tests: --footto T X Z, you on foot moved there at T)
+static void cliFootTo() { if (cliFootT >= 0 && T >= cliFootT && me.on) { me.pos = V3(cliFootX, W.ground(cliFootX, cliFootZ, 60), cliFootZ); me.vel = V3(); cliFootT = -1; } }
+static void idleSki(float dt) { jet::ride(jet::mine, Input(), dt, true); }   // (yours, left floating while you drive or walk)
 
 // ---- yours: the race's controls ride it; the car follows ----
 static void stepPlayer(const Input& in0, float dt, bool go) {
@@ -102,7 +130,8 @@ static void stepPlayer(const Input& in0, float dt, bool go) {
 // ---- a computer rider: it rides its ski as you do ----
 static void stepAI(Car& c, float dt, bool go, float playerProg) {
     int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; MM_ONCE("stepAI: first rider"); jet::Ski& s = skis[k]; s.trail = 1 + k;
-    jet::wakeFar[s.trail] = flatDist(s.pos, jet::mine.pos) > 70;   // 3.6.10.42 (jetski.h surfaceFor) far off: no wakes felt s.spec = (k * 3 + 1) % jet::NSKIS;
+    jet::wakeFar[s.trail] = flatDist(s.pos, jet::mine.pos) > 70;   // 3.6.10.42 (jetski.h surfaceFor) far off: no wakes felt
+    s.spec = (k * 3 + 1) % jet::NSKIS;   // (3.6.10.44 back: a comment had swallowed it, every rider on the same ski)
     const int n = W.n;
     if (flatDist(c.pos, s.pos) > 6 && !c.dead) { put(s, c.pos, c.yaw); lastLat[k] = c.lat; lastSpeed[k] = c.speed; }   // (a new race: onto the grid)
     if (c.dead) { wasDead[k] = true; return; }   // (wrecked: gone till it comes back, driving.h)
@@ -159,7 +188,7 @@ static void stepAI(Car& c, float dt, bool go, float playerProg) {
 }
 
 // ---- drawing: the ski for a racer's car, and its rider ----
-static const jet::Ski* skiOf(const Car& c) { if (&c == &player) return &jet::mine; if (&c >= ai && &c < ai + NAI) return &skis[&c - ai]; return nullptr; }
+static const jet::Ski* skiOf(const Car& c) { if (&c == &player) return inCar ? nullptr : &jet::mine; if (&c >= ai && &c < ai + NAI) return &skis[&c - ai]; return nullptr; }
 static void drawSki(const Car& c, Prog& p, bool lit) {
     const jet::Ski* s = skiOf(c); if (!s || c.dead) return;
     if (!jet::meshBuilt) { MM_ONCE("drawSki: building the jetski mesh"); jet::buildMesh(); MM_ONCE("drawSki: mesh built"); }
@@ -170,7 +199,13 @@ static void drawSki(const Car& c, Prog& p, bool lit) {
 }
 // 3.6.10.38 a rider is drawn only on a ski that is: the others' while the field is shown (not when you roam on after the
 // race, when their skis are gone: they were left sat in the air), yours while you're on it
-static bool riderShown(int k) { const Car& c = k == NAI ? player : ai[k]; return on() && !c.dead && (k < NAI ? ::showAI() : !me.on); }
+// 3.6.10.44 your ski, drawn where you left it while you're in the car
+static void drawMine(Prog& p, bool lit) {
+    if (!inCar || !on()) return; const jet::Ski& s = jet::mine; if (!jet::meshBuilt) jet::buildMesh();
+    if (lit) { p.v3("uPaint", PAINTS[player.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
+    p.m4("uModel", mul(mul(mul(translate(s.pos), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll))); jet::mesh.draw();
+}
+static bool riderShown(int k) { const Car& c = k == NAI ? player : ai[k]; return on() && !c.dead && (k < NAI ? ::showAI() : !me.on && !inCar); }
 static int ridersShown() { int n = 0; for (int k = 0; k <= NAI; k++) n += riderShown(k); return n; }
 static void drawRiders(Prog& p, bool lit) {
     if (!on()) return;
@@ -200,7 +235,7 @@ static void drawCourse(Prog& p, bool lit) {
 }
 // the engine notes: yours and the near ones', a jetski's
 static void sound(eng::In& e) {
-    if (!on() || state == TITLE) return; const jet::Ski& s = jet::mine;
+    if (!onSki() || state == TITLE) return; const jet::Ski& s = jet::mine;
     e.type = 4; e.rpm = clampf(0.16f + 0.50f * s.gasS + 0.28f * clampf(fabsf(s.vf) / 25, 0, 1) + (s.inAir ? 0.18f * s.gasS : 0) + 0.06f * s.boostT, 0.12f, 1.0f); e.load = clampf(s.gasS, 0, 1); e.boost = s.boostT;
 }
 static void soundOf(const Car& c, eng::In& o) {
