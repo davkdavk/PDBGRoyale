@@ -23,7 +23,8 @@ static V3 vel; static float vy = 0, yawRate = 0, pitch = 0, gasS = 0, airT = 0, 
 static float leanS = 0, wipeT = 0;   // (3.6.10.32 your weight fore and aft, smoothed; a wipeout's time left)
 static int landings = 0, cleanLandings = 0, stuffs = 0, wipeouts = 0; static float yawMax = 0;   // (tests: landings after real air, and how they went)
 static bool drawn = false; static int seenGun = -1, gunShots = 0, holsters = 0;   // 3.6.10.33 a gun out on it (tests: shots from the seat, holsters and draws)
-static float cliLeanAir = 2;   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
+static float cliLeanAir = 2;
+static const float OWN_WAKE = 0.5f; static float wakeFelt = 0; static bool cliNoWakeFeel = false;   // (tests: the most wake under it, m; --nowakefeel: the water as before)   // 3.6.10.34 s before its own wake is under it to feel (younger, the stern would sit on its own crest)   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
 
 // ---- how it floats: every setting in one place (3.6.10.27 after Kerner's water model for boats in games; tuned in
 // .28 so it lies on the waves at speed, and .30 so its roll is the lean the turn asks for) ----
@@ -174,7 +175,9 @@ static void buildMesh() {
     mesh.upload(m, "jetski"); meshBuilt = true;
 }
 
-static float surface(float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)); }
+// the water it rides: the swell and the lake's waves, and (3.6.10.34) the wakes in it, its own once it has left it, and
+// the rings from splashes: what is drawn
+static float surface(float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + (cliNoWakeFeel ? 0.0f : wake::h(x, z, T, OWN_WAKE) + ripple::h(x, z)); }
 static void mount() {
     hull::loadCfg();   // (3.6.10.32 models/jetski.cfg, read again each time you get on)
     riding = true; rides++; vf = 0; drawn = false; seenGun = me.gun; footYaw = yaw; vy -= 0.9f; rollRate += 0.6f; leanS = 0; wipeT = 0; course::show();   // (3.6.10.26 it dips and rocks as you climb on)
@@ -510,7 +513,13 @@ static void step(float dt) {
     if (!riding) return;
     { float out = course::stepCourse(dt, prevAlong); if (out > 0) vel = vel * expf(-0.9f * dt); }   // (outside the buoys: the course slows you as well as the clock)
     // its wake in the simulated water
-    wakeT -= dt; if (wakeT <= 0 && sp > 1.5f && !inAir) { wakeT = 0.07f; V3 st = pos - fw * 1.4f; wsim::splash(st.x, st.z, 2.4f, 0.05f + 0.014f * sp); ripple::add(st.x, st.z, 0.5f + 0.03f * sp); }
+    // 3.6.10.34 its wake (game.cpp wake::): a point from the stern every wake::STEP s while it moves on the water, and the
+    // stern itself, where the churned trail starts
+    if (wake::cliLine && riding && sp > 8) { wake::cliLine = false; wake::layLine(T); }   // (tests: a wake laid across it once it is going)
+    { V3 st = pos - fw * 1.45f; bool on = sp > 1.5f && !inAir && riding;
+      wake::sternX = st.x; wake::sternZ = st.z; wake::sternA = on ? clampf(0.025f + 0.011f * sp, 0, 0.3f) : 0;
+      wakeT -= dt; if (wakeT <= 0 && on) { wakeT = wake::STEP; wake::drop(st.x, st.z, sp, T); }
+      if (riding) wakeFelt = std::max(wakeFelt, fabsf(wake::h(pos.x, pos.z, T, OWN_WAKE))); }
     // (no spray thrown up behind it: from the camera, just behind, it was a wall of mist over the view)
     {   // you, sat on it: your hips on the seat (foot.h RIDE_HIP), carried with its pitch and bank; leaning into the turn
         M4 b = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));

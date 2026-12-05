@@ -135,6 +135,23 @@ layout(triangles, fractional_odd_spacing, ccw) in;
 in vec3 eP[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
 uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin, uLakeA, uLakeB, uLakeC;   // uSimWin: the window's corner x z, its size, a cell
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
+uniform vec4 uWk0, uWk1, uWk2, uWk3, uWk4, uWk5, uWk6, uWk7, uWk8, uWk9, uWk10, uWk11, uWk12, uWk13, uWk14, uWk15, uWk16, uWk17, uWk18, uWk19, uWk20, uWk21, uWk22, uWk23, uWk24, uWk25, uWk26, uWk27, uWk28, uWk29, uWk30, uWk31, uWkHead;
+// one point: its ring's slope (xy) and height (z) added to o, and the churned trail from the one before it (w)
+void wk1(vec4 s, vec2 p, inout vec4 o, inout vec2 prev){
+  vec2 dv = p - s.xy; float d = length(dv) + 0.001, w = 0.5 + 0.08*s.z, u = (d - s.z)/w, v = u + 1.4, eu = exp(-u*u), ev = exp(-v*v);
+  o.xy += dv/d*(s.w*(-2.0*u*eu + 0.9*v*ev)/w); o.z += s.w*(eu - 0.45*ev);
+  vec2 sg = s.xy - prev, q = p - prev - sg*clamp(dot(p - prev, sg)/max(dot(sg, sg), 1e-4), 0.0, 1.0); float wf = 0.4 + 0.12*s.z;
+  vec2 fw = prev - s.xy; float fl = length(fw), cs = fl > 0.01 ? dot(dv/d, fw/fl) : 0.33, vv = exp(-(cs - 0.33)*(cs - 0.33)*8.0);   // (vv: on the V, where the rings pile up: 70 degrees off the way it went)
+  o.w = max(o.w, s.w*exp(-dot(q, q)/(wf*wf))*clamp(1.0 - s.z*0.055, 0.0, 1.0) + s.w*eu*vv*clamp(1.0 - s.z*0.08, 0.0, 1.0)*0.7);   // (the trail, and white on the V's young crests)
+  if(s.w > 0.0) prev = s.xy; }
+vec4 wk(vec2 p){ vec4 o = vec4(0.0); vec2 prev = uWkHead.z > 0.0 ? uWkHead.xy : uWk0.xy;
+  if(uWk0.w <= 0.0) return o;
+  wk1(uWk0, p, o, prev); wk1(uWk1, p, o, prev); wk1(uWk2, p, o, prev); wk1(uWk3, p, o, prev); wk1(uWk4, p, o, prev); wk1(uWk5, p, o, prev); wk1(uWk6, p, o, prev); wk1(uWk7, p, o, prev);
+  wk1(uWk8, p, o, prev); wk1(uWk9, p, o, prev); wk1(uWk10, p, o, prev); wk1(uWk11, p, o, prev); wk1(uWk12, p, o, prev); wk1(uWk13, p, o, prev); wk1(uWk14, p, o, prev); wk1(uWk15, p, o, prev);
+  wk1(uWk16, p, o, prev); wk1(uWk17, p, o, prev); wk1(uWk18, p, o, prev); wk1(uWk19, p, o, prev); wk1(uWk20, p, o, prev); wk1(uWk21, p, o, prev); wk1(uWk22, p, o, prev); wk1(uWk23, p, o, prev);
+  wk1(uWk24, p, o, prev); wk1(uWk25, p, o, prev); wk1(uWk26, p, o, prev); wk1(uWk27, p, o, prev); wk1(uWk28, p, o, prev); wk1(uWk29, p, o, prev); wk1(uWk30, p, o, prev); wk1(uWk31, p, o, prev);
+  return o; }
 void main(){
   vec3 b = gl_TessCoord;
   vec3 wp = b.x*eP[0] + b.y*eP[1] + b.z*eP[2]; vec3 aC = b.x*eC[0] + b.y*eC[1] + b.z*eC[2];
@@ -153,6 +170,7 @@ void main(){
       w.y += m*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)); g += m*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))); } }
   vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
   if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
+  w.y += wk(w.xz).z;   // (3.6.10.34 a boat's wake)
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2]; vMat = b.x*eMat[0] + b.y*eMat[1] + b.z*eMat[2];
   gl_Position = uVP*w; }
 )";
@@ -849,6 +867,23 @@ vec4 seaSSR(vec3 P, vec3 R){
 uniform float uSea;   // how rough the sea is, from the weather (0 flat calm, 0.18 a clear day, 1 a storm): the swell, its speed, whitecaps
 float wh(vec2 p){ float t = uTime*(1.0 + 0.8*uSea);
   return fbm(p*0.09 + vec2(t*0.11, t*0.07))*(1.4 + 2.2*uSea) + vnoise(p*0.55 + vec2(-t*0.5, t*0.33))*(0.35 + 0.5*uSea) + vnoise(p*1.7 + vec2(t*0.9, -t*0.6))*0.10; }
+// 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
+uniform vec4 uWk0, uWk1, uWk2, uWk3, uWk4, uWk5, uWk6, uWk7, uWk8, uWk9, uWk10, uWk11, uWk12, uWk13, uWk14, uWk15, uWk16, uWk17, uWk18, uWk19, uWk20, uWk21, uWk22, uWk23, uWk24, uWk25, uWk26, uWk27, uWk28, uWk29, uWk30, uWk31, uWkHead;
+// one point: its ring's slope (xy) and height (z) added to o, and the churned trail from the one before it (w)
+void wk1(vec4 s, vec2 p, inout vec4 o, inout vec2 prev){
+  vec2 dv = p - s.xy; float d = length(dv) + 0.001, w = 0.5 + 0.08*s.z, u = (d - s.z)/w, v = u + 1.4, eu = exp(-u*u), ev = exp(-v*v);
+  o.xy += dv/d*(s.w*(-2.0*u*eu + 0.9*v*ev)/w); o.z += s.w*(eu - 0.45*ev);
+  vec2 sg = s.xy - prev, q = p - prev - sg*clamp(dot(p - prev, sg)/max(dot(sg, sg), 1e-4), 0.0, 1.0); float wf = 0.4 + 0.12*s.z;
+  vec2 fw = prev - s.xy; float fl = length(fw), cs = fl > 0.01 ? dot(dv/d, fw/fl) : 0.33, vv = exp(-(cs - 0.33)*(cs - 0.33)*8.0);   // (vv: on the V, where the rings pile up: 70 degrees off the way it went)
+  o.w = max(o.w, s.w*exp(-dot(q, q)/(wf*wf))*clamp(1.0 - s.z*0.055, 0.0, 1.0) + s.w*eu*vv*clamp(1.0 - s.z*0.08, 0.0, 1.0)*0.7);   // (the trail, and white on the V's young crests)
+  if(s.w > 0.0) prev = s.xy; }
+vec4 wk(vec2 p){ vec4 o = vec4(0.0); vec2 prev = uWkHead.z > 0.0 ? uWkHead.xy : uWk0.xy;
+  if(uWk0.w <= 0.0) return o;
+  wk1(uWk0, p, o, prev); wk1(uWk1, p, o, prev); wk1(uWk2, p, o, prev); wk1(uWk3, p, o, prev); wk1(uWk4, p, o, prev); wk1(uWk5, p, o, prev); wk1(uWk6, p, o, prev); wk1(uWk7, p, o, prev);
+  wk1(uWk8, p, o, prev); wk1(uWk9, p, o, prev); wk1(uWk10, p, o, prev); wk1(uWk11, p, o, prev); wk1(uWk12, p, o, prev); wk1(uWk13, p, o, prev); wk1(uWk14, p, o, prev); wk1(uWk15, p, o, prev);
+  wk1(uWk16, p, o, prev); wk1(uWk17, p, o, prev); wk1(uWk18, p, o, prev); wk1(uWk19, p, o, prev); wk1(uWk20, p, o, prev); wk1(uWk21, p, o, prev); wk1(uWk22, p, o, prev); wk1(uWk23, p, o, prev);
+  wk1(uWk24, p, o, prev); wk1(uWk25, p, o, prev); wk1(uWk26, p, o, prev); wk1(uWk27, p, o, prev); wk1(uWk28, p, o, prev); wk1(uWk29, p, o, prev); wk1(uWk30, p, o, prev); wk1(uWk31, p, o, prev);
+  return o; }
 #ifdef FCF_RIPPLE
 // Rings from splashes (x, z, age in seconds, strength; strength 0: none). Each is one band of waves that spreads and
 // fades. Returns the slope of the water in x and z, and its height
@@ -880,6 +915,9 @@ void main(){
   vec3 rp = rip(uRip0, vP.xz) + rip(uRip1, vP.xz) + rip(uRip2, vP.xz) + rip(uRip3, vP.xz) + rip(uRip4, vP.xz) + rip(uRip5, vP.xz) + rip(uRip6, vP.xz) + rip(uRip7, vP.xz);
   n.xz -= rp.xy*1.3; crest = max(crest, max(rp.z, 0.0));
 #endif
+#ifndef FCF_NOWAKE
+  { vec4 wq = wk(vP.xz); n.xz -= wq.xy*1.8; crest = max(crest, min(wq.w*4.0, 1.0)); }
+#endif   // (3.6.10.34 a boat's wake and its churned trail)
   n = normalize(n);
   vec3 V = normalize(uCamPos-vP);
   vec3 R = reflect(-V, n); R.y = abs(R.y)+0.02; R = normalize(R);

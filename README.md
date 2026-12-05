@@ -92,16 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.33
+## What's new in 3.6.10.34
 
-- **The jetski is just a ride for now.** Getting on no longer brings up the buoy course and its countdown; the lake
-  has its gentle waves and it's yours to ride. (The course is still there for later.)
-- **Guns on the jetski.** Y on a pad (Q on a keyboard) draws whatever gun you have, or puts it away. Out, you hold
-  it in your right hand and keep your left on the bars: it points where you look, out to either side (not behind
-  you), and RB (the mouse, or F) fires it, with the same lock-on as on foot and a wider spread, one-handed from a
-  moving ski. Hold LB (the right mouse button) to aim down the sights with both hands: your shoulders turn to it, a
-  sniper's scope comes up, and with nothing on the bars the ski coasts straight. X reloads, D-pad right picks the
-  next gun. On a pad, boost moves to A while you ride, since RB is the trigger.
+- **A wake that cuts through the water.** The jetski's wake now starts right at its stern: a white trail of churned
+  water from the back, and a V of waves spreading off it at the classic angle, curving with your turns and lasting
+  about six seconds. It used to be round ripples pushed in a little way behind it, only on a PC at HIGH, so it
+  seemed to start late; the 360, phones and the web had none.
+- **The jetski rides over wakes.** The wake is real water to it: come round and cross your own, or cut through a
+  wake in your path, and it bumps and rocks (about a third more rocking through a fresh wake). It also feels the rings
+  from splashes. What it feels is exactly what is drawn, on every machine.
+- How: one description of the wake, which the game and the graphics both work out. A PC works it out for every
+  pixel of water and moves the surface itself at HIGH; the 360, phones and the web lay the trail and the V on the
+  water as soft strips of foam, so the 360's water shader costs no more than before.
 
 ## For developers and AI models
 

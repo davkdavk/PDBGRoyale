@@ -673,6 +673,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   the sides that are gone in under a second (found in the first video of a ride: 0.7 s of white screen in 18 s).
 - **Videos of a ride.** `tools/jetvideo.sh out.mp4` records the jetski round the course without a display.
 
+## What's new in 3.6.10.33
+
+- **The jetski is just a ride for now.** Getting on no longer brings up the buoy course and its countdown; the lake
+  has its gentle waves and it's yours to ride. (The course is still there for later.)
+- **Guns on the jetski.** Y on a pad (Q on a keyboard) draws whatever gun you have, or puts it away. Out, you hold
+  it in your right hand and keep your left on the bars: it points where you look, out to either side (not behind
+  you), and RB (the mouse, or F) fires it, with the same lock-on as on foot and a wider spread, one-handed from a
+  moving ski. Hold LB (the right mouse button) to aim down the sights with both hands: your shoulders turn to it, a
+  sniper's scope comes up, and with nothing on the bars the ski coasts straight. X reloads, D-pad right picks the
+  next gun. On a pad, boost moves to A while you ride, since RB is the trigger.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

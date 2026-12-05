@@ -70,6 +70,43 @@ static float seaY(float x, float z, float t, float amp) {   // amp: how much swe
     float s = std::max(fabsf(x), fabsf(z)) < 800 ? 1.0f : 0.0f;   // (as VS_WATER: the short ones on the fine sheet only)
     return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t) + lakeH(x, z, t);
 }
+// 3.6.10.34 a boat's wake, as a sum the game and every water shader work out alike, so what the jetski feels is what is
+// drawn, on every machine. Its stern drops a point every STEP seconds; each spreads as a ring, a crest with a trough just
+// inside it, at a third of the speed the ski had then (so the rings' edge is the classic V, about 19 degrees either side
+// at any speed), starting at the hull's sides (so it peels off the back at once), fading as it spreads. A white trail of
+// churned water runs from the stern along the points (FS_WATER: all 32 on a PC, every other on a phone or the web; the
+// 360's lean shader every fourth). The
+// shaders get the points newest first as (x, z, ring radius, height) and the stern as uWkHead
+namespace wake {
+static const int N = 32; static const float STEP = 0.2f, LIFE = 6.4f, R0 = 0.55f;   // (32 points: 6.4 s of it, long enough to cross it again coming round)
+struct P { float x = 0, z = 0, t0 = -99, c = 0, a = 0; }; static P pts[N]; static int head = 0, made = 0;
+static float sternX = 0, sternZ = 0, sternA = 0;   // (where the trail starts: the stern now, and how strong)
+static void drop(float x, float z, float speed, float now) {
+    P& p = pts[head]; head = (head + 1) % N; made++;
+    p.x = x; p.z = z; p.t0 = now; p.c = clampf(0.33f * speed, 1.2f, 7.0f); p.a = clampf(0.025f + 0.011f * speed, 0, 0.3f);
+}
+// the k-th newest point now (k = 0 the newest): its ring radius and height; false when it has faded
+static bool ring(int k, float now, float& x, float& z, float& r, float& a) {
+    const P& p = pts[((head - 1 - k) % N + N) % N]; float age = now - p.t0;
+    if (age < 0 || age >= LIFE || p.a <= 0) return false;
+    r = R0 + p.c * age; float f = 1 - age / LIFE; a = p.a * f / (1 + 0.06f * r); x = p.x; z = p.z; return true;
+}
+// one ring's height at distance d (FS_WATER and lean_shaders' wk() are this)
+static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (expf(-u * u) - 0.45f * expf(-v * v)); }
+// the wake's height there, from the points at least minAge old (the jetski leaves out its own newest: it would ride on itself)
+static float h(float x, float z, float now, float minAge = 0) {
+    float s = 0;
+    for (int k = 0; k < N; k++) { float px, pz, r, a; if (!ring(k, now, px, pz, r, a)) continue; if (now - pts[((head - 1 - k) % N + N) % N].t0 < minAge) continue;
+        float dx = x - px, dz = z - pz, d = sqrtf(dx * dx + dz * dz); if (fabsf(d - r) < 4) s += profile(d, r, a); }
+    return s;
+}
+// --wakeline X0 Z0 X1 Z1 (tests): a boat passed from X0 Z0 to X1 Z1 at 18 m/s just before, its wake left in the water
+static float lineX0 = 0, lineZ0 = 0, lineX1 = 0, lineZ1 = 0; static bool cliLine = false;
+static void layLine(float now) {
+    float dx = lineX1 - lineX0, dz = lineZ1 - lineZ0, L = sqrtf(dx * dx + dz * dz), sp = 18; int n = std::min(N, (int)(L / (sp * STEP)) + 1);
+    for (int i = 0; i < n; i++) { float u = n > 1 ? (float)i / (n - 1) : 0; drop(lineX0 + dx * u, lineZ0 + dz * u, sp, now - (n - 1 - i) * STEP); }
+}
+}   // namespace wake
 static float boltT = 4, boltFlash = 0;
 static const int LAPS = 3, NAI = 9, NPAINT = 8;   // nine opponents: ten cars on the grid
 
@@ -699,7 +736,7 @@ int main(int argc, char** argv) {
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
         else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
         else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
-        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = jet::course::on = true; else if (a == "--jetgrid") jet::course::cliGrid = jet::course::on = true; else if (a == "--jetcourse") jet::course::on = true;   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = jet::course::on = true; else if (a == "--jetgrid") jet::course::cliGrid = jet::course::on = true; else if (a == "--jetcourse") jet::course::on = true; else if (a == "--nowakefeel") jet::cliNoWakeFeel = true; else if (a == "--wakeline" && i + 4 < argc) { wake::cliLine = true; wake::lineX0 = (float)atof(argv[++i]); wake::lineZ0 = (float)atof(argv[++i]); wake::lineX1 = (float)atof(argv[++i]); wake::lineZ1 = (float)atof(argv[++i]); }   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
         else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
@@ -847,7 +884,11 @@ int main(int argc, char** argv) {
 #endif
 #endif
 #ifndef FCF_GFX_XSDK
+#if defined(FCF_GLES) || defined(__EMSCRIPTEN__)
+    static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n#define FCF_NOWAKE 1\n") + FS_WATER;   // (3.6.10.34 a phone or the web: the wake drawn as strips, scene.h, not worked out on every pixel)
+#else
     static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n") + FS_WATER;
+#endif
     FCF_MAKE_PROG(pWater, "water", VS_WATER, FS_COMMON, FS_WATER_RIP.c_str());
 #ifndef FCF_GLES
     static const std::string FS_WATER_SIM = std::string("#define FCF_WSIM 1\n") + FS_WATER;   // (3.6.10.3 the ripples simulated: no drawn rings)

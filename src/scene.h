@@ -539,7 +539,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
         if (sim) {   // wakes: a car or a person moving through the water pushes it
             auto wake = [](V3 p, V3 v, float r) { float sp = sqrtf(v.x * v.x + v.z * v.z); if (sp > 1.5f && W.HW(p.x, p.z) < -0.05f && p.y < 1.2f) wsim::splash(p.x, p.z, r, std::min(0.05f, sp * 0.004f)); };
-            if (me.on) wake(me.pos, me.vel, 0.9f); else wake(player.pos, player.vel, 1.8f);
+            if (me.on) { if (!jet::isRiding()) wake(me.pos, me.vel, 0.9f); } else wake(player.pos, player.vel, 1.8f);   // (3.6.10.34 the jetski's wake is wake::)
             for (int i = 0; i < NAI; i++) wake(ai[i].pos, ai[i].vel, 1.8f);
             for (int i = 1; i < NSLOT; i++) if (fighters[i].on && fighters[i].alive) wake(fighters[i].pos, fighters[i].vel, 0.9f);   // (3.6.10.20 the mini Wardens and anyone else on foot)
             wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
@@ -562,6 +562,13 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
 #endif
         setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
+        {   // 3.6.10.34 a boat's wake: its points newest first (the 360's lean shader takes every other one, 8) and the stern
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)   // (a PC: worked out on every pixel; elsewhere strips, below)
+            for (int i = 0; i < wake::N; i++) { float x = 0, z = 0, r = 0, a = 0; char nm[8]; snprintf(nm, sizeof nm, "uWk%d", i);
+                if (!wake::ring(i, T, x, z, r, a)) x = z = r = a = 0; pw.v4(nm, x, z, r, a); }
+            pw.v4("uWkHead", wake::sternX, wake::sternZ, wake::sternA, 0);
+#endif
+        }
         { const LakeWaves& L = lakeW; pw.v4("uLakeA", L.cx, L.cz, L.rx, L.rz); pw.v4("uLakeB", L.a0, L.kx0, L.kz0, L.w0); pw.v4("uLakeC", L.a1, L.kx1, L.kz1, L.w1); }   // (3.6.10.26 the jetski course's waves)
 #ifndef FCF_GFX_XSDK
         pw.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pw.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
@@ -577,7 +584,40 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
         if (sim) { wsim::bindTo(pw, 9); drawMeshPatches(W.water.buf, W.water.n); } else
 #endif
-        W.water.draw(); }
+        W.water.draw();
+#if defined(FCF_GLES) || defined(FCF_GFX_XSDK) || defined(__EMSCRIPTEN__)
+        // 3.6.10.34 a boat's wake on the 360, a phone or the web: strips of foam laid on the water (as skid marks are), only
+        // where the wake is: the churned trail from the stern along its points, and the V's two arms where each ring's
+        // edge piles up (70 degrees off the way it went: the rings' speed is a third of the boat's). A PC works it out on
+        // every pixel (FS_WATER wk()) and moves the surface; this costs the same few triangles anywhere
+        if (!envPass && wake::made > 0) {
+            static std::vector<float> st; st.clear(); const V3 foam(0.92f, 0.95f, 1.0f);
+            auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.03f; };
+            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab) {   // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab)
+                V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
+                for (int k : ix) { float d[11] = { p[k].x, y(p[k].x, p[k].z), p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
+            struct K { V3 p, dir; float r, a; bool on; }; K ks[wake::N + 1]; int n = 0;
+            ks[n++] = { V3(wake::sternX, 0, wake::sternZ), V3(), wake::R0, wake::sternA, wake::sternA > 0 };
+            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true }; }
+            for (int i = 1; i < n; i++) { V3 d = ks[i - 1].p - ks[i].p; float l = len(d); ks[i].dir = l > 0.01f ? d * (1 / l) : (i > 1 ? ks[i - 1].dir : V3(0, 0, 1)); }
+            if (n > 1) ks[0].dir = ks[1].dir;
+            for (int i = 0; i + 1 < n; i++) {
+                const K& A = ks[i]; const K& B = ks[i + 1]; if (!A.on && i > 0) continue;
+                V3 na(A.dir.z, 0, -A.dir.x), nb(B.dir.z, 0, -B.dir.x);
+                auto trailA = [](const K& k) { return clampf(2.2f * k.a * clampf(1 - k.r * 0.055f, 0, 1), 0, 0.55f); };
+                quad(A.p, B.p, na, nb, 0.4f + 0.12f * A.r, 0.4f + 0.12f * B.r, i == 0 ? trailA(B) : trailA(A), trailA(B));   // the churned trail
+                for (int s = -1; s <= 1; s += 2) {   // the V's arms: each ring's edge 70 degrees off its way, joined to the next one's
+                    auto arm = [&](const K& k) { V3 nn(k.dir.z, 0, -k.dir.x); return k.p + (k.dir * 0.33f + nn * (0.943f * s)) * k.r; };
+                    auto armA = [](const K& k) { return clampf(1.6f * k.a * clampf(1 - k.r * 0.08f, 0, 1) * clampf((k.r - 1.0f) / 2.0f, 0, 1), 0, 0.4f); };   // (fading in off the hull)
+                    if (i == 0) continue; V3 pa = arm(A), pb = arm(B), dd = pb - pa; float l = len(dd); if (l < 0.01f) continue; V3 ac = dd * (1 / l), across(ac.z, 0, -ac.x);
+                    quad(pa, pb, across, across, 0.25f + 0.05f * A.r, 0.25f + 0.05f * B.r, armA(A), armA(B));
+                }
+            }
+            if (!st.empty()) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); gfx::offset(-2, -2); setCommon(pMark, VP, cam, hdr);
+                gfx::data(partBuf, st.data(), st.size() * 4, true); gfx::draw(partBuf, 0, (int)(st.size() / 11)); gfx::offset(0, 0); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }
+        }
+#endif
+    }
     if (W.space && W.hasSlime && (DRAW_MASK & DM_PROPS)) {   // the see-through road, over the planet and the stars
         traceDraw("slime"); gfx::depthWrite(false);
 #ifdef FCF_XENOS_LEAN

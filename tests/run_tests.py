@@ -2708,8 +2708,10 @@ def a_jetski_waits_on_bayside_breakers_lake():
     check(d["jskiLandings"] >= 10 and d["jskiClean"] >= 0.75 * d["jskiLandings"] and d["jskiWipeouts"] == 0,
           "3.6.10.32 setting up its landings with its weight, most are clean and none a wipeout (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
     check(d["jskiFollow"] >= 0.4, "3.6.10.28 at racing speed the hull's pitch follows the water's slope under it (0.16 before: rocking to its own beat)", d["jskiFollow"])
+    setup = d["jskiClean"] / max(1, d["jskiLandings"])
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--jetlean", 1, seconds=150)
-    check(d["jskiWipeouts"] >= 2 and d["jskiClean"] < 0.6 * max(1, d["jskiLandings"]), "3.6.10.32 leaning forward in the air: nose in and wipeouts (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
+    # (3.6.10.34 against setting them up: its own wake adds short hops, where the lean has no time to matter)
+    check(d["jskiWipeouts"] >= 2 and d["jskiClean"] / max(1, d["jskiLandings"]) < setup - 0.1, "3.6.10.32 leaning forward in the air: nose in and wipeouts (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
     turn = {}
     for k in ("I", None, "K"):
         hold = ["--holdat", "1:W:12", "--holdat", "4:A:8"] + (["--holdat", "4:%s:8" % k] if k else [])
@@ -2780,6 +2782,25 @@ def a_gun_on_the_jetski():
     ads = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "1:UP:6", "--ads", seconds=7)
     check(ads["adsK"] > 0.9 and ads["jskiOneHand"] == 0 and ads["jskiHandErr"] < 0.05, "down the sights: both hands on it", (ads["adsK"], ads["jskiOneHand"], ads["jskiHandErr"]))
     check(ads["jskiTop"] < 2 and go["jskiTop"] > 15, "down the sights the bars are let go: throttle held, it coasts (m/s, against without)", (ads["jskiTop"], go["jskiTop"]))
+
+
+@test
+def the_jetski_leaves_a_wake_it_can_feel():
+    """3.6.10.34: the jetski's wake starts at its stern as it moves (game.cpp wake::, the same water on every machine),
+    and the ski rides over wakes in the water: laid across its path, it rocks more crossing it than with the wake
+    left out of what it feels (--nowakefeel); still, it leaves none."""
+    base = ("--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*base, seconds=4)
+    check(d["wakePts"] == 0, "sat still: no wake", d["wakePts"])
+    d = sim(*base, "--holdat", "1:W:5", seconds=5)
+    check(d["wakePts"] >= 15, "under way: a wake point every 0.2 s from the stern", d["wakePts"])
+    p = sim(*base, seconds=2); yaw = p["jskiYaw"]; x, _, z = p["jskiPos"]
+    fx, fz = math.sin(yaw), math.cos(yaw); cx, cz = x + fx * 45, z + fz * 45
+    line = ("--wakeline", cx - fz * 25, cz + fx * 25, cx + fz * 25, cz - fx * 25)
+    feel = sim(*base, "--holdat", "1:W:8", *line, seconds=8)
+    numb = sim(*base, "--holdat", "1:W:8", *line, "--nowakefeel", seconds=8)
+    check(feel["jskiWakeFelt"] > 0.1, "a wake across its path is under it (m)", feel["jskiWakeFelt"])
+    check(feel["jskiWobble"] > numb["jskiWobble"] * 1.15, "crossing it, it rocks (rad turned through, against the wake not felt)", (feel["jskiWobble"], numb["jskiWobble"]))
 
 
 @test

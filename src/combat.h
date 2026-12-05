@@ -445,6 +445,14 @@ namespace ripple {
 struct R { float x = 0, z = 0, t0 = -99, amp = 0; }; static R rs[8]; static int next = 0, made = 0; static const float LIFE = 2.6f;
 static void add(float x, float z, float amp) { if (W.HW(x, z) > -0.03f) return; rs[next] = { x, z, T, amp }; next = (next + 1) % 8; made++;
     wsim::splash(x, z, 1.0f + 0.6f * amp, 0.30f * amp); }   // (3.6.10.3 and a push on the simulated water)
+// 3.6.10.34 the rings' height there, as FS_WATER's rip() draws them (the options' WATER RINGS at their usual 100): what the jetski feels
+static float h(float x, float z) {
+    float s = 0;
+    for (const R& r : rs) { float age = T - r.t0; if (age < 0 || age >= LIFE || r.amp <= 0) continue;
+        float dx = x - r.x, dz = z - r.z, d = sqrtf(dx * dx + dz * dz) + 0.001f, rad = age * (3.0f + 1.6f * r.amp), life = clampf(1 - age / 2.6f, 0, 1);
+        float w = expf(-(d - rad) * (d - rad) / (1 + age * 1.4f)) * life * life * r.amp * RINGS_GAIN * 0.05f; s += sinf((d - rad) * 4.2f) * w; }
+    return s;
+}
 }
 // Something lands in the water: a column of mist thrown up (white, hanging a moment before it drifts down), a low
 // skirt of spray thrown outward, and a ring on the water. k: about 0.4 for a car rolling in, 1.2 from a height, 2.5 for

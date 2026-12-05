@@ -734,6 +734,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"jskiCfgSkipped\":%d,", jet::hull::cfgSkipped);
     fprintf(o, "\"jskiPos\":[%.1f,%.1f,%.1f],", jet::pos.x, jet::pos.y, jet::pos.z);
     fprintf(o, "\"jskiYaw\":%.3f,", jet::yaw);
+    fprintf(o, "\"wakePts\":%d,", wake::made);
+    fprintf(o, "\"jskiWakeFelt\":%.3f,", jet::wakeFelt);
     fprintf(o, "\"craftMade\":%d,", craft::made);
     fprintf(o, "\"craftRefused\":%d,", craft::refused);
     fprintf(o, "\"craftPieces\":%d,", (int)craft::pieces.size());
