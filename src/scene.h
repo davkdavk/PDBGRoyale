@@ -116,7 +116,7 @@ static void drawJets(const Car& c, Prog& p) {
     gfx::depthWrite(true); gfx::blend(gfx::B_OFF);
 }
 static void drawCar(const Car& c, Prog& p, bool lit) {
-    if (marine::on()) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
+    if (marine::on() && !marine::drawingParked) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
     if (c.dead) return; const CarSpec& S = SPECS[c.type];
     M4 M = mul(translate(c.pos + V3(0, 0.03f + c.heave + c.ride, 0)), mul(rotY(c.yaw), mul(rotX(-c.pitch - c.squat), rotZ(c.roll + c.lean))));
     p.m4("uModel", M);
@@ -214,7 +214,10 @@ static void keepInTube(V3& c) {
 // is our own car drawn in the main pass? Always, driven or parked, in every camera: only not from the bonnet while we
 // sit in it, and not when it is off the road for a spectator (carHidden). 2.6.3: on foot in the bonnet camera it vanished
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
-static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
+static void drawCars(Prog& p, bool lit, bool withPlayer) {
+    { V3 pp; float py; if (marine::on() && state != TITLE && marine::parked(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start
+        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.pos = pp; pc.yaw = py; pc.type = player.type; pc.paint = player.paint;
+        marine::drawingParked = true; drawCar(pc, p, lit); marine::drawingParked = false; } } if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
     if (showAI()) for (auto& a : ai) drawCar(a, p, lit);
     if (trialMode && lit && !ghostBest.empty() && player.lap > 0 && (state == RACE || state == PAUSED)) {   // manic: your best lap's ghost, see-through, in step with this lap
         float u = (raceT - lapStart) * 20; int k = (int)u; if (k + 1 < (int)ghostBest.size()) { float f = u - k; const GhostS &a = ghostBest[k], &b = ghostBest[k + 1];

@@ -8,7 +8,7 @@ sun     dir -0.30 0.62 0.45  colour 2.8 2.5 2.1
 night   0
 song    6
 weather clear
-waves   1.6
+waves   0.8
 road    12 -170  110 -60  250 -60  330 -200  350 -410  250 -570 
 road    100 -600  12 -540  12 -380 
 hill    0 820 36 160

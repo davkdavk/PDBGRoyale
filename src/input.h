@@ -739,6 +739,11 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"wakePts\":%d,", wake::made);
     fprintf(o, "\"mmOn\":%d,", (int)marine::on());
     fprintf(o, "\"mmRespawns\":%d,", marine::respawns);
+    { V3 pp; float py; bool h = marine::parked(pp, py); fprintf(o, "\"mmPark\":[%d,%.1f,%.1f,%.1f,%.1f],", (int)h, pp.x, pp.y, pp.z, h && W.n ? flatDist(pp, V3(W.ts[0].x, 0, W.ts[0].z)) : -1.0f); }
+    fprintf(o, "\"mmRiders\":%d,", marine::ridersShown());
+    fprintf(o, "\"carX\":%.1f,", player.pos.x);
+    fprintf(o, "\"carY\":%.1f,", player.pos.y);
+    fprintf(o, "\"carZ\":%.1f,", player.pos.z);
     fprintf(o, "\"mmDry\":%d,", [] { int n = 0; if (W.def && W.def->water) for (int i = 0; i < W.n; i += 4) for (int s = -1; s <= 1; s++) { const TS& t = W.ts[i]; float x = t.x + t.tz * ROADW * s, z = t.z - t.tx * ROADW * s; n += W.HW(x, z) > -1.0f; } return n; }());   // (a water track: points of its line, and its edges, less than a metre deep)
     { int a, l, c, w; float m, t; marine::aiTotals(a, l, c, w, m, t);
       fprintf(o, "\"mmAi\":[%d,%d,%d,%d,%.2f,%.1f],", a, l, c, w, m, t); }   // (the computer riders together: airs, landings, clean, wipeouts, most air s, top m/s)

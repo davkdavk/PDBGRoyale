@@ -1096,11 +1096,24 @@ static void footLeaveCar() {
 }
 static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
-namespace jet { static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
+namespace marine { static bool on(); }   // (3.6.10.38 marine.h)
+namespace jet { static bool shoreBy(V3 p, V3& best); static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
-    if (W.def && W.def->water && !exploreMode) return;   // (3.6.10.36 a water race: no getting off your jetski into the sea)
     if (showdownOn) { shdToggle(); return; }
+    if (marine::on()) {   // 3.6.10.38 a water race (or roaming its track after): off at a shore, as on the lake; back on from the water's edge
+        if (me.on) {
+            if (!me.alive) return;
+            if (flatDist(me.pos, player.pos) < 10 && !player.dead) { footEnterCar(); tone(640, 0.1f, 0.35f, 2); say("BACK ON THE JETSKI", SAY_COOL, 1.2f); }
+            else say("GET CLOSER TO THE JETSKI", SAY_INFO, 1.2f);
+            return;
+        }
+        if (player.dead || fabsf(player.vf) > 4 || countdown > 0) { say(countdown > 0 ? "WAIT FOR THE START" : "SLOW DOWN TO GET OFF", SAY_INFO, 1.2f); return; }
+        V3 at; if (!jet::shoreBy(player.pos, at)) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return; }
+        footLeaveCar(); at = at + norm(V3(at.x - player.pos.x, 0, at.z - player.pos.z)) * 0.8f; me.pos = V3(at.x, W.ground(at.x, at.z, player.pos.y + 4), at.z); me.vel = V3();
+        tone(420, 0.1f, 0.35f, 2); char b[80]; snprintf(b, sizeof b, "OFF THE JETSKI  -  %s GETS BACK ON", keyName(binds[B_EXIT][0] ? binds[B_EXIT][0] : binds[B_EXIT][1])); say(b, SAY_INFO, 2);
+        return;
+    }
     if (jet::toggle()) return;   // (3.6.10.25 on or off the jetski, when it is the nearer)
     if (me.on) {
         if (!me.alive) return;

@@ -2690,11 +2690,11 @@ def a_jetski_waits_on_bayside_breakers_lake():
     # 3.6.10.33 the course is off for now: getting on is just a ride; 3.6.10.35 on the lake's roaming sets, as big as the
     # course's last laps had, there whether you ride or not, a new one every 25 to 50 s, the water never jumping
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=12)
-    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.5, "on the jetski: no course, the roaming sets (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
+    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.05, "on the jetski: no course, the roaming sets (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=12)
-    check(d["lakeAmp"] > 0.5, "roaming on foot: the sets are there too (m)", d["lakeAmp"])
+    check(d["lakeAmp"] > 0.05, "roaming on foot: the sets are there too (m)", d["lakeAmp"])
     d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=150)
-    check(d["lakeSets"] >= 4 and 0.4 < d["lakeAmp"] < 1.7, "they change as you roam (sets made, m now)", (d["lakeSets"], d["lakeAmp"]))
+    check(d["lakeSets"] >= 4 and 0.05 < d["lakeAmp"] < 0.9, "they change as you roam (sets made, m now)", (d["lakeSets"], d["lakeAmp"]))
     # the buoy course (--jetcourse): there once you are on it, round the lake on the water; ridden round its line, three laps finish
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
     check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
@@ -2721,8 +2721,8 @@ def a_jetski_waits_on_bayside_breakers_lake():
     for k in ("I", None, "K"):
         hold = ["--holdat", "1:W:12", "--holdat", "4:A:8"] + (["--holdat", "4:%s:8" % k] if k else [])
         turn[k] = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", *hold, seconds=12)
-    check(turn["I"]["jskiYawMax"] > turn[None]["jskiYawMax"] * 1.15 > turn["K"]["jskiYawMax"] * 1.15 and turn["K"]["jskiTop"] > turn["I"]["jskiTop"],
-          "3.6.10.32 leaning forward carves a tighter turn, back a wider and faster one (rad/s; m/s)", {k: (v["jskiYawMax"], v["jskiTop"]) for k, v in turn.items()})
+    check(turn["I"]["jskiYawMax"] > turn[None]["jskiYawMax"] * 1.15 > turn["K"]["jskiYawMax"] * 1.15 and turn["K"]["jskiTop"] > turn["I"]["jskiTop"] - 1.5,
+          "3.6.10.32 leaning forward carves a tighter turn, back a wider one, no slower (rad/s; m/s; 3.6.10.38 on the calmer sets the speeds are close)", {k: (v["jskiYawMax"], v["jskiTop"]) for k, v in turn.items()})
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
@@ -2802,8 +2802,9 @@ def the_jetski_leaves_a_wake_it_can_feel():
     p = sim(*base, seconds=2); yaw = p["jskiYaw"]; x, _, z = p["jskiPos"]
     fx, fz = math.sin(yaw), math.cos(yaw); cx, cz = x + fx * 45, z + fz * 45
     line = ("--wakeline", cx - fz * 25, cz + fx * 25, cx + fz * 25, cz - fx * 25)
-    feel = sim(*base, "--holdat", "1:W:8", *line, seconds=8)
-    numb = sim(*base, "--holdat", "1:W:8", *line, "--nowakefeel", seconds=8)
+    # (3.6.10.38 on a calm lake: the roaming sets now surge and lull, rocking it as much as the wake does)
+    feel = sim(*base, "--calmlake", "--holdat", "1:W:8", *line, seconds=8)
+    numb = sim(*base, "--calmlake", "--holdat", "1:W:8", *line, "--nowakefeel", seconds=8)
     check(feel["jskiWakeFelt"] > 0.1, "a wake across its path is under it (m)", feel["jskiWakeFelt"])
     check(feel["jskiWobble"] > numb["jskiWobble"] * 1.15, "crossing it, it rocks (rad turned through, against the wake not felt)", (feel["jskiWobble"], numb["jskiWobble"]))
 
@@ -2820,11 +2821,29 @@ def marine_mayhem_is_a_jetski_race():
     check(d["mmDry"] == 0, "its line, and its edges, all water at least a metre deep", d["mmDry"])
     check(d["finished"] == 1 and d["lap"] >= 4 and 50 < d["bestLap"] < 95, "three laps raced, a lap about a minute (s)", (d["finished"], d["lap"], d["bestLap"]))
     a, l, c, w, mx, top = d["mmAi"]
-    check(a >= 200 and c >= 0.5 * l and w < 40 and mx > 0.4, "the others ride the physics: jumps, landings mostly clean, a few wipeouts (airs, landings, clean, wipeouts, most air s)", (a, l, c, w, mx))
+    check(a >= 80 and c >= 0.5 * l and w < 40 and mx > 0.4, "(3.6.10.38 on sets half the size) the others ride the physics: jumps, landings mostly clean, a few wipeouts (airs, landings, clean, wipeouts, most air s)", (a, l, c, w, mx))
     check(20 < top < 33, "at a jetski's speed (m/s)", top)
     check(d["mmAiTrails"] == 9 and d["jskiAirs"] >= 10, "each of the others leaves its own wake; yours rides the swell", (d["mmAiTrails"], d["jskiAirs"]))
     check(d["mmRespawns"] <= 2, "none stuck on a shore or lost", d["mmRespawns"])
-    check(d["lakeAmp"] > 0.4, "rolling sets over the course (m)", d["lakeAmp"])
+    check(d["lakeAmp"] > 0.05, "rolling sets over the course (m)", d["lakeAmp"])
+    # 3.6.10.38 your car: on the menus, on the shore by the start (it was on the seabed under the grid); in the race,
+    # parked there while you ride
+    for st in (1, 2):
+        d = sim("--trackfile", mm, "--state", st, seconds=1)
+        check(d["mmPark"][0] == 1 and d["mmPark"][2] > 0.5 and d["carY"] > 0.5 and abs(d["carX"] - d["mmPark"][1]) < 0.5, "menu %d: your car on dry land by the water, not under it" % st, (d["mmPark"], d["carX"], d["carY"]))
+    check(d["mmPark"][4] < 160, "near the start (m)", d["mmPark"][4])
+    # off the jetski at a shore, as on the lake (the race goes on), and back on from the water's edge; your rider not
+    # drawn while you're off it
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", seconds=8)
+    fy = float(d["fpos"].split(";")[0].split(",")[1])
+    check(d["onFoot"] == 1 and fy > 0.3 and d["mmOn"] == 1 and d["mmRiders"] == 9, "at the shore: off, standing on the beach; the others still riding", (d["onFoot"], fy, d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", "--press", "9:G", seconds=11)
+    check(d["onFoot"] == 0 and d["mmRiders"] == 10, "and back on", (d["onFoot"], d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--hold", "UP", "--press", "9:G", seconds=11)
+    check(d["onFoot"] == 0, "out on the water you can't step off", d["onFoot"])
+    # roaming on after the race: the field goes, and their riders with it (they were left sat in the air)
+    d = sim("--trackfile", mm, "--state", 3, "--auto", "--laps", 1, "--press", "95:RETURN", seconds=100)
+    check(d["state"] == 3 and d["explore"] == 1 and d["mmOn"] == 1 and d["mmRiders"] == 1, "roam on: only you, still on your jetski", (d["state"], d["explore"], d["mmRiders"]))
     d = sim("--trackfile", mm, "--state", 3, seconds=330)
     check(d["finished"] == 0 or d["finalPlace"] >= 1, "(no autopilot: still a race)", d["finished"])
 

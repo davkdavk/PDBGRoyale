@@ -38,7 +38,7 @@ static float& leanS = mine.leanS; static float& wipeT = mine.wipeT;
 static int& landings = mine.landings; static int& cleanLandings = mine.cleanLandings; static int& stuffs = mine.stuffs; static int& wipeouts = mine.wipeouts; static float& yawMax = mine.yawMax;
 static bool drawn = false; static int seenGun = -1, gunShots = 0, holsters = 0;   // 3.6.10.33 a gun out on it (tests: shots from the seat, holsters and draws)
 static float cliLeanAir = 2;
-static const float OWN_WAKE = 0.5f; static float& wakeFelt = mine.wakeFelt; static bool cliNoWakeFeel = false;   // (tests: the most wake under it, m; --nowakefeel: the water as before)   // 3.6.10.34 s before its own wake is under it to feel (younger, the stern would sit on its own crest)   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
+static const float OWN_WAKE = 0.5f; static float& wakeFelt = mine.wakeFelt; static bool cliNoWakeFeel = false, cliCalmLake = false;   // (tests: the most wake under it, m; --nowakefeel: the water as before; 3.6.10.38 --calmlake: no roaming sets, to feel a wake alone)   // 3.6.10.34 s before its own wake is under it to feel (younger, the stern would sit on its own crest)   // --jetlean F (tests): the autopilot's lean in the air held at F (else it sets up its landings)
 
 // ---- how it floats: every setting in one place (3.6.10.27 after Kerner's water model for boats in games; tuned in
 // .28 so it lies on the waves at speed, and .30 so its roll is the lean the turn asks for) ----
@@ -223,11 +223,16 @@ static void mount() {
 }
 // off it onto the nearest dry ground within 9 m; out on the lake you are told to ride to the shore (a step off there
 // is down to the lake's bed)
-static bool dismount() {
-    V3 best; float bd = 1e9f;
+// the nearest dry ground within 9 m of p (false: none; out on the water)
+static bool shoreBy(V3 p, V3& best) {
+    float bd = 1e9f;
     for (int a = 0; a < 32; a++) { V3 d(sinf(a * 0.19635f), 0, cosf(a * 0.19635f));
-        for (float r = 1.5f; r <= 9.0f; r += 0.5f) { V3 q = pos + d * r; if (W.HW(q.x, q.z) > 0.05f) { if (r < bd) { bd = r; best = q; } break; } } }
-    if (bd > 9) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return false; }
+        for (float r = 1.5f; r <= 9.0f; r += 0.5f) { V3 q = p + d * r; if (W.HW(q.x, q.z) > 0.05f) { if (r < bd) { bd = r; best = q; } break; } } }
+    return bd <= 9;
+}
+static bool dismount() {
+    V3 best;
+    if (!shoreBy(pos, best)) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return false; }
     riding = false; me.riding = false; drawn = false; me.rideGun = false; me.rideRoll = me.ridePitch = me.rideSteer = me.rideBump = me.rideAimRel = 0; course::hide(); vf = 0; me.pos = best + norm(best - pos) * 0.8f; me.pos.y = W.ground(me.pos.x, me.pos.z, pos.y + 4); me.vel = V3(); me.crouch = false; me.crouchK = me.slideK = 0;
     say("OFF THE JETSKI", SAY_INFO, 1.2f); return true;
 }
@@ -258,27 +263,31 @@ static void wave(float amp, float& a, float& kx, float& kz, float& w) {
 static void setFor(int lap, V3 mid, float rx, float rz) {
     LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; sets++;
     rng ^= (uint32_t)(T * 1000) + (uint32_t)lap * 7919u;
-    float lo = lap == 0 ? 0.15f : lap == 1 ? 0.18f : lap == 2 ? 0.32f : 0.48f, hi = lap == 0 ? 0.22f : lap == 1 ? 0.32f : lap == 2 ? 0.55f : 0.85f;
+    float lo = lap == 0 ? 0.15f : lap == 1 ? 0.18f : lap == 2 ? 0.32f : 0.48f, hi = lap == 0 ? 0.22f : lap == 1 ? 0.32f : lap == 2 ? 0.55f : 0.85f;   // (the course, off for now, keeps its own)
     tA0 = lo + (hi - lo) * rnd(); tA1 = tA0 * (0.45f + 0.35f * rnd());
     wave(tA0, L.a0, L.kx0, L.kz0, L.w0); wave(tA1, L.a1, L.kx1, L.kz1, L.w1);
 }
 static void off() { tA0 = tA1 = 0; }
 // 3.6.10.35 roaming: rolling sets of the size the course's last laps had, there all the time on the lake while you roam
 // (riding or not). Every 25 to 50 s one of its two waves dies away and comes back from a new way, a new length and a
-// new size, so the lake keeps changing; one at a time, and only once it has died away, so the water never jumps
-static float rA[2] = { 0, 0 }, rT = 0; static int rWhich = 0; static bool rOut = false, rOn = false;
+// new size, so the lake keeps changing; one at a time, and only once it has died away, so the water never jumps.
+// 3.6.10.38 half the size (0.15 to 0.4 m), and each set surges and lulls: every 3 to 8 s its height is drawn again,
+// half to one and a half times its own, so no two passes over it are the same
+static float rA[2] = { 0, 0 }, rBase[2] = { 0, 0 }, rSurge[2] = { 0, 0 }, rT = 0; static int rWhich = 0; static bool rOut = false, rOn = false;
 static void pick(int k) {
-    LakeWaves& L = lakeW; float amp = 0.30f + 0.50f * rnd(), dir = rnd() * 6.2831853f, len = 15 + 20 * rnd(), kk = 6.2831853f / len;
+    LakeWaves& L = lakeW; float amp = 0.15f + 0.25f * rnd(), dir = rnd() * 6.2831853f, len = 15 + 20 * rnd(), kk = 6.2831853f / len;
     float& kx = k ? L.kx1 : L.kx0; float& kz = k ? L.kz1 : L.kz0; float& w = k ? L.w1 : L.w0;
-    kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = amp; sets++;
+    kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = rBase[k] = amp; rSurge[k] = 3 + 5 * rnd(); sets++;
 }
 static void roam(float dt, bool want, V3 mid, float rx, float rz) {
+    if (cliCalmLake) want = false;
     if (!want) { if (rOn) { rOn = false; rOut = false; rA[0] = rA[1] = 0; tA0 = tA1 = 0; } return; }
     LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz;
     if (!rOn) { rOn = true; rng ^= (uint32_t)(T * 1000) + 77u; if (L.a0 < 0.01f) pick(0); if (L.a1 < 0.01f) pick(1); rT = 25 + 25 * rnd(); }
     rT -= dt;
     if (rT <= 0 && !rOut) { rOut = true; rWhich ^= 1; rA[rWhich] = 0; }                                  // (one dies away...)
     if (rOut && (rWhich ? L.a1 : L.a0) < 0.01f) { pick(rWhich); rOut = false; rT = 25 + 25 * rnd(); }   // (...and comes back new)
+    for (int k = 0; k < 2; k++) { if (rOut && k == rWhich) continue; rSurge[k] -= dt; if (rSurge[k] <= 0) { rA[k] = rBase[k] * (0.5f + rnd()); rSurge[k] = 3 + 5 * rnd(); } }   // (surge and lull)
     tA0 = rA[0]; tA1 = rA[1];
 }
 static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); L.a0 += (tA0 - L.a0) * k; L.a1 += (tA1 - L.a1) * k; if (L.a0 < 0.002f && tA0 == 0) L.a0 = 0; if (L.a1 < 0.002f && tA1 == 0) L.a1 = 0; }

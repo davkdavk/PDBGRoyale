@@ -723,6 +723,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   tracks folder only on its very first run. Now it remembers them one by one: a new one goes in, and one you deleted
   stays deleted.
 
+## What's new in 3.6.10.37
+
+- **The licensed jetski is built into the official downloads.** The Linux, Windows and Android builds (and the 360's,
+  built on the owner's machine) carry the jetski model compiled in, so it's there with no `models` folder: on
+  Bayside Breaker's lake and for all ten racers in Marine Mayhem. Its licence allows it only inside the compiled
+  game, in a form ordinary software can't open, so the model never appears as a file: the build turns it into the
+  game's own triangles, scrambled, and the original stays in a private repository. The source here and the web
+  version keep the game's own jetski. A `models` folder still wins if you have one.
+- For builders: `python3 tools/bake_models.py <your jetski zip>` bakes a model you own into your own build
+  (`src/private/`, which git ignores).
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

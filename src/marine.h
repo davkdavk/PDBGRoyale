@@ -12,7 +12,26 @@
 // checkpoints, places, the chase camera and the speedometer go on as they do for a car. A respawn (BACK ON TRACK)
 // moves the car, and the ski goes where the car went. ai[k]'s ski is skis[k] (trail k + 1).
 namespace marine {
-static bool on() { return W.def && W.def->water && !W.space && (state == RACE || state == RESULTS || state == TITLE); }
+static bool on() { State st = viewState(); return W.def && W.def->water && !W.space && (st == RACE || st == RESULTS || st == TITLE || st == PAUSED); }   // (3.6.10.38 paused too: the skis stay skis)
+// 3.6.10.38 your own car, parked on the shore nearest the start: shown on the menus (not on the seabed under the grid)
+// and left there through the race while you ride. The nearest dry ground to the start line, a few metres up the bank,
+// on ground level enough to park on; worked out once a track.
+static const void* parkDef = nullptr; static int parkN = -1; static V3 parkP; static float parkYaw = 0; static bool parkHave = false, drawingParked = false;
+static bool parked(V3& p, float& yaw) {
+    if (!W.def || !W.def->water || W.space || W.n == 0) return false;
+    if (parkDef != W.def || parkN != W.n) {
+        parkDef = W.def; parkN = W.n; parkHave = false;
+        const TS& t = W.ts[0]; V3 s(t.x, 0, t.z), dir; float bd = 1e9f;
+        for (int a = 0; a < 72; a++) { V3 d(sinf(a * 0.0872665f), 0, cosf(a * 0.0872665f));
+            for (float r = 4; r <= 300; r += 1.5f) { V3 q = s + d * r; if (W.HW(q.x, q.z) > 0.6f) { if (r < bd) { bd = r; dir = d; } break; } } }
+        if (bd < 300) for (float in = 5; in <= 30; in += 1) {   // (up the bank to level ground)
+            V3 q = s + dir * (bd + in); float g = W.ground(q.x, q.z, 60);
+            float sl = std::max(fabsf(W.ground(q.x + 2, q.z, 60) - W.ground(q.x - 2, q.z, 60)), fabsf(W.ground(q.x, q.z + 2, 60) - W.ground(q.x, q.z - 2, 60))) / 4;
+            if (sl < 0.2f || in >= 30) { parkP = V3(q.x, g, q.z); parkYaw = atan2f(-dir.x, -dir.z) + 0.7f; parkHave = true; break; }   // (side-on to the water, looking out at the start)
+        }
+    }
+    p = parkP; yaw = parkYaw; return parkHave;
+}
 static jet::Ski skis[NAI];
 static float lastLat[NAI], lastSpeed[NAI], stuckT[NAI]; static bool wasDead[NAI];
 static bool held[NAI + 1];   // (on the grid: held at its box, bobbing; [NAI] is yours)
@@ -133,10 +152,15 @@ static void drawSki(const Car& c, Prog& p, bool lit) {
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
     p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); jet::mesh.draw();
 }
+// 3.6.10.38 a rider is drawn only on a ski that is: the others' while the field is shown (not when you roam on after the
+// race, when their skis are gone: they were left sat in the air), yours while you're on it
+static bool riderShown(int k) { const Car& c = k == NAI ? player : ai[k]; return on() && !c.dead && (k < NAI ? ::showAI() : !me.on); }
+static int ridersShown() { int n = 0; for (int k = 0; k <= NAI; k++) n += riderShown(k); return n; }
 static void drawRiders(Prog& p, bool lit) {
     if (!on()) return;
     for (int k = 0; k <= NAI; k++) {
-        const Car& c = k == NAI ? player : ai[k]; const jet::Ski& s = k == NAI ? jet::mine : skis[k]; if (c.dead) continue;
+        const Car& c = k == NAI ? player : ai[k]; const jet::Ski& s = k == NAI ? jet::mine : skis[k];
+        if (!riderShown(k)) continue;
         Fighter& f = riders[k]; f.on = true; f.alive = true; f.bot = k < NAI; f.id = k; f.paint = c.paint; f.gun = G_FISTS; f.riding = true; f.rideGun = false;
         M4 b = mul(mul(mul(translate(s.pos), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll)); V3 seat = xfP(b, V3(0, jet::SEAT_Y, jet::SEAT_Z));
         f.pos = seat - V3(0, RIDE_HIP, 0); f.vel = V3(); f.yaw = s.yaw; f.crouch = false; f.crouchK = clampf(s.gasS, 0, 1); f.slideK = 0; f.run = 0;
