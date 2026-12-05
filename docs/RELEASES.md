@@ -706,6 +706,23 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - Under the bonnet, for what comes next: the jetski's physics is its own function, and a track file can say a track
   is raced on the water (`water`) and have up to six islands centred off the map.
 
+## What's new in 3.6.10.36
+
+- **Marine Mayhem: a jetski race.** A new track that comes with the game: half out in a bay between two headlands,
+  half round an island and back through the narrow strait between two islands, buoys marking the course. Ten racers
+  on jetskis, a race like any other: the grid, the countdown, three laps, places, rockets and shields, the results.
+  About a minute a lap, the same as a lap in a car.
+- **The other riders ride real jetskis.** Every ski in the race runs the same physics as yours: the computer riders
+  steer, throttle, lean and set up their landings, and their skis do the rest. They jump the swell, carve, sometimes
+  wipe out, bump you as hulls, and each leaves its own wake that you ride over (and they ride over yours). Four skis
+  with their own top speed, thrust, turn and grip; your car choice picks yours.
+- **Big rolling sets over the course**, a new one every half minute or so, as on Bayside Breaker's lake.
+- Your licensed jetski model is used for every racer if it is in your `models` folder; `models/jetski.cfg` tunes
+  every ski, read again at each start.
+- **New bundled tracks now reach players who had the old ones.** Before, the game put its bundled tracks in your
+  tracks folder only on its very first run. Now it remembers them one by one: a new one goes in, and one you deleted
+  stays deleted.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

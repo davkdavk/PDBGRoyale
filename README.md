@@ -92,22 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.36
+## What's new in 3.6.10.37
 
-- **Marine Mayhem: a jetski race.** A new track that comes with the game: half out in a bay between two headlands,
-  half round an island and back through the narrow strait between two islands, buoys marking the course. Ten racers
-  on jetskis, a race like any other: the grid, the countdown, three laps, places, rockets and shields, the results.
-  About a minute a lap, the same as a lap in a car.
-- **The other riders ride real jetskis.** Every ski in the race runs the same physics as yours: the computer riders
-  steer, throttle, lean and set up their landings, and their skis do the rest. They jump the swell, carve, sometimes
-  wipe out, bump you as hulls, and each leaves its own wake that you ride over (and they ride over yours). Four skis
-  with their own top speed, thrust, turn and grip; your car choice picks yours.
-- **Big rolling sets over the course**, a new one every half minute or so, as on Bayside Breaker's lake.
-- Your licensed jetski model is used for every racer if it is in your `models` folder; `models/jetski.cfg` tunes
-  every ski, read again at each start.
-- **New bundled tracks now reach players who had the old ones.** Before, the game put its bundled tracks in your
-  tracks folder only on its very first run. Now it remembers them one by one: a new one goes in, and one you deleted
-  stays deleted.
+- **The licensed jetski is built into the official downloads.** The Linux, Windows and Android builds (and the 360's,
+  built on the owner's machine) carry the jetski model compiled in, so it's there with no `models` folder: on
+  Bayside Breaker's lake and for all ten racers in Marine Mayhem. Its licence allows it only inside the compiled
+  game, in a form ordinary software can't open, so the model never appears as a file: the build turns it into the
+  game's own triangles, scrambled, and the original stays in a private repository. The source here and the web
+  version keep the game's own jetski. A `models` folder still wins if you have one.
+- For builders: `python3 tools/bake_models.py <your jetski zip>` bakes a model you own into your own build
+  (`src/private/`, which git ignores).
 
 ## For developers and AI models
 

@@ -167,13 +167,36 @@ static void reset() { course::hide(); riding = false; me.riding = false; drawn =
 static bool fromLicensed = false;
 static float SEAT_Y = 0.90f, SEAT_Z = -0.30f; static const float SEAT_Y_LIC = 0.90f, SEAT_Z_LIC = -0.45f;   // the seat's top, on the jetski (the licensed model's is set when it is loaded)
 // 3.6.10.27 your own licensed jetski: the zip you bought, in a "models" folder (modelload.h), read when the game
-// starts, whichever build you run. Without it, the game's own
-static MB licensed; static bool licensedTried = false; static std::string licensedFrom;
+// starts, whichever build you run. 3.6.10.37 or built into the game (tools/bake_models.py writes src/private/
+// model_jetski.h, which git ignores: the release builds make it from the owner's private repository; never the web
+// build, whose files are too easy to take apart). Without either, the game's own
+#if defined(__has_include) && !defined(__EMSCRIPTEN__) && !defined(FCF_NO_BAKED)
+#if __has_include("private/model_jetski.h")
+#include "private/model_jetski.h"
+#define FCF_BAKED_JETSKI 1
+#endif
+#endif
+static MB licensed; static bool licensedTried = false, licensedBaked = false; static std::string licensedFrom;
+static bool loadBaked(MB& m) {
+#ifdef FCF_BAKED_JETSKI
+    using namespace baked_jetski; m = MB(); m.v.resize(NV); m.idx.resize(NI); uint32_t k = KEY; size_t w = 0;
+    auto next = [&]() { k = k * 1664525u + 1013904223u; return D[w++] ^ k; };
+    for (unsigned i = 0; i < NV; i++) { float f[9]; for (int j = 0; j < 9; j++) { uint32_t u = next(); memcpy(&f[j], &u, 4); }
+        Vtx& v = m.v[i]; memset(&v, 0, sizeof v); v.px = f[0]; v.py = f[1]; v.pz = f[2]; v.nx = f[3]; v.ny = f[4]; v.nz = f[5]; v.r = f[6]; v.g = f[7]; v.b = f[8]; v.mat = 5; }
+    for (unsigned i = 0; i < NI; i++) { uint32_t u = next(); if (u >= NV) { m = MB(); return false; } m.idx[i] = u; }
+    return NV > 0;
+#else
+    (void)m; return false;
+#endif
+}
 static void loadLicensed() {
     if (licensedTried) return; licensedTried = true;
     if (modelload::load("jetski", "+x", 3.1f, licensed, licensedFrom)) {
         fromLicensed = true; SEAT_Y = SEAT_Y_LIC; SEAT_Z = SEAT_Z_LIC;
         char b[300]; snprintf(b, sizeof b, "jetski: your model from %s (%d triangles)", licensedFrom.c_str(), (int)licensed.idx.size() / 3); plat::logLine(b);
+    } else if (loadBaked(licensed)) {
+        fromLicensed = licensedBaked = true; SEAT_Y = SEAT_Y_LIC; SEAT_Z = SEAT_Z_LIC; licensedFrom = "built in";
+        char b[120]; snprintf(b, sizeof b, "jetski: the licensed model built into this build (%d triangles)", (int)licensed.idx.size() / 3); plat::logLine(b);
     }
 }
 static void buildMesh() {

@@ -18,6 +18,11 @@ layout has grown); the docs in `docs/` cover each part.
    `xenon/PORT.md`. New models need no shader work: they go through the standard model path there.
 8. The test report (`printJSON` in `src/input.h`) is one `fprintf` per reading: its name and its values on one line.
    Never pack several readings into one format string; values matched by position slip.
+9. Licensed models (the jetski: TurboSquid / 3DLowPoly) go into a build only compiled in: run
+   `python3 tools/bake_models.py <the jetski zip>` before building, which writes `src/private/model_jetski.h`. Never
+   commit `src/private/`, a model zip, OBJ or texture, never put one in a download or the web build, never add a
+   button that fetches one. The release workflow bakes it from the private repo `davkdavk/fogcityfury-private`
+   (secret `PRIVATE_MODELS_TOKEN`); for the 360's XEX, bake it from the owner's zip on this machine before building.
 
 ## If you are applying patches (not writing code)
 

@@ -692,6 +692,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"carTess\":%d,", carTessDrawn);
     fprintf(o, "\"jskiHere\":%d,", (int)jet::have);
     fprintf(o, "\"jskiLicensed\":%d,", (int)jet::fromLicensed);
+    fprintf(o, "\"jskiBaked\":%d,", (int)jet::licensedBaked);
+    fprintf(o, "\"jskiTris\":%d,", (int)jet::licensed.idx.size() / 3);   // (3.6.10.37 the licensed model built in, not from a models folder)
     fprintf(o, "\"jskiRiding\":%d,", (int)jet::riding);
     fprintf(o, "\"jskiRides\":%d,", jet::rides);
     fprintf(o, "\"jskiTop\":%.1f,", jet::topSpeed);

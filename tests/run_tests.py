@@ -2746,7 +2746,7 @@ def a_jetski_waits_on_bayside_breakers_lake():
             return out.getvalue()
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\n"))
         d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
-        check(d["jskiLicensed"] == 1 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiHere"]))
+        check(d["jskiLicensed"] == 1 and d["jskiBaked"] == 0 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
         # 3.6.10.32 the tuning file beside it, read as you get on: a setting it knows is used, others skipped
         open(os.path.join(mdir, "jetski.cfg"), "w").write("# notes\nMASS = 500   # heavier\nNOPE = 1\nK = abc\n\n")
         d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=3)
@@ -2754,7 +2754,7 @@ def a_jetski_waits_on_bayside_breakers_lake():
         os.remove(os.path.join(mdir, "jetski.cfg"))
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 9/1/1\n"))   # (a corner that isn't there)
         d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
-        check(d["jskiLicensed"] == 0 and d["jskiHere"] == 1, "a broken one: the game's own, and no harm done", (d["jskiLicensed"], d["jskiHere"]))
+        check((d["jskiLicensed"] == 0 or d["jskiBaked"] == 1) and d["jskiHere"] == 1, "a broken one: not used (the game's own, or one built in), and no harm done", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
     finally:
         if old is None: os.environ.pop("HOME", None)
         else: os.environ["HOME"] = old
@@ -2841,6 +2841,45 @@ def bundled_tracks_reach_players_who_had_them_before():
     check(not os.path.exists(os.path.join(tdir, "marine-mayhem.fcft")), "deleted: it stays deleted")
     home = tempfile.mkdtemp(); run(home); tdir = os.path.join(home, ".fogcityfury", "tracks")
     check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"], "a new player: all of them")
+
+
+@test
+def a_licensed_model_is_baked_not_shipped():
+    """3.6.10.37: tools/bake_models.py turns a model zip you own into src/private/model_jetski.h, which git ignores and
+    the game compiles in (never the web build). What it writes is the game's own triangles, scrambled: no OBJ, PNG or
+    zip in it, the same triangles the game makes from the zip itself."""
+    import zipfile, zlib, struct, io
+    tmp = tempfile.mkdtemp()
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    rows = b"".join(b"\0" + bytes([30, 160, 220] * 4) for _ in range(4))
+    pngb = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    tex = io.BytesIO(); zipfile.ZipFile(tex, "w", zipfile.ZIP_DEFLATED).writestr("FINAL_jetski_1001_BaseColor.png", pngb)
+    objtext = "v 0 0 0\nv 1 0 0\nv 0 0.4 0\nv 1 0.4 0\nv 0.5 0.6 0.2\nvt 0.5 0.5\nvn 0 1 0\nf 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\nf 3/1/1 4/1/1 5/1/1\n"
+    zp = os.path.join(tmp, "Jet Ski.zip")
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Jet_Ski/Jet_Ski.obj", objtext); z.writestr("Jet_Ski/textures.zip", tex.getvalue())
+    out = os.path.join(tmp, "model_jetski.h")
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "bake_models.py"), zp, out], capture_output=True, text=True, timeout=120)
+    check(r.returncode == 0 and os.path.exists(out), "baked", r.stdout + r.stderr)
+    h = open(out).read()
+    check("namespace baked_jetski" in h and "NV = 5, NI = 9" in h, "the game's triangles: 3 of them, 5 corners", h[:400])
+    check("v 0 0 0" not in h and "PNG" not in h and "IHDR" not in h and "Jet_Ski" not in h, "nothing of the zip, the OBJ or the PNG in it")
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        md = os.path.join(home, ".fogcityfury", "models"); os.makedirs(md); shutil.copy(zp, md)
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiTris"] == 3 and d["jskiBaked"] == 0, "and the game makes the same 3 from the zip (triangles, built in)", (d["jskiTris"], d["jskiBaked"]))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+    ign = open(os.path.join(ROOT, ".gitignore")).read()
+    check("/src/private/" in ign, "git ignores src/private/")
+    js = open(os.path.join(ROOT, "src", "jetski.h")).read()
+    check('!defined(__EMSCRIPTEN__)' in js and '__has_include("private/model_jetski.h")' in js, "the web build never takes it in")
+    # (a build made with one: the model when there is no models folder)
+    if os.path.exists(os.path.join(ROOT, "src", "private", "model_jetski.h")):
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiLicensed"] == 1 and d["jskiBaked"] == 1, "this build has one built in: used with no models folder", (d["jskiLicensed"], d["jskiBaked"]))
 
 
 @test

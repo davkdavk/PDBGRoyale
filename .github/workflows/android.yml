@@ -14,8 +14,18 @@ jobs:
   linux:
     name: Linux client + server
     runs-on: ubuntu-22.04
+    env:
+      PRIVATE_MODELS_TOKEN: ${{ secrets.PRIVATE_MODELS_TOKEN }}
     steps:
       - uses: actions/checkout@v6
+      - name: Bake in the licensed models (from the private repository; its checkout is deleted straight after)
+        # 3.6.10.37 the licence allows the model only compiled into the game: tools/bake_models.py writes the game's own
+        # triangles, scrambled, into src/private/ (git ignores it); only the built programs leave this machine
+        if: env.PRIVATE_MODELS_TOKEN != ''
+        run: |
+          git clone -q --depth 1 "https://x-access-token:${PRIVATE_MODELS_TOKEN}@github.com/davkdavk/fogcityfury-private.git" /tmp/fcf-private
+          python3 tools/bake_models.py /tmp/fcf-private/models/jetski.zip
+          rm -rf /tmp/fcf-private
       - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev
       - run: make fogcityfury fogcityfury-server fcfedit
       - uses: actions/upload-artifact@v7
@@ -29,8 +39,18 @@ jobs:
   windows:
     name: Windows client + server
     runs-on: ubuntu-22.04
+    env:
+      PRIVATE_MODELS_TOKEN: ${{ secrets.PRIVATE_MODELS_TOKEN }}
     steps:
       - uses: actions/checkout@v6
+      - name: Bake in the licensed models (from the private repository; its checkout is deleted straight after)
+        # 3.6.10.37 the licence allows the model only compiled into the game: tools/bake_models.py writes the game's own
+        # triangles, scrambled, into src/private/ (git ignores it); only the built programs leave this machine
+        if: env.PRIVATE_MODELS_TOKEN != ''
+        run: |
+          git clone -q --depth 1 "https://x-access-token:${PRIVATE_MODELS_TOKEN}@github.com/davkdavk/fogcityfury-private.git" /tmp/fcf-private
+          python3 tools/bake_models.py /tmp/fcf-private/models/jetski.zip
+          rm -rf /tmp/fcf-private
       - name: Install MinGW-w64
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
       - name: Fetch SDL2 development libraries for MinGW
@@ -72,8 +92,18 @@ jobs:
     name: Android APK
     runs-on: ubuntu-22.04
     continue-on-error: true
+    env:
+      PRIVATE_MODELS_TOKEN: ${{ secrets.PRIVATE_MODELS_TOKEN }}
     steps:
       - uses: actions/checkout@v6
+      - name: Bake in the licensed models (from the private repository; its checkout is deleted straight after)
+        # 3.6.10.37 the licence allows the model only compiled into the game: tools/bake_models.py writes the game's own
+        # triangles, scrambled, into src/private/ (git ignores it); only the built programs leave this machine
+        if: env.PRIVATE_MODELS_TOKEN != ''
+        run: |
+          git clone -q --depth 1 "https://x-access-token:${PRIVATE_MODELS_TOKEN}@github.com/davkdavk/fogcityfury-private.git" /tmp/fcf-private
+          python3 tools/bake_models.py /tmp/fcf-private/models/jetski.zip
+          rm -rf /tmp/fcf-private
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
