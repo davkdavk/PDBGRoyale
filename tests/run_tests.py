@@ -2569,21 +2569,21 @@ def mini_wardens_in_free_roam():
     """Free roam: mini Wardens land near you (now and then, one to three at a time), jet at you, fight you hand to hand
     on foot and shoot at your car. Every weapon beats them (2.6.3); they leave flowers that add up to levels, each unlocking an
     attribute. Run one down and the flowers towards your next level are lost, and a Warden fires a rocket at you."""
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", seconds=40)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", seconds=40)
     check(d["miniSpawned"] == 1 and d["minis"] == 1, "one lands near you", (d["miniSpawned"], d["minis"]))
     check(d["carHp"] < 90 and d["miniJets"] >= 1, "it jets in and shoots your parked car", (d["carHp"], d["miniJets"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", 2, seconds=20)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", 2, seconds=20)
     check(d["miniKilled"] == 1 and d["minis"] == 0, "rifle rounds take it down (2.6.3: every weapon does)", (d["miniKilled"], d["minis"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--outcar", "--footai", "--objdone", seconds=45)   # (3.6.10.48 --objdone: the usual pace, not the objectives' hurry)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--outcar", "--footai", "--objdone", seconds=45)   # (3.6.10.48 --objdone: the usual pace, not the objectives' hurry)
     check(d["miniKilled"] == 1 and d["roamFlowers"] >= 2 and d["footHp"] > 0, "your fists beat it, and you pick up its flowers", (d["miniKilled"], d["roamFlowers"], d["footHp"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--auto", "--flowers", 30, seconds=12)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--auto", "--flowers", 30, seconds=12)
     check(d["miniRams"] == 1 and d["miniKilled"] == 1, "driving into it takes it down", (d["miniRams"], d["miniKilled"]))
     check(d["roamFlowers"] == 25 and d["miniRockets"] == 1, "but the flowers towards the next level are gone, and a Warden fires on you", (d["roamFlowers"], d["miniRockets"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--flowers", 300, seconds=1)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--flowers", 300, seconds=1)
     check(d["level"] == 8 and d["footMaxHp"] == 125, "300 flowers: every level, and 125 health on foot", (d["level"], d["footMaxHp"]))
-    d = sim("--track", 2, "--state", 3, "--mode", 1, "--auto", "--objdone", seconds=360)
+    d = sim("--noeyes", "--track", 2, "--state", 3, "--mode", 1, "--auto", "--objdone", seconds=360)
     check(9 <= d["miniSpawned"] <= 24 and d["miniSpawned"] % 3 == 0, "they land on their own, in threes, every minute or so", d["miniSpawned"])
-    d = sim("--track", 1, "--state", 3, "--auto", "--minisnow", seconds=60)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--auto", "--minisnow", seconds=60)
     check(d["miniSpawned"] == 0, "never in a race", d["miniSpawned"])
 
 @test
@@ -2676,39 +2676,39 @@ def a_jetski_waits_on_bayside_breakers_lake():
     """3.6.10.25: in free roam on Bayside Breaker a jetski is moored at the edge of the lake; GET OUT / IN (G) near it puts
     you on it; the throttle takes it across the lake on the water's surface, and it stops at the shore. Out on the lake
     G is refused; near the shore it puts you on dry land. Not on other tracks, not in a race."""
-    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
     x, y, z = d["jskiPos"]
     check(d["jskiHere"] == 1 and 150 < x < 260 and abs(y) < 1.0, "moored on the lake, at the water's edge, afloat", (d["jskiHere"], d["jskiPos"]))
-    check(sim("--track", 0, "--state", 3, "--mode", 1, seconds=1)["jskiHere"] == 0, "none on Hilltop Heights")
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=8)
+    check(sim("--noeyes", "--track", 0, "--state", 3, "--mode", 1, seconds=1)["jskiHere"] == 0, "none on Hilltop Heights")
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=8)
     check(d["jskiRiding"] == 1 and d["jskiTravel"] > 80 and d["jskiTop"] > 15 and abs(d["jskiPos"][1]) < 1.0 and d["dead"] == 0,
           "ridden: across the lake at speed, on the surface (m, m/s, height)", (d["jskiRiding"], d["jskiTravel"], d["jskiTop"], d["jskiPos"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=25)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=25)
     check(d["jskiBeach"] >= 1 and d["jskiRiding"] == 1 and abs(d["jskiPos"][1]) < 1.0, "at the far shore it runs aground and stays on the water", (d["jskiBeach"], d["jskiPos"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", "--press", "4:G", seconds=6)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", "--press", "4:G", seconds=6)
     check(d["jskiRiding"] == 1, "out on the lake you can't step off", d["jskiRiding"])
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     fy = float(d["fpos"].split(";")[0].split(",")[1])
     check(d["jskiRiding"] == 0 and d["meOn"] == 1 and fy > 0.2, "at its mooring: off, standing on dry land (height)", (d["jskiRiding"], d["meOn"], fy))
     # 3.6.10.33 the course is off for now: getting on is just a ride; 3.6.10.35 on the lake's roaming sets, as big as the
     # course's last laps had, there whether you ride or not, a new one every 25 to 50 s, the water never jumping
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=12)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=12)
     check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.05, "on the jetski: no course, the roaming sets (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=12)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=12)
     check(d["lakeAmp"] > 0.05, "roaming on foot: the sets are there too (m)", d["lakeAmp"])
-    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=150)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=150)
     check(d["lakeSets"] >= 4 and 0.05 < d["lakeAmp"] < 0.9, "they change as you roam (sets made, m now)", (d["lakeSets"], d["lakeAmp"]))
     # the buoy course (--jetcourse): there once you are on it, round the lake on the water; ridden round its line, three laps finish
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
     check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
     # 3.6.10.26 the start: stopped behind the gate in the lane, facing it: 3, 2, 1, GO; away early: a false start
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=6)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=6)
     check(d["jcCounts"] == 0 and d["jcRunning"] == 0, "at the mooring (not in the lane): no countdown", (d["jcCounts"], d["jcRunning"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", seconds=6)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", seconds=6)
     check(d["jcCounts"] == 1 and d["jcRunning"] == 1 and d["jcFalse"] == 0, "on the grid, stopped: the countdown, then the race is on", (d["jcCounts"], d["jcRunning"], d["jcFalse"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--holdat", "1.5:UP:3", seconds=6)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--holdat", "1.5:UP:3", seconds=6)
     check(d["jcFalse"] == 1 and d["jcRunning"] == 0, "away during the countdown: a false start", (d["jcFalse"], d["jcRunning"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", seconds=150)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", seconds=150)
     check(d["jcFinishes"] == 1 and d["jcLaps"] >= 3 and d["jcOuts"] == 0 and d["jskiBeach"] == 0 and 60 < d["jcBest"] < 200,
           "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
     check(d["lakeSets"] >= 4 and d["jskiAirs"] >= 1, "new waves each lap (sets of waves), and air off them", (d["lakeSets"], d["jskiAirs"], d["jskiMaxAir"]))
@@ -2717,18 +2717,18 @@ def a_jetski_waits_on_bayside_breakers_lake():
           "3.6.10.32 setting up its landings with its weight, most are clean and none a wipeout (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
     check(d["jskiFollow"] >= 0.4, "3.6.10.28 at racing speed the hull's pitch follows the water's slope under it (0.16 before: rocking to its own beat)", d["jskiFollow"])
     setup = d["jskiClean"] / max(1, d["jskiLandings"])
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--jetlean", 1, seconds=150)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--jetlean", 1, seconds=150)
     # (3.6.10.34 against setting them up: its own wake adds short hops, where the lean has no time to matter)
     check(d["jskiWipeouts"] >= 2 and d["jskiClean"] / max(1, d["jskiLandings"]) < setup - 0.1, "3.6.10.32 leaning forward in the air: nose in and wipeouts (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
     turn = {}
     for k in ("I", None, "K"):
         hold = ["--holdat", "1:W:12", "--holdat", "4:A:8"] + (["--holdat", "4:%s:8" % k] if k else [])
-        turn[k] = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", *hold, seconds=12)
+        turn[k] = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", *hold, seconds=12)
     check(turn["I"]["jskiYawMax"] > turn[None]["jskiYawMax"] * 1.15 > turn["K"]["jskiYawMax"] * 1.15 and turn["K"]["jskiTop"] > turn["I"]["jskiTop"] - 1.5,
           "3.6.10.32 leaning forward carves a tighter turn, back a wider one, no slower (rad/s; m/s; 3.6.10.38 on the calmer sets the speeds are close)", {k: (v["jskiYawMax"], v["jskiTop"]) for k, v in turn.items()})
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
     check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
     check(d["jcShown"] == 0, "off the jetski: the course is gone", d["jcShown"])
     # 3.6.10.27 your own licensed jetski: the zip you bought, put in a "models" folder in the game folder, read when the
     # game starts (a made-up one here, built like 3DLowPoly's: an .obj and a textures.zip inside, compressed); a broken
@@ -2748,21 +2748,21 @@ def a_jetski_waits_on_bayside_breakers_lake():
                 z.writestr("Jet_Ski/Jet_Ski.obj", objtext * 1); z.writestr("Jet_Ski/textures.zip", tex.getvalue())
             return out.getvalue()
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\n"))
-        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
         check(d["jskiLicensed"] == 1 and d["jskiBaked"] == 0 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
         # 3.6.10.32 the tuning file beside it, read as you get on: a setting it knows is used, others skipped
         open(os.path.join(mdir, "jetski.cfg"), "w").write("# notes\nMASS = 500   # heavier\nNOPE = 1\nK = abc\n\n")
-        d = sim("--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=3)
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=3)
         check(d["jskiCfg"] == 1 and d["jskiCfgSkipped"] == 2 and d["jskiRiding"] == 1, "jetski.cfg: one setting used, the two bad lines skipped", (d["jskiCfg"], d["jskiCfgSkipped"]))
         os.remove(os.path.join(mdir, "jetski.cfg"))
         open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 9/1/1\n"))   # (a corner that isn't there)
-        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
         check((d["jskiLicensed"] == 0 or d["jskiBaked"] == 1) and d["jskiHere"] == 1, "a broken one: not used (the game's own, or one built in), and no harm done", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
     finally:
         if old is None: os.environ.pop("HOME", None)
         else: os.environ["HOME"] = old
         shutil.rmtree(home, ignore_errors=True)
-    d = sim("--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
     check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
 
 
@@ -3289,12 +3289,12 @@ def free_roam_puts_snipers_on_the_roofs():
     """2.9.9.28: in free roam (offline, in town) a sniper or two turns up on a roof near you now and then: the first
     after about half a minute, then a minute or so apart, three at most. On foot, its red laser finds you before each
     shot. It leaves you alone in the car, and jets off after a minute of that."""
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=45)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=45)
     check(d["roofSnipers"] >= 1 and d["jetNow"] >= 1, "one turns up by itself within 45 s", (d["roofSnipers"], d["jetNow"]))
     check(d["lasers"] >= 1, "and paints you with its laser", d["lasers"])
     j = d["jetPos"]; m = d["mePos"]
     check(j[1] - m[1] > 6, "up on a roof", j[1] - m[1])
-    c = sim("--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
+    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
     check(c["roofSnipers"] == 1 and c["jetNow"] == 0 and c["snipes"] == 0, "you in the car: no shots, and it leaves", (c["roofSnipers"], c["jetNow"], c["snipes"]))
 
 

@@ -25,7 +25,8 @@ static const float SIZE = 4.6f, HOVER = 2.8f, DEEP = 8.5f;   // (SIZE: its tenta
 static Mesh still; static std::vector<Mesh> moving; static std::vector<float> doneAt; static std::vector<Vtx> base, scratch; static std::vector<uint32_t> idx;
 
 static void reset() { eyes.clear(); nextT = 8; made = popped = bumped = growls = marks = blinded = sent = 0; stareMax = 0; forTrack = W.id; r.s = 0x27d4eb2fu ^ (unsigned)(W.def ? W.def->seed * 2654435761u : 9u); }
-static bool active() { return exploreMode && state == RACE && !W.space && !nc.on && !netRace && !showdownOn; }
+static bool cliOff = false;   // (3.6.10.55 --noeyes: tests that stage a scene the Eye would walk into)
+static bool active() { return !cliOff && exploreMode && state == RACE && !W.space && !nc.on && !netRace && !showdownOn; }
 // 3.6.10.55 every city has its Eye (the user: "each city needs an eye"): up through any open ground on any track, sand,
 // grass, snow, a park or an empty lot in town, off the road, out of the water and not in or on a building
 static bool sandy(float x, float z) { float h = W.H(x, z); if (h < 0.6f || W.RD(x, z) < 12 || W.HW(x, z) < 0.6f) return false; return W.ground(x, z, h + 40) <= h + 0.6f; }

@@ -811,7 +811,8 @@ int main(int argc, char** argv) {
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
-        else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);   // (tests: shots at Eyeball Nate's pupil)
+        else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
+        else if (a == "--noeyes") eyes::cliOff = true;   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
