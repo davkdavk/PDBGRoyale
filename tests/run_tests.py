@@ -2898,12 +2898,12 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
         open(p, "w").write((mm.replace("waves   0.8", "waves 0") if calm else mm) + extra + "\n"); return p
     # the kinds: the rest of the sea calm, one stretch of fast rolls: only fast sets come, aimed there
     d = sim("--trackfile", track("sea default calm\nsea 180 -50 radius 90 fast"), "--state", 3, seconds=14)
-    check(d["sea"][0] == 0 and d["sea"][1] == 1, "the rest of the sea calm, one stretch", d["sea"])
+    check(d["seaKinds"][0] == 0 and d["seaKinds"][1] == 1, "the rest of the sea calm, one stretch", d["seaKinds"])
     check(d["rolls"][0] >= 1 and d["rolls"][1] >= 2 and d["rolls"][3] > 0.3 and d["rolls"][2] == 0, "fast rolls only", d["rolls"])
     d = sim("--trackfile", track("sea default calm"), "--state", 3, seconds=14)
-    check(d["rolls"][0] == 0 and d["sea"][2] == 0 and d["sea"][3] == 0, "all calm: no rolls, no swell", (d["rolls"], d["sea"]))
+    check(d["rolls"][0] == 0 and d["seaKinds"][2] == 0 and d["seaKinds"][3] == 0, "all calm: no rolls, no swell", (d["rolls"], d["seaKinds"]))
     d = sim("--trackfile", track("sea default swell"), "--state", 3, seconds=14)
-    check(d["rolls"][0] == 0 and d["sea"][2] > 0.05, "all swell: the demo's sets, no rolls", (d["rolls"], d["sea"]))
+    check(d["rolls"][0] == 0 and d["seaKinds"][2] > 0.05, "all swell: the demo's sets, no rolls", (d["rolls"], d["seaKinds"]))
     # a jump in the sea, ridden straight at on calm water: out of the water it throws you; deep under it, nothing
     at = ("--state", 3, "--calmlake", "--pos", 120, -44.6, 1.5708, "--hold", "UP")
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3", True), *at, seconds=9)

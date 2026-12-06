@@ -1797,6 +1797,9 @@ struct World {
             for (const V3& k : keys) if ((x - k.x) * (x - k.x) + (z - k.z) * (z - k.z) < (18 + pad) * (18 + pad)) return false;   // (clear of the keys and the ways to them)
             for (const Recipe& r : recipes) { if ((x - r.x) * (x - r.x) + (z - r.z) * (z - r.z) < (10 + pad) * (10 + pad)) return false; for (const V3& w : r.wps) if ((x - w.x) * (x - w.x) + (z - w.z) * (z - w.z) < (9 + pad) * (9 + pad)) return false; }
             for (const Ramp& rp : ramps) if ((x - rp.x) * (x - rp.x) + (z - rp.z) * (z - rp.z) < (rp.len + rp.hw + 8 + pad) * (rp.len + rp.hw + 8 + pad)) return false;
+            for (size_t q = 0; q + 4 < def->jumps.size() && n > 0; q += 5) {   // (3.6.10.52 a custom track's jumps aren't built yet: clear of each, its run-up and landing too; a rock stood at one's foot)
+                const TS& s = ts[((int)(def->jumps[q] * n) % n + n) % n]; float lat = def->jumps[q + 1], mx = s.x + s.tz * lat, mz = s.z - s.tx * lat, R = def->jumps[q + 2] * 0.5f + 45 + pad;
+                if ((x - mx) * (x - mx) + (z - mz) * (z - mz) < R * R) return false; }
             if (excluded(x, z, pad + 2)) return false;
             for (int bi : cell(x, z)) { const Box& b = boxes[bi]; float dx = x - b.cx, dz = z - b.cz; if (fabsf(dx * b.ca - dz * b.sa) < b.hx + pad && fabsf(dx * b.sa + dz * b.ca) < b.hz + pad) return false; }
             return true; };
@@ -2233,6 +2236,9 @@ struct World {
         buildShore(); decorate();
         if (stopNow()) return;
         lmark("buildings");
+        for (size_t q = 0; q + 4 < def->jumps.size() && n > 0; q += 5) {   // 3.6.10.52 a custom track's jumps, kept clear before the town goes up (built later, in buildCustom: street furniture once stood at one's foot)
+            const TS& s = ts[((int)(def->jumps[q] * n) % n + n) % n]; float lat = def->jumps[q + 1], L = def->jumps[q + 2], dir = def->jumps[q + 4] < 0 ? -1.0f : 1.0f;
+            V3 fw(s.tx * dir, 0, s.tz * dir), mid(s.x + s.tz * lat, 0, s.z - s.tx * lat), st = mid - fw * (L * 0.5f); addExcl(mid.x, mid.z, L * 0.5f + 10); lane(st - fw * 40, st + fw * (L + 30), 9); }
         V3 bPk; float bPky; const bool bPark = parkSpot(bPk, bPky);   // (3.6.10.41 once: it was worked out again for every building tried)
         // --- random buildings ---
         static const V3 pal[8] = { {0.62f,0.52f,0.38f},{0.40f,0.46f,0.55f},{0.66f,0.36f,0.26f},{0.36f,0.44f,0.38f},{0.70f,0.64f,0.52f},{0.30f,0.28f,0.29f},{0.55f,0.34f,0.22f},{0.36f,0.50f,0.66f} };

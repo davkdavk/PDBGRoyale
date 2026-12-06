@@ -112,6 +112,8 @@ in the options.
 - **Buildings sit on the ground.** A building's base was set from the ground at its corners and middle only, so a dip
   under a wall left it standing on air. Now the whole footprint is checked every 2.5 m. Its steps and containers reach
   down to the slope under them, and Frostbite's research huts have a footing.
+- **Fixes.** On a custom track, the town and the rocks are kept clear of the editor's jumps (a dumpster once stood
+  at a jump's foot). A crash with a fresh save folder, from the track cache, is fixed.
 
 ## For developers and AI models
 

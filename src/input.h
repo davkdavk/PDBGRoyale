@@ -755,7 +755,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"mmSkisDrawn\":[%d,%d],", jet::hiDrawn, jet::loDrawn);
     fprintf(o, "\"mmInCar\":%d,", (int)marine::inCar);
     fprintf(o, "\"rolls\":[%d,%d,%.2f,%.2f,%.0f,%.0f],", jet::lake::rolls, jet::lake::rollKind, lakeW.a2, lakeW.a3, lakeW.d2, lakeW.d3);
-    fprintf(o, "\"sea\":[%.0f,%d,%.2f,%.2f],", lakeW.defK, (int)(W.def ? W.def->seas.size() / 4 : 0), lakeW.a0, lakeW.a1);
+    fprintf(o, "\"seaKinds\":[%.0f,%d,%.2f,%.2f],", lakeW.defK, (int)(W.def ? W.def->seas.size() / 4 : 0), lakeW.a0, lakeW.a1);
     fprintf(o, "\"seaJumps\":[%d,%d],", jet::seaDecks, jet::seaLaunches);
     fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     fprintf(o, "\"camThuds\":%d,", camThuds);
