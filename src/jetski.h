@@ -298,8 +298,29 @@ static void pick(int k) {
     float& kx = k ? L.kx1 : L.kx0; float& kz = k ? L.kz1 : L.kz0; float& w = k ? L.w1 : L.w0;
     kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = rBase[k] = amp; rSurge[k] = 3 + 5 * rnd(); sets++;
 }
+// 3.6.10.51 a water race's rolls (the user: slow and fast, single and double rolls across the racing lane): set after
+// set aimed across the line 50 m ahead of you, each slow (28 m apart, 6.6 m/s) or fast (70 m, 10.4 m/s), one crest or
+// two close together; 14 to 20 s of them, then 4 to 8 s of calm. Given as negative heights: VS_WATER and lakeH draw and
+// float them as rolls, a sharp crest with flat water behind
+static int rollKind = -1, rolls = 0; static float rollT = 0, rollAmp = 0; static bool rollCalm = true;
+static int cliRoll = -1;   // (tests: --roll K, every set that kind)
+static void rollRoam(float dt, V3 mid, float rx, float rz) {
+    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; rOn = true;
+    rollT -= dt;
+    if (rollT > 0) { if (!rollCalm) { tA0 = -rollAmp; tA1 = (rollKind & 1) ? -rollAmp * 0.85f : 0; } else tA0 = tA1 = 0; return; }
+    if (!rollCalm) { rollCalm = true; rollT = 4 + 4 * rnd(); tA0 = tA1 = 0; return; }
+    if (fabsf(L.a0) > 0.03f || fabsf(L.a1) > 0.03f) { tA0 = tA1 = 0; rollT = 0.5f; return; }   // (the last set gone first: a new one takes its place, not on top of it)
+    rollCalm = false; rollT = 14 + 6 * rnd(); rollKind = cliRoll >= 0 ? cliRoll : (int)(rnd() * 3.999f); rolls++; sets++;
+    bool fast = rollKind >= 2; float len = fast ? 70.0f : 28.0f, kk = 6.2831853f / len; rollAmp = fast ? 0.9f + 0.4f * rnd() : 0.65f + 0.35f * rnd();
+    V3 d(0, 0, 1);   // (across the racing line 50 m ahead of you, from one side or the other)
+    if (W.n > 0) { int bi = 0; float bd = 1e18f; for (int i = 0; i < W.n; i += 4) { float e = (W.ts[i].x - mine.pos.x) * (W.ts[i].x - mine.pos.x) + (W.ts[i].z - mine.pos.z) * (W.ts[i].z - mine.pos.z); if (e < bd) { bd = e; bi = i; } }
+        const TS& t = W.ts[(bi + 50) % W.n]; float sd = rnd() < 0.5f ? 1.f : -1.f; d = V3(t.tz * sd, 0, -t.tx * sd); }
+    L.kx0 = L.kx1 = kk * d.x; L.kz0 = L.kz1 = kk * d.z; L.w0 = L.w1 = sqrtf(GRAV * kk); L.a0 = L.a1 = 0;
+    tA0 = -rollAmp; tA1 = (rollKind & 1) ? -rollAmp * 0.85f : 0;
+}
 static void roam(float dt, bool want, V3 mid, float rx, float rz) {
     if (cliCalmLake) want = false;
+    if (want && W.def && W.def->water && !exploreMode && (state == RACE || state == PAUSED)) { rollRoam(dt, mid, rx, rz); return; }   // (3.6.10.51 a race: rolls)
     if (!want) { if (rOn) { rOn = false; rOut = false; rA[0] = rA[1] = 0; tA0 = tA1 = 0; } return; }
     LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz;
     if (!rOn) { rOn = true; rng ^= (uint32_t)(T * 1000) + 77u; if (L.a0 < 0.01f) pick(0); if (L.a1 < 0.01f) pick(1); rT = 25 + 25 * rnd(); }
@@ -309,8 +330,8 @@ static void roam(float dt, bool want, V3 mid, float rx, float rz) {
     for (int k = 0; k < 2; k++) { if (rOut && k == rWhich) continue; rSurge[k] -= dt; if (rSurge[k] <= 0) { rA[k] = rBase[k] * (0.5f + rnd()); rSurge[k] = 3 + 5 * rnd(); } }   // (surge and lull)
     tA0 = rA[0]; tA1 = rA[1];
 }
-static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); L.a0 += (tA0 - L.a0) * k; L.a1 += (tA1 - L.a1) * k; if (L.a0 < 0.002f && tA0 == 0) L.a0 = 0; if (L.a1 < 0.002f && tA1 == 0) L.a1 = 0; }
-static float now() { return lakeW.a0 + lakeW.a1; }
+static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); L.a0 += (tA0 - L.a0) * k; L.a1 += (tA1 - L.a1) * k; if (fabsf(L.a0) < 0.002f && tA0 == 0) L.a0 = 0; if (fabsf(L.a1) < 0.002f && tA1 == 0) L.a1 = 0; }
+static float now() { return fabsf(lakeW.a0) + fabsf(lakeW.a1); }
 }   // namespace lake
 
 namespace course {

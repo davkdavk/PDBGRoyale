@@ -93,3 +93,16 @@ static void hud(float Wd) {   // top right, under the lap times and keys
 }
 }   // namespace obj
 static bool objNeedWardens() { return obj::roaming() && obj::needWardens(); }
+// 3.6.10.51 flowers for air on the jetski (the user: collect flowers by getting air off the rolls): landing after half a
+// second or more of air, one flower and one more each 0.4 s past it, five at most
+namespace obj { static int airFlowers = 0; static bool wasAir = false; static float airFor = 0;
+static void stepAirFlowers() {
+    const jet::Ski& s = jet::mine; bool riding = (marine::onSki() || jet::riding) && !me.on && state == RACE && countdown <= 0;
+    if (!riding) { wasAir = false; airFor = 0; return; }
+    if (s.inAir) { wasAir = true; airFor = std::max(airFor, s.airT); return; }
+    if (wasAir && airFor >= 0.5f) {
+        int n = std::min(5, 1 + (int)((airFor - 0.5f) / 0.4f)); mini::flowers += n; ::roamFlowersEver += n; airFlowers += n;
+        char b[48]; snprintf(b, sizeof b, "+%d FLOWER%s  AIR %.1f S", n, n > 1 ? "S" : "", airFor); say(b, SAY_GOOD, 1.4f); tone(1320, 0.08f, 0.3f, 2); tone(1760, 0.1f, 0.25f, 2, 0, 0.07f);
+    }
+    wasAir = false; airFor = 0;
+} }

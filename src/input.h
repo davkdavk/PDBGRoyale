@@ -754,6 +754,8 @@ static void printJSON(FILE* o) {
     { int n = 0; for (int t = 0; t < wake::TRAILS; t++) n += jet::wakeFar[t]; fprintf(o, "\"mmWakeFar\":%d,", n); }
     fprintf(o, "\"mmSkisDrawn\":[%d,%d],", jet::hiDrawn, jet::loDrawn);
     fprintf(o, "\"mmInCar\":%d,", (int)marine::inCar);
+    fprintf(o, "\"rolls\":[%d,%d,%.2f,%.2f],", jet::lake::rolls, jet::lake::rollKind, lakeW.a0, lakeW.a1);
+    fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
     { fprintf(o, "\"objHave\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%.2f", i ? "," : "", obj::have(obj::list[i])); fprintf(o, "],"); }
     fprintf(o, "\"objOpen\":%d,", (int)obj::allDone());

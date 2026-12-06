@@ -2863,6 +2863,23 @@ def marine_mayhem_is_a_jetski_race():
 
 
 @test
+def marine_mayhems_races_roll_and_air_pays_flowers():
+    """3.6.10.51: on a water race the sea sends rolls across the racing line: sharp crests with flat water behind, slow
+    or fast, one crest or two, with calm between. Landing a jetski after half a second or more of air earns flowers."""
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    for k in range(4):
+        d = sim("--trackfile", mm, "--state", 3, "--roll", k, seconds=12)
+        n, kind, a0, a1 = d["rolls"]
+        check(n >= 1 and kind == k and a0 < -0.3, "kind %d: a roll on its way (a negative height is a roll)" % k, d["rolls"])
+        check((a1 < -0.3) == (k & 1 == 1), "kind %d: %s" % (k, "two crests" if k & 1 else "one crest"), d["rolls"])
+    d = sim("--trackfile", mm, "--state", 3, "--auto", seconds=90)
+    check(d["rolls"][0] >= 3, "set after set over a race", d["rolls"])
+    check(d["airFlowers"] >= 3 and d["flowersEver"] >= d["airFlowers"], "air off the rolls pays flowers, and they count towards your levels", (d["airFlowers"], d["flowersEver"]))
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--auto", seconds=40)
+    check(d["rolls"][0] == 0, "roaming: the demo's swell, not the race's rolls", d["rolls"])
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""

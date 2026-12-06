@@ -92,16 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.50
+## What's new in 3.6.10.51
 
-- **Rooms behind the windows.** Every window had been the same stretched reflection of the sky. Now each one looks
-  into a room (the trick is called interior mapping): as you drive past you see its back wall, floor, ceiling and side
-  walls shift with your view, each room its own (the paint, a wood or carpet floor, furniture against the back wall, a
-  picture, curtains half drawn in some), dim by day and lit warm or cool at night when its lights are on. The sky is
-  only a faint reflection on the glass now, stronger at a glancing angle. On the 360, a lighter version: each window its
-  own room colour and brightness, darker in from the frame, its shader no longer than before.
-- **Marine Mayhem's races roll again.** Races there ride the bigger rolling sets from the jetski demo (0.3 to 0.8 m,
-  surging), which turned out just right to race on; roaming and Bayside's lake keep the calmer ones.
+- **Rolls across the racing line.** In Marine Mayhem's races the sea now sends rolls across your path: a sharp crest
+  with flat water behind it, slow (28 m apart) or fast (70 m apart, quicker and higher), one crest or two close
+  together. Each set lasts 14 to 20 seconds, then the water calms for a few seconds before the next. They are aimed
+  across the line about 50 m ahead of you, from one side or the other, so you meet them head on. The 360 draws the same
+  rolls, and the physics floats every ski on exactly what you see.
+- **Flowers for air.** Land a jetski after half a second or more in the air and you earn a flower, plus one more for
+  every 0.4 s beyond that, up to five. They count towards your levels like any other flowers.
 
 ## For developers and AI models
 

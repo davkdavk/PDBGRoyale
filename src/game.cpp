@@ -62,8 +62,9 @@ struct LakeWaves { float cx = 0, cz = 0, rx = 1, rz = 1, a0 = 0, kx0 = 0, kz0 = 
 static LakeWaves lakeW;
 static float lakeMask(float x, float z) { const LakeWaves& L = lakeW; float dx = (x - L.cx) / L.rx, dz = (z - L.cz) / L.rz, q = dx * dx + dz * dz; if (q >= 1) return 0; float m = q < 0.5f ? 1.0f : 1 - (q - 0.5f) / 0.5f; return m * m * (3 - 2 * m); }
 static float lakeH(float x, float z, float t) {
-    const LakeWaves& L = lakeW; if (L.a0 <= 0 && L.a1 <= 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
-    return m * (L.a0 * sinf(L.kx0 * x + L.kz0 * z - L.w0 * t) + L.a1 * sinf(L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f));
+    const LakeWaves& L = lakeW; if (L.a0 == 0 && L.a1 == 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
+    auto one = [](float a, float l) { if (a >= 0) return a * sinf(l); float s = 0.5f + 0.5f * sinf(l), q = s * s * s * s * s; return -a * (2 * q * s - 0.3f); };   // (3.6.10.51 negative: a roll, as VS_WATER)
+    return m * (one(L.a0, L.kx0 * x + L.kz0 * z - L.w0 * t) + one(L.a1, L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f));
 }
 static float seaY(float x, float z, float t, float amp) {   // amp: how much swell there (world.h seaAmp: 0 at the shore)
     float a = swellNow() * amp, p0 = x * 0.0459f - z * 0.0337f - 0.744f * t + 0.6f, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
@@ -683,7 +684,8 @@ int main(int argc, char** argv) {
         else if (a == "--holdat") { std::string q = argv[++i]; size_t c = q.find(':'), c2 = q.find(':', c + 1); if (c != std::string::npos) { int sc = SDL_GetScancodeFromName(q.substr(c + 1, c2 == std::string::npos ? std::string::npos : c2 - c - 1).c_str()); if (sc) holdAts.push_back({ (float)atof(q.c_str()), c2 == std::string::npos ? 0.15f : (float)atof(q.c_str() + c2 + 1), sc }); } }
         else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
         else if (a == "--objdone") obj::cliDone = 1;
-        else if (a == "--noscatter") World::noScatter = true;   // (tests: no rocks, plants or wrecks)   // (tests: free roam's objectives done)
+        else if (a == "--noscatter") World::noScatter = true;
+        else if (a == "--roll" && i + 1 < argc) jet::lake::cliRoll = atoi(argv[++i]);   // (tests: a water race's rolls all of one kind: 0 slow, 1 slow double, 2 fast, 3 fast double)   // (tests: no rocks, plants or wrecks)   // (tests: free roam's objectives done)
         else if (a == "--footto" && i + 3 < argc) { marine::cliFootT = (float)atof(argv[i + 1]); marine::cliFootX = (float)atof(argv[i + 2]); marine::cliFootZ = (float)atof(argv[i + 3]); i += 3; }
         else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);
         else if (a == "--camp" && i + 2 < argc) { cliCampD = atoi(argv[i + 1]); cliCampE = atoi(argv[i + 2]); i += 2; }   // (tests: straight into district D's event E)

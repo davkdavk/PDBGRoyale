@@ -60,9 +60,13 @@ void main(){
   vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
-  if(uLakeB.x + uLakeC.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+  if(abs(uLakeB.x) + abs(uLakeC.x) > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
     if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
-      w.y += m*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)); g += m*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))); } }
+      // (3.6.10.51 a set given as a negative height is a roll: a sharp crest, flat water behind; game.cpp lakeH the same)
+      float s0 = 0.5 + 0.5*sin(l0), s1 = 0.5 + 0.5*sin(l1), q0 = s0*s0*s0*s0*s0, q1 = s1*s1*s1*s1*s1;
+      vec2 h0 = uLakeB.x >= 0.0 ? vec2(uLakeB.x*sin(l0), uLakeB.x*cos(l0)) : vec2(-uLakeB.x*(2.0*q0*s0 - 0.3), -uLakeB.x*6.0*q0*cos(l0));
+      vec2 h1 = uLakeC.x >= 0.0 ? vec2(uLakeC.x*sin(l1), uLakeC.x*cos(l1)) : vec2(-uLakeC.x*(2.0*q1*s1 - 0.3), -uLakeC.x*6.0*q1*cos(l1));
+      w.y += m*(h0.x + h1.x); g += m*(uLakeB.yz*h0.y + uLakeC.yz*h1.y); } }
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 
@@ -165,9 +169,13 @@ void main(){
   vec2 still = w.xz;   // (where the ripples are looked up: the water's place before the swell pushes it sideways)
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
-  if(uLakeB.x + uLakeC.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+  if(abs(uLakeB.x) + abs(uLakeC.x) > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
     if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
-      w.y += m*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)); g += m*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))); } }
+      // (3.6.10.51 a set given as a negative height is a roll: a sharp crest, flat water behind; game.cpp lakeH the same)
+      float s0 = 0.5 + 0.5*sin(l0), s1 = 0.5 + 0.5*sin(l1), q0 = s0*s0*s0*s0*s0, q1 = s1*s1*s1*s1*s1;
+      vec2 h0 = uLakeB.x >= 0.0 ? vec2(uLakeB.x*sin(l0), uLakeB.x*cos(l0)) : vec2(-uLakeB.x*(2.0*q0*s0 - 0.3), -uLakeB.x*6.0*q0*cos(l0));
+      vec2 h1 = uLakeC.x >= 0.0 ? vec2(uLakeC.x*sin(l1), uLakeC.x*cos(l1)) : vec2(-uLakeC.x*(2.0*q1*s1 - 0.3), -uLakeC.x*6.0*q1*cos(l1));
+      w.y += m*(h0.x + h1.x); g += m*(uLakeB.yz*h0.y + uLakeC.yz*h1.y); } }
   vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
   if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
   w.y += wk(w.xz).z;   // (3.6.10.34 a boat's wake)
