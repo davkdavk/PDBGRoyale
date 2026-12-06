@@ -130,6 +130,12 @@ static void stepPlayer(const Input& in0, float dt, bool go) {
 // ---- a computer rider: it rides its ski as you do ----
 static void stepAI(Car& c, float dt, bool go, float playerProg) {
     int k = (int)(&c - ai); if (k < 0 || k >= NAI) return; MM_ONCE("stepAI: first rider"); jet::Ski& s = skis[k]; s.trail = 1 + k;
+    {   // 3.6.10.45 a computer rider steps at 60 Hz (30 when it's 70 m from you), not at every 120 Hz substep: on the 360 the
+        // nine of them were 40 ms a frame, and more substeps a slower frame made it slower still
+        static float acc[NAI] = {}; acc[k] += dt; float every = flatDist(s.pos, jet::mine.pos) > 70 ? 1 / 30.0f : 1 / 60.0f;
+        if (acc[k] < every * 0.999f && !(flatDist(c.pos, s.pos) > 6)) return;
+        dt = std::min(acc[k], 0.05f); acc[k] = 0;
+    }
     jet::wakeFar[s.trail] = flatDist(s.pos, jet::mine.pos) > 70;   // 3.6.10.42 (jetski.h surfaceFor) far off: no wakes felt
     s.spec = (k * 3 + 1) % jet::NSKIS;   // (3.6.10.44 back: a comment had swallowed it, every rider on the same ski)
     const int n = W.n;

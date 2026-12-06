@@ -3807,6 +3807,33 @@ def the_campaign_takes_fog_city_back():
 
 
 @test
+def a_portal_out_of_free_roam():
+    """3.6.10.45 (portal.h): in free roam a portal stands beside the road near the start line on every track, facing it.
+    Through it (driving, on foot, on a jetski) you're on the track screen; a campaign district's roam event goes back to
+    the map. Not until you've been 15 m away; never in a race."""
+    import math
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=1)
+    p = d["portal"]; y = p[4]; bx, bz, y = p[1] + math.sin(y) * 18, p[3] + math.cos(y) * 18, y + math.pi   # (from the road side, turned to it)
+    check(p[0] == 1 and 20 < math.hypot(p[1] - d["carX"], p[3] - d["carZ"]) < 90, "roaming: a portal near the start (m)", (p, d["carX"], d["carZ"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 2 and d["explore"] == 0 and d["portal"][5] == 1, "driven through: the track screen", (d["state"], d["portal"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=6)
+    check(d["state"] == 3 and d["portal"][5] == 0, "not by standing near it", d["state"])
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--auto", seconds=150)
+    check(d["state"] == 3 and d["explore"] == 1 and d["portal"][5] == 0, "nor by lapping the track: it's off the road", (d["state"], d["portal"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--press", "2:G", "--footto", 4, p[1], p[3], seconds=5)
+    check(d["state"] == 2, "walked through, too", d["state"])
+    d = sim("--campdone", "1", "--camp", 0, 1, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 12 and d["campDone"][0] == 1, "a campaign roam event: back to the district map, not done", (d["state"], d["campDone"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 3 and d["portal"][5] == 0, "a race: no portal", d["state"])
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    w = sim("--trackfile", mm, "--state", 3, "--mode", 1, seconds=1)["portal"]
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", w[1] + math.sin(w[4]) * 25, w[3] + math.cos(w[4]) * 25, w[4] + math.pi, "--hold", "UP", seconds=8)
+    check(d["state"] == 2, "on the water, ridden through on the jetski", d["state"])
+
+
+@test
 def roam_on_after_the_race():
     """2.9.3: from the results, ENTER (A, the ROAM button) carries the race's world on as free roam from where the car
     stopped: the racers go, the mini Wardens and the town's pick-ups come out. ESC goes back to the menus as before.

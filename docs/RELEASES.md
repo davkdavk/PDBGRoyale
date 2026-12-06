@@ -801,6 +801,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   - a splash ripple too faint to matter is passed over before any `expf` or `sinf`;
   - the foam strips take the sea's height once a point along the wake, not once for every corner of every strip.
 
+## What's new in 3.6.10.44
+
+- **Drive your car on Marine Mayhem.** Roaming the track (after the race, or in free roam): ride to the shore, get off,
+  walk to your car parked by the start and press the exit key to drive it. Your jetski stays floating where you left
+  it; walk back to it and press the exit key to ride again. In the race itself, the car stays parked.
+- **No more dents in the water after a water race.** Once the race ended the other riders were hidden, but each kept
+  pushing the water down where it had stopped, and their wakes' foam stayed. Both go with them now.
+- **The computer riders' jetskis vary again.** Since 3.6.10.42 they had all been on the same kind of ski.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

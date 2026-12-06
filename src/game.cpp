@@ -486,6 +486,7 @@ static void hud(float Wd, float Hd) {
 #include "champ.h"
 #include "career.h"   // 2.9.8.3 the career: a track's five races, and where you start
 #include "campaign.h"   // 3.6.10.40 the campaign: six districts to take back from the Wardens, then the finale
+#include "portal.h"   // 3.6.10.45 free roam's way out: a portal by the start, to the track screen
 // 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
 // and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
