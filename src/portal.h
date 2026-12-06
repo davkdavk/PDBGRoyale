@@ -42,12 +42,25 @@ static void place() {   // beside the road near the start, facing it: you turn o
         if (have) return;
     }
 }
-static void build() {   // the frame: a ring of 32 dark metal pieces with a glowing inner lip, on two pillars
-    MB m; V3 metal(0.16f, 0.15f, 0.18f), lip(1.0f, 0.25f, 0.8f), base(0.22f, 0.21f, 0.24f); const int N = 32;
+static void build() {   // the frame: one smooth ring (3.6.10.47: it was 64 boxes, the lip's faces on the ring's, which flickered at
+    // the inner rim, and every joint jagged), its inside and a band round the opening glowing, on two pillars
+    MB m; V3 metal(0.16f, 0.15f, 0.18f), lip(1.0f, 0.25f, 0.8f), base(0.22f, 0.21f, 0.24f); const int N = 72; const float D = 0.45f, BAND = 0.14f;
+    auto ring = [&](float r, float a, float z) { return V3(cosf(a) * r, sinf(a) * r, z); };
     for (int k = 0; k < N; k++) {
-        float a = (k + 0.5f) * 6.2831853f / N, c = cosf(a), s = sinf(a), rm = (R_IN + R_OUT) / 2, seg = 6.2831853f * R_OUT / N * 0.56f;
-        mech::rbox(m, V3(c * rm, s * rm, 0), V3(seg, (R_OUT - R_IN) / 2, 0.45f), 0, 0, metal, 5, a - 1.5707963f);
-        mech::rbox(m, V3(c * (R_IN + 0.06f), s * (R_IN + 0.06f), 0), V3(seg * 0.92f, 0.06f, 0.5f), 0, 0, lip, 3, a - 1.5707963f);   // (material 3: it glows in its own colour)
+        float a0 = k * 6.2831853f / N, a1 = (k + 1) * 6.2831853f / N; V3 r0(cosf(a0), sinf(a0), 0), r1(cosf(a1), sinf(a1), 0);
+        for (float zs : { 1.0f, -1.0f }) {   // the faces, front and back: a glowing band at the opening, metal beyond
+            float z = zs * D;
+            for (int band = 0; band < 2; band++) { float ri = band ? R_IN + BAND : R_IN, ro = band ? R_OUT : R_IN + BAND; V3 col = band ? metal : lip; float mat = band ? 5.0f : 3.0f;
+                if (zs > 0) m.quad(ring(ri, a0, z), ring(ro, a0, z), ring(ro, a1, z), ring(ri, a1, z), col, mat);
+                else m.quad(ring(ri, a0, z), ring(ri, a1, z), ring(ro, a1, z), ring(ro, a0, z), col, mat); }
+        }
+        unsigned i = m.add(ring(R_OUT, a0, D), r0, metal, 0, 0, 5); m.add(ring(R_OUT, a0, -D), r0, metal, 0, 1, 5); m.add(ring(R_OUT, a1, -D), r1, metal, 1, 1, 5); m.add(ring(R_OUT, a1, D), r1, metal, 1, 0, 5);   // outside: smooth
+        m.idx.insert(m.idx.end(), { i, i + 1, i + 2, i, i + 2, i + 3 });
+        i = m.add(ring(R_IN, a0, -D), r0 * -1, lip, 0, 0, 3); m.add(ring(R_IN, a0, D), r0 * -1, lip, 0, 1, 3); m.add(ring(R_IN, a1, D), r1 * -1, lip, 1, 1, 3); m.add(ring(R_IN, a1, -D), r1 * -1, lip, 1, 0, 3);   // inside: smooth, glowing
+        m.idx.insert(m.idx.end(), { i, i + 1, i + 2, i, i + 2, i + 3 });
+#ifdef FCF_XENOS_CULL
+        m.triTags.insert(m.triTags.end(), 4, m.cellTag);
+#endif
     }
     for (float sd : { -1.0f, 1.0f }) {
         mech::rbox(m, V3(sd * (R_OUT + 0.2f), -MID * 0.5f, 0), V3(0.5f, MID * 0.5f, 0.7f), 0, 0, base, 5);   // (pillars from its sides down to the road)
@@ -73,13 +86,13 @@ static void fxQuads(std::vector<float>& pv, V3 R, V3 U, V3 cam) {
     put(P, R_IN * 1.05f, V3(0.05f, 0.0f, 0.04f), 0.92f, false);   // behind the arms: the dark of the opening
     put(P, R_IN * 0.45f, V3(0.0f, 0.0f, 0.0f), 0.9f, false);       // and darker still in the middle
     for (int a = 0; a < ARMS; a++) for (int i = 0; i < DOTS; i++) {
-        float f = (i + 0.5f) / DOTS, r = R_IN * (0.10f + 0.88f * f), th = a * 6.2831853f / ARMS + spin + 2.8f * logf(1 + 5 * f);   // (the arms curl as they go out)
+        float f = (i + 0.5f) / DOTS, r = R_IN * (0.10f + 0.80f * f), th = a * 6.2831853f / ARMS + spin + 2.8f * logf(1 + 5 * f);   // (the arms curl as they go out)
         V3 c = P + ax * (cosf(th) * r) + up * (sinf(th) * r);
         float flick = 0.85f + 0.15f * sinf(T * 7 + a * 1.7f + i * 0.9f), hot = f > 0.75f ? (f - 0.75f) * 4 : 0;   // (white only near the rim)
         V3 col = V3(1.6f, 0.06f, 0.75f) * (0.15f + 1.0f * f) + V3(0.9f, 0.8f, 0.9f) * (hot * hot * 0.6f);
         put(c, 0.14f + 0.36f * f, col * (flick * lum), 0.35f + 0.45f * f, true);
     }
-    for (int k = 0; k < 24; k++) { float a = k * 6.2831853f / 24 - spin * 0.5f; put(P + ax * (cosf(a) * R_IN * 0.97f) + up * (sinf(a) * R_IN * 0.97f), 0.75f, V3(1.8f, 0.3f, 1.2f) * lum, 0.45f, true); }   // the rim's glow
+    for (int k = 0; k < 24; k++) { float a = k * 6.2831853f / 24 - spin * 0.5f; put(P + ax * (cosf(a) * R_IN * 0.9f) + up * (sinf(a) * R_IN * 0.9f), 0.5f, V3(1.8f, 0.3f, 1.2f) * lum, 0.45f, true); }   // the rim's glow
 }
 // through it: you (in a car, on a ski or on foot) cross its plane inside the opening, after having been 15 m away
 static bool exitTo() {   // where you go: the district map in a campaign event, else the track screen

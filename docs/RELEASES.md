@@ -821,6 +821,23 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   than 70 m from you) rather than 120: on the 360 their physics was most of the frame, and a slower frame made the game
   take more steps a frame, slower still. Yours still steps at 120.
 
+## What's new in 3.6.10.46
+
+- **Free roam has objectives, and they open the portal.** Each track has three, shown top right with your progress;
+  until they're done the portal stands dim and closed. Finish them and it lights up: drive through to pick your next
+  track. Each track's are made from what it has:
+  - Hilltop Heights: find the keys, take down six Wardens, a 1.5-second jump;
+  - Bayside Breaker: find the keys, take down six Wardens, 60 km/h on the lake's jetski;
+  - Midnight Mile: find the keys, take down six Wardens, 190 km/h on its straights;
+  - Dust Bowl: bring down the Sand Elemental, six Wardens, a 1.5-second jump;
+  - Frostbite: three polar bears, six Wardens, 200 km/h;
+  - Marine Mayhem: 75 km/h on the jetski, a half-second jetski jump, drive your car 150 m;
+  - other tracks: their keys if they have them, six Wardens, a jump.
+
+  A campaign district's roam event is its own objective (six Wardens): done, the portal opens and takes you back to
+  the map, rather than the game whisking you there.
+- **Fix:** starting free roam on Marine Mayhem put your jetski on the beach by your car, stuck. It starts on the water.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

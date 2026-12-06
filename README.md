@@ -92,22 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.46
+## What's new in 3.6.10.47
 
-- **Free roam has objectives, and they open the portal.** Each track has three, shown top right with your progress;
-  until they're done the portal stands dim and closed. Finish them and it lights up: drive through to pick your next
-  track. Each track's are made from what it has:
-  - Hilltop Heights: find the keys, take down six Wardens, a 1.5-second jump;
-  - Bayside Breaker: find the keys, take down six Wardens, 60 km/h on the lake's jetski;
-  - Midnight Mile: find the keys, take down six Wardens, 190 km/h on its straights;
-  - Dust Bowl: bring down the Sand Elemental, six Wardens, a 1.5-second jump;
-  - Frostbite: three polar bears, six Wardens, 200 km/h;
-  - Marine Mayhem: 75 km/h on the jetski, a half-second jetski jump, drive your car 150 m;
-  - other tracks: their keys if they have them, six Wardens, a jump.
-
-  A campaign district's roam event is its own objective (six Wardens): done, the portal opens and takes you back to
-  the map, rather than the game whisking you there.
-- **Fix:** starting free roam on Marine Mayhem put your jetski on the beach by your car, stuck. It starts on the water.
+- **The portal's rim is clean.** Its frame was 64 flat pieces, with the glowing lip's faces lying exactly on the ring's,
+  so the inner rim flickered and every joint was jagged. It's now one smooth ring: a glowing band round the opening and
+  a glowing inside, dark metal outside, and the vortex's sparks kept inside the opening rather than cutting into it.
 
 ## For developers and AI models
 
