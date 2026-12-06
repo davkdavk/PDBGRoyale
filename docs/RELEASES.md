@@ -838,6 +838,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   the map, rather than the game whisking you there.
 - **Fix:** starting free roam on Marine Mayhem put your jetski on the beach by your car, stuck. It starts on the water.
 
+## What's new in 3.6.10.47
+
+- **The portal's rim is clean.** Its frame was 64 flat pieces, with the glowing lip's faces lying exactly on the ring's,
+  so the inner rim flickered and every joint was jagged. It's now one smooth ring: a glowing band round the opening and
+  a glowing inside, dark metal outside, and the vortex's sparks kept inside the opening rather than cutting into it.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

@@ -12,6 +12,7 @@ enum Kind { KEYS, WARDENS, JUMP, SPEED, SKI_AIR, SKI_SPEED, CAR_DRIVE, BEARS, EL
 struct Obj { Kind k; float need; };
 static std::vector<Obj> list; static bool was = false, opened = false;
 static int killBase = 0, bearBase = 0, elemBase = 0;
+static int wardensDown() { return mini::killed + jetdrop::downed; }   // 3.6.10.48 every Warden: the roaming minis and those that jet in (roof snipers, the track's triggers)
 static float bestAir = 0, bestKmh = 0, bestSkiAir = 0, bestSkiKmh = 0, carDrive = 0;
 static int cliDone = 0;   // (tests: --objdone, the list done straight away)
 
@@ -19,7 +20,7 @@ static int keysHave() { int n = 0; for (int k = 0; k < (int)W.keys.size() && k <
 static float have(const Obj& o) {
     switch (o.k) {
     case KEYS: return (float)keysHave();
-    case WARDENS: return (float)(mini::killed - killBase);
+    case WARDENS: return (float)(wardensDown() - killBase);
     case JUMP: return bestAir;
     case SPEED: return bestKmh;
     case SKI_AIR: return bestSkiAir;
@@ -32,6 +33,7 @@ static float have(const Obj& o) {
 }
 static bool done(const Obj& o) { return cliDone || have(o) >= o.need - 1e-3f; }
 static bool allDone() { if (list.empty()) return false; for (const Obj& o : list) if (!done(o)) return false; return true; }
+static bool needWardens() { for (const Obj& o : list) if (o.k == WARDENS && !done(o)) return true; return false; }
 static const char* name(const Obj& o) {
     switch (o.k) {
     case KEYS: return "FIND THE KEYS"; case WARDENS: return "TAKE DOWN WARDENS"; case JUMP: return "A BIG JUMP";
@@ -67,7 +69,7 @@ static bool roaming() { State st = viewState(); return st == RACE && exploreMode
 static void step(float dt) {   // each frame (update.h)
     if (!roaming()) { was = false; return; }
     if (!was) {   // a new visit: its counts from here
-        was = true; opened = false; killBase = mini::killed; bearBase = polar::downed; elemBase = sandel::downed;
+        was = true; opened = false; killBase = wardensDown(); bearBase = polar::downed; elemBase = sandel::downed;
         bestAir = bestKmh = bestSkiAir = bestSkiKmh = carDrive = 0; make();
     }
     if (state != RACE || countdown > 0) return;
@@ -90,3 +92,4 @@ static void hud(float Wd) {   // top right, under the lap times and keys
     }
 }
 }   // namespace obj
+static bool objNeedWardens() { return obj::roaming() && obj::needWardens(); }

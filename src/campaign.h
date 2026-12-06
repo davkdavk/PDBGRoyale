@@ -99,7 +99,7 @@ static void start(int d, int e) {   // an event: its track, its mode, three laps
     on = true; curD = d; curE = e; recorded = false; goalT = -1;
     selMode = d == FINALE ? 0 : e == 0 ? 0 : e == 1 ? 1 : 2; selLaps = 3; selWeather = TRACKS[t].wx; weather = selWeather;
     pendingTrack = -1; if (W.id != t || W.preview) loadTrack(t);
-    startRace(); killStart = mini::killed;
+    startRace(); killStart = mini::killed + jetdrop::downed;   // (3.6.10.48 every Warden counts)
     char b[96]; snprintf(b, sizeof b, "%s  -  %s", DS[d].name, evName(d, e)); say(b, SAY_INFO, 5);
 }
 static void complete(const char* m) {
@@ -112,7 +112,7 @@ static void complete(const char* m) {
 static void step(float dt) {   // each frame (update.h)
     if (!on || curD < 0) return;
     if (curE == 1 && curD != FINALE && state == RACE && exploreMode) {   // the roam event: six Wardens down (3.6.10.46: then the portal opens, and through it, the map)
-        if (goalT < 0 && mini::killed - killStart >= KILLS) { goalT = 0; complete("WARDENS DOWN"); }
+        if (goalT < 0 && mini::killed + jetdrop::downed - killStart >= KILLS) { goalT = 0; complete("WARDENS DOWN"); }
         return;
     }
     if (state == RESULTS && !recorded) {   // a race over: did it do what the event asks?

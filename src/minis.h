@@ -5,6 +5,7 @@
 // They are fighters (fighter.h) in slots 1..4, with mini set: they walk, aim, shoot and die like the showdown's bots.
 #pragma once
 static bool netRoamNearest(V3 from, int& id, V3& pos, bool& onFoot); static V3 netRoamAnchor();   // (netroam.h) online roam: other players
+static bool objNeedWardens();   // (3.6.10.48 objectives.h)
 namespace mini {
 static const int MAXN = 3;                                     // at most this many about at once
 static const float JET_CD = 12;                                // a jetpack burst, then this long to recharge
@@ -188,6 +189,7 @@ static void step(float dt) {
     // a group of three now and then, even with others still about, up to six at once (two groups); online, the protocol
     // carries four, so one group at a time there
     if (spawnT <= 0 && !director::roamMinis) spawnT = GAP_MIN;   // (2.9.7 the track's event file turned them off)
+    if (spawned > 0 && alive() == 0 && objNeedWardens() && spawnT > 20) spawnT = 20;   // 3.6.10.48 none left and your objectives want more: the next lot within 20 s
     if (spawnT <= 0) { int cap = netRace ? 4 : NSLOT - 1; if (alive() + GROUP <= cap) land(GROUP); spawnT = grng.r(GAP_MIN, GAP_MAX); }
     for (int i = 1; i < NSLOT; i++) {
         Fighter& f = fighters[i]; if (!f.on || !f.mini) continue;
