@@ -92,15 +92,26 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.51
+## What's new in 3.6.10.52
 
-- **Rolls across the racing line.** In Marine Mayhem's races the sea now sends rolls across your path: a sharp crest
-  with flat water behind it, slow (28 m apart) or fast (70 m apart, quicker and higher), one crest or two close
-  together. Each set lasts 14 to 20 seconds, then the water calms for a few seconds before the next. They are aimed
-  across the line about 50 m ahead of you, from one side or the other, so you meet them head on. The 360 draws the same
-  rolls, and the physics floats every ski on exactly what you see.
-- **Flowers for air.** Land a jetski after half a second or more in the air and you earn a flower, plus one more for
-  every 0.4 s beyond that, up to five. They count towards your levels like any other flowers.
+- **The sea has kinds, and you lay them out.** The track editor has a new SEA tool (key 8). Click the water to make a
+  stretch of sea, drag it, + and - for its size, R for its kind: calm, swell (the demo's rolling sets), slow rolls,
+  fast rolls, or mixed rolls (slow and fast, one crest or two). With nothing chosen, R sets the rest of the sea; left
+  on AUTO, a water race gets mixed rolls and roaming gets the swell. A stretch is full strength in its middle and blends
+  into the sea round it at its edge. Up to four a track. Rolls aim across the racing line where they are wanted.
+  The physics and every platform's water shader (the 360's too) work out the same waves, so you ride what you see.
+- **Jumps under the sea.** On a water track a jump placed in the sea stands with its lip at a depth you set (, and .
+  in the JUMPS tool, from 1 m out of the water to 3 m under). When the water over it drops (a trough of the swell, the
+  flat water between rolls) the deck is bared, your jetski rides up it and flies off the lip; under a crest you skim
+  straight over. At 0 m a jetski on calm water always meets it; at 0.3 m (the default) the swell decides; deeper, only
+  rough water bares it. A yellow buoy each side of the lip shows where to aim. The computer riders ride them too.
+- **A thud when you land.** The chase camera gives a small, quick knock when your car or jetski comes down (a few cm,
+  a fraction of a degree of roll, gone in a third of a second), bigger the harder you land. Fixing it found an older
+  bug: a car coming down off a jump counted as landed a frame early, so the landing's suspension squash, camera dip
+  and BIG AIR message never happened. They do now. Another car landing near you no longer dips your camera.
+- **Buildings sit on the ground.** A building's base was set from the ground at its corners and middle only, so a dip
+  under a wall left it standing on air. Now the whole footprint is checked every 2.5 m. Its steps and containers reach
+  down to the slope under them, and Frostbite's research huts have a footing.
 
 ## For developers and AI models
 

@@ -449,6 +449,9 @@ static void update(float dt) {
     }
     sayStep(dt); shake *= expf(-5 * dt); flashT = std::max(0.0f, flashT - dt * 1.8f); caT *= expf(-6 * dt); fovKick *= expf(-4 * dt); shiftCut = std::max(0.0f, shiftCut - dt);
     camDipV += (-camDip * 120 - camDipV * 13) * dt; camDip = clampf(camDip + camDipV * dt, -0.9f, 0.4f);
+    { int n = std::max(1, (int)ceilf(dt / 0.004f)); float h = dt / n; for (int k = 0; k < n; k++) {   // (3.6.10.52 the landing thud: 56 rad/s, damped to about 0.3)
+        camThudV += (-camThud * 3200 - camThudV * 34) * h; camThud = clampf(camThud + camThudV * h, -0.12f, 0.12f);
+        camThudRV += (-camThudR * 3200 - camThudRV * 34) * h; camThudR = clampf(camThudR + camThudRV * h, -0.03f, 0.03f); } }
     gasHold = (state == RACE && in.gas > 0.1f) ? gasHold + dt : 0;
     if (player.grounded && !player.dead && driving && pad && frameNo % 6 == 0) { float r = (player.offroad ? clampf(fabsf(player.vf) / 60, 0, 0.35f) : 0) + clampf(player.slip / 30, 0, 0.3f); if (r > 0.05f) rumble(r, 120); }
 }

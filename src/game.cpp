@@ -58,13 +58,26 @@ static float tideNow(float t) { return 0.22f * sinf(t * 6.2831853f / 180.0f); }
 // 3.6.10.26 waves on a lake for the jetski's course (jetski.h sets them, a new set each lap, like Wave Race): two long
 // crested trains inside an ellipse, full in its inner half and fading to nothing at its edge. VS_WATER and TES_WATER
 // add the same (uLakeA, uLakeB, uLakeC), so what the jetski rides is what is drawn
-struct LakeWaves { float cx = 0, cz = 0, rx = 1, rz = 1, a0 = 0, kx0 = 0, kz0 = 0, w0 = 0, a1 = 0, kx1 = 0, kz1 = 0, w1 = 0; };
+// 3.6.10.52 four trains now: two swell sets (a0, a1: sines), the slow rolls (a2) and the fast rolls (a3), each roll a
+// sharp crest with flat water behind and, doubled (d2, d3), a second crest close behind it. How much of each a place
+// gets is the sea's kind there: the track's own (defK) and up to four zones (sea: x, z, radius, kind each), each full
+// inside 70% of its radius and blending out to its edge. Kinds: 0 calm, 1 swell, 2 slow rolls, 3 fast rolls, 4 mixed
+struct LakeWaves { float cx = 0, cz = 0, rx = 1, rz = 1, a0 = 0, kx0 = 0, kz0 = 0, w0 = 0, a1 = 0, kx1 = 0, kz1 = 0, w1 = 0;
+    float a2 = 0, kx2 = 0, kz2 = 0, w2 = 0, a3 = 0, kx3 = 0, kz3 = 0, w3 = 0, d2 = 0, d3 = 0, defK = 1; float sea[16] = {}; };
 static LakeWaves lakeW;
+static V3 seaKind(float k) { return V3(1 - std::min(fabsf(k - 1), 1.0f), 1 - std::min(std::min(fabsf(k - 2), fabsf(k - 4)), 1.0f), 1 - std::min(std::min(fabsf(k - 3), fabsf(k - 4)), 1.0f)); }
+static V3 seaWeights(float x, float z) {   // (VS_WATER seaZone: the same)
+    const LakeWaves& L = lakeW; V3 w = seaKind(L.defK);
+    for (int i = 0; i < 4; i++) { const float* s = L.sea + i * 4; float d = sqrtf((x - s[0]) * (x - s[0]) + (z - s[1]) * (z - s[1])), f = clampf((s[2] - d) / std::max(0.3f * s[2], 1.0f), 0, 1); f = f * f * (3 - 2 * f); if (f > 0) w = w + (seaKind(s[3]) - w) * f; }
+    return w;
+}
+static float seaRoll(float a, float l, float D) { float sl = sinf(l), cl = cosf(l), s = 0.5f + 0.5f * sl, t = 0.5f + 0.5f * (0.2675f * sl + 0.9636f * cl), q = s * s * s * s * s, p = t * t * t * t * t; return a * (2 * q * s - 0.3f + D * 0.85f * (2 * p * t - 0.3f)); }
 static float lakeMask(float x, float z) { const LakeWaves& L = lakeW; float dx = (x - L.cx) / L.rx, dz = (z - L.cz) / L.rz, q = dx * dx + dz * dz; if (q >= 1) return 0; float m = q < 0.5f ? 1.0f : 1 - (q - 0.5f) / 0.5f; return m * m * (3 - 2 * m); }
 static float lakeH(float x, float z, float t) {
-    const LakeWaves& L = lakeW; if (L.a0 == 0 && L.a1 == 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
-    auto one = [](float a, float l) { if (a >= 0) return a * sinf(l); float s = 0.5f + 0.5f * sinf(l), q = s * s * s * s * s; return -a * (2 * q * s - 0.3f); };   // (3.6.10.51 negative: a roll, as VS_WATER)
-    return m * (one(L.a0, L.kx0 * x + L.kz0 * z - L.w0 * t) + one(L.a1, L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f));
+    const LakeWaves& L = lakeW; if (L.a0 == 0 && L.a1 == 0 && L.a2 == 0 && L.a3 == 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
+    V3 k = seaWeights(x, z);
+    return m * (k.x * (L.a0 * sinf(L.kx0 * x + L.kz0 * z - L.w0 * t) + L.a1 * sinf(L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f))
+              + k.y * seaRoll(L.a2, L.kx2 * x + L.kz2 * z - L.w2 * t, L.d2) + k.z * seaRoll(L.a3, L.kx3 * x + L.kz3 * z - L.w3 * t, L.d3));
 }
 static float seaY(float x, float z, float t, float amp) {   // amp: how much swell there (world.h seaAmp: 0 at the shore)
     float a = swellNow() * amp, p0 = x * 0.0459f - z * 0.0337f - 0.744f * t + 0.6f, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
@@ -312,6 +325,11 @@ static_assert(net::TRACKS == NTRACKS, "server and client disagree on the number 
 #endif
 // feel: camera springs, screen effects, gear-shift cut, skid marks
 static float frameDt = 1 / 60.f, slowT = 0, flashT = 0, caT = 0, fovKick = 0, shiftCut = 0, camRoll = 0, camLag = 0, camDip = 0, camDipV = 0, gasHold = 0, whooshCD[NAI] = {};
+// 3.6.10.52 the landing thud (the user: a very subtle shake when a car or a jetski hits the surface): a stiff spring the
+// camera rides, about 9 Hz, so a landing knocks it down a few cm and rolls it a fraction of a degree, two or three
+// bounces gone in a third of a second (update.h steps it, hud.h adds it to the chase view and the rider's)
+static float camThud = 0, camThudV = 0, camThudR = 0, camThudRV = 0; static int camThuds = 0;
+static void camKick(float imp, float side) { if (imp < 2.5f) return; camThuds++; camThudV -= clampf((imp - 2.5f) * 0.22f, 0, 2.2f); camThudRV += side * clampf((imp - 2.5f) * 0.045f, 0, 0.45f); }
 static V3 flashCol(1, 1, 1);
 static std::vector<float> marks; static bool marksDirty = false, markOn[2] = { false, false }; static V3 markLast[2]; static gfx::Buf markBuf = 0;
 static gfx::Target sceneFBO = 0, resFBO = 0, blFBO[2] = {}; static gfx::Tex sceneCol = 0, sceneDep = 0, resTex = 0, blTex[2] = {}; static int postW = 0, postH = 0;

@@ -588,6 +588,7 @@ static void render(int fbw, int fbh) {
         float amp = shake * 0.25f + smooth(0.8f, 1.0f, sp / S.top) * 0.018f + (player.offroad && player.grounded ? clampf(sp / 40, 0, 1) * 0.03f : 0);
         eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * amp + V3(0, camDip, 0); upv = norm(V3(0, 1, 0) + cs * camRoll); chase = true;
         if (footView()) { footCamera(camPos, camTgt, upv, fov, dt); eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * (shake * 0.25f); }   // on foot: over the shoulder
+        { eye.y += camThud; camTgt.y += camThud * 0.6f; upv = norm(upv + cs * camThudR); }   // (3.6.10.52 the landing thud: the look point moves a little less, so it nods)
         if (introT > 0 && state == RACE) {   // fly-in: hold the view from straight above the grid, then sweep down to the usual camera
             float t = 1 - introT / INTRO_LEN, e = clampf((t - 0.22f) / 0.78f, 0, 1); e = e * e * (3 - 2 * e);
             V3 topTgt = player.pos + f * 17, topEye = topTgt + V3(0, 44, 0) - f * 0.6f;

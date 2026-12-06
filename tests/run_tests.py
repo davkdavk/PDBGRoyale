@@ -2869,14 +2869,54 @@ def marine_mayhems_races_roll_and_air_pays_flowers():
     mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
     for k in range(4):
         d = sim("--trackfile", mm, "--state", 3, "--roll", k, seconds=12)
-        n, kind, a0, a1 = d["rolls"]
-        check(n >= 1 and kind == k and a0 < -0.3, "kind %d: a roll on its way (a negative height is a roll)" % k, d["rolls"])
-        check((a1 < -0.3) == (k & 1 == 1), "kind %d: %s" % (k, "two crests" if k & 1 else "one crest"), d["rolls"])
+        n, kind, slow, fast, d2, d3 = d["rolls"]
+        check(n >= 1 and kind == k and (fast if k & 2 else slow) > 0.3 and (slow if k & 2 else fast) == 0, "kind %d: a %s roll on its way" % (k, "fast" if k & 2 else "slow"), d["rolls"])
+        check((d3 if k & 2 else d2) == (k & 1), "kind %d: %s" % (k, "two crests" if k & 1 else "one crest"), d["rolls"])
     d = sim("--trackfile", mm, "--state", 3, "--auto", seconds=90)
     check(d["rolls"][0] >= 3, "set after set over a race", d["rolls"])
     check(d["airFlowers"] >= 3 and d["flowersEver"] >= d["airFlowers"], "air off the rolls pays flowers, and they count towards your levels", (d["airFlowers"], d["flowersEver"]))
     d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--auto", seconds=40)
     check(d["rolls"][0] == 0, "roaming: the demo's swell, not the race's rolls", d["rolls"])
+
+
+@test
+def the_sea_has_its_kinds_and_jumps_sit_under_it():
+    """3.6.10.52: the editor's SEA tool lays stretches of sea of their own kind (calm, swell, slow rolls, fast rolls,
+    mixed), and the rest of the sea has a kind too; a jump on a water track can stand in the sea at a depth, ridden up
+    and launched off when the water bares it, skimmed over when the water covers it. A landing thuds the camera."""
+    tmp = tempfile.mkdtemp()
+    try:
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "tool 7;down 0 0;up;down 0 -650;up;key plus;key plus;key r;wait", seconds=1)
+        f = os.path.join(tmp, "my-track.fcft"); text = open(f).read() if os.path.exists(f) else ""
+        sea = [l for l in text.splitlines() if l.startswith("sea")]
+        check(len(sea) == 1 and "radius 80" in sea[0] and sea[0].rstrip().endswith("calm"), "one stretch in the file (the click on land refused), bigger, its kind changed (mixed, then calm)", sea)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read()
+    def track(extra, calm=False):
+        p = os.path.join(tempfile.gettempdir(), "fcf_sea_%d.fcft" % (abs(hash(extra + str(calm))) % 100000))
+        open(p, "w").write((mm.replace("waves   0.8", "waves 0") if calm else mm) + extra + "\n"); return p
+    # the kinds: the rest of the sea calm, one stretch of fast rolls: only fast sets come, aimed there
+    d = sim("--trackfile", track("sea default calm\nsea 180 -50 radius 90 fast"), "--state", 3, seconds=14)
+    check(d["sea"][0] == 0 and d["sea"][1] == 1, "the rest of the sea calm, one stretch", d["sea"])
+    check(d["rolls"][0] >= 1 and d["rolls"][1] >= 2 and d["rolls"][3] > 0.3 and d["rolls"][2] == 0, "fast rolls only", d["rolls"])
+    d = sim("--trackfile", track("sea default calm"), "--state", 3, seconds=14)
+    check(d["rolls"][0] == 0 and d["sea"][2] == 0 and d["sea"][3] == 0, "all calm: no rolls, no swell", (d["rolls"], d["sea"]))
+    d = sim("--trackfile", track("sea default swell"), "--state", 3, seconds=14)
+    check(d["rolls"][0] == 0 and d["sea"][2] > 0.05, "all swell: the demo's sets, no rolls", (d["rolls"], d["sea"]))
+    # a jump in the sea, ridden straight at on calm water: out of the water it throws you; deep under it, nothing
+    at = ("--state", 3, "--calmlake", "--pos", 120, -44.6, 1.5708, "--hold", "UP")
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3", True), *at, seconds=9)
+    check(d["seaJumps"][0] == 1 and d["seaJumps"][1] > 0 and d["jskiMaxAir"] > 0.3, "lip out of the water: up it and into the air (s)", (d["seaJumps"], d["jskiMaxAir"]))
+    check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
+    check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
+    # the swell bares a shallow one now and then: some runs at it fly, some skim
+    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
+    check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
+    # a car's landing thuds the camera too (it once came down a frame early and none of the landing ran)
+    d = sim("--track", 0, "--state", 3, "--auto", seconds=150)
+    check(d["camThuds"] >= 1 and d["bigAirs"] >= 1, "a car landing: the thud, and BIG AIR again", (d["camThuds"], d["bigAirs"]))
 
 
 @test

@@ -159,7 +159,7 @@ static uint64_t key(int id, const TrackDef& d, bool preview, bool flat) {
     F(&d.baseH, 4); F(&d.noiseAmp, 4); F(&d.landR, 4); F(&d.cityThr, 4); F(&d.sun, sizeof d.sun); F(&d.sunCol, sizeof d.sunCol); F(&d.skyTop, sizeof d.skyTop); F(&d.skyHor, sizeof d.skyHor);
     F(&d.fogDen, 4); F(&d.seed, 4); F(&d.night, 4); { uint32_t n = (uint32_t)d.branches.size(); F(&n, 4); for (const auto& b : d.branches) V(b); }
     V(d.tunnel); V(d.cutTun); F(&d.deco, 4); F(&d.song, 4); F(&d.wx, 4); V(d.islands); F(&d.wardens, 4); F(&d.waves, 4); F(&d.theme, 4); F(&d.lapMul, 4);
-    V(d.jumps); V(d.keyPts); V(d.islets); uint8_t sp = d.space; F(&sp, 1); if (d.water) { uint8_t wa = 2; F(&wa, 1); } return h;   // (3.6.10.36 water: only when set, so every other track keeps its key; 3.6.10.39 2: no trees where the car parks)
+    V(d.jumps); V(d.keyPts); V(d.islets); { bool dp = false; for (float v : d.jumpDepth) if (fabsf(v - 0.3f) > 0.001f) dp = true; if (dp && d.water) V(d.jumpDepth); }   // (3.6.10.52 only when one is set, so every other track keeps its key) uint8_t sp = d.space; F(&sp, 1); if (d.water) { uint8_t wa = 2; F(&wa, 1); } return h;   // (3.6.10.36 water: only when set, so every other track keeps its key; 3.6.10.39 2: no trees where the car parks)
 }
 
 // the 360's free memory in MB (-1 elsewhere): logged round each cache read, the lowest it went

@@ -15,15 +15,16 @@ on each is kept with your settings). **Del** on the track screen deletes one of 
 The editor shows the island from straight above. Every change rebuilds the world a moment later
 (about a third of a second) and saves the file.
 
-| Tool (Tab, or 1-7) | Mouse | Keys |
+| Tool (Tab, or 1-8) | Mouse | Keys |
 |---|---|---|
 | 1 Road | Drag a point. Click the yellow line to add a point. Right-click a point to remove it. | Del removes the chosen point |
 | 2 Hills | Click to add a hill, drag to move it. Right-click removes it. | + and - height (below 0 digs water), 9 and 0 width |
 | 3 Tunnel | Click the road where it goes down, then where it comes up. Drag the ends. Click a shortcut to put the whole shortcut in a tunnel; right click it to bring it back up. | + and - depth, Del removes it |
 | 4 Shortcuts | Click the road where the shortcut leaves, then where it rejoins. Drag the ends. Right-click an end to remove it. | Del removes the chosen one |
-| 5 Jumps | Click on or beside the road to put a jump there (it faces the way you drive), drag it. Right-click removes it. | + and - height, 9 and 0 length, R turns it round, Del removes it |
+| 5 Jumps | Click on or beside the road to put a jump there (it faces the way you drive), drag it. Right-click removes it. | + and - height, 9 and 0 length, R turns it round, Del removes it. On a water track, a jump in the sea: , and . how deep its lip sits (1 m out of the calm water to 3 m under; 0: a jetski on calm water meets it, deeper: only when the water drops that much bares it) |
 | 6 Keys | Click to hide a key (up to five), drag it. Right-click removes it. | + and - raise it off the ground (into the air past a jump, or onto a roof) |
 | 7 Islets | Click the sea within 300 m of a shore: a small flat island there, with a sandbar of shallow water (cars and people cross it) from the nearest land. Drag it. Right-click removes it. Up to six. Hide a key on it with the Keys tool. | + and - its size, R puts a lighthouse on it, Del removes it |
+| 8 Sea | Click the water: a stretch of sea of its own kind (up to four), drag it. Right-click removes it. | R its kind: calm, swell, slow rolls, fast rolls, mixed rolls (with none chosen, R sets the rest of the sea: AUTO is mixed rolls racing, the swell roaming). + and - its size. Del removes it |
 
 Everywhere: wheel (or PgUp/PgDn) zooms, right-drag or the arrow keys move the map, **Z** undoes,
 **F2** renames, **K** sky, **X** weather, **M** song, **C** how much city, **G** a new city layout,
@@ -115,9 +116,10 @@ One setting per line. Lines the game does not know are skipped. `#` starts a com
 | `island` | `x z radius`: one island (up to four). Leave them all out for one round island of `land radius`. |
 | `wardens` | How many Wardens walk the track, 0 to 4 (2 if left out). |
 | `laps` | `x2` or `x3`: an endurance track, raced at that many times the laps picked. |
-| `jump` | `u lat  length L  height H` (and `reverse` to face against the way you drive): a jump at that fraction of the lap, that far off the middle of the road (m). Up to twelve. The bots steer round them. |
+| `jump` | `u lat  length L  height H` (and `reverse` to face against the way you drive): a jump at that fraction of the lap, that far off the middle of the road (m). Up to twelve. The bots steer round them.. On a water track a jump in the sea takes `depth D`: its lip D metres under the calm water (-1 to 3, 0.3 if left out). |
 | `key` | `x z  height H`: a hidden key, H metres above the ground. Up to five. A key just past a jump, in line with it, is reached off the jump. |
 | `islet` | `x z  radius R` (and `lighthouse`): an islet in the sea, its flat top R metres across the middle (8 to 30), reached over a sandbar from the nearest land within 300 m (none in reach, or on land: not built). Up to six. A key on it is reached along the bar. |
+| `sea` | `x z  radius R  kind` (kind: `calm`, `swell`, `slow`, `fast` or `mixed`): a stretch of sea of that kind, full strength inside 70% of R and blending out to R. Up to four. `sea default kind`: the rest of the sea (left out: mixed rolls in a water race, the swell otherwise). |
 
 Every number is clamped to what the track builder can take (`trackSanitize`), so a hand-made file
 cannot crash the game; a file with fewer than four usable road points is not loaded.

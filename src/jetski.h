@@ -270,19 +270,19 @@ static bool toggle() {
 // new set each lap, bigger lap by lap like Wave Race's weather turning: random directions, lengths 12 to 30 m. They
 // grow and fade over a few seconds
 namespace lake {
-static float tA0 = 0, tA1 = 0; static uint32_t rng = 12345; static int sets = 0;
+static float tA0 = 0, tA1 = 0, tA2 = 0, tA3 = 0; static uint32_t rng = 12345; static int sets = 0;
 static float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) * (1.0f / 16777216.0f); }
 static void wave(float amp, float& a, float& kx, float& kz, float& w) {
     float dir = rnd() * 6.2831853f, L = 12 + 18 * rnd(), k = 6.2831853f / L; kx = k * sinf(dir); kz = k * cosf(dir); w = sqrtf(GRAV * k); (void)a; (void)amp; }
 // lap 0: waiting at the line; 1..3 the laps
 static void setFor(int lap, V3 mid, float rx, float rz) {
-    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; sets++;
+    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; sets++; L.defK = 1; for (float& v : L.sea) v = 0;   // (3.6.10.52 the course: the swell everywhere)
     rng ^= (uint32_t)(T * 1000) + (uint32_t)lap * 7919u;
     float lo = lap == 0 ? 0.15f : lap == 1 ? 0.18f : lap == 2 ? 0.32f : 0.48f, hi = lap == 0 ? 0.22f : lap == 1 ? 0.32f : lap == 2 ? 0.55f : 0.85f;   // (the course, off for now, keeps its own)
     tA0 = lo + (hi - lo) * rnd(); tA1 = tA0 * (0.45f + 0.35f * rnd());
     wave(tA0, L.a0, L.kx0, L.kz0, L.w0); wave(tA1, L.a1, L.kx1, L.kz1, L.w1);
 }
-static void off() { tA0 = tA1 = 0; }
+static void off() { tA0 = tA1 = tA2 = tA3 = 0; }
 // 3.6.10.35 roaming: rolling sets of the size the course's last laps had, there all the time on the lake while you roam
 // (riding or not). Every 25 to 50 s one of its two waves dies away and comes back from a new way, a new length and a
 // new size, so the lake keeps changing; one at a time, and only once it has died away, so the water never jumps.
@@ -298,31 +298,48 @@ static void pick(int k) {
     float& kx = k ? L.kx1 : L.kx0; float& kz = k ? L.kz1 : L.kz0; float& w = k ? L.w1 : L.w0;
     kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = rBase[k] = amp; rSurge[k] = 3 + 5 * rnd(); sets++;
 }
-// 3.6.10.51 a water race's rolls (the user: slow and fast, single and double rolls across the racing lane): set after
-// set aimed across the line 50 m ahead of you, each slow (28 m apart, 6.6 m/s) or fast (70 m, 10.4 m/s), one crest or
-// two close together; 14 to 20 s of them, then 4 to 8 s of calm. Given as negative heights: VS_WATER and lakeH draw and
-// float them as rolls, a sharp crest with flat water behind
-static int rollKind = -1, rolls = 0; static float rollT = 0, rollAmp = 0; static bool rollCalm = true;
-static int cliRoll = -1;   // (tests: --roll K, every set that kind)
-static void rollRoam(float dt, V3 mid, float rx, float rz) {
-    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; rOn = true;
+// 3.6.10.51 a water race's rolls (the user: slow and fast, single and double rolls across the racing lane). 3.6.10.52
+// two trains of them, the slow (28 m apart, 6.6 m/s) and the fast (70 m, 10.4 m/s, higher), each one crest or two close
+// together; one set at a time from whichever trains the sea's kinds want (game.cpp LakeWaves: the track's own kind and
+// its zones), 14 to 20 s of it, then 4 to 8 s of calm. Each set aimed across the racing line where it is wanted: at the
+// zone of its kind nearest you, else 50 m ahead of you, from one side or the other
+static int rollKind = -1, rolls = 0, rollTrain = 0; static float rollT = 0, rollAmp = 0; static bool rollCalm = true;
+static int cliRoll = -1;   // (tests: --roll K: every set that kind, 0 slow, 1 slow double, 2 fast, 3 fast double)
+static int seaDefault() { if (W.def && W.def->seaDef >= 0) return W.def->seaDef; return W.def && W.def->water && !exploreMode && (state == RACE || state == PAUSED) ? 4 : 1; }
+static void seaKinds() {   // (the track's kinds into LakeWaves, for lakeH and VS_WATER)
+    LakeWaves& L = lakeW; L.defK = (float)seaDefault(); for (int i = 0; i < 16; i++) L.sea[i] = 0;
+    if (W.def) for (size_t k = 0; k < W.def->seas.size() && k < 16; k++) L.sea[k] = W.def->seas[k];
+}
+static bool wants(int train) {   // (1 swell, 2 slow rolls, 3 fast: does any place want it)
+    auto has = [&](int k) { return k == train || (k == 4 && train >= 2); };
+    if (has((int)lakeW.defK)) return true; for (int i = 0; i < 4; i++) if (lakeW.sea[i * 4 + 2] > 0 && has((int)lakeW.sea[i * 4 + 3])) return true; return false;
+}
+static void rollRoam(float dt) {
+    LakeWaves& L = lakeW; bool slow = wants(2), fast = wants(3);
+    if (cliRoll >= 0) { slow = !(cliRoll & 2); fast = !slow; }
+    if (!slow && !fast) { tA2 = tA3 = 0; rollCalm = true; rollT = 0; return; }
     rollT -= dt;
-    if (rollT > 0) { if (!rollCalm) { tA0 = -rollAmp; tA1 = (rollKind & 1) ? -rollAmp * 0.85f : 0; } else tA0 = tA1 = 0; return; }
-    if (!rollCalm) { rollCalm = true; rollT = 4 + 4 * rnd(); tA0 = tA1 = 0; return; }
-    if (fabsf(L.a0) > 0.03f || fabsf(L.a1) > 0.03f) { tA0 = tA1 = 0; rollT = 0.5f; return; }   // (the last set gone first: a new one takes its place, not on top of it)
-    rollCalm = false; rollT = 14 + 6 * rnd(); rollKind = cliRoll >= 0 ? cliRoll : (int)(rnd() * 3.999f); rolls++; sets++;
-    bool fast = rollKind >= 2; float len = fast ? 70.0f : 28.0f, kk = 6.2831853f / len; rollAmp = fast ? 0.9f + 0.4f * rnd() : 0.65f + 0.35f * rnd();
-    V3 d(0, 0, 1);   // (across the racing line 50 m ahead of you, from one side or the other)
-    if (W.n > 0) { int bi = 0; float bd = 1e18f; for (int i = 0; i < W.n; i += 4) { float e = (W.ts[i].x - mine.pos.x) * (W.ts[i].x - mine.pos.x) + (W.ts[i].z - mine.pos.z) * (W.ts[i].z - mine.pos.z); if (e < bd) { bd = e; bi = i; } }
-        const TS& t = W.ts[(bi + 50) % W.n]; float sd = rnd() < 0.5f ? 1.f : -1.f; d = V3(t.tz * sd, 0, -t.tx * sd); }
-    L.kx0 = L.kx1 = kk * d.x; L.kz0 = L.kz1 = kk * d.z; L.w0 = L.w1 = sqrtf(GRAV * kk); L.a0 = L.a1 = 0;
-    tA0 = -rollAmp; tA1 = (rollKind & 1) ? -rollAmp * 0.85f : 0;
+    if (rollT > 0) { tA2 = !rollCalm && rollTrain == 2 ? rollAmp : 0; tA3 = !rollCalm && rollTrain == 3 ? rollAmp : 0; return; }
+    if (!rollCalm) { rollCalm = true; rollT = 4 + 4 * rnd(); tA2 = tA3 = 0; return; }
+    if (L.a2 > 0.03f || L.a3 > 0.03f) { tA2 = tA3 = 0; rollT = 0.5f; return; }   // (the last set gone first: a new one takes its place, not on top of it)
+    rollKind = cliRoll >= 0 ? cliRoll : (slow && fast ? (int)(rnd() * 3.999f) : (fast ? 2 : 0) + (rnd() < 0.5f ? 1 : 0));
+    rollTrain = (rollKind & 2) ? 3 : 2; rollCalm = false; rollT = 14 + 6 * rnd(); rolls++; sets++;
+    bool fs = rollTrain == 3; float len = fs ? 70.0f : 28.0f, kk = 6.2831853f / len; rollAmp = fs ? 0.9f + 0.4f * rnd() : 0.65f + 0.35f * rnd();
+    V3 at = mine.pos; bool z = false; float zd = 1e18f;   // (where it is wanted: the nearest zone of its kind)
+    for (int i = 0; i < 4; i++) { const float* q = L.sea + i * 4; int k = (int)q[3]; if (q[2] <= 0 || !(k == rollTrain || k == 4)) continue; float e = (q[0] - mine.pos.x) * (q[0] - mine.pos.x) + (q[1] - mine.pos.z) * (q[1] - mine.pos.z); if (e < zd) { zd = e; at = V3(q[0], 0, q[1]); z = true; } }
+    V3 d(0, 0, 1);
+    if (W.n > 0) { int bi = 0; float bd = 1e18f; for (int i = 0; i < W.n; i += 4) { float e = (W.ts[i].x - at.x) * (W.ts[i].x - at.x) + (W.ts[i].z - at.z) * (W.ts[i].z - at.z); if (e < bd) { bd = e; bi = i; } }
+        const TS& t = W.ts[z ? bi : (bi + 50) % W.n]; float sd = rnd() < 0.5f ? 1.f : -1.f; d = V3(t.tz * sd, 0, -t.tx * sd); }
+    float& kx = fs ? L.kx3 : L.kx2; float& kz = fs ? L.kz3 : L.kz2; float& w = fs ? L.w3 : L.w2; float& dd = fs ? L.d3 : L.d2;
+    kx = kk * d.x; kz = kk * d.z; w = sqrtf(GRAV * kk); dd = (rollKind & 1) ? 1.0f : 0.0f;
+    tA2 = fs ? 0 : rollAmp; tA3 = fs ? rollAmp : 0;
 }
 static void roam(float dt, bool want, V3 mid, float rx, float rz) {
     if (cliCalmLake) want = false;
-    if (want && W.def && W.def->water && !exploreMode && (state == RACE || state == PAUSED)) { rollRoam(dt, mid, rx, rz); return; }   // (3.6.10.51 a race: rolls)
-    if (!want) { if (rOn) { rOn = false; rOut = false; rA[0] = rA[1] = 0; tA0 = tA1 = 0; } return; }
-    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz;
+    if (!want) { if (rOn) { rOn = false; rOut = false; rA[0] = rA[1] = 0; tA0 = tA1 = 0; } tA2 = tA3 = 0; return; }
+    LakeWaves& L = lakeW; L.cx = mid.x; L.cz = mid.z; L.rx = rx; L.rz = rz; seaKinds();
+    rollRoam(dt);   // (3.6.10.51, 3.6.10.52 the rolls, where they are wanted)
+    if (!wants(1)) { rA[0] = rA[1] = 0; tA0 = tA1 = 0; if (L.a0 < 0.01f && L.a1 < 0.01f) rOn = false; return; }   // (no swell anywhere: let it die away)
     if (!rOn) { rOn = true; rng ^= (uint32_t)(T * 1000) + 77u; if (L.a0 < 0.01f) pick(0); if (L.a1 < 0.01f) pick(1); rT = 25 + 25 * rnd(); }
     rT -= dt;
     if (rT <= 0 && !rOut) { rOut = true; rWhich ^= 1; rA[rWhich] = 0; }                                  // (one dies away...)
@@ -330,8 +347,9 @@ static void roam(float dt, bool want, V3 mid, float rx, float rz) {
     for (int k = 0; k < 2; k++) { if (rOut && k == rWhich) continue; rSurge[k] -= dt; if (rSurge[k] <= 0) { rA[k] = rBase[k] * (0.5f + rnd()); rSurge[k] = 3 + 5 * rnd(); } }   // (surge and lull)
     tA0 = rA[0]; tA1 = rA[1];
 }
-static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); L.a0 += (tA0 - L.a0) * k; L.a1 += (tA1 - L.a1) * k; if (fabsf(L.a0) < 0.002f && tA0 == 0) L.a0 = 0; if (fabsf(L.a1) < 0.002f && tA1 == 0) L.a1 = 0; }
-static float now() { return fabsf(lakeW.a0) + fabsf(lakeW.a1); }
+static void ease(float dt) { LakeWaves& L = lakeW; float k = 1 - expf(-0.6f * dt); float* a[4] = { &L.a0, &L.a1, &L.a2, &L.a3 }; float t[4] = { tA0, tA1, tA2, tA3 };
+    for (int i = 0; i < 4; i++) { *a[i] += (t[i] - *a[i]) * k; if (*a[i] < 0.002f && t[i] == 0) *a[i] = 0; } }
+static float now() { return lakeW.a0 + lakeW.a1 + lakeW.a2 + lakeW.a3; }
 }   // namespace lake
 
 namespace course {
@@ -541,8 +559,19 @@ static const SkiSpec SKIS[] = {
 static const int NSKIS = (int)(sizeof SKIS / sizeof SKIS[0]);
 // a sound from a ski: yours as it was; another's from where it is on the water
 static void skiTone(const Ski& s, float f, float d, float v, int type) { if (s.mine) tone(f, d, v, type); else sfx(s.pos, f, d, v, type); }
+// 3.6.10.52 a jump standing in the sea (World::Ramp sea): where its deck is above the water it is ground the hull rides up,
+// and off its lip it flies; under a crest the hull skims over it. Its deck under (x, z) for a hull at y, or -1e9 (none,
+// or the hull is well under it: from behind or the side it is not climbed)
+static int seaDecks = 0, seaLaunches = 0; static float seaDeckGen = -1;
+static float deckAt(float x, float z, float y) {
+    float best = -1e9f; if (!seaDecks) return best;
+    for (const Ramp& r : W.ramps) { if (!r.sea) continue; float dx = x - r.x, dz = z - r.z, R = r.len + r.hw; if (dx * dx + dz * dz > R * R) continue;
+        bool in; float h = World::rampH(r, x, z, in); if (in && y > h - 0.6f && h > best) best = h; }
+    return best;
+}
 static void ride(Ski& s, Input in, float dt, bool rd) {
     const SkiSpec& SS = SKIS[s.spec];
+    if (seaDeckGen != (float)W.gen) { seaDeckGen = (float)W.gen; seaDecks = 0; for (const Ramp& r : W.ramps) if (r.sea) seaDecks++; }
     if (!cliNoWakeFeel && !(s.trail >= 0 && s.trail < wake::TRAILS && wakeFar[s.trail])) wake::focus(s.pos.x, s.pos.z, 4.5f, T, s.trail, OWN_WAKE);   // (3.6.10.42 its hull's rings, once)
     if (s.wipeT > 0) { s.wipeT -= dt; in = Input(); }   // (3.6.10.32 wiped out: a moment back on the seat before you can go again)
     s.leanS += (clampf(in.lean, -1, 1) - s.leanS) * (1 - expf(-6 * dt));
@@ -579,7 +608,9 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
             float Fy = 0, Tp = 0, Tr = 0; sub = 0;
             for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
                 float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, KEEL, z));
-                float d = surfaceFor(s.trail, q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y; if (d <= 0) continue;
+                float d = surfaceFor(s.trail, q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y;
+                if (seaDecks) { float dd = deckAt(q.x, q.z, q.y) - q.y; if (dd > -0.05f && dd >= d) { sub += 1.0f / 15; continue; } }   // (3.6.10.52 on a sea jump's bared deck: held by it (below), not the water)
+                if (d <= 0) continue;
                 float spin = s.pitchRate * z + s.rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
                 float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (s.vy < 0 ? bite : LIFT_OUT) * s.vy);
                 Fy += F; Tp += F * z; Tr += F * x; sub += 1.0f / 15;
@@ -597,7 +628,13 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
             float wp = (surfaceFor(s.trail, s.pos.x + f3.x * 1.3f, s.pos.z + f3.z * 1.3f) - surfaceFor(s.trail, s.pos.x - f3.x * 1.3f, s.pos.z - f3.z * 1.3f)) / 2.6f;
             lean.add(bankTo, s.roll); leanOff += fabsf(s.roll - bankTo); follow.add(wp, s.pitch);
         }
+        if (seaDecks) {   // (3.6.10.52 on a sea jump's deck it follows the deck up: the keel never in it, rising as fast as the deck under it does)
+            float dk = deckAt(s.pos.x, s.pos.z, newY + KEEL);   // (the hull's patches sit KEEL above its middle)
+            if (dk > -1e8f && newY + KEEL < dk) { newY = dk - KEEL; for (const Ramp& r : W.ramps) { if (!r.sea) continue; bool in; World::rampH(r, s.pos.x, s.pos.z, in); if (!in) continue;
+                    float up = dot(s.vel, V3(r.sa, 0, r.ca)) * r.rise / r.len; if (up > s.vy) { s.vy = up; if (rd && s.mine) seaLaunches++; } float want = atanf(r.rise / r.len) * (dot(fw, V3(r.sa, 0, r.ca)) > 0 ? 1 : -1); s.pitch += (want - s.pitch) * std::min(1.0f, 12 * dt); s.pitchRate *= expf(-20 * dt); } sub = std::max(sub, 1.0f / 15); }   // (it lies along the deck, leaving it as it lies)
+        }
         bool out = sub <= 0;
+        if (!out && s.inAir && rd && s.mine && s.airT > 0.2f) camKick(std::max(-s.vy, GRAV * s.airT * 0.5f) + 1.5f, s.roll > 0 ? 1.f : -1.f);   // (3.6.10.52 the camera's thud as it hits the water)
         if (!out && s.inAir && rd && s.airT >= LAND_AIR) {   // 3.6.10.32 how it came down
             float wp = waterPitch(s), rel = s.pitch - wp; s.landings++;
             if (rel < -WIPE_NOSE || fabsf(s.roll) > WIPE_ROLL) {   // a wipeout: thrown, the ski stopped, a moment to get back on

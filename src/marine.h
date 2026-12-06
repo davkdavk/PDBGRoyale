@@ -237,6 +237,9 @@ static void drawCourse(Prog& p, bool lit) {
             p.m4("uModel", mul(translate(V3(b.x, waterY(b.x, b.z), b.z)), rotZ(0.06f * sinf(T * 1.3f + i)))); jet::course::mBuoy[sd].draw();
         }
     }
+    for (const Ramp& r : W.ramps) if (r.sea) for (int e = -1; e <= 1; e += 2) {   // 3.6.10.52 a jump under the sea: a yellow buoy each side of its lip, so you can see where to aim
+        V3 b(r.x + r.sa * r.len + r.ca * (r.hw + 0.9f) * e, 0, r.z + r.ca * r.len - r.sa * (r.hw + 0.9f) * e); if (flatDist(b, camPos) > 450) continue;
+        p.m4("uModel", mul(translate(V3(b.x, waterY(b.x, b.z), b.z)), rotZ(0.06f * sinf(T * 1.7f + e)))); jet::course::mBuoy[1].draw(); }
     const TS& a = W.ts[0]; p.m4("uModel", mul(translate(V3(a.x, waterY(a.x, a.z), a.z)), rotY(atan2f(a.tx, a.tz)))); jet::course::mGate.draw();
 }
 // the engine notes: yours and the near ones', a jetski's

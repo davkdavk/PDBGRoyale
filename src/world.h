@@ -9,7 +9,7 @@ static const int GN = 513, GCN = 32, NCP = 8, NKEYS = 5, NTRACKS = 7, NTRACKS_OR
 struct Gauss { float x, z, a, s; };
 struct TS { float x, z, y, tx, tz, curv; bool br = false, tun = false; };   // br: this sample is on a bridge deck, not on the ground; tun: inside the undersea tunnel
 struct Box { float cx, cz, hx, hz, ca, sa, y0, top; };
-struct Ramp { float x, z, ca, sa, len, hw, base, rise; float thick = 1e9f; };   // thick: bridge decks are this deep and open underneath; ordinary ramps are solid
+struct Ramp { float x, z, ca, sa, len, hw, base, rise; float thick = 1e9f; bool sea = false; };   // (3.6.10.52 sea: a jump standing in a water track's sea, its lip under the calm water: jetski.h rides it)   // thick: bridge decks are this deep and open underneath; ordinary ramps are solid
 static const int GRID_SLOTS = 10; static float gridS(int k) { return -8.0f * (k + 1); } static float gridLat(int k) { return (k % 2) ? 3.2f : -3.2f; }   // starting grid: slot 0 is pole
 // the space track: the road's height (it rises and falls a little round the ring); far below (no ground); the edge of
 // the strip of rock each side (past it a car falls off); the planet in the middle of the ring
@@ -67,6 +67,11 @@ struct TrackDef {
     // line is dug WATER_DEPTH under the sea (a channel wherever it meets land); no road, kerbs, grid paint or gantries:
     // buoys mark it
     bool water = false;
+    // 3.6.10.52 the sea's kinds (the editor's SEA tool; game.cpp LakeWaves): seas, four each: x, z, radius, kind (0 calm,
+    // 1 swell, 2 slow rolls, 3 fast rolls, 4 mixed); seaDef the kind everywhere else (-1: a water race mixed, roaming
+    // and other water the swell). jumpDepth, one a jump: on a water track a jump in the sea has its lip this far under
+    // the calm water (m), so the rolls cover and bare it
+    std::vector<float> seas, jumpDepth; int seaDef = -1;
 };
 static const float WATER_DEPTH = 2.6f;
 static const int MAXCUSTOM = 40, MAXT = NTRACKS + 1 + MAXCUSTOM;   // (+1: the space track, made with the built-in ones)   // (the list never grows past MAXT, so a TrackDef never moves once made)
@@ -563,9 +568,14 @@ struct World {
         int i0 = (int)clampf((cx - r + HALF) / GCELL, 0, GCN - 1), i1 = (int)clampf((cx + r + HALF) / GCELL, 0, GCN - 1), j0 = (int)clampf((cz - r + HALF) / GCELL, 0, GCN - 1), j1 = (int)clampf((cz + r + HALF) / GCELL, 0, GCN - 1);
         for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) grid[j * GCN + i].push_back(bi);
     }
+    // 3.6.10.52 the lowest and highest ground under a footprint, every 2.5 m across it and along its edges (its corners
+    // and middle alone missed a dip under a wall, which left the wall standing on air: the user)
+    void footRange(float cx, float cz, float hx, float hz, float ang, float& mn, float& mx) const {
+        float ca = cosf(ang), sa = sinf(ang); int nx = std::max(1, (int)ceilf(hx / 1.25f)), nz = std::max(1, (int)ceilf(hz / 1.25f)); nx = std::min(nx, 24); nz = std::min(nz, 24); mn = 1e9f; mx = -1e9f;
+        for (int i = 0; i <= nx; i++) for (int j = 0; j <= nz; j++) { float lx = -hx + 2 * hx * i / nx, lz = -hz + 2 * hz * j / nz; float hh = H(cx + ca * lx + sa * lz, cz - sa * lx + ca * lz); mn = std::min(mn, hh); mx = std::max(mx, hh); }
+    }
     float building(float cx, float cz, float hx, float hz, float ang, float height, bool absTop, V3 col, float wallMat = 2) {
-        float ca = cosf(ang), sa = sinf(ang), mn = 1e9f, mx = -1e9f;
-        for (int k = 0; k < 5; k++) { float lx = k == 4 ? 0 : (k & 1 ? hx : -hx), lz = k == 4 ? 0 : (k & 2 ? hz : -hz); float hh = H(cx + ca * lx + sa * lz, cz - sa * lx + ca * lz); mn = std::min(mn, hh); mx = std::max(mx, hh); }
+        float mn, mx; footRange(cx, cz, hx, hz, ang, mn, mx);
         float y0 = mn - 1.5f, top = absTop ? height : mx + height;
 #ifdef FCF_XENOS_CULL
         int oldTag = setCellTag(mb, cx, cz);
@@ -576,9 +586,9 @@ struct World {
 #endif
         addBox(cx, cz, hx, hz, ang, y0, top); return top;
     }
-    void ramp(float x, float z, float ang, float L, float hw, float rise) {
-        float ca = cosf(ang), sa = sinf(ang), base = H(x, z) - 0.15f;
-        ramps.push_back({ x, z, ca, sa, L, hw, base, rise });
+    void ramp(float x, float z, float ang, float L, float hw, float rise, float lipAt = 1e9f) {   // (lipAt: 3.6.10.52 its lip at this height, in the sea)
+        float ca = cosf(ang), sa = sinf(ang), base = lipAt < 1e8f ? lipAt - rise : H(x, z) - 0.15f;
+        ramps.push_back({ x, z, ca, sa, L, hw, base, rise }); if (lipAt < 1e8f) ramps.back().sea = true;
 #ifdef FCF_XENOS_CULL
         int oldTag = setCellTag(mb, x + sa * L * 0.5f, z + ca * L * 0.5f);
 #endif
@@ -665,7 +675,8 @@ struct World {
         for (size_t q = 0; q + 4 < J.size(); q += 5) {
             int i = ((int)(J[q] * n) % n + n) % n; const TS& s = ts[i]; float lat = J[q + 1], L = J[q + 2], rise = J[q + 3], dir = J[q + 4] < 0 ? -1.0f : 1.0f;
             V3 fw(s.tx * dir, 0, s.tz * dir), mid(s.x + s.tz * lat, 0, s.z - s.tx * lat), st = mid - fw * (L * 0.5f);
-            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise); addExcl(mid.x, mid.z, L * 0.5f + 10); lane(st - fw * 40, st + fw * (L + 30), 9);
+            float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water && H(mid.x, mid.z) < -0.6f;   // (3.6.10.52 in a water track's sea: its lip that far under the calm water)
+            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? 0.25f - dep : 1e9f);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much) addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);
             if (fabsf(lat) < ROADW + 5) for (int k = -1; k <= 1; k++) jumpObs.push_back({ ((int)(i + k * L * 0.5f * dir) % n + n) % n, lat, 4.6f });
             placed.push_back({ st, fw, L });
         }
@@ -1622,6 +1633,7 @@ struct World {
         auto at = [&](float u, float v) { return V3(x, 0, z) + n * u + along * v; };   // (u toward the street, v along it)
         auto lbox = [&](MB& m, float u, float v, float bu, float bv, float b0, float b1, V3 wc, int wm, V3 rc, int rm, bool hit, float uS = 1) {   // a box in street terms
             V3 c = at(u, v); float bx = sAlongX ? bu : bv, bz = sAlongX ? bv : bu;
+            if (b0 < gy + 0.2f && bu > 0.1f && bv > 0.1f) { float lo, hi; footRange(c.x, c.z, bx, bz, 0, lo, hi); b0 = std::min(b0, lo - 0.4f); }   // (3.6.10.52 a piece standing on the ground, as its steps, a container: down to the ground under it on a slope, not stood on air)
             m.box(c.x, c.z, bx, bz, 0, b0, b1, wc, (float)wm, rc, (float)rm, ref, uOff, uS); if (hit) bo.box(c.x, c.z, bx, bz, 0, y0, b1); };
         if (style == ST_VICTORIAN) {
             static const V3 PASTEL[8] = { {0.74f,0.86f,0.78f},{0.84f,0.76f,0.88f},{0.95f,0.87f,0.58f},{0.94f,0.68f,0.60f},{0.62f,0.78f,0.92f},{0.92f,0.64f,0.72f},{0.78f,0.89f,0.66f},{0.97f,0.93f,0.84f} };
@@ -1732,6 +1744,7 @@ struct World {
                 for (int e = -1; e <= 1; e += 2) { V3 base = at(0, e * L) + V3(0, gy - 0.3f, 0), p0 = at(-cosf(t0) * R, e * L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), p1 = at(-cosf(t1) * R, e * L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
                     S.tri(base, p0, p1, grey, 3); S.tri(base, p1, p0, grey, 3); } }
             { V3 c = at(0, 0); bo.box(c.x, c.z, sAlongX ? R : L, sAlongX ? L : R, 0, y0, gy - 0.3f + R * 0.85f); }
+            lbox(S, 0, 0, R + 0.15f, L + 0.15f, y0, gy - 0.25f, grey * 0.7f, 3, grey * 0.8f, 3, false);   // (3.6.10.52 its footing, down to the ground on a slope)
             lbox(S, R * 0.3f, -L * 0.6f, 0.1f, 0.1f, gy + R - 0.5f, gy + R + 7.0f, grey, 3, grey, 3, false);   // the mast
             lbox(S, R * 0.3f, -L * 0.6f, 0.9f, 0.9f, gy + R + 3.0f, gy + R + 3.15f, grey * 1.2f, 3, grey * 1.2f, 3, false);   // and a dish on it
             return true;
@@ -1868,7 +1881,7 @@ struct World {
     void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo) const {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;
         br.f(); br.f();
-        float mn = 1e9f, mx = -1e9f; for (int k = 0; k < 5; k++) { float lx = k == 4 ? 0 : (k & 1 ? hx : -hx), lz = k == 4 ? 0 : (k & 2 ? hz : -hz); float hh = H(x + lx, z + lz); mn = std::min(mn, hh); mx = std::max(mx, hh); }
+        float mn, mx; footRange(x, z, hx + 1.0f, hz + 1.0f, 0, mn, mx);   // (3.6.10.52 the whole footprint and a metre round it: its steps, bays and porches stand there)
         if (desert()) ht = std::min(ht, 7.0f + br.f() * 15.0f);   // (2.9.9.17 ruins: nothing stands tall)
         const float y0 = mn - 1.5f, ref = (mn + mx) * 0.5f, gy = mx; float top = mx + ht;
         bo.lots.push_back({ x, z, hx, hz, gy, top, col });

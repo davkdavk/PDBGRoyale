@@ -45,7 +45,13 @@ void main(){
 static const char* VS_WATER = R"(#version 330 core
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
-uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide; uniform vec4 uLakeA, uLakeB, uLakeC;   // (3.6.10.26 a lake's waves: game.cpp lakeH)
+uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide; uniform vec4 uLakeA, uLakeB, uLakeC, uLakeD, uLakeE, uLakeF, uSea0, uSea1, uSea2, uSea3;   // (3.6.10.26 a lake's waves: game.cpp lakeH; 3.6.10.52 the rolls and the sea's zones)
+// 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
+vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
+vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
+  return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
+
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // 2.9.9.16 four swells now, the longest 115 m, and Gerstner: each moves the water round in a circle as well as up and
 // down, so the crests come to points and the troughs are broad and flat. aC.y: 1 on the fine sheet, 0 past 800 m
@@ -60,13 +66,13 @@ void main(){
   vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
-  if(abs(uLakeB.x) + abs(uLakeC.x) > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
-    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
-      // (3.6.10.51 a set given as a negative height is a roll: a sharp crest, flat water behind; game.cpp lakeH the same)
-      float s0 = 0.5 + 0.5*sin(l0), s1 = 0.5 + 0.5*sin(l1), q0 = s0*s0*s0*s0*s0, q1 = s1*s1*s1*s1*s1;
-      vec2 h0 = uLakeB.x >= 0.0 ? vec2(uLakeB.x*sin(l0), uLakeB.x*cos(l0)) : vec2(-uLakeB.x*(2.0*q0*s0 - 0.3), -uLakeB.x*6.0*q0*cos(l0));
-      vec2 h1 = uLakeC.x >= 0.0 ? vec2(uLakeC.x*sin(l1), uLakeC.x*cos(l1)) : vec2(-uLakeC.x*(2.0*q1*s1 - 0.3), -uLakeC.x*6.0*q1*cos(l1));
-      w.y += m*(h0.x + h1.x); g += m*(uLakeB.yz*h0.y + uLakeC.yz*h1.y); } }
+  if(abs(uLakeB.x) + abs(uLakeC.x) + uLakeD.x + uLakeE.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3, l2 = dot(w.xz, uLakeD.yz) - uLakeD.w*uTime, l3 = dot(w.xz, uLakeE.yz) - uLakeE.w*uTime;
+      // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
+      vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
+      vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
+      g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
 )";
 
@@ -137,8 +143,13 @@ void main(){
 static const char* TES_WATER = R"(#version 330 core
 layout(triangles, fractional_odd_spacing, ccw) in;
 in vec3 eP[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
-uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin, uLakeA, uLakeB, uLakeC;   // uSimWin: the window's corner x z, its size, a cell
+uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin, uLakeA, uLakeB, uLakeC, uLakeD, uLakeE, uLakeF, uSea0, uSea1, uSea2, uSea3;   // uSimWin: the window's corner x z, its size, a cell
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
+vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
+vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
+  return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
 // 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
 uniform vec4 uWk0, uWk1, uWk2, uWk3, uWk4, uWk5, uWk6, uWk7, uWk8, uWk9, uWk10, uWk11, uWk12, uWk13, uWk14, uWk15, uWk16, uWk17, uWk18, uWk19, uWk20, uWk21, uWk22, uWk23, uWk24, uWk25, uWk26, uWk27, uWk28, uWk29, uWk30, uWk31, uWkHead;
 // one point: its ring's slope (xy) and height (z) added to o, and the churned trail from the one before it (w)
@@ -169,13 +180,13 @@ void main(){
   vec2 still = w.xz;   // (where the ripples are looked up: the water's place before the swell pushes it sideways)
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
-  if(abs(uLakeB.x) + abs(uLakeC.x) > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
-    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3;
-      // (3.6.10.51 a set given as a negative height is a roll: a sharp crest, flat water behind; game.cpp lakeH the same)
-      float s0 = 0.5 + 0.5*sin(l0), s1 = 0.5 + 0.5*sin(l1), q0 = s0*s0*s0*s0*s0, q1 = s1*s1*s1*s1*s1;
-      vec2 h0 = uLakeB.x >= 0.0 ? vec2(uLakeB.x*sin(l0), uLakeB.x*cos(l0)) : vec2(-uLakeB.x*(2.0*q0*s0 - 0.3), -uLakeB.x*6.0*q0*cos(l0));
-      vec2 h1 = uLakeC.x >= 0.0 ? vec2(uLakeC.x*sin(l1), uLakeC.x*cos(l1)) : vec2(-uLakeC.x*(2.0*q1*s1 - 0.3), -uLakeC.x*6.0*q1*cos(l1));
-      w.y += m*(h0.x + h1.x); g += m*(uLakeB.yz*h0.y + uLakeC.yz*h1.y); } }
+  if(abs(uLakeB.x) + abs(uLakeC.x) + uLakeD.x + uLakeE.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3, l2 = dot(w.xz, uLakeD.yz) - uLakeD.w*uTime, l3 = dot(w.xz, uLakeE.yz) - uLakeE.w*uTime;
+      // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
+      vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
+      vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
+      g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
   vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
   if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
   w.y += wk(w.xz).z;   // (3.6.10.34 a boat's wake)

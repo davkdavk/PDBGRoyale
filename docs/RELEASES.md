@@ -870,6 +870,16 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.51
+
+- **Rolls across the racing line.** In Marine Mayhem's races the sea now sends rolls across your path: a sharp crest
+  with flat water behind it, slow (28 m apart) or fast (70 m apart, quicker and higher), one crest or two close
+  together. Each set lasts 14 to 20 seconds, then the water calms for a few seconds before the next. They are aimed
+  across the line about 50 m ahead of you, from one side or the other, so you meet them head on. The 360 draws the same
+  rolls, and the physics floats every ski on exactly what you see.
+- **Flowers for air.** Land a jetski after half a second or more in the air and you earn a flower, plus one more for
+  every 0.4 s beyond that, up to five. They count towards your levels like any other flowers.
+
 ## What's new in 3.6.10.50
 
 - **Rooms behind the windows.** Every window had been the same stretched reflection of the sky. Now each one looks
