@@ -4052,7 +4052,7 @@ def every_weapon_hurts_mini_wardens():
     """2.6.3: fists, every gun, grenades and the car's rockets all take mini Wardens down: free roam's, and those that
     jetpack off a roof, hip fire (lock-on) and down the sights."""
     for g in range(6):
-        d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", g, seconds=25)
+        d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", g, "--objdone", seconds=25)   # (3.6.10.48 --objdone: no hurried next group)
         check(d["miniKilled"] == 1 and d["minis"] == 0, "free roam, gun %d: it goes down" % g, (d["miniKilled"], d["minis"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 3, seconds=8)
     check(d["rocketsFired"] == 1 and d["miniKilled"] == 1, "a rocket from the car takes it down", (d["rocketsFired"], d["miniKilled"]))
