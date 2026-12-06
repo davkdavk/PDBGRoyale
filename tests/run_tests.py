@@ -2951,6 +2951,17 @@ def roam_has_weapons_and_a_giant_cactus_to_finish_dust_bowl():
 
 
 @test
+def every_city_has_its_eye():
+    """3.6.10.55 (the user: each city needs an eye): the Eye comes up through any open ground on every track, sand,
+    grass, snow, an empty lot, not just the desert's sand; never on the road, in the water, or in or on a building."""
+    for t in (0, 1, 3, 6):
+        d = sim("--track", t, "--state", 3, "--mode", 1, seconds=120)
+        check(d["eyesMade"] >= 2, "track %d: Eyes come up while you roam" % t, d["eyesMade"])
+    d = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--mode", 1, seconds=120)
+    check(d["eyesMade"] >= 2, "Frostbite: up through the snow", d["eyesMade"])
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""

@@ -870,6 +870,11 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.54
+
+- **The browser version builds again.** Since 3.6.10.5 the cars' meshes were made only outside the browser build, so
+  the web version stopped linking. Fixed, and the web build is 3.6.10.53's game. Nothing else changes.
+
 ## What's new in 3.6.10.53
 
 - **The Giant Cactus.** Dust Bowl's last challenge before the portal. Once its other objectives are done, a saguaro 24 m

@@ -1,5 +1,5 @@
 // eyeball.h - 2.9.9.24 Eyeball Nate (the model: models/eyeball/README.md): in free roam, every so often one heaves itself
-// up out of the sand near you with a puff of sand and a growl, its tentacles writhing, its great eye turning to follow
+// up out of the ground near you (3.6.10.55 on every track: it was sand only, so only the desert had one) with a puff of sand and a growl, its tentacles writhing, its great eye turning to follow
 // you; a while later it sinks back down the way it came. On sand only: anywhere off the road and out of town on a
 // desert track, on the beaches elsewhere. A rocket's blast pops it; a car driven into it sends it back under.
 // Offline; its dice are its own (the race's are not used). Writhing is done on the CPU (not on the Xbox 360, where it
@@ -26,8 +26,13 @@ static Mesh still; static std::vector<Mesh> moving; static std::vector<float> do
 
 static void reset() { eyes.clear(); nextT = 8; made = popped = bumped = growls = marks = blinded = sent = 0; stareMax = 0; forTrack = W.id; r.s = 0x27d4eb2fu ^ (unsigned)(W.def ? W.def->seed * 2654435761u : 9u); }
 static bool active() { return exploreMode && state == RACE && !W.space && !nc.on && !netRace && !showdownOn; }
-static bool sandy(float x, float z) { if (W.H(x, z) < 0.6f || W.RD(x, z) < 12 || W.city(x, z)) return false; return W.desert() || W.beach(x, z); }
-static void puff(V3 at, int n) { for (int i = 0; i < n; i++) { float a = r.r(0, 6.283f), d = r.r(0, SIZE); spawn(at + V3(cosf(a) * d, r.r(0, 1), sinf(a) * d), V3(cosf(a) * r.r(2, 7), r.r(2, 7), sinf(a) * r.r(2, 7)), r.r(1.2f, 2.4f), r.r(1.0f, 2.2f), 1.8f, V3(0.72f, 0.58f, 0.40f) * r.r(0.85f, 1.05f), 0.55f, 0, 0); } }
+// 3.6.10.55 every city has its Eye (the user: "each city needs an eye"): up through any open ground on any track, sand,
+// grass, snow, a park or an empty lot in town, off the road, out of the water and not in or on a building
+static bool sandy(float x, float z) { float h = W.H(x, z); if (h < 0.6f || W.RD(x, z) < 12 || W.HW(x, z) < 0.6f) return false; return W.ground(x, z, h + 40) <= h + 0.6f; }
+static V3 dirtAt(float x, float z) {   // (what it breaks up through: its puff that colour)
+    if (W.desert() || W.beach(x, z)) return V3(0.72f, 0.58f, 0.40f); if (W.icy()) return V3(0.90f, 0.93f, 0.97f);
+    return W.city(x, z) ? V3(0.46f, 0.43f, 0.39f) : V3(0.40f, 0.33f, 0.22f); }
+static void puff(V3 at, int n) { for (int i = 0; i < n; i++) { float a = r.r(0, 6.283f), d = r.r(0, SIZE); spawn(at + V3(cosf(a) * d, r.r(0, 1), sinf(a) * d), V3(cosf(a) * r.r(2, 7), r.r(2, 7), sinf(a) * r.r(2, 7)), r.r(1.2f, 2.4f), r.r(1.0f, 2.2f), 1.8f, dirtAt(at.x, at.z) * r.r(0.85f, 1.05f), 0.55f, 0, 0); } }
 static void growl(V3 at, float big) {   // two square waves a few Hz apart (their beating is the rumble) over low, rough noise
     growls++; float d = r.r(0.9f, 1.4f) * big;
     sfx(at, 68 + r.r(-4, 4), d, 0.55f, 2, -18); sfx(at, 73 + r.r(-4, 4), d, 0.45f, 2, -22); sfx(at, 420, d * 0.9f, 0.6f, 1, -200); sfx(at, 140, d * 0.5f, 0.35f, 2, -60, d * 0.35f);

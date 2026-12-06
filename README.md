@@ -92,10 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.54
+## What's new in 3.6.10.55
 
-- **The browser version builds again.** Since 3.6.10.5 the cars' meshes were made only outside the browser build, so
-  the web version stopped linking. Fixed, and the web build is 3.6.10.53's game. Nothing else changes.
+- **Every city has its Eye.** The Eye (the Wardens' eye: it stares you down, marks you and sends the Wardens) only ever
+  came up through sand, so only Dust Bowl really had one. Now it heaves itself up through any open ground on every
+  track while you roam: grass, dirt, snow, a park or an empty lot in town, with a burst of whatever it broke through.
+  Never on the road, in the water, or in or on a building. Shoot its pupil to blind it, or pop it with a blast.
 
 ## For developers and AI models
 
