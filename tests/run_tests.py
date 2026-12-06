@@ -1130,7 +1130,7 @@ def rockets_come_from_pickups_two_at_a_time():
     d = sim(*here, seconds=4.5)
     check(d["pickups"] == 2 and d["rockets"] == 4, "2.9.9.15 three seconds later it is back: two more", (d["pickups"], d["rockets"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--pos", crates[0]["x"], crates[0]["z"], 0, seconds=2)
-    check(d["pickups"] == 0 and d["rockets"] == 0, "2.9.8.3 roaming: no rockets to pick up (they're for races)", (d["pickups"], d["rockets"]))
+    check(d["pickups"] == 1 and d["rockets"] == 2, "3.6.10.53 roaming too (2.9.8.3 had them for races only, and nothing in roam could bring the Sand Elemental down from the car)", (d["pickups"], d["rockets"]))
     for xp, cap in ((0, 5), (10, 6), (35, 8), (99, 10)):
         d = sim(*here, "--rockets", 12, "--xp", xp, seconds=1)
         check(d["rocketCap"] == cap and d["rockets"] == cap and d["pickups"] == 0, "2.9.8.3 level %d holds %d rockets; a full rack leaves the crate" % (xp // 10, cap), (d["rocketCap"], d["rockets"], d["pickups"]))
@@ -2445,7 +2445,7 @@ def rarity_tiers_on_the_guns_lying_about():
     for t in range(4):
         d = sim("--track", t, "--state", 3, seconds=0.2)
         guns = [(k, r) for k, r in tiers(d) if k < 6]
-        check(len(guns) == 0 and len(tiers(d)) > 10, "track %d: 2.9.1 the town has ammunition and medkits, no guns (those are the showdown's)" % t, d["dropRar"])
+        check(3 <= len(guns) <= 6 and len(tiers(d)) > 10, "track %d: ammunition and medkits, and (3.6.10.53) a few guns among them" % t, d["dropRar"])
     for sd in range(7, 15):
         allt |= {r for k, r in tiers(sim(*SHOW, "--seed", sd, seconds=0.5)) if k < 6}
     check(len(allt) >= 4, "the tiers turn up", sorted(allt))
@@ -2880,7 +2880,7 @@ def marine_mayhems_races_roll_and_air_pays_flowers():
     check(d["rolls"][0] >= 3, "set after set over a race", d["rolls"])
     check(d["airFlowers"] >= 3 and d["flowersEver"] >= d["airFlowers"], "air off the rolls pays flowers, and they count towards your levels", (d["airFlowers"], d["flowersEver"]))
     d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--auto", seconds=40)
-    check(d["rolls"][0] == 0, "roaming: the demo's swell, not the race's rolls", d["rolls"])
+    check(d["rolls"][0] >= 1, "3.6.10.53 roaming rolls too (on the swell alone its jetski jump objective was out of reach)", d["rolls"])
 
 
 @test
@@ -3919,7 +3919,7 @@ def free_roams_objectives_open_the_portal():
     for t, want in lists.items():
         d = sim("--track", int(t), "--state", 3, "--mode", 1, seconds=1)
         check(d["objKinds"] == want and d["objOpen"] == 0, "track %s's list, none done yet" % t, d["objKinds"])
-    for f, want in (("dust-bowl", [8, 1, 2]), ("frostbite", [7, 1, 3]), ("marine-mayhem", [5, 4, 6])):
+    for f, want in (("dust-bowl", [8, 1, 3, 9]), ("frostbite", [7, 1, 3]), ("marine-mayhem", [5, 4, 6])):   # (3.6.10.53 Dust Bowl: top speed (no ramps), and the Giant Cactus last)
         d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--mode", 1, seconds=1)
         check(d["objKinds"] == want, f + "'s own", d["objKinds"])
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--nobotguns", "--rockets", 2, "--fire", 6, seconds=12)
