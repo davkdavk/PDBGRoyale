@@ -870,6 +870,25 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.53
+
+- **The Giant Cactus.** Dust Bowl's last challenge before the portal. Once its other objectives are done, a saguaro 24 m
+  tall bursts up out of the sand ahead of you: arms up, red eyes under heavy brows, a jagged mouth and a crown of pink
+  flowers. It fires fans of spines at you and slams the ground when you get close (the shockwave bounces your car).
+  At half its health it is furious: faster volleys, sooner slams, its flowers gone red. Gunfire anywhere on it,
+  rockets, a launcher's rounds, grenades and your bumper all hurt it; a health bar shows how it's going. Down, it
+  topples over and the portal opens.
+- **Weapons in free roam.** Every track's pick-ups now include guns (an SMG, a shotgun, a rifle, a launcher and a
+  sniper rifle among the ammunition and medkits), there after a race too, and the rocket crates work while roaming
+  (they were for races only, so from the car nothing could bring down the Sand Elemental). Your own launcher's rounds
+  and grenades now hurt the Sand Elemental, the polar bears and the eyeball, as a car's rockets do.
+- **Wardens you can find.** While your objectives want Wardens, each landing is announced and each Warden has a tall
+  red light over it, seen from across the town.
+- **Marine Mayhem: your car stays on land.** Driven into the sea, it sinks once and comes back on the beach where it
+  was parked. It used to come back on the racing line, which is the sea, and sank and blew up again and again.
+- **Every objective can be done.** A track's jump objective now fits its ramps (Dust Bowl, with none, asks for top speed
+  instead), and Marine Mayhem's sea rolls while you roam too, so its jetski jump is within reach.
+
 ## What's new in 3.6.10.52
 
 - **The sea has kinds, and you lay them out.** The track editor has a new SEA tool (key 8). Click the water to make a

@@ -574,6 +574,20 @@ static int edToolNow() { return -1; }
 #include "scene.h"   // drawing the 3D scene: cars, wreckage, fish, the world cells, grass, drawScene()
 #include "hud.h"   // the 2D layer and the frame: map, logo, HUD and menus drawn, render()
 #include "input.h"   // menus and input: keys, touch, the --sim JSON report and dump, scripted test input, boot colours, branch scans
+// 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
+static void buildCarMeshes() {
+    carFine = detailHigh();
+    for (int t = 0; t < NCARS; t++) {
+        MB m;
+        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
+            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
+            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
+            if (!carTex[t]) modelTexture(carTex[t], *cm);
+        } else buildCar(t, m);
+        carMesh[t].upload(m);
+    }
+    { MB m; buildWheel(m); wheelMesh.upload(m); }
+}   // (3.6.10.54 out of the #else below: inside it the web build had none, and has not linked since 3.6.10.5)
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <unistd.h>
@@ -594,20 +608,6 @@ int main() {
 }
 static int fcfMain(int argc, char** argv) {
 #else
-// 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
-static void buildCarMeshes() {
-    carFine = detailHigh();
-    for (int t = 0; t < NCARS; t++) {
-        MB m;
-        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
-            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
-            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
-            if (!carTex[t]) modelTexture(carTex[t], *cm);
-        } else buildCar(t, m);
-        carMesh[t].upload(m);
-    }
-    { MB m; buildWheel(m); wheelMesh.upload(m); }
-}
 int main(int argc, char** argv) {
 #endif
 #ifdef FCF_GFX_XSDK
