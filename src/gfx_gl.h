@@ -223,6 +223,10 @@ static Prog makeProgTess(const char* vs, const char* tcs, const char* tes, const
 }
 static Prog makeCompute(const char* src) { Prog p; p.id = linkOf({ compile(GL_COMPUTE_SHADER, src, "") }); return p; }
 // 3.6.10.13 the picture and its depth so far, copied to textures (a multisampled target resolved as it goes)
+static void copyDepth(gfx::Target from, gfx::Target to, int w, int h) {   // 3.6.10.56 the scene's depth, for motion blur and depth of field
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gfx::gl::fbo[from]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gfx::gl::fbo[to]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+}
 static void copyTarget(gfx::Target from, gfx::Target to, int w, int h) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, gfx::gl::fbo[from]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gfx::gl::fbo[to]);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);

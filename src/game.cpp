@@ -235,6 +235,12 @@ static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] 
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
 static gfx::Target refrFBO = 0; static gfx::Tex refrTex = 0, refrDep = 0;   // 3.6.10.13 what is behind the sea, for its refraction (HIGH, OpenGL 4.x)
+static gfx::Target camDepFBO = 0; static gfx::Tex camDep = 0;   // 3.6.10.56 the scene's depth each frame, for motion blur and depth of field (OpenGL 4.x)
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+static bool depthCopyOK() { return gl4on; }
+#else
+static bool depthCopyOK() { return false; }
+#endif
 static Prog pCarT;     // 3.6.10.24 the cars' bodies tessellated (HIGH, OpenGL 4.x)
 static Prog pWaterT;   // 3.6.10.3 the sea tessellated, with the simulated ripples (HIGH, OpenGL 4.x)
 #ifdef FCF_XENOS_LEAN
@@ -812,7 +818,8 @@ int main(int argc, char** argv) {
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
-        else if (a == "--noeyes") eyes::cliOff = true;   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
+        else if (a == "--noeyes") eyes::cliOff = true;
+        else if (a == "--mb" && i + 2 < argc) { optMB = atoi(argv[++i]); optDof = atoi(argv[++i]); }   // (3.6.10.56 tests and pictures: motion blur 0-2, depth of field 0-1)   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
         else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }

@@ -1100,7 +1100,12 @@ void main(){
 static const char* FS_POST = R"(#version 330 core
 in vec2 vNdc; out vec4 oCol;
 uniform sampler2D uTex, uBloom; uniform int uMode; uniform vec2 uDir, uPx; uniform float uBright, uBlur, uCA, uFlash, uVig, uSat, uRain, uTime, uFxaa; uniform vec3 uFlashCol;
-uniform float uScope, uAsp, uWideOn; uniform vec2 uScopeEye; uniform sampler2D uWide;   // (2.9.9.27 the AK's scope: how far in, the picture's width/height, where your eye sits off the scope's axis)
+uniform float uScope, uAsp, uWideOn; uniform vec2 uScopeEye; uniform sampler2D uWide;
+// 3.6.10.56 motion blur and depth of field. Each pixel back into the world (uInvVP, from the depth when there is one:
+// uHasDep; without, as if at the far plane: then only the camera's turning blurs, which needs no depth) and on into
+// last frame's view (uPrevVP): the difference is how far it moved on the screen. You stay sharp (you ride along with
+// the camera): with depth, whatever is within uCarR of you; without, your spot on the screen (uCarUV). Depth of field: out of focus by how far from uFocus (m) it lies.
+uniform sampler2D uDep; uniform mat4 uInvVP, uPrevVP; uniform vec3 uEye, uCarPos; uniform vec2 uCarUV; uniform float uMB, uDof, uFocus, uHasDep, uCarR;   // (2.9.9.27 the AK's scope: how far in, the picture's width/height, where your eye sits off the scope's axis)
 // 2.9.9.27 the scope's eyepiece, seen from your eye: a 3D ring of black anodised metal round the glass (lit from above,
 // a bright machined lip at the glass, a knurled rubber cup beyond, all a touch out of focus as they're so close).
 // (only built-ins the 360's shader compiler takes: no atan, no cos; mix/step for choices)
@@ -1148,8 +1153,19 @@ void main(){
       }
     }
     vec2 d = uv - vec2(0.5, 0.54); float m = smoothstep(0.10, 0.70, length(d)); vec3 c = vec3(0.0);
+    vec2 mv = vec2(0.0); float coc = 0.0;
+    if(uMB + uDof > 0.0){
+      float dz = uHasDep > 0.5 ? texture(uDep, uv).r : 1.0;
+      vec4 wp = uInvVP*vec4(uv*2.0 - 1.0, dz*2.0 - 1.0, 1.0); wp /= wp.w;
+      vec4 pp = uPrevVP*vec4(wp.xyz, 1.0); vec2 puv = pp.xy/pp.w*0.5 + 0.5; float dist = length(wp.xyz - uEye);
+      float keep = uHasDep > 0.5 ? smoothstep(uCarR, uCarR*1.8, length(wp.xyz - uCarPos)) : smoothstep(0.09, 0.22, length((uv - uCarUV)*vec2(uAsp, 1.0)));   // (you: your car, or you on foot, kept sharp)
+      mv = (uv - puv)*uMB*keep; float ml = length(mv); mv *= min(1.0, 0.035/max(ml, 1e-5));
+      coc = min(uDof*max(abs(dist - uFocus)/max(dist, 1.0) - 0.10, 0.0), 0.010);
+    }
+    vec2 dv = vec2(1.0, 0.0);
     const int N = 10;
-    for(int i=0;i<N;i++){ vec2 o = d*uBlur*m*(float(i)/float(N-1));
+    for(int i=0;i<N;i++){ vec2 o = d*uBlur*m*(float(i)/float(N-1)) + mv*(float(i)/float(N-1) - 0.5) + dv*(coc*sqrt((float(i) + 0.5)/float(N)))*vec2(1.0/max(uAsp, 0.1), 1.0);
+      dv = vec2(dv.x*-0.7374 - dv.y*0.6755, dv.x*0.6755 + dv.y*-0.7374);   // (the next tap round a golden-angle spiral: the lens's disc)
       c.r += texture(uTex, uv-o-d*uCA).r; c.g += texture(uTex, uv-o).g; c.b += texture(uTex, uv-o+d*uCA).b; }
     c /= float(N);
     c += texture(uBloom, uv).rgb*0.38; c *= 1.0 + 0.10*wetm;

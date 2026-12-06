@@ -186,21 +186,23 @@ static void drawHUD() {
             }
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE    TAB: AUDIO    ESC: BACK", "{DPAD} PICK AND CHANGE    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         } else {
-            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL" };
+            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD" };
             static const char* help[NVIDROWS] = {"F11 SWITCHES THIS AT ANY TIME", "", "MSAA: SMOOTHS THE EDGES OF CARS AND BUILDINGS",
                     "KEEPS THE ROAD AND GROUND SHARP INTO THE DISTANCE", "OFF: NO FRAME-RATE CAP, MAY TEAR",
                     "LOWER IT IF THE PICTURE LOOKS WASHED OUT (100%: THE OLD LOOK)",
                     "THE SIZE OF THE RINGS THAT CARS AND SPLASHES LEAVE ON THE WATER", "HOW MUCH SPRAY GOES UP WHEN SOMETHING LANDS IN THE WATER",
                     "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)",
-                    "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)"};
+                    "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)",
+                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)"};
             snprintf(v[9], 48, "%s", !detailCanHigh ? "LEAN (THIS MACHINE)" : optDetail ? "HIGH" : "LEAN");
+            snprintf(v[10], 48, "%s", optMB == 2 ? "HIGH" : optMB ? "LOW" : "OFF"); snprintf(v[11], 48, "%s", !depthCopyOK() ? "NOT ON THIS MACHINE" : optDof ? "ON" : "OFF");
             snprintf(v[0], 48, "%s", vidFull ? "FULL SCREEN" : "WINDOW"); snprintf(v[1], 48, "%d X %d", vidW, vidH);
             if (vidAA > 0) snprintf(v[2], 48, "%dX MSAA", vidAA); else snprintf(v[2], 48, "OFF");
             if (maxAF <= 1) snprintf(v[3], 48, "NOT SUPPORTED"); else if (vidAF > 1) snprintf(v[3], 48, "%dX", vidAF); else snprintf(v[3], 48, "OFF");
             snprintf(v[4], 48, "%s", vidVsync ? "ON" : "OFF"); snprintf(v[5], 48, "%d%%", vidBright);
             int fx[3] = { optRings, optMist, optGrass }; for (int q = 0; q < 3; q++) { if (fx[q] > 0) snprintf(v[6 + q], 48, "%d%%", fx[q]); else snprintf(v[6 + q], 48, "OFF"); }
             for (int i = 0; i < NVIDROWS; i++) {
-                float y = 148 + i * 37.5f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 5, 1000, 35,   // (3.4: ten rows)
+                float y = 140 + i * 32.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 5, 1000, 30,   // (3.4: ten rows; 3.6.10.56 twelve)
                      sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.9f : 0.5f);
                 ui.text(Wd / 2 - 470, y + 4, 3, sel ? white : V3(0.8f, 0.82f, 0.86f), nm[i]); snprintf(b, sizeof b, "%s %.47s %s", sel ? "<" : " ", v[i], sel ? ">" : " "); ui.text(Wd / 2 + 250, y + 4, 3, sel ? yel : V3(0.75f, 0.85f, 1), b, 1);
                 const char* h = i == 1 ? (vidFull ? "FULL SCREEN: THE GAME IS DRAWN AT THIS SIZE AND SCALED TO THE SCREEN" : "THE SIZE OF THE WINDOW") : help[i]; if (sel) ui.text(Wd / 2, 538, 2.2f, dim, h, 1);
@@ -645,6 +647,7 @@ static void render(int fbw, int fbh) {
         gfx::Tex* tx[3] = { &resTex, &blTex[0], &blTex[1] }; gfx::Target* fb[3] = { &resFBO, &blFBO[0], &blFBO[1] };
         for (int i = 0; i < 3; i++) { gfx::tex2D(*tx[i], cf, i ? std::max(1, rw / 4) : rw, i ? std::max(1, rh / 4) : rh, nullptr, gfx::Sampler()); gfx::target(*fb[i], *tx[i], -1, 0); }
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (gl4on) { gfx::Sampler cd; cd.linear = false; gfx::tex2D(camDep, gfx::DEPTH24, rw, rh, nullptr, cd); gfx::target(camDepFBO, 0, -1, camDep); }   // (3.6.10.56)
         if (gl4on) { gfx::tex2D(refrTex, cf, rw, rh, nullptr, gfx::Sampler()); gfx::Sampler ds; ds.linear = false; gfx::tex2D(refrDep, gfx::DEPTH24, rw, rh, nullptr, ds); gfx::target(refrFBO, refrTex, -1, refrDep); }   // (3.6.10.13 the sea's refraction)
 #endif
     }
@@ -665,6 +668,10 @@ static void render(int fbw, int fbh) {
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
     drawScene(V, P, eye, true);
     gfx::resolve(sceneFBO, resFBO, rw, rh);
+    bool haveDep = false;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (gl4on && camDepFBO && (optMB || optDof)) { copyDepth(sceneFBO, camDepFBO, rw, rh); haveDep = true; }   // (3.6.10.56)
+#endif
     // ---- post: bloom, radial speed blur, chromatic aberration, vignette, tonemap ----
     gfx::depthTest(false); pPost.use(); pPost.i1("uTex", 4); pPost.i1("uBloom", 5);
     int bw = std::max(1, rw / 4), bh = std::max(1, rh / 4);
@@ -679,6 +686,20 @@ static void render(int fbw, int fbh) {
     pPost.f1("uRain", chase && !debugTop && state != CARSEL && state != TRACKSEL ? wx().rain : 0.0f); pPost.f1("uTime", T);
     pPost.f1("uFxaa", vidAA > 0 && !fxaaOff ? 1.0f : 0.0f); pPost.f2("uPx", 1.0f / rw, 1.0f / rh);   // (edge smoothing goes with the anti-aliasing setting)
     { float sk = scopeK(); V3 se = scopeEyeOff(); pPost.f1("uScope", sk); pPost.f1("uAsp", (float)fbw / std::max(1, fbh)); pPost.f2("uScopeEye", se.x, se.y); if (wideOn) gfx::bind(10, wideTex); pPost.i1("uWide", 10); pPost.f1("uWideOn", wideOn ? 1.0f : 0.0f); scopeByPost = sk > 0.55f; }   // (2.9.9.27 the scope's optics)
+    {   // 3.6.10.56 motion blur (everywhere: without a depth copy, from the camera's turning alone) and depth of field
+        static M4 prevVP = ident(); static V3 prevEye; static bool have = false; M4 VP = mul(P, V);
+        if (!have || len(eye - prevEye) > 25 || state == TITLE && !chase) { prevVP = VP; have = true; }   // (a cut: nothing to smear from)
+        float mb = optMB == 2 ? 1.0f : optMB ? 0.55f : 0.0f; if (frameDt > 0.0001f) mb *= clampf((1 / 60.0f) / frameDt, 0.0f, 1.5f);   // (as much as a 60th of a second's shutter, however long the frame)
+        bool linger = state == PAUSED || state == RESULTS || (state == RACE && introT > 0) || (me.on && footAdsNow && scopeK() < 0.5f);
+        static float dofK = 0; dofK += ((linger && optDof && haveDep ? 1.0f : 0.0f) - dofK) * std::min(1.0f, frameDt * 4);
+        V3 fo = me.on ? me.pos : player.pos; if (me.on && footAdsNow) fo = eye + norm(camTgt - eye) * 25;
+        if (haveDep) { gfx::bind(13, camDep); } pPost.i1("uDep", 13); pPost.f1("uHasDep", haveDep ? 1.0f : 0.0f);
+        pPost.m4("uInvVP", inverse(VP)); pPost.m4("uPrevVP", prevVP); pPost.v3("uEye", eye); pPost.f1("uMB", (state == RACE && countdown <= 0) || state == TITLE ? mb : 0.0f);
+        V3 you = me.on ? me.pos + V3(0, 0.9f, 0) : player.pos; pPost.v3("uCarPos", you); pPost.f1("uCarR", me.on ? 1.4f : 3.2f);
+        { const float* m = VP.m; float x = m[0]*you.x + m[4]*you.y + m[8]*you.z + m[12], y = m[1]*you.x + m[5]*you.y + m[9]*you.z + m[13], w = m[3]*you.x + m[7]*you.y + m[11]*you.z + m[15];
+          pPost.f2("uCarUV", w > 0.01f ? x / w * 0.5f + 0.5f : -9.0f, w > 0.01f ? y / w * 0.5f + 0.5f : -9.0f); }
+        pPost.f1("uDof", dofK * 0.12f); pPost.f1("uFocus", len(fo - eye)); prevVP = VP; prevEye = eye;
+    }
     pPost.f1("uVig", 0.45f + blur * 5); pPost.f1("uSat", chase && player.dead && state != TITLE ? 0.5f : 1.0f); gfx::drawFull(); gfx::depthTest(true);
     }
     if (!hideUI && (DRAW_MASK & DM_UI)) { traceDraw("UI"); gfx::depthWrite(false); gfx::depthTest(false); gfx::blend(gfx::B_ALPHA); ui.H = 720; ui.W = 720 * asp; uiW = ui.W; drawHUD(); drawTouch(); ui.flush(pUI); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true); }

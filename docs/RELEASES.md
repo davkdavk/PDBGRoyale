@@ -870,6 +870,13 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.55
+
+- **Every city has its Eye.** The Eye (the Wardens' eye: it stares you down, marks you and sends the Wardens) only ever
+  came up through sand, so only Dust Bowl really had one. Now it heaves itself up through any open ground on every
+  track while you roam: grass, dirt, snow, a park or an empty lot in town, with a burst of whatever it broke through.
+  Never on the road, in the water, or in or on a building. Shoot its pupil to blind it, or pop it with a blast.
+
 ## What's new in 3.6.10.54
 
 - **The browser version builds again.** Since 3.6.10.5 the cars' meshes were made only outside the browser build, so
