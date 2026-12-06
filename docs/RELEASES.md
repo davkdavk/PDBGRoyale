@@ -852,6 +852,24 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
 - **Wardens come sooner when you need them.** Once a group is down and your objectives still want Wardens, the next
   group lands within 20 seconds instead of 45 to 80. With the objectives done, they keep their usual pace.
 
+## What's new in 3.6.10.49
+
+- **Each district builds its own way.** Fog City's buildings had all been the same boxes with the same window grid.
+  Now each part of the city has its own architecture:
+  - **Hilltop Heights:** rows of painted Victorian houses on the steep streets, gables to the road, white cornices,
+    bay windows and front steps (the tall towers downtown stay);
+  - **Midnight Mile:** art deco towers that step back as they rise, with fins up their faces, a stepped gold crown and
+    spire, neon round every step and neon signs over the pavement;
+  - **Bayside Breaker, Harbour Deep and Marine Mayhem's shore:** warehouses with sawtooth or curved roofs and roller
+    doors, stacked container yards and gantry cranes by the water;
+  - **the desert:** whole adobe pueblos among the ruins, beams poking out under their roofs;
+  - **the ice:** log cabins under snow with warm windows, and orange research huts with masts and dishes;
+  - **everywhere:** Warden propaganda billboards on the town's roofs.
+- **Rocks, plants and wreckage by the roads.** Rock clusters in each land's own stone (grey, red desert rock, ice rock
+  with snow on top) and now and then a big outcrop you can hit; bushes on the grass, dry shrubs in the desert and on the
+  ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
+- On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

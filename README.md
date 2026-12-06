@@ -92,23 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.49
+## What's new in 3.6.10.50
 
-- **Each district builds its own way.** Fog City's buildings had all been the same boxes with the same window grid.
-  Now each part of the city has its own architecture:
-  - **Hilltop Heights:** rows of painted Victorian houses on the steep streets, gables to the road, white cornices,
-    bay windows and front steps (the tall towers downtown stay);
-  - **Midnight Mile:** art deco towers that step back as they rise, with fins up their faces, a stepped gold crown and
-    spire, neon round every step and neon signs over the pavement;
-  - **Bayside Breaker, Harbour Deep and Marine Mayhem's shore:** warehouses with sawtooth or curved roofs and roller
-    doors, stacked container yards and gantry cranes by the water;
-  - **the desert:** whole adobe pueblos among the ruins, beams poking out under their roofs;
-  - **the ice:** log cabins under snow with warm windows, and orange research huts with masts and dishes;
-  - **everywhere:** Warden propaganda billboards on the town's roofs.
-- **Rocks, plants and wreckage by the roads.** Rock clusters in each land's own stone (grey, red desert rock, ice rock
-  with snow on top) and now and then a big outcrop you can hit; bushes on the grass, dry shrubs in the desert and on the
-  ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
-- On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
+- **Rooms behind the windows.** Every window had been the same stretched reflection of the sky. Now each one looks
+  into a room (the trick is called interior mapping): as you drive past you see its back wall, floor, ceiling and side
+  walls shift with your view, each room its own (the paint, a wood or carpet floor, furniture against the back wall, a
+  picture, curtains half drawn in some), dim by day and lit warm or cool at night when its lights are on. The sky is
+  only a faint reflection on the glass now, stronger at a glancing angle. On the 360, a lighter version: each window its
+  own room colour and brightness, darker in from the frame, its shader no longer than before.
+- **Marine Mayhem's races roll again.** Races there ride the bigger rolling sets from the jetski demo (0.3 to 0.8 m,
+  surging), which turned out just right to race on; roaming and Bayside's lake keep the calmer ones.
 
 ## For developers and AI models
 

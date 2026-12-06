@@ -660,7 +660,35 @@ void main(){
     alb *= 0.85+0.3*vnoise(vP.xz*0.7+vP.y*0.9);
     alb *= 1.0 - 0.12*step(f.y, 0.06);
     vec3 R = reflect(-V, n); float F = 0.06+0.94*pow(1.0-max(dot(n,V),0.0), 4.0);
-    vec3 glass = mix(vec3(0.03,0.05,0.08)+0.06*r, skyColor(vec3(R.x,abs(R.y),R.z)), 0.25+0.6*F);
+    // 3.6.10.50 a room behind each window (interior mapping): the view's ray goes on through the glass into a box 3.4 m
+    // wide, 3.3 high and 4 deep, and what it meets there is drawn: the back wall, the floor, the ceiling or a side wall,
+    // each room its own (the wall's paint, the floor, a dark shape of furniture against the back, curtains half drawn in
+    // some), lit from within at night if its lights are on, dim by day. The sky only as the glass's weak reflection on top
+    // (it was a stretched sky, the same in every window)
+    vec3 room = vec3(0.0);
+    if(win > 0.0){
+      vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
+      float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
+      vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
+      vec3 RS = vec3(cell, 4.0); vec3 o = vec3(f*cell, 0.0);
+      vec3 tb = vec3(d.x > 0.0 ? (RS.x - o.x)/d.x : -o.x/min(d.x, -1e-4), d.y > 0.0 ? (RS.y - o.y)/d.y : -o.y/min(d.y, -1e-4), RS.z/d.z);
+      float t = min(tb.x, min(tb.y, tb.z)); vec3 h = o + d*t;
+      float r2 = hash(id + floor(vC.xy*91.0) + 13.1), r3 = hash(id.yx + 5.3);
+      vec3 paint = mix(mix(vec3(0.78,0.72,0.60), vec3(0.62,0.70,0.74), step(0.5, r2)), mix(vec3(0.70,0.74,0.62), vec3(0.80,0.64,0.56), step(0.5, r3)), step(0.65, r2*r3 + 0.3));
+      vec3 c;
+      if(t == tb.z){ c = paint; vec2 bw = h.xy/RS.xy;
+        if(r3 > 0.45 && bw.y < 0.32 && abs(bw.x - 0.25 - 0.5*r2) < 0.22) c = vec3(0.10,0.08,0.07) + 0.12*r3;        // furniture against the back
+        else if(r3 < 0.25 && bw.y > 0.4 && bw.y < 0.75 && abs(bw.x - 0.5) < 0.15) c = mix(paint, vec3(0.2,0.3,0.4), 0.7); }   // a picture
+      else if(t == tb.y) c = d.y < 0.0 ? mix(vec3(0.30,0.20,0.12), vec3(0.32,0.30,0.34), step(0.6, r3)) : vec3(0.86,0.85,0.82);   // floor (wood or carpet), ceiling
+      else c = paint*0.78;
+      float lit = uNight*step(0.52, r), deep = 1.0 - 0.55*clamp(t/9.0, 0.0, 1.0);
+      vec3 lamp = mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r))*(1.2+1.6*hash(id.yx+3.0));
+      room = c*deep*mix(vec3(0.16 + 0.22*(1.0 - uNight))*(0.7 + 0.6*r2), lamp*0.9, lit);
+      if(r2 > 0.72){ float side = r3 > 0.5 ? f.x : 1.0 - f.x, cut = 0.38 + 0.25*r3;   // curtains, half drawn
+        if(side < cut){ vec3 cloth = mix(vec3(0.55,0.20,0.18), vec3(0.75,0.70,0.58), step(0.5, r3))*(0.85 + 0.15*sin(side*22.0));
+          room = cloth*mix(vec3(0.22 + 0.2*(1.0 - uNight)), lamp*0.5, lit); } }
+    }
+    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.04+0.7*F);
 #ifdef FCF_HIGH
     // 3.6.10.21 HIGH: what the wall is made of, by the building (its colour picks it, as its windows' pattern is picked):
     // warm colours are brick or cut stone, the rest cast concrete or steel cladding. Each has its own pattern in the
@@ -710,13 +738,13 @@ void main(){
       }
     }
     float wallSpec = spec, wallGloss = gloss;
-    alb = mix(alb, vec3(0.06,0.08,0.11)+0.05*r, win*0.999);
+    alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
     refl = glass*win + refl*(1.0 - win); spec = mix(wallSpec, 1.0, win); gloss = mix(wallGloss, 200.0, win);
 #else
-    alb = mix(alb, vec3(0.06,0.08,0.11)+0.05*r, win*0.999);
+    alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
     refl = glass*win; spec = win; gloss = 200.0;
 #endif
-    emis = uNight*win*step(0.52, r)*mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r))*(1.2+1.6*hash(id.yx+3.0));
+    emis = room*win;   // (3.6.10.50 the room: lit or not)
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
   } else if(m==4){
     vec2 c = floor(vUV/0.7); alb = mix(vec3(0.03), vec3(0.95), mod(c.x+c.y, 2.0));

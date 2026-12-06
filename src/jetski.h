@@ -291,7 +291,10 @@ static void off() { tA0 = tA1 = 0; }
 static float rA[2] = { 0, 0 }, rBase[2] = { 0, 0 }, rSurge[2] = { 0, 0 }, rT = 0; static int rWhich = 0; static bool rOut = false, rOn = false;
 static void pick(int k) {
     JET_ONCE("lake: the first rolling set");
-    LakeWaves& L = lakeW; float amp = 0.15f + 0.25f * rnd(), dir = rnd() * 6.2831853f, len = 15 + 20 * rnd(), kk = 6.2831853f / len;
+    // (3.6.10.50 a water race rolls on the demo's sets, 0.3 to 0.8 m: the user found them just right to race on; roaming and
+    // the lake keep the calmer 0.15 to 0.4)
+    const bool racing = W.def && W.def->water && !exploreMode && (state == RACE || state == PAUSED);
+    LakeWaves& L = lakeW; float amp = racing ? 0.30f + 0.50f * rnd() : 0.15f + 0.25f * rnd(), dir = rnd() * 6.2831853f, len = 15 + 20 * rnd(), kk = 6.2831853f / len;
     float& kx = k ? L.kx1 : L.kx0; float& kz = k ? L.kz1 : L.kz0; float& w = k ? L.w1 : L.w0;
     kx = kk * sinf(dir); kz = kk * cosf(dir); w = sqrtf(GRAV * kk); rA[k] = rBase[k] = amp; rSurge[k] = 3 + 5 * rnd(); sets++;
 }

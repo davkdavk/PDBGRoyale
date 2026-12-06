@@ -177,7 +177,10 @@ _ROAD = '''  { float u = abs(vUV.x);                                        // t
 '''
 _WALL = '''  { vec2 q = vUV*vec2(0.2941, 0.3030), f = abs(fract(q) - vec2(0.5, 0.55));   // windows 3.4 m apart, a floor every 3.3 m; some lit at night
     float win = step(f.x, 0.3)*step(f.y, 0.27)*step(0.0, vUV.y);
-    alb = mix(alb*(0.8 + 0.4*nz), vec3(0.06,0.08,0.11) + uSkyHor*0.25, win);
+    // 3.6.10.50 a room behind each (the PC traces one; here, cheaper): its own tint and brightness, darker in from the frame
+    float rr = fract(dot(floor(q), vec2(0.6180, 0.4142))*7.0);
+    vec3 room = mix(vec3(0.20,0.17,0.13), vec3(0.12,0.16,0.20), rr)*(0.5 + rr) * (1.1 - 1.7*(f.x + f.y));   // (darker in from the frame)
+    alb = mix(alb*(0.8 + 0.4*nz), room, win);
     glow = vec3(2.0,1.56,0.9)*(uNight*win*step(0.55, fract(dot(floor(q), vec2(0.37, 0.71))))) + vec3(1.0,0.9,0.72)*(vFog.w*win); }
 '''
 _MISC = '''  { vec2 c = floor(vUV*1.4286);                                  // plain (3), checker (4), hazard stripes (5), lamps (6)
