@@ -59,7 +59,7 @@ static bool canTake(const Fighter& f, const Drop& d) { return d.back <= 0 && (d.
 // 2.4: pick-ups out in the town, for when you are on foot in a race or free roam: ammunition and medkits on the paths
 // between the buildings (beside a building, off the road, on dry ground, 40 m or more apart), two boxes of rounds to
 // each medkit, back 40 s after they are taken. Where they lie comes from the track: the same every time
-static int townDrops = 0;   // test metric
+static int townDrops = 0, townGuns = 0;   // test metrics
 static void layTownDrops() {
     drops.clear(); townDrops = 0; if (W.space || W.flat || W.boxes.empty() || W.ts.empty()) return;
     int nb = (int)W.boxes.size();
@@ -70,9 +70,10 @@ static void layTownDrops() {
         if (W.dry(p.x, p.z) || W.HW(p.x, p.z) < 0.5f || solidAt(p + V3(0, 1.0f, 0), false) || solidAt(p + V3(0, 0.3f, 0), false)) continue;
         int ni = W.nearest(p.x, p.z); if (flatDist(p, V3(W.ts[ni].x, 0, W.ts[ni].z)) < 13) continue;   // (off the road)
         bool clear = true; for (const Drop& o : drops) if (flatDist(o.p, p) < 40) clear = false; if (!clear) continue;
-        Drop d = { p, drops.size() % 3 == 2 ? (int)D_MED : (int)D_AMMO }; d.rar = dropRar(d); drops.push_back(d);   // (2.9.1: ammunition and medkits only; guns lie about only in a rampage's ring)
+        static const int ROAM_GUNS[5] = { G_SMG, G_SHOTGUN, G_RIFLE, G_LAUNCHER, G_SNIPER };   // (3.6.10.52 the user: weapons about the levels in roam, after a race too: every sixth a gun, in turn)
+        size_t q = drops.size(); Drop d = { p, q % 6 == 5 ? ROAM_GUNS[(q / 6) % 5] : q % 3 == 2 ? (int)D_MED : (int)D_AMMO }; d.rar = dropRar(d); drops.push_back(d);   // (2.9.1: ammunition and medkits)
     }
-    townDrops = (int)drops.size();
+    townDrops = (int)drops.size(); townGuns = 0; for (const Drop& d : drops) if (d.kind < NGUNS) townGuns++;
 }
 // the site. Usually somewhere off the road: open, dry, fairly level ground between 45 and 150 m from the track, with a
 // straight clear run in from the road (which is how the bots get there). If nowhere like that turns up, or a place on the
@@ -658,6 +659,7 @@ static void footFrame(float dt) {
         if (!footAdsNow && footPitch < -0.15f) footPitch += (-0.15f - footPitch) * (1 - expf(-5 * dt));   // (out of the sights the view comes back down)
         if (cliAimMini) { V3 q; if (jetdrop::firstAt(q)) cliAimAt = q + V3(0, cliAimHead ? 1.75f : 1.1f, 0); }   // (--aimmini: at a rooftop mini Warden)
         if (cliAimDol) { V3 q; if (dolphin::firstAt(q)) cliAimAt = q; }   // (--aimdolphin)
+        if (cliAimCactus && cactus::count()) cliAimAt = cactus::posOf(0);   // (3.6.10.52 --aimcactus)
         if (cliAim && me.alive) { V3 d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0) + yawRight(footYaw) * (0.55f + 0.4f * footAdsK)); if (scopeK() > 0) d = cliAimAt - (me.pos + V3(0, footEyeY(me), 0));   // (2.9.9.27 through the scope the line starts at your eye)
             footYaw = atan2f(d.x, d.z); footPitch = clampf(-atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)), FOOT_PITCH_UP, 0.9f); }   // (--aimat, tests: within the limits you have)
         if (me.alive && me.target >= 0 && me.aim > 0.5f) { V3 d = tgtPos(me.target) - me.pos; footYaw += wrapPi(atan2f(d.x, d.z) - footYaw) * (1 - expf(-3.2f * dt)); }

@@ -305,7 +305,7 @@ static void pick(int k) {
 // zone of its kind nearest you, else 50 m ahead of you, from one side or the other
 static int rollKind = -1, rolls = 0, rollTrain = 0; static float rollT = 0, rollAmp = 0; static bool rollCalm = true;
 static int cliRoll = -1;   // (tests: --roll K: every set that kind, 0 slow, 1 slow double, 2 fast, 3 fast double)
-static int seaDefault() { if (W.def && W.def->seaDef >= 0) return W.def->seaDef; return W.def && W.def->water && !exploreMode && (state == RACE || state == PAUSED) ? 4 : 1; }
+static int seaDefault() { if (W.def && W.def->seaDef >= 0) return W.def->seaDef; return W.def && W.def->water ? 4 : 1; }   // (a water track rolls roaming too: on the swell alone its JETSKI JUMP objective was out of reach, 0.37 s at best)
 static void seaKinds() {   // (the track's kinds into LakeWaves, for lakeH and VS_WATER)
     LakeWaves& L = lakeW; L.defK = (float)seaDefault(); for (int i = 0; i < 16; i++) L.sea[i] = 0;
     if (W.def) for (size_t k = 0; k < W.def->seas.size() && k < 16; k++) L.sea[k] = W.def->seas[k];

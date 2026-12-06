@@ -196,7 +196,7 @@ static void update(float dt) {
         for (auto& t : fireAt) if (t >= 0 && raceT >= t) { fireRocket(); t = -1; }
         for (auto& t : resetAt) if (t >= 0 && raceT >= t) { doReset(); t = -1; }
         for (auto& c : crates) c.cd = std::max(0.0f, c.cd - dt);   // (2.9.9.15 a taken crate is back 3 s later)
-        if (!exploreMode && !player.dead && !me.on && !showdownOn) for (auto& c : crates) {   // each crate: two more rockets, up to what your level holds; 2.9.9.15 gone for 3 s, then back. Only in a race
+        if (!player.dead && !me.on && !showdownOn && !(exploreMode && (netRace || nc.on))) for (auto& c : crates) {   // each crate: two more rockets, up to what your level holds; 2.9.9.15 gone for 3 s, then back. 3.6.10.52 roaming too (offline): the Sand Elemental and the cactus fall only to blasts, and roaming had no rockets
             if (c.cd > 0 || std::max(player.lap, 1) < c.fromLap) continue; V3 d = c.p - (player.pos + V3(0, 0.8f, 0)); if (dot(d, d) > 3.3f * 3.3f) continue;
             if (ammo >= rocketCap()) { if (fullSayT <= 0) { say("ROCKETS FULL", SAY_INFO, 1.2f); fullSayT = 3; } continue; }   // (full: it stays)
             c.cd = CRATE_BACK; rocketLap = player.lap; int got = std::min(CRATE_ROCKETS, rocketCap() - ammo); ammo += got; ammoFlash = 1; tm.pickups++; { char rb[48]; snprintf(rb, sizeof rb, "ROCKETS +%d  (%d/%d)", got, ammo, rocketCap()); say(rb, SAY_GOOD, 1.8f); } tone(330, 0.12f, 0.45f, 2); tone(495, 0.12f, 0.45f, 2, 0, 0.09f); tone(660, 0.22f, 0.45f, 2, 0, 0.18f); rumble(0.4f, 200);
@@ -246,7 +246,8 @@ static void update(float dt) {
     dust::step(dt);   // (2.9.9.17 a desert track's dust devils)
     polar::step(dt);   // (2.9.9.19 an ice track's snow and polar bears; 2.9.9.20 a desert's sand minis)
     sandel::step(dt);   // (2.9.9.20 a desert track's Sand Elemental)
-    eyes::step(dt);   // (2.9.9.24 free roam: Eyeball Nate)   // (online too, 2.3: the server sends its file, netroam.h)
+    eyes::step(dt);   // (2.9.9.24 free roam: Eyeball Nate)
+    cactus::step(dt);   // (3.6.10.52 the Giant Cactus)   // (online too, 2.3: the server sends its file, netroam.h)
     if (state == RACE || state == PAUSED || state == RESULTS) { fall::step(dt); if (state == RACE) { dolphin::step(dt); jetdrop::step(dt); } }   // scripted events
     // --- keys ---
     prof::mark(nullptr);

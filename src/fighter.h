@@ -109,7 +109,7 @@ static float footYaw = 0, footPitch = 0.20f, footMouseX = 0, footMouseY = 0; sta
 // view's centre line meets), high or low: rooftops too. footAdsK: how far in it is (for the camera and the HUD)
 static bool touchAds = false;   // 2.9.9.29 the AIM touch button: aiming down the sights, toggled
 static bool footMouseAds = false, footAdsNow = false, footAimHot = false; static V3 footAimPt; static float footAdsK = 0;
-static bool cliHip = false, cliOnFoot = false, cliAds = false, cliAim = false, cliAimMini = false, cliAimDol = false, cliAimHead = false; static V3 cliAimAt;   // tests: --onfoot, --ads, --aimat X Y Z
+static bool cliHip = false, cliOnFoot = false, cliAds = false, cliAim = false, cliAimMini = false, cliAimDol = false, cliAimHead = false, cliAimCactus = false; static V3 cliAimAt;   // tests: --onfoot, --ads, --aimat X Y Z
 // a thumb-stick drawn where the left thumb lands (touch screens)
 static struct TouchStick { bool on = false; SDL_FingerID id = 0; float ox = 0, oy = 0, x = 0, y = 0; } tstick;
 // 2.9.1 on a touch screen, a finger on the open right of the screen is the crosshair and the trigger: the shot goes where it is

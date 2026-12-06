@@ -397,6 +397,7 @@ namespace fall { static bool collapse(V3 at); static void reset(); static bool f
 namespace dolphin { static bool spawn(V3 at, V3 to, float k); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void laugh(int idx, V3 at); static void blastAt(V3 p, float r); static bool firstAt(V3& p); }   // (dolphin.h)
 namespace polar { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }
 namespace sandel { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }   // (elemental.h)
+namespace cactus { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); static bool hitLine(V3 o, V3 d, float maxT, float& t); static void shot(float dmg, V3 where); static void now(); }   // (3.6.10.52 cactus.h)
 namespace eyes { static void blastAt(V3 at, float rad); static int count(); static V3 posOf(int k); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& k, bool& pup); static void hurt(int k, float dmg, bool pup, bool mine); }   // (eyeball.h)   // (ice.h)
 namespace jetdrop { static void spawn(V3 roof, V3 land, int n, bool stay = false, int gun = 0); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void hurt(int idx, float dmg, V3 dir, bool mine = true); static void blastAt(V3 p, float r, float dmg, bool mine = true); static bool firstAt(V3& p); static V3 posOf(int idx); static int downedCount(); static int count(); }   // (jetdrop.h)   // (events.h, after combat.h: a race start resets the scripted events)
 static float aiDmgTaken = 0, aiOffT = 0; static int aiDmgWrecks = 0, aiCrashes = 0;   // test metrics
@@ -423,6 +424,7 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental
 #include "eyeball.h"   // 2.9.9.24 Eyeball Nate, up out of the sand in free roam
+#include "cactus.h"   // 3.6.10.52 the Giant Cactus: a desert track's last challenge before the portal
 #include "netshd.h"
 #include "netroam.h"
 // ---- the golden UFO and the space race ----
@@ -703,6 +705,7 @@ int main(int argc, char** argv) {
         else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
         else if (a == "--objdone") obj::cliDone = 1;
         else if (a == "--noscatter") World::noScatter = true;
+        else if (a == "--cactusnow") cactus::now(); else if (a == "--aimcactus") { cliAim = true; cliAimCactus = true; cliAimAt = V3(0, -100, 0); }   // (tests: the Giant Cactus up at once, roaming a desert track)
         else if (a == "--roll" && i + 1 < argc) jet::lake::cliRoll = atoi(argv[++i]);   // (tests: a water race's rolls all of one kind: 0 slow, 1 slow double, 2 fast, 3 fast double)   // (tests: no rocks, plants or wrecks)   // (tests: free roam's objectives done)
         else if (a == "--footto" && i + 3 < argc) { marine::cliFootT = (float)atof(argv[i + 1]); marine::cliFootX = (float)atof(argv[i + 2]); marine::cliFootZ = (float)atof(argv[i + 3]); i += 3; }
         else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);

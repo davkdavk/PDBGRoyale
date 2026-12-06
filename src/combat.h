@@ -84,7 +84,7 @@ static void placeOnGrid(Car& c, float s, float lat) {
 }
 static void footReset();
 static void setupWorldSide();
-namespace marine { static bool parkCar(Car& c); static void resetCar(); }   // (3.6.10.38 marine.h)
+namespace marine { static bool parkCar(Car& c); static void resetCar(); static bool drivingCar(); }   // (3.6.10.38 marine.h)
 static void setupCars(bool race) {
     footReset(); marine::resetCar();   // (3.6.10.44 back on your ski)
     for (int k = 0; k < NAI; k++) { ai[k].type = (selCar + 1 + k) % NBASECARS; ai[k].paint = (selPaint + 1 + k) % 7; placeOnGrid(ai[k], gridS(k), gridLat(k)); aiGrid[k] = ai[k].pos; ai[k].aiTop = SPECS[selCar].top * (0.995f - 0.014f * k); }

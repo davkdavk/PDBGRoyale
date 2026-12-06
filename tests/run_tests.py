@@ -2855,6 +2855,10 @@ def marine_mayhem_is_a_jetski_race():
     check(d["mmInCar"] == 0 and d["onFoot"] == 0 and d["mmRiders"] == 1, "out of it and back on the ski", (d["mmInCar"], d["onFoot"], d["mmRiders"]))
     d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254, "--press", "8:G", seconds=9)
     check(d["mmInCar"] == 0 and d["onFoot"] == 1, "in a race: the car stays parked", (d["mmInCar"], d["onFoot"]))
+    # 3.6.10.52 driven into the sea: it sinks once and is back on the beach at its spot (it came back on the racing line,
+    # which is the sea, and sank and blew up again and again)
+    d = sim(*road, "--press", "8:G", "--holdat", "9:UP:5", seconds=40)
+    check(d["sinks"] == 1 and d["mmInCar"] == 1 and d["carY"] > 0.5 and abs(d["carX"] - d["mmPark"][1]) < 3, "into the sea: once, then back on the beach (sinks, car x y, its spot)", (d["sinks"], d["carX"], d["carY"], d["mmPark"]))
     # roaming on after the race: the field goes, and their riders with it (they were left sat in the air)
     d = sim("--trackfile", mm, "--state", 3, "--auto", "--laps", 1, "--press", "95:RETURN", seconds=100)
     check(d["state"] == 3 and d["explore"] == 1 and d["mmOn"] == 1 and d["mmRiders"] == 1, "roam on: only you, still on your jetski", (d["state"], d["explore"], d["mmRiders"]))
@@ -2917,6 +2921,33 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
     # a car's landing thuds the camera too (it once came down a frame early and none of the landing ran)
     d = sim("--track", 0, "--state", 3, "--auto", seconds=150)
     check(d["camThuds"] >= 1 and d["bigAirs"] >= 1, "a car landing: the thud, and BIG AIR again", (d["camThuds"], d["bigAirs"]))
+
+
+@test
+def roam_has_weapons_and_a_giant_cactus_to_finish_dust_bowl():
+    """3.6.10.53: roaming, every track has guns among its pick-ups and the rocket crates work, so every objective can be
+    done; Wardens are announced and lit while the objectives want them. Dust Bowl's last objective is the Giant Cactus:
+    it rises once the rest are done, fires spines, and falls to gunfire, rockets or blasts. Your own launcher and
+    grenades hurt the Sand Elemental too."""
+    for t in (0, 3):
+        d = sim("--track", t, "--state", 3, "--mode", 1, seconds=0.3)
+        check(d["townDrops"] >= 20 and d["townGuns"] >= 4, "track %d: guns among its pick-ups" % t, (d["townDrops"], d["townGuns"]))
+    dust = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, seconds=2)
+    check(d["objKinds"][-1] == 9 and len(d["objKinds"]) == 4, "Dust Bowl: the Giant Cactus last", d["objKinds"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, seconds=40)
+    check(d["cactus"][0] == 0, "not up while the rest are still to do", d["cactus"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", seconds=20)
+    check(d["cactus"][0] == 2 and d["cactus"][3] >= 2 and d["cactus"][5] >= 1, "up: spine volleys, and they hit", d["cactus"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", "--onfoot", "--ads", "--aimcactus", "--gun", 6, "--keys", 6, seconds=40)
+    check(d["cactus"][1] == 1 and d["cactus"][6] >= 5, "a sniper rifle brings it down", d["cactus"])
+    f = []
+    for t in range(5, 17): f += ["--fire", t]
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", "--rockets", 20, *f, seconds=20)
+    check(d["cactus"][7] >= 3 and d["cactus"][2] < 1000, "rockets bite deep", d["cactus"])
+    # Wardens: landing, announced and lit; the rocket crates out while roaming
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=40)
+    check(d["minis"] >= 1, "Hilltop: Wardens land while roaming", d["minis"])
 
 
 @test

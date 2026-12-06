@@ -74,6 +74,7 @@ static bool spawnOne(V3& where, bool next) {
 static void land(int want) {
     want = std::min(want, MAXN - alive()); V3 at; int n = 0;
     for (int j = 0; j < want; j++) if (spawnOne(at, j > 0)) n++;
+    if (n > 0 && objNeedWardens()) say(n > 1 ? "MINI WARDENS LANDED NEARBY: FOLLOW THE RED LIGHTS" : "A MINI WARDEN LANDED NEARBY: FOLLOW THE RED LIGHT", SAY_WARN, 2.4f);   // (3.6.10.52 they landed unseen among the hills: the user found none on Hilltop)
 }
 
 // you ran one down. The flowers towards your next level are gone, and the nearest Warden fires a rocket at your car
@@ -207,6 +208,7 @@ static void step(float dt) {
             V3 q = f.pos; q.y = W.ground(q.x, q.z, q.y + 0.6f); blooms.push_back({ q, n, 0, grng.r(0, 6.28f), (int)grng.r(0, 5.99f) });
             for (int j = 0; j < 30; j++) spawn(f.pos + V3(0, 1, 0), V3(grng.r(-5, 5), grng.r(1, 6), grng.r(-5, 5)), 0.5f, 0.08f, 0, V3(4, 2.6f, 0.8f), 1, 1, -9);   // sparks
         }
+        if (f.alive && objNeedWardens() && grng.f() < dt * 30) spawn(f.pos + V3(grng.r(-0.3f, 0.3f), 3 + grng.r(0, 40), grng.r(-0.3f, 0.3f)), V3(0, 6, 0), 0.8f, 0.45f, 0, V3(4, 0.5f, 0.3f), 0.9f, 1, 0);   // (3.6.10.52 a red light over each while your objectives want them, seen from across the town)
         if (!f.alive && f.deadT > 9) { f = Fighter(); f.id = i; }
         if (f.alive && flatDist(f.pos, avatarPos()) > 420) { f = Fighter(); f.id = i; }   // left far behind: it gives up
     }
@@ -255,12 +257,13 @@ static bool miniNear(V3 p, float r) {
     for (int k = 0; k < polar::count(); k++) if (len(polar::posOf(k) + V3(0, 1.3f, 0) - p) < r + 1.0f) return true;   // (2.9.9.19 a polar bear)
     for (int k = 0; k < sandel::count(); k++) if (len(sandel::posOf(k) - p) < r + 5.0f) return true;   // (2.9.9.20 the Sand Elemental: a big target)
     for (int k = 0; k < eyes::count(); k++) if (len(eyes::posOf(k) - p) < r + 2.0f) return true;   // (2.9.9.24 an eyeball)
+    for (int k = 0; k < cactus::count(); k++) { V3 q = cactus::posOf(k) - p; q.y *= 0.35f; if (len(q) < r + 4.0f) return true; }   // (3.6.10.52 the Giant Cactus, tall)
     return false;
 }
 static void blastMinis(V3 p, float r, float dmg, int by) {   // (by: 0 ours, -1 a bot's: 2.9.9.15)
     for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.alive || (f.remote && by != 0)) continue; V3 d = f.pos + V3(0, 1.0f, 0) - p; float L = len(d); if (L > r) continue;
         V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0); bool was = f.alive; damageFighter(f, dmg * (1 - 0.6f * L / r), by, dir); if (was && !f.alive && by != 0) tm.aiMiniKills++; if (!f.alive && !f.remote && L < r * 0.5f) gibFighter(f, p); }
-    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r); sandel::blastAt(p, r); eyes::blastAt(p, r);
+    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r); sandel::blastAt(p, r); eyes::blastAt(p, r); if (by == 0) cactus::blastAt(p, r);
 }
 // 2.9.9.12 the nearest mini Warden within range of p (a rocket locked on to minis), and the nearest in the half ahead of
 // `from` facing f (what a rocket of ours locks on to first)
@@ -271,6 +274,7 @@ static bool miniNearest(V3 p, float range, V3& at) {
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }
 static bool miniInFront(V3 from, V3 f, float range, V3& at) {
@@ -280,6 +284,7 @@ static bool miniInFront(V3 from, V3 f, float range, V3& at) {
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }
 static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden within 120 m and 35 degrees of where a rocket of ours is heading
@@ -289,5 +294,6 @@ static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden withi
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }

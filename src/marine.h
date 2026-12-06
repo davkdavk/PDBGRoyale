@@ -82,6 +82,7 @@ static bool inCar = false, carLeft = false; static Car leftCar;
 static bool onSki() { return on() && !inCar; }
 static bool carIn() { return inCar; } static V3 skiAt() { return jet::mine.pos; }
 static void resetCar() { inCar = carLeft = false; }
+static bool drivingCar() { return inCar; }   // (3.6.10.52 driving.h respawn: your car goes back to its spot on the beach)
 static bool carSpot(V3& p, float& yaw) { if (carLeft) { p = leftCar.pos; yaw = leftCar.yaw; return true; } return parked(p, yaw); }
 static void takeCar() {   // (on foot by it)
     if (!inCar) {

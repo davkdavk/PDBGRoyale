@@ -18,6 +18,7 @@ static void respawn(Car& c) {
     // nor right behind something on the road (a Warden's foot, a UFO's wreck): onto a lane past it
     if (onBr < 0) { float l = 0; if (dodge(i, 0, 28, l)) { V3 p; float yw; W.at((float)i, l, p, yw); c.pos = V3(p.x, std::max(p.y, W.H(p.x, p.z)) + 0.2f, p.z); } }
     c.yaw = atan2f(s.tx, s.tz); c.vel = V3(); if (c.dead || c.hp <= 0) c.hp = 100; c.dead = false; c.pitch = c.roll = c.yawRate = 0; c.grounded = true; camInit = false;   // (back on the road: a wreck comes back whole, a hurt car stays hurt)
+    if (&c == &player && W.def && W.def->water && marine::drivingCar()) { marine::parkCar(c); c.grounded = true; camInit = false; }   // (3.6.10.52 your car on a water track: back where it was parked, on the beach, not on the racing line: that is the sea, and it sank and blew up again and again)
 }
 
 // Chase-camera heading: follow the car, leaning a little towards where it is actually travelling.

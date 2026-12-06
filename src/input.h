@@ -425,6 +425,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"meHp\":%.1f,", me.hp);
     fprintf(o, "\"mePos\":[%.1f,%.1f,%.1f],", me.pos.x, me.pos.y, me.pos.z);
     fprintf(o, "\"townDrops\":%d,", townDrops);
+    fprintf(o, "\"townGuns\":%d,", townGuns);
     fprintf(o, "\"jetDowned\":%d,", jetdrop::downed);
     fprintf(o, "\"jetNow\":%d,", (int)jetdrop::ms.size());
     fprintf(o, "\"threads\":%d,", jobs::threads());
@@ -759,6 +760,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"seaJumps\":[%d,%d],", jet::seaDecks, jet::seaLaunches);
     fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     fprintf(o, "\"camThuds\":%d,", camThuds);
+    fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
+    fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
     { fprintf(o, "\"objHave\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%.2f", i ? "," : "", obj::have(obj::list[i])); fprintf(o, "],"); }
     fprintf(o, "\"objOpen\":%d,", (int)obj::allDone());

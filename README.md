@@ -92,28 +92,24 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.52
+## What's new in 3.6.10.53
 
-- **The sea has kinds, and you lay them out.** The track editor has a new SEA tool (key 8). Click the water to make a
-  stretch of sea, drag it, + and - for its size, R for its kind: calm, swell (the demo's rolling sets), slow rolls,
-  fast rolls, or mixed rolls (slow and fast, one crest or two). With nothing chosen, R sets the rest of the sea; left
-  on AUTO, a water race gets mixed rolls and roaming gets the swell. A stretch is full strength in its middle and blends
-  into the sea round it at its edge. Up to four a track. Rolls aim across the racing line where they are wanted.
-  The physics and every platform's water shader (the 360's too) work out the same waves, so you ride what you see.
-- **Jumps under the sea.** On a water track a jump placed in the sea stands with its lip at a depth you set (, and .
-  in the JUMPS tool, from 1 m out of the water to 3 m under). When the water over it drops (a trough of the swell, the
-  flat water between rolls) the deck is bared, your jetski rides up it and flies off the lip; under a crest you skim
-  straight over. At 0 m a jetski on calm water always meets it; at 0.3 m (the default) the swell decides; deeper, only
-  rough water bares it. A yellow buoy each side of the lip shows where to aim. The computer riders ride them too.
-- **A thud when you land.** The chase camera gives a small, quick knock when your car or jetski comes down (a few cm,
-  a fraction of a degree of roll, gone in a third of a second), bigger the harder you land. Fixing it found an older
-  bug: a car coming down off a jump counted as landed a frame early, so the landing's suspension squash, camera dip
-  and BIG AIR message never happened. They do now. Another car landing near you no longer dips your camera.
-- **Buildings sit on the ground.** A building's base was set from the ground at its corners and middle only, so a dip
-  under a wall left it standing on air. Now the whole footprint is checked every 2.5 m. Its steps and containers reach
-  down to the slope under them, and Frostbite's research huts have a footing.
-- **Fixes.** On a custom track, the town and the rocks are kept clear of the editor's jumps (a dumpster once stood
-  at a jump's foot). A crash with a fresh save folder, from the track cache, is fixed.
+- **The Giant Cactus.** Dust Bowl's last challenge before the portal. Once its other objectives are done, a saguaro 24 m
+  tall bursts up out of the sand ahead of you: arms up, red eyes under heavy brows, a jagged mouth and a crown of pink
+  flowers. It fires fans of spines at you and slams the ground when you get close (the shockwave bounces your car).
+  At half its health it is furious: faster volleys, sooner slams, its flowers gone red. Gunfire anywhere on it,
+  rockets, a launcher's rounds, grenades and your bumper all hurt it; a health bar shows how it's going. Down, it
+  topples over and the portal opens.
+- **Weapons in free roam.** Every track's pick-ups now include guns (an SMG, a shotgun, a rifle, a launcher and a
+  sniper rifle among the ammunition and medkits), there after a race too, and the rocket crates work while roaming
+  (they were for races only, so from the car nothing could bring down the Sand Elemental). Your own launcher's rounds
+  and grenades now hurt the Sand Elemental, the polar bears and the eyeball, as a car's rockets do.
+- **Wardens you can find.** While your objectives want Wardens, each landing is announced and each Warden has a tall
+  red light over it, seen from across the town.
+- **Marine Mayhem: your car stays on land.** Driven into the sea, it sinks once and comes back on the beach where it
+  was parked. It used to come back on the racing line, which is the sea, and sank and blew up again and again.
+- **Every objective can be done.** A track's jump objective now fits its ramps (Dust Bowl, with none, asks for top speed
+  instead), and Marine Mayhem's sea rolls while you roam too, so its jetski jump is within reach.
 
 ## For developers and AI models
 

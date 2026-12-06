@@ -870,6 +870,29 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.52
+
+- **The sea has kinds, and you lay them out.** The track editor has a new SEA tool (key 8). Click the water to make a
+  stretch of sea, drag it, + and - for its size, R for its kind: calm, swell (the demo's rolling sets), slow rolls,
+  fast rolls, or mixed rolls (slow and fast, one crest or two). With nothing chosen, R sets the rest of the sea; left
+  on AUTO, a water race gets mixed rolls and roaming gets the swell. A stretch is full strength in its middle and blends
+  into the sea round it at its edge. Up to four a track. Rolls aim across the racing line where they are wanted.
+  The physics and every platform's water shader (the 360's too) work out the same waves, so you ride what you see.
+- **Jumps under the sea.** On a water track a jump placed in the sea stands with its lip at a depth you set (, and .
+  in the JUMPS tool, from 1 m out of the water to 3 m under). When the water over it drops (a trough of the swell, the
+  flat water between rolls) the deck is bared, your jetski rides up it and flies off the lip; under a crest you skim
+  straight over. At 0 m a jetski on calm water always meets it; at 0.3 m (the default) the swell decides; deeper, only
+  rough water bares it. A yellow buoy each side of the lip shows where to aim. The computer riders ride them too.
+- **A thud when you land.** The chase camera gives a small, quick knock when your car or jetski comes down (a few cm,
+  a fraction of a degree of roll, gone in a third of a second), bigger the harder you land. Fixing it found an older
+  bug: a car coming down off a jump counted as landed a frame early, so the landing's suspension squash, camera dip
+  and BIG AIR message never happened. They do now. Another car landing near you no longer dips your camera.
+- **Buildings sit on the ground.** A building's base was set from the ground at its corners and middle only, so a dip
+  under a wall left it standing on air. Now the whole footprint is checked every 2.5 m. Its steps and containers reach
+  down to the slope under them, and Frostbite's research huts have a footing.
+- **Fixes.** On a custom track, the town and the rocks are kept clear of the editor's jumps (a dumpster once stood
+  at a jump's foot). A crash with a fresh save folder, from the track cache, is fixed.
+
 ## What's new in 3.6.10.51
 
 - **Rolls across the racing line.** In Marine Mayhem's races the sea now sends rolls across your path: a sharp crest
