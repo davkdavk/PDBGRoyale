@@ -2978,6 +2978,15 @@ def motion_blur_and_depth_of_field_are_settings_that_keep():
 
 
 @test
+def render_the_facades_are_drawn_at_start():
+    """3.6.10.57: the buildings' façade layers (facades.h: grime, graffiti, posters, shop signs and awnings, roller
+    shutters, air conditioners, ivy, cracked plaster, drainpipes, window boxes, an old painted advert, rising damp), a
+    texture array made at start-up and laid over the walls by the world's shader (PC, phones, web; not the 360)."""
+    _shot("facades", "--track", 0, "--state", 3)
+    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 12, "twelve layers made", _shot.last[1]["facadeLayers"])
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""

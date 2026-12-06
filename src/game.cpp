@@ -577,6 +577,7 @@ static bool edTesting() { return false; }
 static int edToolNow() { return -1; }
 #endif
 #include "update.h"   // one step of the game: update(dt)
+#include "facades.h"   // 3.6.10.57 the façades' layers (a texture array drawn at start-up)
 #include "scene.h"   // drawing the 3D scene: cars, wreckage, fish, the world cells, grass, drawScene()
 #include "hud.h"   // the 2D layer and the frame: map, logo, HUD and menus drawn, render()
 #include "input.h"   // menus and input: keys, touch, the --sim JSON report and dump, scripted test input, boot colours, branch scans
@@ -1073,6 +1074,9 @@ int main(int argc, char** argv) {
 
     { unsigned char w[4] = { 255, 255, 255, 255 }; gfx::Sampler s; gfx::tex2D(whiteTex, gfx::RGBA8, 1, 1, w, s); }
     buildCarMeshes();   // (3.6.10.5 the cars and the wheel)
+#ifndef FCF_GFX_XSDK
+    facade::build();   // (3.6.10.57 the façades' layers)
+#endif
     dolphin::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: car meshes complete");

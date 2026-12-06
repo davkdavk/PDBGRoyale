@@ -80,6 +80,13 @@ static void tex2D(Tex& t, Fmt f, int w, int h, const void* px, Sampler s) {
     if (s.mips && px) glGenerateMipmap(GL_TEXTURE_2D);
     gl::sampler(GL_TEXTURE_2D, s); glBindTexture(GL_TEXTURE_2D, 0);
 }
+static void tex2DArray(Tex& t, int w, int h, int layers, const void* rgba8, Sampler s) {   // 3.6.10.57 the façades (facades.h): RGBA8, layer after layer
+    if (!t) t = gl::newTex(GL_TEXTURE_2D_ARRAY);
+    glActiveTexture(gl::SCRATCH); glBindTexture(GL_TEXTURE_2D_ARRAY, gl::tex[t].name);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba8);
+    if (s.mips) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    gl::sampler(GL_TEXTURE_2D_ARRAY, s); glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+}
 static void texCube(Tex& t, Fmt f, int size, Sampler s) {
     if (!t) t = gl::newTex(GL_TEXTURE_CUBE_MAP);
     gl::FmtGL g = gl::fmtGL(f); glActiveTexture(gl::SCRATCH); glBindTexture(GL_TEXTURE_CUBE_MAP, gl::tex[t].name);
@@ -186,7 +193,7 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
     GLuint s = glCreateShader(type); const char* head = "";
 #ifdef FCF_GLES
     static const char V330[] = "#version 330 core";
-    head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\n";
+    head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArray;\n";
     if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
 #endif
 #ifndef FCF_GLES
@@ -239,5 +246,8 @@ static Prog makeProg(const char* name, const char* vs, const char* fsCommon, con
     glAttachShader(p.id, v); glAttachShader(p.id, f); glLinkProgram(p.id);
     GLint ok; glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
     if (!ok) { char log[4096]; glGetProgramInfoLog(p.id, 4096, nullptr, log); fprintf(stderr, "LINK ERROR:\n%s\n", log); fatal("This graphics driver could not link one of the game's shaders:", log); }
+    // 3.6.10.57 samplers whose unit no draw sets for every program: theirs from the start. Left at 0, a sampler2DArray
+    // shares the shadow map's unit with a sampler of another type, and the driver refuses every draw (the world vanished)
+    { GLint loc = glGetUniformLocation(p.id, "uFacade"); if (loc >= 0) { glUseProgram(p.id); glUniform1i(loc, 10); glUseProgram(0); } }
     return p;
 }

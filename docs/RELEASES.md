@@ -870,6 +870,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.56
+
+- **Motion blur.** The world smears as the camera swings and rushes past (the near road and its lines most), while
+  your car, or you on foot, stays sharp. MOTION BLUR on the video page: OFF, LOW (the default) or HIGH. It lasts a
+  60th of a second however fast the game runs, and it is on every platform: on a PC with OpenGL 4 it knows how far
+  away everything is; on the 360, phones and the web it blurs from the camera's turning alone, on top of the speed
+  blur that was already there.
+- **Depth of field.** When the camera lingers (the pause menu, the results, the race's fly-in, aiming down the sights
+  on foot) the background goes soft and what you're looking at stays sharp. DEPTH OF FIELD on the video page, ON by
+  default; it needs OpenGL 4 (a PC).
+
 ## What's new in 3.6.10.55
 
 - **Every city has its Eye.** The Eye (the Wardens' eye: it stares you down, marks you and sends the Wardens) only ever

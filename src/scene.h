@@ -14,6 +14,7 @@ static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to com
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers
     V3 grey(lum * 0.85f, lum * 0.88f, lum * 0.95f), sunC = d.sunCol * w.sun + V3(1.0f, 1.0f, 1.1f) * bolt * 3.5f;

@@ -762,6 +762,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     fprintf(o, "\"camThuds\":%d,", camThuds);
     fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
+    fprintf(o, "\"facadeLayers\":%d,", facade::layersMade);
     fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
     fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }

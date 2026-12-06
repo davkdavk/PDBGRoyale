@@ -92,16 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.56
+## What's new in 3.6.10.57
 
-- **Motion blur.** The world smears as the camera swings and rushes past (the near road and its lines most), while
-  your car, or you on foot, stays sharp. MOTION BLUR on the video page: OFF, LOW (the default) or HIGH. It lasts a
-  60th of a second however fast the game runs, and it is on every platform: on a PC with OpenGL 4 it knows how far
-  away everything is; on the 360, phones and the web it blurs from the camera's turning alone, on top of the speed
-  blur that was already there.
-- **Depth of field.** When the camera lingers (the pause menu, the results, the race's fly-in, aiming down the sights
-  on foot) the background goes soft and what you're looking at stays sharp. DEPTH OF FIELD on the video page, ON by
-  default; it needs OpenGL 4 (a PC).
+- **Streets with character.** The buildings' walls now carry the things that make one street unlike the next, picked
+  bay by bay and building by building: grime running down from the sills, shops with a sign board and a striped
+  awning in their own colour (some shut behind roller shutters, more of them at night), posters pasted up and torn,
+  graffiti tags, rising damp at the foot of the wall, air conditioners and window boxes of flowers under the windows,
+  cracked plaster with the brick showing through, drainpipes and sagging cables, ivy climbing some buildings (over
+  their windows too), and old painted adverts faded high on others. All drawn by the game when it starts, a texture
+  array of twelve layers, on the PC, phones and the web (the 360's walls have their own lighter shader).
 
 ## For developers and AI models
 

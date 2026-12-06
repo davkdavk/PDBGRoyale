@@ -291,6 +291,7 @@ static void init() { xsdk_gpu_set_depth_clear(1.0f,0); }
 static int maxSamples() { return 0; }
 static int maxAniso() { return 1; }
 
+static void tex2DArray(Tex& t, int w, int h, int layers, const void* rgba8, Sampler s) { (void)t; (void)w; (void)h; (void)layers; (void)rgba8; (void)s; }   // (3.6.10.57 the façades: not on the 360, whose walls have their own lean shader)
 static void tex2D(Tex& t,Fmt f,int w,int h,const void* px,Sampler s) {
     if(!t){ t=(Tex)xs::textures.size(); xs::textures.push_back({}); xs::samplerStates.push_back({}); }
     auto& o=xs::textures[t]; o.fmt=f; o.sampler=s;

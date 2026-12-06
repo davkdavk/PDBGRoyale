@@ -489,6 +489,7 @@ void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.
 // terrain, road, buildings and props. vMat: 0 terrain 1 road 2 building wall 3 flat 4 checker 5 hazard stripes
 static const char* FS_WORLD = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
+uniform sampler2DArray uFacade; uniform float uFacadeOn;   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
 #ifdef FCF_HIGH
@@ -678,6 +679,31 @@ void main(){
     float r = hash(id + floor(vC.xy*91.0));
     alb *= 0.85+0.3*vnoise(vP.xz*0.7+vP.y*0.9);
     alb *= 1.0 - 0.12*step(f.y, 0.06);
+    // 3.6.10.57 the façade's layers (facades.h), each bay its own: chosen by the building (bid) and the bay (cid). Grime on
+    // every wall; at street level shops (a sign and a striped awning in the shop's colour; some shut behind roller
+    // shutters, more at night), posters, graffiti, rising damp; up the wall an air conditioner, a window box, cracked
+    // plaster, a drainpipe; ivy up some buildings, an old painted advert high on others
+    if(uFacadeOn > 0.5 && vUV.y >= 0.0){
+      float bid = hash(floor(vC.xy*91.0) + 2.3), cid = hash(id + floor(vC.xy*91.0) + 7.7), bid2 = fract(bid*7.31);
+      vec3 tint = bid2 < 0.25 ? vec3(0.72,0.12,0.12) : bid2 < 0.5 ? vec3(0.10,0.32,0.66) : bid2 < 0.75 ? vec3(0.10,0.46,0.24) : vec3(0.80,0.50,0.10);
+      vec2 big = vUV/vec2(6.8, 6.6); float wall = 1.0 - win;
+      vec4 gr = texture(uFacade, vec3(big, 0.0)); alb = mix(alb, gr.rgb, gr.a*(0.35 + 0.65*bid)*wall);
+      if(vUV.y < 3.3){
+        vec4 dm = texture(uFacade, vec3(big, 11.0)); alb = mix(alb, dm.rgb, dm.a*wall);
+        if(bid < 0.45){
+          if(cid < 0.25 + 0.45*uNight){ vec4 sh = texture(uFacade, vec3(f, 4.0)); alb = mix(alb, sh.rgb, sh.a); win *= 1.0 - sh.a; }   // shut
+          vec4 sg = texture(uFacade, vec3(f, 3.0)); vec3 sc = mix(sg.rgb*2.0*tint, sg.rgb, step(0.9, sg.r)); alb = mix(alb, sc, sg.a); win *= 1.0 - sg.a*step(0.3, sg.a);
+        } else if(cid < 0.45){ vec4 po = texture(uFacade, vec3(f, 2.0)); alb = mix(alb, po.rgb, po.a*wall); }
+        if(cid > 0.72){ vec4 gf = texture(uFacade, vec3(f, 1.0)); alb = mix(alb, gf.rgb, gf.a*wall); }
+      } else {
+        if(cid < 0.10){ vec4 ac = texture(uFacade, vec3(f, 5.0)); alb = mix(alb, ac.rgb, ac.a*wall); }
+        else if(cid < 0.22){ vec4 wb = texture(uFacade, vec3(f, 9.0)); vec3 fl = mix(vec3(0.95,0.25,0.35), vec3(0.95,0.85,0.2), step(0.5, fract(cid*13.0))); alb = mix(alb, mix(wb.rgb, wb.rgb*fl, step(0.9, wb.r)), wb.a*wall); }
+        else if(cid < 0.28){ vec4 ck = texture(uFacade, vec3(f, 7.0)); alb = mix(alb, ck.rgb, ck.a*wall); }
+        else if(cid < 0.33){ vec4 pp = texture(uFacade, vec3(f, 8.0)); alb = mix(alb, pp.rgb, pp.a*wall); }
+        if(bid > 0.86 && vUV.y > 6.6){ vec4 gh = texture(uFacade, vec3(vUV/vec2(13.6, 13.2), 10.0)); alb = mix(alb, gh.rgb, gh.a*wall); }
+      }
+      if(bid > 0.55 && bid < 0.72 && vUV.y < 9.9){ vec4 iv = texture(uFacade, vec3(big, 6.0)); alb = mix(alb, iv.rgb, iv.a); win *= 1.0 - 0.85*iv.a; }   // ivy climbs over the glass too
+    }
     vec3 R = reflect(-V, n); float F = 0.06+0.94*pow(1.0-max(dot(n,V),0.0), 4.0);
     // 3.6.10.50 a room behind each window (interior mapping): the view's ray goes on through the glass into a box 3.4 m
     // wide, 3.3 high and 4 deep, and what it meets there is drawn: the back wall, the floor, the ceiling or a side wall,
