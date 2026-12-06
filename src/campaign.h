@@ -4,7 +4,7 @@
 // ENTER on the title opens the district map (the CAMPMAP state). Six districts, each a track, then the finale on the
 // Space Ring. A district has three events, each opened by the one before it:
 //   1. RACE      finish in the top three
-//   2. ROAM      take down six mini Wardens in free roam (minis.h); done, you are taken back to the map
+//   2. ROAM      take down six mini Wardens in free roam (minis.h); done, the portal opens (portal.h): through it, the map
 //   3. RAMPAGE   the race with guns, then win the showdown on foot (on the water, where there is no showdown: win the race)
 // Taking a district (its third event) opens the next; all six open the finale, a race on the Space Ring to win. The
 // map's last row is FREE PLAY: the old menus (the car, the track, every mode). Progress is saved in
@@ -111,9 +111,8 @@ static void complete(const char* m) {
 }
 static void step(float dt) {   // each frame (update.h)
     if (!on || curD < 0) return;
-    if (curE == 1 && curD != FINALE && state == RACE && exploreMode) {   // the roam event: six Wardens down, then back to the map
-        if (goalT < 0 && mini::killed - killStart >= KILLS) { goalT = 0; complete("WARDENS DOWN"); say("BACK TO THE MAP...", SAY_INFO, 3); }
-        if (goalT >= 0 && (goalT += dt) > 4.5f) open();
+    if (curE == 1 && curD != FINALE && state == RACE && exploreMode) {   // the roam event: six Wardens down (3.6.10.46: then the portal opens, and through it, the map)
+        if (goalT < 0 && mini::killed - killStart >= KILLS) { goalT = 0; complete("WARDENS DOWN"); }
         return;
     }
     if (state == RESULTS && !recorded) {   // a race over: did it do what the event asks?

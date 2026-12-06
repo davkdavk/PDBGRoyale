@@ -1,4 +1,5 @@
-// portal.h - 3.6.10.45 the way out of free roam: a portal on every track, beside the road near the start line, facing it. A frame round a turning pink vortex; drive, ride or walk through it and you're on the track screen (a
+// portal.h - 3.6.10.45 the way out of free roam: a portal on every track, beside the road near the start line, facing it;
+// 3.6.10.46 closed (dim) until the track's objectives are done (objectives.h). A frame round a turning pink vortex; drive, ride or walk through it and you're on the track screen (a
 // campaign district's roam event: back on the district map). Part of game.cpp, which includes it after campaign.h.
 //
 // The frame is a lit mesh (two pillars and a ring of boxes); the vortex is glowing sprites drawn with the particles
@@ -67,7 +68,8 @@ static void fxQuads(std::vector<float>& pv, V3 R, V3 U, V3 cam) {
     static const float cu[6] = { -1, 1, 1, -1, 1, -1 }, cv[6] = { -1, -1, 1, -1, 1, 1 };
     auto put = [&](V3 c, float s, V3 col, float al, bool add) { for (int k = 0; k < 6; k++) { V3 q = c + R * (cu[k] * s) + U * (cv[k] * s); float d[11] = { q.x, q.y, q.z, cu[k], cv[k], col.x, col.y, col.z, al, 0.37f, add ? 1.0f : 0.0f }; pv.insert(pv.end(), d, d + 11); } };
     V3 ax(cosf(yaw), 0, -sinf(yaw)), up(0, 1, 0);   // (the opening's plane: across the road and up)
-    const int ARMS = 6, DOTS = 40; const float spin = T * 1.6f;
+    const bool open = obj::allDone(); const float lum = open ? 1.0f : 0.22f;   // (3.6.10.46 closed: dim and slow, until the objectives are done)
+    const int ARMS = 6, DOTS = 40; const float spin = T * (open ? 1.6f : 0.35f);
     put(P, R_IN * 1.05f, V3(0.05f, 0.0f, 0.04f), 0.92f, false);   // behind the arms: the dark of the opening
     put(P, R_IN * 0.45f, V3(0.0f, 0.0f, 0.0f), 0.9f, false);       // and darker still in the middle
     for (int a = 0; a < ARMS; a++) for (int i = 0; i < DOTS; i++) {
@@ -75,9 +77,9 @@ static void fxQuads(std::vector<float>& pv, V3 R, V3 U, V3 cam) {
         V3 c = P + ax * (cosf(th) * r) + up * (sinf(th) * r);
         float flick = 0.85f + 0.15f * sinf(T * 7 + a * 1.7f + i * 0.9f), hot = f > 0.75f ? (f - 0.75f) * 4 : 0;   // (white only near the rim)
         V3 col = V3(1.6f, 0.06f, 0.75f) * (0.15f + 1.0f * f) + V3(0.9f, 0.8f, 0.9f) * (hot * hot * 0.6f);
-        put(c, 0.14f + 0.36f * f, col * flick, 0.35f + 0.45f * f, true);
+        put(c, 0.14f + 0.36f * f, col * (flick * lum), 0.35f + 0.45f * f, true);
     }
-    for (int k = 0; k < 24; k++) { float a = k * 6.2831853f / 24 - spin * 0.5f; put(P + ax * (cosf(a) * R_IN * 0.97f) + up * (sinf(a) * R_IN * 0.97f), 0.75f, V3(1.8f, 0.3f, 1.2f), 0.45f, true); }   // the rim's glow
+    for (int k = 0; k < 24; k++) { float a = k * 6.2831853f / 24 - spin * 0.5f; put(P + ax * (cosf(a) * R_IN * 0.97f) + up * (sinf(a) * R_IN * 0.97f), 0.75f, V3(1.8f, 0.3f, 1.2f) * lum, 0.45f, true); }   // the rim's glow
 }
 // through it: you (in a car, on a ski or on foot) cross its plane inside the opening, after having been 15 m away
 static bool exitTo() {   // where you go: the district map in a campaign event, else the track screen
@@ -92,6 +94,10 @@ static void step() {
     if (!armed) return;
     V3 d = me3 - P, ax(cosf(yaw), 0, -sinf(yaw)), fw(sinf(yaw), 0, cosf(yaw));
     float along = dot(d, fw), across = dot(d, ax), upv = (me3.y + (me.on ? 1.0f : 0.8f)) - P.y;
-    if (fabsf(along) < 1.2f && across * across + upv * upv < R_IN * R_IN) { armed = false; exitTo(); }
+    if (fabsf(along) < 1.2f && across * across + upv * upv < R_IN * R_IN) {
+        armed = false;
+        if (obj::allDone()) exitTo();   // 3.6.10.46 open only once the objectives are done
+        else { tone(160, 0.3f, 0.35f, 2); say("THE PORTAL IS CLOSED: FINISH THE OBJECTIVES", SAY_INFO, 2.5f); }
+    }
 }
 }   // namespace portal

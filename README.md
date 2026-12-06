@@ -92,16 +92,22 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.45
+## What's new in 3.6.10.46
 
-- **A portal out of free roam.** On every track, a portal stands beside the road near the start line, facing it: a
-  dark frame round a turning pink vortex, on level ground clear of buildings (on Marine Mayhem, out on the water).
-  Turn off the road and drive, ride or walk through it and you're back
-  on the track screen to pick where to go next (in a campaign district's roam event, back on the district map). It's
-  only there while you roam, never in a race.
-- **Marine Mayhem faster again on the 360.** The computer riders now step at 60 times a second (30 when they're more
-  than 70 m from you) rather than 120: on the 360 their physics was most of the frame, and a slower frame made the game
-  take more steps a frame, slower still. Yours still steps at 120.
+- **Free roam has objectives, and they open the portal.** Each track has three, shown top right with your progress;
+  until they're done the portal stands dim and closed. Finish them and it lights up: drive through to pick your next
+  track. Each track's are made from what it has:
+  - Hilltop Heights: find the keys, take down six Wardens, a 1.5-second jump;
+  - Bayside Breaker: find the keys, take down six Wardens, 60 km/h on the lake's jetski;
+  - Midnight Mile: find the keys, take down six Wardens, 190 km/h on its straights;
+  - Dust Bowl: bring down the Sand Elemental, six Wardens, a 1.5-second jump;
+  - Frostbite: three polar bears, six Wardens, 200 km/h;
+  - Marine Mayhem: 75 km/h on the jetski, a half-second jetski jump, drive your car 150 m;
+  - other tracks: their keys if they have them, six Wardens, a jump.
+
+  A campaign district's roam event is its own objective (six Wardens): done, the portal opens and takes you back to
+  the map, rather than the game whisking you there.
+- **Fix:** starting free roam on Marine Mayhem put your jetski on the beach by your car, stuck. It starts on the water.
 
 ## For developers and AI models
 

@@ -89,7 +89,7 @@ static void setupCars(bool race) {
     footReset(); marine::resetCar();   // (3.6.10.44 back on your ski)
     for (int k = 0; k < NAI; k++) { ai[k].type = (selCar + 1 + k) % NBASECARS; ai[k].paint = (selPaint + 1 + k) % 7; placeOnGrid(ai[k], gridS(k), gridLat(k)); aiGrid[k] = ai[k].pos; ai[k].aiTop = SPECS[selCar].top * (0.995f - 0.014f * k); }
     player.type = selCar; player.paint = selPaint; placeOnGrid(player, race ? (trialMode ? -3.0f : gridS(NAI)) : -6.0f, race && !trialMode ? gridLat(NAI) : 0);   // (manic: alone, the middle of the start line)
-    if (!race) marine::parkCar(player);   // (3.6.10.38 a water track's menus: your car on the shore by the start, not on the seabed)
+    if (!race && !exploreMode) marine::parkCar(player);   // (3.6.10.46 not when starting free roam: your jetski started on the beach, stuck)   // (3.6.10.38 a water track's menus: your car on the shore by the start, not on the seabed)
     camInit = false; parts.clear(); marks.clear(); marksDirty = true; markOn[0] = markOn[1] = false;
     heldShields = heldGhosts = cliHeld > 0 ? std::min(MAXHELD, cliHeld) : 0; itemSel = 0; ghostT = 0; ghostsUsed = shieldsUsed = 0;   // (2.9.8.3 nothing held at the start)
     wrecks.clear(); debris.clear(); rockets.clear(); crates.clear(); ammo = std::min(startAmmo, rocketCap()); lockTgt = -1; resetHint = 0; rocketLap = -1;

@@ -3787,7 +3787,7 @@ def the_campaign_takes_fog_city_back():
     d = sim("--camp", 0, 1, seconds=1)
     check(d["state"] != 3 and d["campAt"][2] == -1, "an event not yet open doesn't start", (d["state"], d["campAt"]))
     d = sim("--campdone", "1", "--camp", 0, 1, "--campkills", 0, seconds=8)
-    check(d["state"] == 12 and d["campDone"][0] == 3 and d["campAt"][1] == 2, "roam: the Wardens down, back to the map, the rampage next", (d["state"], d["campDone"], d["campAt"]))
+    check(d["state"] == 3 and d["campDone"][0] == 3 and d["objOpen"] == 1, "roam: the Wardens down, the event done and the portal open (3.6.10.46: through it, the map)", (d["state"], d["campDone"], d["objOpen"]))
     d = sim("--campdone", "1", "--camp", 0, 1, seconds=6)
     check(d["state"] == 3 and d["explore"] == 1 and d["campDone"][0] == 1, "(until then: roaming, not done)", (d["state"], d["explore"], d["campDone"]))
     d = sim("--seed", 1, "--ai", 0, "--campdone", "7", "--camp", 1, 0, "--auto", seconds=260)
@@ -3807,6 +3807,27 @@ def the_campaign_takes_fog_city_back():
 
 
 @test
+def free_roams_objectives_open_the_portal():
+    """3.6.10.46 (objectives.h): three objectives a track, made from what it has (kinds: 0 keys, 1 Wardens, 2 a jump,
+    3 a top speed, 4 a jetski jump, 5 jetski speed, 6 drive your car, 7 polar bears, 8 the Sand Elemental); counted from
+    the start of the visit; all done, the portal opens."""
+    lists = {"0": [0, 1, 2], "1": [0, 1, 5], "3": [0, 1, 3]}
+    for t, want in lists.items():
+        d = sim("--track", int(t), "--state", 3, "--mode", 1, seconds=1)
+        check(d["objKinds"] == want and d["objOpen"] == 0, "track %s's list, none done yet" % t, d["objKinds"])
+    for f, want in (("dust-bowl", [8, 1, 2]), ("frostbite", [7, 1, 3]), ("marine-mayhem", [5, 4, 6])):
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--mode", 1, seconds=1)
+        check(d["objKinds"] == want, f + "'s own", d["objKinds"])
+    d = sim("--track", 3, "--state", 3, "--mode", 1, "--auto", seconds=120)
+    check(d["objHave"][2] >= 190, "Midnight Mile's top speed reached on its straights (km/h)", d["objHave"])
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--hold", "UP", seconds=14)
+    check(d["objHave"][0] >= 75 and d["jskiPos"][1] > -1.5, "the jetski's speed, from the water (it started on the beach, stuck)", (d["objHave"], d["jskiPos"]))
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254, "--press", "8:G", "--hold", "UP", seconds=20)
+    check(d["objHave"][2] > 20, "driving your car counts (m)", d["objHave"])
+
+
+@test
 def a_portal_out_of_free_roam():
     """3.6.10.45 (portal.h): in free roam a portal stands beside the road near the start line on every track, facing it.
     Through it (driving, on foot, on a jetski) you're on the track screen; a campaign district's roam event goes back to
@@ -3816,20 +3837,22 @@ def a_portal_out_of_free_roam():
     p = d["portal"]; y = p[4]; bx, bz, y = p[1] + math.sin(y) * 18, p[3] + math.cos(y) * 18, y + math.pi   # (from the road side, turned to it)
     check(p[0] == 1 and 20 < math.hypot(p[1] - d["carX"], p[3] - d["carZ"]) < 90, "roaming: a portal near the start (m)", (p, d["carX"], d["carZ"]))
     d = sim("--track", 0, "--state", 3, "--mode", 1, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 3 and d["objOpen"] == 0 and d["portal"][5] == 0, "3.6.10.46 closed until the objectives are done: driven through, still roaming", (d["state"], d["objOpen"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--pos", bx, bz, y, "--hold", "UP", "--objdone", seconds=6)
     check(d["state"] == 2 and d["explore"] == 0 and d["portal"][5] == 1, "driven through: the track screen", (d["state"], d["portal"]))
     d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=6)
     check(d["state"] == 3 and d["portal"][5] == 0, "not by standing near it", d["state"])
     d = sim("--track", 0, "--state", 3, "--mode", 1, "--auto", seconds=150)
     check(d["state"] == 3 and d["explore"] == 1 and d["portal"][5] == 0, "nor by lapping the track: it's off the road", (d["state"], d["portal"]))
-    d = sim("--track", 0, "--state", 3, "--mode", 1, "--press", "2:G", "--footto", 4, p[1], p[3], seconds=5)
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--press", "2:G", "--footto", 4, p[1], p[3], "--objdone", seconds=5)
     check(d["state"] == 2, "walked through, too", d["state"])
-    d = sim("--campdone", "1", "--camp", 0, 1, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
-    check(d["state"] == 12 and d["campDone"][0] == 1, "a campaign roam event: back to the district map, not done", (d["state"], d["campDone"]))
+    d = sim("--campdone", "1", "--camp", 0, 1, "--campkills", 0, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 12 and d["campDone"][0] == 3, "a campaign roam event: its Wardens down, through it to the district map", (d["state"], d["campDone"]))
     d = sim("--track", 0, "--state", 3, "--mode", 0, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
     check(d["state"] == 3 and d["portal"][5] == 0, "a race: no portal", d["state"])
     mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
     w = sim("--trackfile", mm, "--state", 3, "--mode", 1, seconds=1)["portal"]
-    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", w[1] + math.sin(w[4]) * 25, w[3] + math.cos(w[4]) * 25, w[4] + math.pi, "--hold", "UP", seconds=8)
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", w[1] + math.sin(w[4]) * 25, w[3] + math.cos(w[4]) * 25, w[4] + math.pi, "--hold", "UP", "--objdone", seconds=8)
     check(d["state"] == 2, "on the water, ridden through on the jetski", d["state"])
 
 

@@ -486,6 +486,7 @@ static void hud(float Wd, float Hd) {
 #include "champ.h"
 #include "career.h"   // 2.9.8.3 the career: a track's five races, and where you start
 #include "campaign.h"   // 3.6.10.40 the campaign: six districts to take back from the Wardens, then the finale
+#include "objectives.h"   // 3.6.10.46 free roam's objectives: three a track; done, the portal opens
 #include "portal.h"   // 3.6.10.45 free roam's way out: a portal by the start, to the track screen
 // 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
 // and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
@@ -681,6 +682,7 @@ int main(int argc, char** argv) {
         else if (a == "--jetcfg") { jet::hull::dumpCfg(stdout); exit(0); }   // 3.6.10.32 print the jetski's settings as a jetski.cfg (docs/jetski.cfg is this) and stop
         else if (a == "--holdat") { std::string q = argv[++i]; size_t c = q.find(':'), c2 = q.find(':', c + 1); if (c != std::string::npos) { int sc = SDL_GetScancodeFromName(q.substr(c + 1, c2 == std::string::npos ? std::string::npos : c2 - c - 1).c_str()); if (sc) holdAts.push_back({ (float)atof(q.c_str()), c2 == std::string::npos ? 0.15f : (float)atof(q.c_str() + c2 + 1), sc }); } }
         else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
+        else if (a == "--objdone") obj::cliDone = 1;   // (tests: free roam's objectives done)
         else if (a == "--footto" && i + 3 < argc) { marine::cliFootT = (float)atof(argv[i + 1]); marine::cliFootX = (float)atof(argv[i + 2]); marine::cliFootZ = (float)atof(argv[i + 3]); i += 3; }
         else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);
         else if (a == "--camp" && i + 2 < argc) { cliCampD = atoi(argv[i + 1]); cliCampE = atoi(argv[i + 2]); i += 2; }   // (tests: straight into district D's event E)

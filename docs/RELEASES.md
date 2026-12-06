@@ -810,6 +810,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   pushing the water down where it had stopped, and their wakes' foam stayed. Both go with them now.
 - **The computer riders' jetskis vary again.** Since 3.6.10.42 they had all been on the same kind of ski.
 
+## What's new in 3.6.10.45
+
+- **A portal out of free roam.** On every track, a portal stands beside the road near the start line, facing it: a
+  dark frame round a turning pink vortex, on level ground clear of buildings (on Marine Mayhem, out on the water).
+  Turn off the road and drive, ride or walk through it and you're back
+  on the track screen to pick where to go next (in a campaign district's roam event, back on the district map). It's
+  only there while you roam, never in a race.
+- **Marine Mayhem faster again on the 360.** The computer riders now step at 60 times a second (30 when they're more
+  than 70 m from you) rather than 120: on the 360 their physics was most of the frame, and a slower frame made the game
+  take more steps a frame, slower still. Yours still steps at 120.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
