@@ -256,7 +256,7 @@ struct World {
     std::vector<Box> boxes; std::vector<Ramp> ramps; std::vector<V3> keys; std::vector<Recipe> recipes; std::vector<Excl> excl; std::vector<int> cross;   // cross: middle sample of each bridge
     std::vector<float> keyStreet;   // x0, z0, x1, z1 of the backstreet that leads to the warehouse (empty if it stands by the road)
     std::vector<int> grid[GCN * GCN];
-    Mesh terrain, props, water; gfx::Tex htex = 0; MB mb, smallMb; Rng rng; bool smallMode = false;
+    Mesh terrain, props, water; gfx::Tex htex = 0; MB mb, smallMb; Rng rng; bool smallMode = false, propsMade = false;
     // 3.6.4 a world built off the main thread (the track select's background build) can't talk to the graphics chip:
     // with deferGPU set, its uploads wait here and finishGPU() does them on the main thread, before it is swapped in
     // 3.6.4 a preview (the track select): everything that decides what goes where is worked out for the whole map, so the
@@ -1563,6 +1563,308 @@ struct World {
     }
     // 3.1 one town building, into bo (its own meshes, collision boxes and lot): built on a worker, joined on in order
     // (the lot loop in build). uOff: its windows' offset, drawn from the world's random numbers in the lot loop, in order
+    // ---- 3.6.10.49 the districts' own buildings: each part of Fog City built its own way (they had all been the same
+    // boxes and window grids). By the track's set (def->deco: a custom track takes its base's) and its land:
+    //   Hilltop Heights   painted Victorian row houses on the steep streets, gables to the street, bay windows
+    //   Midnight Mile     art deco: towers stepping back as they rise, fins, a stepped crown and spire, neon at every step
+    //   Bayside, harbours warehouses (sawtooth or curved roofs, roller doors), stacked containers, cranes by the water
+    //   the ice           log cabins under snow, orange research huts with masts
+    //   the desert        adobe pueblos among the ruins (cityBuilding's desert branch)
+    // Each keeps a collision box over its walls (the roofs' slopes are for the eye). Returns false for the town's usual.
+    enum { ST_NONE, ST_VICTORIAN, ST_DECO, ST_DOCKS, ST_COLD, ST_ADOBE };
+    static inline std::atomic<int> styledN[6] = {};   // (tests: buildings of each district style, every build)
+    int districtStyle(bool ct, float ht, bool nearSea) const {
+        if (!def || space) return ST_NONE;
+        if (icy()) return ct && ht > 24 ? ST_NONE : ST_COLD;
+        if (desert()) return ST_NONE;
+        const int dc = def->deco;
+        if (dc == 0) return ht < 26 ? ST_VICTORIAN : ST_NONE;
+        if (dc == 3) return ST_DECO;
+        if (dc == 1 || dc == 4 || def->water) return (nearSea || !ct) ? ST_DOCKS : ST_NONE;
+        return ST_NONE;
+    }
+    // a gabled roof over a box: its ridge along the depth axis (dz: 1 the ridge runs along z, 0 along x)
+    static void gable(MB& m, float cx, float cz, float hx, float hz, float y, float rise, bool alongZ, V3 roofC, V3 endC, float over) {
+        float w = alongZ ? hx : hz, d = alongZ ? hz : hx;
+        auto P = [&](float u, float v, float yy) { return alongZ ? V3(cx + u, yy, cz + v) : V3(cx + v, yy, cz + u); };   // (u across the ridge, v along it)
+        for (int sd = -1; sd <= 1; sd += 2) {   // the two slopes, overhanging
+            V3 a = P(sd * (w + over), -d - over, y - over * rise / w), b = P(sd * (w + over), d + over, y - over * rise / w), c = P(0, d + over, y + rise), e = P(0, -d - over, y + rise);
+            if ((sd > 0) == alongZ) m.quad(a, b, c, e, roofC, 3); else m.quad(b, a, e, c, roofC, 3);
+            m.quad(c, b, a, e, roofC * 0.8f, 3);   // (its underside)
+        }
+        for (int e = -1; e <= 1; e += 2) {   // the gable ends: triangles of wall
+            V3 l = P(-w, e * d, y), r = P(w, e * d, y), t = P(0, e * d, y + rise);
+            m.tri(l, r, t, endC, 3); m.tri(r, l, t, endC, 3);
+        }
+    }
+    void billboard(MB& S, float cx, float cz, float y, float yaw, Rng& br) const {   // a Warden poster on legs: black, a red ring round a white eye
+        V3 blk(0.05f, 0.05f, 0.06f), red(0.85f, 0.06f, 0.05f), wht(0.92f, 0.9f, 0.86f), steel(0.3f, 0.3f, 0.32f); float W2 = 4.2f, H2 = 2.2f, lift = 2.4f;
+        V3 f(sinf(yaw), 0, cosf(yaw)), a(cosf(yaw), 0, -sinf(yaw)); V3 c = V3(cx, y + lift + H2, cz);
+        for (int k = -1; k <= 1; k += 2) S.box(cx + a.x * k * W2 * 0.7f, cz + a.z * k * W2 * 0.7f, 0.12f, 0.12f, yaw, y, y + lift + 0.2f, steel, 3, steel, 3);
+        S.box(cx, cz, W2, 0.12f, yaw, y + lift, y + lift + 2 * H2, blk, 3, blk, 3);
+        V3 fc = c + f * 0.14f; const int N = 20; float r0 = 1.45f, r1 = 1.85f;
+        for (int k = 0; k < N; k++) { float a0 = k * 6.2831853f / N, a1 = (k + 1) * 6.2831853f / N;
+            auto Q = [&](float r, float t) { return fc + a * (cosf(t) * r) + V3(0, sinf(t) * r, 0); };
+            S.quad(Q(r0, a0), Q(r1, a0), Q(r1, a1), Q(r0, a1), red, 3); }
+        S.quad(fc + a * 1.2f, fc + V3(0, 0.62f, 0), fc - a * 1.2f, fc - V3(0, 0.62f, 0), wht, 3);   // the eye
+        { const int M = 10; for (int k = 0; k < M; k++) { float a0 = k * 6.2831853f / M, a1 = (k + 1) * 6.2831853f / M; V3 p = fc + f * 0.01f;
+            S.tri(p, p + a * (cosf(a1) * 0.42f) + V3(0, sinf(a1) * 0.42f, 0), p + a * (cosf(a0) * 0.42f) + V3(0, sinf(a0) * 0.42f, 0), red, 3); } }
+        S.box(cx - a.x * 0.0f, cz, W2, 0.14f, yaw, y + lift, y + lift + 0.35f, red, 3, red, 3);   // (the red strip along its foot)
+        for (int k = -1; k <= 1; k += 2) S.box(cx + a.x * k * W2 * 0.5f + f.x * 0.5f, cz + a.z * k * W2 * 0.5f + f.z * 0.5f, 0.15f, 0.15f, yaw, y + lift + 2 * H2, y + lift + 2 * H2 + 0.15f, V3(1, 0.9f, 0.7f), 6, V3(1, 0.9f, 0.7f), 6);   // its lamps
+        (void)br;
+    }
+    bool styledBuilding(int style, float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, MB& S, Rng& br,
+                        float y0, float gy, float ref, const bool street[4], bool nearSea, bool rich) const {
+        // the street face: the first that looks onto a road (else +x)
+        int sf = 0; for (int f = 0; f < 4; f++) if (street[f]) { sf = f; break; }
+        const bool sAlongX = sf < 2; const float sgn = (sf == 0 || sf == 2) ? 1.f : -1.f;   // the street's normal: along x for faces 0, 1
+        const V3 n = sAlongX ? V3(sgn, 0, 0) : V3(0, 0, sgn), along = V3(n.z, 0, -n.x); const float hn = sAlongX ? hx : hz, ha = sAlongX ? hz : hx;
+        auto at = [&](float u, float v) { return V3(x, 0, z) + n * u + along * v; };   // (u toward the street, v along it)
+        auto lbox = [&](MB& m, float u, float v, float bu, float bv, float b0, float b1, V3 wc, int wm, V3 rc, int rm, bool hit, float uS = 1) {   // a box in street terms
+            V3 c = at(u, v); float bx = sAlongX ? bu : bv, bz = sAlongX ? bv : bu;
+            m.box(c.x, c.z, bx, bz, 0, b0, b1, wc, (float)wm, rc, (float)rm, ref, uOff, uS); if (hit) bo.box(c.x, c.z, bx, bz, 0, y0, b1); };
+        if (style == ST_VICTORIAN) {
+            static const V3 PASTEL[8] = { {0.74f,0.86f,0.78f},{0.84f,0.76f,0.88f},{0.95f,0.87f,0.58f},{0.94f,0.68f,0.60f},{0.62f,0.78f,0.92f},{0.92f,0.64f,0.72f},{0.78f,0.89f,0.66f},{0.97f,0.93f,0.84f} };
+            const V3 trim(0.96f, 0.95f, 0.91f), slate(0.22f, 0.22f, 0.27f);
+            int nh = ha > 7 ? 3 : 2; float w = ha / nh;
+            for (int k = 0; k < nh; k++) {
+                float v = -ha + w * (2 * k + 1), hw = w - 0.15f, eave = gy + 8.5f + br.f() * 4.5f; V3 pc = PASTEL[(int)(br.f() * 7.99f)], acc = br.f() < 0.5f ? trim : PASTEL[(int)(br.f() * 7.99f)] * 0.6f;
+                lbox(bo.mb, 0, v, hn, hw, y0, eave, pc, 2, slate, 3, true);
+                lbox(S, 0, v, hn + 0.18f, hw + 0.18f, eave - 0.35f, eave, trim, 3, trim, 3, false);   // the cornice
+                V3 c = at(0, v); gable(S, c.x, c.z, sAlongX ? hn : hw, sAlongX ? hw : hn, eave, hw * 0.85f, !sAlongX, slate, pc, 0.35f);
+                float bw = std::min(1.5f, hw * 0.4f);   // the bay window: out on to the pavement, a storey off the ground to under the eave
+                lbox(bo.mb, hn + 0.5f, v + hw * 0.3f, 0.5f, bw, gy + 1.6f, eave - 1.4f, pc * 1.05f, 2, trim, 3, false);
+                lbox(S, hn + 0.55f, v + hw * 0.3f, 0.6f, bw + 0.12f, eave - 1.4f, eave - 1.1f, trim, 3, acc, 3, false);
+                lbox(S, hn + 0.55f, v + hw * 0.3f, 0.6f, bw + 0.12f, gy + 1.3f, gy + 1.6f, trim, 3, trim, 3, false);
+                if (rich) for (int st = 0; st < 3; st++) lbox(S, hn + 0.45f + st * 0.4f, v - hw * 0.45f, 0.2f, 0.75f, gy - 0.5f, gy + 1.0f - st * 0.35f, trim * 0.85f, 3, trim * 0.9f, 3, false);   // the front steps
+                if (rich) lbox(S, hn + 0.05f, v - hw * 0.45f, 0.06f, 0.55f, gy + 1.0f, gy + 3.3f, acc * 0.7f, 3, acc * 0.7f, 3, false);   // the front door
+            }
+            return true;
+        }
+        if (style == ST_DECO) {
+            static const V3 STONE[5] = { {0.86f,0.80f,0.66f},{0.78f,0.66f,0.50f},{0.24f,0.36f,0.38f},{0.22f,0.22f,0.26f},{0.50f,0.20f,0.24f} };
+            static const V3 NEON[4] = { {1.0f,0.15f,0.6f},{0.1f,0.9f,1.0f},{1.0f,0.7f,0.1f},{0.6f,0.3f,1.0f} };
+            V3 sc = STONE[(int)(br.f() * 4.99f)] * br.r(0.92f, 1.06f), fin = sc * 1.18f + V3(0.04f, 0.04f, 0.04f), neon = NEON[(int)(br.f() * 3.99f)], gold(0.85f, 0.66f, 0.25f);
+            float top = gy + ht, tiers[4] = { y0, gy + ht * (ht > 20 ? 0.55f : 1.0f), gy + ht * 0.82f, top }; float shrink[3] = { 1.0f, 0.78f, 0.56f };
+            int nt = ht > 20 ? 3 : 1;
+            for (int t = 0; t < nt; t++) {
+                float b0 = t == 0 ? y0 : tiers[t], b1 = t == nt - 1 ? top : tiers[t + 1], bx = hx * shrink[t], bz = hz * shrink[t];
+                bo.mb.box(x, z, bx, bz, 0, b0, b1, sc, 2, sc * 0.5f, 3, ref, uOff, 1); bo.box(x, z, bx, bz, 0, y0, b1);
+                if (rich && t < 2) for (int f = 0; f < 4; f++) {   // fins up the faces (not on the 360, nor the top step: most of the triangles)
+                    bool fx = f < 2; float s2 = (f == 0 || f == 2) ? 1.f : -1.f, span = fx ? bz : bx, out = fx ? bx : bz; int nf = std::max(2, (int)(span / 3.6f));
+                    for (int k = 0; k < nf; k++) { float o = -span + (2 * span) * (k + 0.5f) / nf; float px = fx ? x + s2 * (out + 0.15f) : x + o, pz = fx ? z + o : z + s2 * (out + 0.15f);
+                        S.box(px, pz, fx ? 0.15f : 0.22f, fx ? 0.22f : 0.15f, 0, b0 + 1.0f, b1 + 0.6f, fin, 3, fin, 3); } }
+                S.box(x, z, bx + 0.28f, bz + 0.28f, 0, b1 - 0.14f, b1 + 0.06f, neon, 6, neon, 6);   // neon round the top of the step
+                S.box(x, z, bx + 0.2f, bz + 0.2f, 0, b1 + 0.06f, b1 + 0.7f, sc * 0.8f, 3, sc * 0.6f, 3);   // and its parapet
+            }
+            float cs = std::min(hx, hz) * shrink[nt - 1];
+            for (int k = 0; k < 3; k++) { float s2 = cs * (0.55f - 0.15f * k), b0 = top + 0.7f + k * 1.4f; S.box(x, z, s2, s2, 0, b0, b0 + 1.4f, k == 2 ? gold : sc * 1.08f, 3, gold, 3); }   // the stepped crown
+            if (ht > 30) S.box(x, z, 0.18f, 0.18f, 0.785f, top + 4.9f, top + 4.9f + ht * 0.16f, gold, 3, gold, 3);   // and its spire
+            if (street[sf]) {   // a neon blade sign over the pavement
+                V3 c = at(hn + 0.9f, ha * 0.5f), d(0.06f, 0.06f, 0.07f); float sx = sAlongX ? 0.9f : 0.16f, sz = sAlongX ? 0.16f : 0.9f;
+                S.box(c.x, c.z, sx, sz, 0, gy + 4.0f, gy + 11.0f, d, 3, d, 3);
+                S.box(c.x, c.z, sx * 0.8f + (sAlongX ? 0 : 0.04f), sz * 0.8f + (sAlongX ? 0.04f : 0), 0, gy + 4.3f, gy + 10.7f, neon * 0.9f, 6, neon * 0.9f, 6);
+            }
+            return true;
+        }
+        if (style == ST_DOCKS) {
+            static const V3 IND[5] = { {0.55f,0.26f,0.16f},{0.22f,0.42f,0.45f},{0.52f,0.54f,0.56f},{0.18f,0.24f,0.36f},{0.62f,0.52f,0.30f} };
+            static const V3 BOXC[6] = { {0.75f,0.16f,0.12f},{0.15f,0.30f,0.65f},{0.18f,0.50f,0.25f},{0.90f,0.50f,0.10f},{0.85f,0.85f,0.82f},{0.45f,0.47f,0.50f} };
+            float r = br.f();
+            if (r < 0.3f) {   // a container yard: stacks two and three high
+                int cols = std::max(1, (int)(2 * hn / 2.7f)), rows = std::max(1, (int)(2 * ha / 6.4f));
+                for (int i = 0; i < cols; i++) for (int j = 0; j < rows; j++) { int hgt = 1 + (int)(br.f() * 2.99f); float u = -hn + 2 * hn * (i + 0.5f) / cols, v = -ha + 2 * ha * (j + 0.5f) / rows;
+                    for (int l = 0; l < hgt; l++) { V3 cc = BOXC[(int)(br.f() * 5.99f)]; lbox(bo.mb, u, v, 1.2f, 3.0f, gy - 0.3f + l * 2.6f, gy + 2.3f + l * 2.6f, cc, 3, cc * 0.8f, 3, false);
+                        lbox(S, u + 1.21f, v, 0.02f, 2.9f, gy + 0.1f + l * 2.6f, gy + 2.2f + l * 2.6f, cc * 0.6f, 3, cc * 0.6f, 3, false); }   // (the doors' dark seam)
+                    V3 c = at(u, v); bo.box(c.x, c.z, sAlongX ? 1.2f : 3.0f, sAlongX ? 3.0f : 1.2f, 0, y0, gy + 2.3f + (hgt - 1) * 2.6f); }   // (the stack's collision box)
+                if (nearSea && br.f() < 0.4f) {   // a gantry crane over the yard
+                    V3 yel(0.95f, 0.72f, 0.08f), dark(0.15f, 0.15f, 0.16f); float H = gy + 18 + br.f() * 6;
+                    for (int k = 0; k < 4; k++) { float u = (k & 1 ? 1 : -1) * (hn - 0.6f), v = (k & 2 ? 1 : -1) * (ha * 0.5f); lbox(bo.mb, u, v, 0.45f, 0.45f, y0, H, yel, 3, yel, 3, true); }
+                    for (int k = -1; k <= 1; k += 2) lbox(bo.mb, 0, k * ha * 0.5f, hn + 9.0f, 0.5f, H, H + 1.2f, yel, 3, yel, 3, false);
+                    lbox(S, 0, 0, hn + 9.0f, ha * 0.5f + 0.5f, H + 1.2f, H + 1.5f, yel * 0.85f, 3, yel * 0.85f, 3, false);
+                    lbox(S, hn * 0.4f, 0, 1.6f, 1.6f, H - 2.6f, H, dark, 3, dark, 3, false);   // its cab
+                }
+                return true;
+            }
+            // a warehouse: walls in one colour, roller doors to the street, a sawtooth or a curved roof
+            V3 wc = IND[(int)(br.f() * 4.99f)] * br.r(0.9f, 1.08f), roofC(0.40f, 0.41f, 0.43f), door(0.32f, 0.33f, 0.35f), glass(0.12f, 0.18f, 0.26f);
+            float eave = gy + std::min(ht, 6.5f + br.f() * 3.5f);
+            lbox(bo.mb, 0, 0, hn, ha, y0, eave, wc, 3, roofC, 3, true);
+            for (int k = 0; k < 4; k++) lbox(S, 0, 0, hn + 0.06f, ha + 0.06f, gy + 1.2f + k * (eave - gy) * 0.22f, gy + 1.32f + k * (eave - gy) * 0.22f, wc * 0.72f, 3, wc * 0.72f, 3, false);   // (the cladding's rails)
+            int nd = std::max(1, (int)(ha / 4.5f));
+            for (int k = 0; k < nd; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nd; lbox(S, hn + 0.05f, v, 0.06f, 1.9f, gy - 0.2f, gy + 4.2f, door, 3, door, 3, false);
+                lbox(S, hn + 0.12f, v, 0.1f, 2.05f, gy + 4.2f, gy + 4.5f, wc * 0.6f, 3, wc * 0.6f, 3, false); }
+            if (br.f() < 0.55f) {   // the sawtooth: teeth along the street, their glass facing it
+                int nt = std::max(2, (int)(ha / 3.0f)); float tw = ha / nt;
+                for (int k = 0; k < nt; k++) { float v0 = -ha + 2 * tw * k, v1 = v0 + 2 * tw; float yA = eave, yB = eave + 2.4f;
+                    V3 a = at(-hn, v0), b = at(hn, v0), c = at(hn, v1), d = at(-hn, v1);
+                    V3 a2 = a + V3(0, yA, 0), b2 = b + V3(0, yA, 0), c2 = c + V3(0, yB, 0), d2 = d + V3(0, yB, 0), c3 = c + V3(0, yA, 0), d3 = d + V3(0, yA, 0);
+                    S.quad(a2, b2, c2, d2, roofC, 3); S.quad(b2, a2, d2, c2, roofC, 3);
+                    S.quad(d3, c3, c2, d2, glass, 3); S.quad(c3, d3, d2, c2, glass, 3);
+                    S.tri(b2, c3, c2, wc * 0.85f, 3); S.tri(c3, b2, c2, wc * 0.85f, 3); S.tri(a2, d3, d2, wc * 0.85f, 3); S.tri(d3, a2, d2, wc * 0.85f, 3); }
+            } else {   // a curved roof, a half cylinder along the depth
+                const int SG = rich ? 10 : 6; float R = ha;
+                for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG;
+                    float v0 = -cosf(t0) * R, v1 = -cosf(t1) * R, y0r = eave + sinf(t0) * R * 0.45f, y1r = eave + sinf(t1) * R * 0.45f;
+                    V3 a = at(-hn - 0.2f, v0) + V3(0, y0r, 0), b = at(hn + 0.2f, v0) + V3(0, y0r, 0), c = at(hn + 0.2f, v1) + V3(0, y1r, 0), d = at(-hn - 0.2f, v1) + V3(0, y1r, 0);
+                    S.quad(a, b, c, d, roofC, 3); S.quad(b, a, d, c, roofC * 0.8f, 3);
+                    for (int e = -1; e <= 1; e += 2) { V3 base = at(e * hn, 0) + V3(0, eave, 0), p0 = at(e * hn, v0) + V3(0, y0r, 0), p1 = at(e * hn, v1) + V3(0, y1r, 0); S.tri(base, p0, p1, wc * 0.9f, 3); S.tri(base, p1, p0, wc * 0.9f, 3); } }
+            }
+            return true;
+        }
+        if (style == ST_COLD) {
+            const V3 snow(0.9f, 0.92f, 0.96f);
+            if (br.f() < 0.6f) {   // a log cabin: dark log bands, a snowy roof, a stone chimney, warm windows
+                V3 logC = V3(0.46f, 0.31f, 0.19f) * br.r(0.85f, 1.1f); float eave = gy + 3.6f + br.f() * 1.8f, cw = std::min(ha, 5.5f), cn = std::min(hn, 4.5f);
+                lbox(bo.mb, 0, 0, cn, cw, y0, eave, logC, 3, logC, 3, true);
+                for (float yy = gy + 0.4f; yy < eave - 0.2f; yy += 0.55f) lbox(S, 0, 0, cn + 0.07f, cw + 0.07f, yy, yy + 0.1f, logC * 0.55f, 3, logC * 0.55f, 3, false);
+                V3 c = at(0, 0); gable(S, c.x, c.z, sAlongX ? cn : cw, sAlongX ? cw : cn, eave, std::min(cn, cw) * 0.8f, !sAlongX, snow, logC, 0.5f);
+                lbox(S, -cn * 0.5f, cw * 0.55f, 0.55f, 0.55f, eave - 1, eave + std::min(cn, cw) * 0.8f + 0.9f, V3(0.42f, 0.42f, 0.44f), 3, V3(0.25f, 0.25f, 0.26f), 3, false);
+                for (int k = -1; k <= 1; k += 2) lbox(S, cn + 0.06f, k * cw * 0.5f, 0.05f, 0.6f, gy + 1.0f, gy + 2.0f, V3(1.0f, 0.62f, 0.25f) * 0.7f, 6, V3(1.0f, 0.62f, 0.25f), 6, false);
+                lbox(S, cn + 0.06f, 0, 0.05f, 0.55f, gy - 0.1f, gy + 2.2f, logC * 0.45f, 3, logC * 0.45f, 3, false);
+                return true;
+            }
+            // a research hut: a half cylinder, orange and white, a mast and a dish
+            V3 orange(0.95f, 0.42f, 0.10f), grey(0.55f, 0.56f, 0.58f); float R = std::min(hn, 4.5f), L = std::min(ha, 7.0f); const int SG = rich ? 10 : 6;
+            for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG; V3 cc = (k & 1) ? snow : orange;
+                V3 a = at(-cosf(t0) * R, -L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), b = at(-cosf(t0) * R, L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), c = at(-cosf(t1) * R, L) + V3(0, gy - 0.3f + sinf(t1) * R, 0), d = at(-cosf(t1) * R, -L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
+                S.quad(a, b, c, d, cc, 3); S.quad(b, a, d, c, cc, 3);
+                for (int e = -1; e <= 1; e += 2) { V3 base = at(0, e * L) + V3(0, gy - 0.3f, 0), p0 = at(-cosf(t0) * R, e * L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), p1 = at(-cosf(t1) * R, e * L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
+                    S.tri(base, p0, p1, grey, 3); S.tri(base, p1, p0, grey, 3); } }
+            { V3 c = at(0, 0); bo.box(c.x, c.z, sAlongX ? R : L, sAlongX ? L : R, 0, y0, gy - 0.3f + R * 0.85f); }
+            lbox(S, R * 0.3f, -L * 0.6f, 0.1f, 0.1f, gy + R - 0.5f, gy + R + 7.0f, grey, 3, grey, 3, false);   // the mast
+            lbox(S, R * 0.3f, -L * 0.6f, 0.9f, 0.9f, gy + R + 3.0f, gy + R + 3.15f, grey * 1.2f, 3, grey * 1.2f, 3, false);   // and a dish on it
+            return true;
+        }
+        if (style == ST_ADOBE) {   // a pueblo: smooth earth walls, a smaller storey stepped back on top, beams poking out under the roofs, small dark windows
+            static const V3 EARTH[3] = { {0.80f,0.62f,0.44f},{0.74f,0.55f,0.40f},{0.86f,0.70f,0.52f} };
+            V3 ec = EARTH[(int)(br.f() * 2.99f)] * br.r(0.92f, 1.05f), wood(0.30f, 0.20f, 0.12f), hole(0.06f, 0.05f, 0.04f), door(0.18f, 0.36f, 0.40f);
+            float e1 = gy + 3.4f + br.f() * 1.2f; lbox(bo.mb, 0, 0, hn, ha, y0, e1, ec, 3, ec * 0.9f, 3, true);
+            lbox(S, 0, 0, hn + 0.05f, ha + 0.05f, e1, e1 + 0.6f, ec * 0.95f, 3, ec * 0.85f, 3, false);   // the parapet
+            float e2 = e1 + 3.0f; bool two = br.f() < 0.65f;
+            if (two) { lbox(bo.mb, -hn * 0.35f, ha * 0.2f, hn * 0.55f, ha * 0.6f, e1 - 0.2f, e2, ec * 1.03f, 3, ec * 0.9f, 3, true); lbox(S, -hn * 0.35f, ha * 0.2f, hn * 0.55f + 0.05f, ha * 0.6f + 0.05f, e2, e2 + 0.5f, ec, 3, ec * 0.85f, 3, false); }
+            int nb = std::max(3, (int)(ha / 1.4f));
+            for (int k = 0; k < nb; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nb; lbox(S, hn + 0.35f, v, 0.4f, 0.11f, e1 - 0.55f, e1 - 0.33f, wood, 3, wood, 3, false); }
+            for (int k = -1; k <= 1; k += 2) lbox(S, hn + 0.03f, k * ha * 0.55f, 0.04f, 0.45f, gy + 1.1f, gy + 2.0f, hole, 3, hole, 3, false);
+            lbox(S, hn + 0.03f, 0, 0.04f, 0.6f, gy - 0.1f, gy + 2.2f, door, 3, door, 3, false);
+            if (two) lbox(S, -hn * 0.35f + hn * 0.55f + 0.03f, ha * 0.2f, 0.04f, 0.4f, e1 + 0.9f, e1 + 1.7f, hole, 3, hole, 3, false);
+            return true;
+        }
+        (void)col; (void)ct;
+        return false;
+    }
+    // ---- 3.6.10.49 what lies about between the roads: rocks, plants and wreckage, by the land. Its own random numbers
+    // (nothing else moves); built after the trees, kept off the roads, the buildings and the parking spot
+    static void rockInto(MB& m, V3 c, V3 sc, Rng& r, V3 col, bool snowTop) {   // an icosahedron, its corners pushed about, flat faces
+        static const float T = 1.618034f; static const V3 P[12] = { {-1,T,0},{1,T,0},{-1,-T,0},{1,-T,0},{0,-1,T},{0,1,T},{0,-1,-T},{0,1,-T},{T,0,-1},{T,0,1},{-T,0,-1},{-T,0,1} };
+        static const int F[20][3] = { {0,11,5},{0,5,1},{0,1,7},{0,7,10},{0,10,11},{1,5,9},{5,11,4},{11,10,2},{10,7,6},{7,1,8},{3,9,4},{3,4,2},{3,2,6},{3,6,8},{3,8,9},{4,9,5},{2,4,11},{6,2,10},{8,6,7},{9,8,1} };
+        V3 q[12]; float yaw = r.r(0, 6.283f), cy = cosf(yaw), sy = sinf(yaw);
+        for (int k = 0; k < 12; k++) { V3 p = P[k] * (0.53f * r.r(0.75f, 1.2f)); p = V3(p.x * sc.x, p.y * sc.y, p.z * sc.z); q[k] = c + V3(p.x * cy - p.z * sy, p.y, p.x * sy + p.z * cy); }
+        for (int f = 0; f < 20; f++) { V3 a = q[F[f][0]], b = q[F[f][1]], d = q[F[f][2]]; V3 nn = ::cross(b - a, d - a); float up = nn.y / (len(nn) + 1e-6f);
+            V3 cc = snowTop && up > 0.55f ? V3(0.9f, 0.92f, 0.96f) : col * r.r(0.82f, 1.12f); m.tri(a, b, d, cc, 3); }
+    }
+    static inline bool noScatter = false;   // (--noscatter, tests)
+    static inline std::atomic<int> scattered[3] = {};   // (tests: rock clusters, plants, wrecks placed, the last build)
+    void scatter() {
+        scattered[0] = scattered[1] = scattered[2] = 0;
+        Rng pr; pr.s = def->seed * 7919u + 13u;
+#ifdef FCF_GFX_XSDK
+        const float few = 0.5f;   // (the 360: half as many)
+#else
+        const float few = 1.0f;
+#endif
+#ifdef FCF_XENOS_CULL
+        MB& dst = smallMb;
+#else
+        MB& dst = mb;
+#endif
+        V3 pk; float pky; const bool park = parkSpot(pk, pky);
+        auto clear = [&](float x, float z, float pad) {
+            if (park && (x - pk.x) * (x - pk.x) + (z - pk.z) * (z - pk.z) < 16 * 16) return false;
+            for (const V3& k : keys) if ((x - k.x) * (x - k.x) + (z - k.z) * (z - k.z) < (18 + pad) * (18 + pad)) return false;   // (clear of the keys and the ways to them)
+            for (const Recipe& r : recipes) { if ((x - r.x) * (x - r.x) + (z - r.z) * (z - r.z) < (10 + pad) * (10 + pad)) return false; for (const V3& w : r.wps) if ((x - w.x) * (x - w.x) + (z - w.z) * (z - w.z) < (9 + pad) * (9 + pad)) return false; }
+            for (const Ramp& rp : ramps) if ((x - rp.x) * (x - rp.x) + (z - rp.z) * (z - rp.z) < (rp.len + rp.hw + 8 + pad) * (rp.len + rp.hw + 8 + pad)) return false;
+            if (excluded(x, z, pad + 2)) return false;
+            for (int bi : cell(x, z)) { const Box& b = boxes[bi]; float dx = x - b.cx, dz = z - b.cz; if (fabsf(dx * b.ca - dz * b.sa) < b.hx + pad && fabsf(dx * b.sa + dz * b.ca) < b.hz + pad) return false; }
+            return true; };
+        auto town = [&](float x, float z, float r) {   // (any of it on the town's ground, or near: a backstreet is a way through)
+            for (int k = 0; k < 9; k++) { float px = x + (k % 3 - 1) * (r + 4), pz = z + (k / 3 - 1) * (r + 4); if (city(px, pz) || cityGround(px, pz)) return true; }
+            return false; };
+        auto tag = [&](float x, float z) { (void)x; (void)z;
+#ifdef FCF_XENOS_CULL
+            setCellTag(dst, x, z);
+#endif
+        };
+        const bool dry = desert(), ice = icy(), grassy = !dry && !ice;
+        // where to try: mostly beside the track (10 to 70 m off it, where they're seen), the rest anywhere
+        auto spot = [&](float& x, float& z, float lo, float hi, float anywhere) {
+            if (ts.empty() || pr.f() < anywhere) { x = pr.r(-700, 700); z = pr.r(-700, 700); pr.f(); return; }
+            const TS& t = ts[(size_t)(pr.f() * 0.9999f * ts.size())]; float off = pr.r(lo, hi) * (pr.f() < 0.5f ? -1.f : 1.f);
+            x = t.x + t.tz * off; z = t.z - t.tx * off; };
+        const V3 stone = dry ? V3(0.62f, 0.38f, 0.24f) : ice ? V3(0.50f, 0.55f, 0.62f) : V3(0.50f, 0.49f, 0.47f);
+        // rocks: clusters of one to four, now and then a big outcrop you can hit
+        int nRock = (int)(1400 * few);
+        for (int k = 0; k < nRock; k++) {
+            float x, z; spot(x, z, 12, 70, 0.25f); bool big = pr.f() < 0.12f; int n = 1 + (int)(pr.f() * 3.99f); float base = big ? pr.r(2.4f, 4.2f) : pr.r(0.5f, 1.4f);
+            Rng rr = pr; pr.f(); pr.f(); pr.f();   // (each cluster's own numbers; three steps on)
+            float h0 = H(x, z); if (h0 < 0.4f || RD(x, z) < ROADW + 3 + base || town(x, z, big ? base : 0) || !clear(x, z, base + 1)) continue;   // (not in town: one stood in a backstreet)
+            if (!inWin(x, z, 20)) continue;
+            tag(x, z); scattered[0]++;
+            for (int j = 0; j < n; j++) { float s = j == 0 ? base : base * rr.r(0.35f, 0.7f), a = rr.r(0, 6.283f), d = j == 0 ? 0 : base * rr.r(0.8f, 1.6f);
+                float px = x + cosf(a) * d, pz = z + sinf(a) * d, g = ground(px, pz, h0 + 10);
+                rockInto(dst, V3(px, g + s * 0.18f, pz), V3(s, s * rr.r(0.55f, 0.85f), s * rr.r(0.8f, 1.2f)), rr, stone, ice); }
+            if (big) addBox(x, z, base * 0.6f, base * 0.6f, 0, h0 - 1, h0 + base * 0.45f);
+        }
+        // plants: bushes on the grass, dry shrubs in the desert and on the ice, reeds at the water's edge
+        int nPlant = (int)(1800 * few);
+        for (int k = 0; k < nPlant; k++) {
+            float x, z; spot(x, z, 10, 60, 0.25f); float s = pr.r(0.7f, 1.6f); Rng rr = pr; pr.f(); pr.f();
+            float h0 = H(x, z); bool shore = h0 > 0.1f && h0 < 1.3f && HW(x, z) > 0.1f;
+            if (h0 < 0.1f || RD(x, z) < ROADW + 2.5f || city(x, z) || !clear(x, z, 1.5f)) continue;
+            if (!inWin(x, z, 20)) continue;
+            float g = ground(x, z, h0 + 10); tag(x, z); scattered[1]++;
+            if (shore && !ice) {   // reeds: thin blades in a clump
+                V3 rc(0.36f, 0.46f, 0.22f); for (int j = 0; j < 9; j++) { float a = rr.r(0, 6.283f), d = rr.r(0, 0.8f), hgt = rr.r(1.0f, 1.9f) * s, lean = rr.r(-0.25f, 0.25f);
+                    V3 b = V3(x + cosf(a) * d, g - 0.1f, z + sinf(a) * d), side(cosf(a + 1.57f) * 0.05f, 0, sinf(a + 1.57f) * 0.05f), tip = b + V3(lean, hgt, lean);
+                    dst.tri(b - side, b + side, tip, rc * rr.r(0.8f, 1.15f), 3); dst.tri(b + side, b - side, tip, rc * rr.r(0.8f, 1.15f), 3); }
+            } else if (grassy) {   // a bush: two or three soft green lumps
+                V3 gc = V3(0.20f, 0.40f, 0.16f) * rr.r(0.8f, 1.2f); int n = 2 + (int)(rr.f() * 1.99f);
+                for (int j = 0; j < n; j++) { float a = rr.r(0, 6.283f), d = j ? s * 0.5f : 0, sz = s * rr.r(0.6f, 1.0f);
+                    rockInto(dst, V3(x + cosf(a) * d, g + sz * 0.3f, z + sinf(a) * d), V3(sz, sz * 0.75f, sz), rr, gc, false); }
+            } else {   // a dry shrub: bare twigs
+                V3 tw = dry ? V3(0.42f, 0.32f, 0.22f) : V3(0.28f, 0.24f, 0.22f);
+                for (int j = 0; j < 7; j++) { float a = rr.r(0, 6.283f), up = rr.r(0.5f, 1.1f) * s, out = rr.r(0.3f, 0.8f) * s; V3 b(x, g - 0.05f, z), tip = b + V3(cosf(a) * out, up, sinf(a) * out), side(cosf(a + 1.57f) * 0.04f, 0, sinf(a + 1.57f) * 0.04f);
+                    dst.tri(b - side, b + side, tip, tw, 3); dst.tri(b + side, b - side, tip, tw, 3); }
+            }
+        }
+        // wreckage: burnt-out cars by the roads, Warden drones brought down, each in a scorched patch
+        int nWreck = (int)(70 * few);
+        for (int k = 0; k < nWreck; k++) {
+            float x, z; spot(x, z, 11, 40, 0.0f); float yaw = pr.r(0, 6.283f); bool drone = pr.f() < 0.4f; Rng rr = pr; pr.f(); pr.f();
+            float d = RD(x, z); if (H(x, z) < 1.0f || d < ROADW + 3 || d > ROADW + (drone ? 60 : 16) || town(x, z, drone ? 2.2f : 2.2f) || !clear(x, z, 3)) continue;   // (never in town: a backstreet is a way through)
+            if (!inWin(x, z, 20)) continue;
+            float g = ground(x, z, H(x, z) + 10); tag(x, z); scattered[2]++; V3 burnt(0.07f, 0.065f, 0.06f), rust(0.36f, 0.18f, 0.09f);
+            { const int N = 10; float R = drone ? 4.5f : 3.4f; for (int j = 0; j < N; j++) { float a0 = j * 6.2831853f / N, a1 = (j + 1) * 6.2831853f / N, r0 = R * rr.r(0.7f, 1.0f);   // the scorch
+                dst.tri(V3(x, g + 0.04f, z), V3(x + cosf(a1) * r0, g + 0.04f, z + sinf(a1) * r0), V3(x + cosf(a0) * r0, g + 0.04f, z + sinf(a0) * r0), V3(0.05f, 0.045f, 0.04f), 3); } }
+            if (!drone) {   // a car's shell: body and cabin, burnt black and rust, wheels gone, on its belly
+                dst.box(x, z, 0.95f, 2.1f, yaw, g - 0.1f, g + 0.75f, rr.f() < 0.5f ? burnt : rust, 3, burnt, 3);
+                float cx = x + sinf(yaw) * -0.3f, cz = z + cosf(yaw) * -0.3f; dst.box(cx, cz, 0.8f, 1.05f, yaw, g + 0.75f, g + 1.35f, burnt, 3, rust * 0.7f, 3);
+                addBox(x, z, 0.95f, 2.1f, yaw, g - 1, g + 1.3f);
+            } else {   // a Warden drone, nose down in the ground: its disc, a broken arm, its red eye gone dim
+                V3 hull(0.16f, 0.16f, 0.18f), red(0.7f, 0.05f, 0.04f); const int N = 12; float R = 2.2f, tilt = 0.45f; V3 f(sinf(yaw), 0, cosf(yaw)), up(0, 1, 0);
+                V3 ax(cosf(yaw), 0, -sinf(yaw)), nrm = up * cosf(tilt) + f * sinf(tilt), fw = f * cosf(tilt) - up * sinf(tilt), c(x, g + 0.5f, z);
+                for (int j = 0; j < N; j++) { float a0 = j * 6.2831853f / N, a1 = (j + 1) * 6.2831853f / N; V3 p0 = c + (ax * cosf(a0) + fw * sinf(a0)) * R, p1 = c + (ax * cosf(a1) + fw * sinf(a1)) * R;
+                    V3 t = c + nrm * 0.45f, b = c - nrm * 0.3f; dst.tri(t, p1, p0, j % 3 == 0 ? red : hull, 3); dst.tri(b, p0, p1, hull * 0.7f, 3); }
+                V3 arm = c + ax * 1.6f; dst.box(arm.x + 1.6f * ax.x, arm.z + 1.6f * ax.z, 0.12f, 1.5f, yaw + 0.6f, g - 0.05f, g + 0.2f, hull, 3, hull, 3);
+                V3 eye = c + nrm * 0.48f; dst.box(eye.x, eye.z, 0.3f, 0.3f, yaw, eye.y - 0.1f, eye.y + 0.12f, V3(0.5f, 0.03f, 0.02f), 6, V3(0.5f, 0.03f, 0.02f), 6);
+                addBox(x, z, 2.0f, 2.0f, yaw, g - 1, g + 1.2f);
+            }
+        }
+#ifdef FCF_XENOS_CULL
+        dst.cellTag = -1;
+#endif
+        propsMade = true;
+    }
     void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo) const {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;
         br.f(); br.f();
@@ -1581,6 +1883,15 @@ struct World {
         MB& S = bo.mb;
 #endif
         // which faces look onto a road (the street front): 0 +x, 1 -x, 2 +z, 3 -z
+        if (desert() && br.f() < 0.45f) {   // 3.6.10.49 an adobe pueblo standing whole among the ruins
+            bool st4[4]; float dc4 = RD(x, z);
+            for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; st4[f] = RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc4 - 3; }
+            styledBuilding(ST_ADOBE, x, z, hx, hz, ht, col, ct, uOff, bo, S, br, y0, gy, ref, st4, false, rich); bo.kinds[B_PLAIN]++; styledN[ST_ADOBE]++;
+#ifdef FCF_XENOS_CULL
+            bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
+#endif
+            return;
+        }
         if (desert()) {   // 2.9.9.17 a ruin: its walls broken off short, burnt black at the break, stubs of wall standing up
             // from the edge, dark holes where the windows were (no glass), and rubble at its foot
             V3 c = col * 0.5f + V3(0.66f, 0.55f, 0.42f) * 0.5f, burnt = c * 0.32f, hole(0.045f, 0.04f, 0.035f);
@@ -1610,6 +1921,16 @@ struct World {
         bool street[4]; float dc = RD(x, z);
         for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; street[f] = RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc - 3; }
         bool nearSea = false; for (int k = 0; k < 8 && !nearSea; k++) { float a = k * 0.785f; if (H(x + cosf(a) * 55, z + sinf(a) * 55) < -0.5f) nearSea = true; }
+        {   // 3.6.10.49 the district's own
+            int style = districtStyle(ct, ht, nearSea);
+            if (style != ST_NONE && styledBuilding(style, x, z, hx, hz, ht, col, ct, uOff, bo, S, br, y0, gy, ref, street, nearSea, rich)) {
+                bo.kinds[B_PLAIN]++; styledN[style]++;
+#ifdef FCF_XENOS_CULL
+                bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
+#endif
+                return;
+            }
+        }
         int kind = B_PLAIN; float r = br.f();
         if (!ct) kind = nearSea && r < 0.7f ? B_SHED : B_PLAIN;
         else if (ht > 30 && r < 0.28f) kind = B_SETBACK;
@@ -1642,6 +1963,7 @@ struct World {
                 for (int k = 0; k < 4; k++) S.box(cx + (k & 1 ? s : -s) * 0.95f, cz + (k & 2 ? s : -s) * 0.95f, 0.15f, 0.15f, 0, y + 0.1f, y + 0.4f, V3(0.4f, 1.0f, 0.5f), 6, V3(0.4f, 1.0f, 0.5f), 6);
                 return;
             }
+            if (bx >= 5.5f && bz >= 5.5f && br.f() < 0.14f) { billboard(S, cx, cz, y, br.r(0, 6.283f), br); return; }   // 3.6.10.49 a Warden poster instead
             int n = 1 + (int)(br.f() * (rich ? 3.0f : 1.5f));
             for (int k = 0; k < n; k++) {   // air-conditioning: a grey box with a dark fan on top
                 float ax = cx + br.r(-bx + 2, bx - 2), az = cz + br.r(-bz + 2, bz - 2), w = br.r(0.8f, 1.4f);
@@ -1969,6 +2291,7 @@ struct World {
           MB& dst = mb;
 #endif
           for (MB& m : tm) { dst.append(m); MB().v.swap(m.v); } }
+        lmark("scatter"); if (!space && !flat && !noScatter) scatter();   // 3.6.10.49 rocks, plants and wreckage
         lmark("grass");
  #ifdef FCF_XENOS_CULL
         // grass for the cell renderer (the Xbox 360): sparse, bigger tufts, only in the band beside the road where they are

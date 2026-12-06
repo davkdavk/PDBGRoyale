@@ -3661,8 +3661,9 @@ def the_360_post_shader_uses_only_what_its_compiler_takes():
 @test
 def the_town_has_all_kinds_of_buildings():
     """Every lot that had a building still has one, the same size: only the look changed. A city track has every kind
-    (plain, stepped, podium, glass, round, flats, warehouse), and the props stay within budget."""
-    d = sim("--track", 3, "--state", 3, seconds=0.1)
+    (plain, stepped, podium, glass, round, flats, warehouse), and the props stay within budget. (3.6.10.49 Midnight
+    Mile is all art deco now: Harbour Deep's town keeps the usual kinds.)"""
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
     check(all(k > 0 for k in d["buildingKinds"][:6]), "towers, podiums, glass, round, flats and plain blocks", d["buildingKinds"])
     n = 0
     for t in range(NTRACKS):
@@ -3804,6 +3805,21 @@ def the_campaign_takes_fog_city_back():
     check(d["state"] == 3 and d["campAt"][2] == 6 and d["space"] == 1, "the finale: a race on the Space Ring", (d["state"], d["campAt"], d.get("space")))
     d = sim("--campdone", "7,7,7,7,7,3,0", "--camp", 6, 0, seconds=2)
     check(d["state"] != 3, "(not before)", d["state"])
+
+
+@test
+def districts_build_their_own_way():
+    """3.6.10.49 (world.h districtStyle, styledBuilding, scatter): each district's buildings in its own style (report
+    styled: Victorian, deco, docks, cold, adobe), and rocks, plants and wrecks by the roads on every land (scattered)."""
+    want = {"0": 0, "3": 1, "1": 2}
+    for t, i in want.items():
+        d = sim("--track", int(t), "--state", 3, "--mode", 1, seconds=1)
+        check(d["styled"][i] > 50 and sum(d["styled"]) == d["styled"][i], "track %s: its own style" % t, d["styled"])
+        check(d["scattered"][0] > 100 and d["scattered"][1] > 100 and d["scattered"][2] >= 3, "track %s: rocks, plants, wrecks" % t, d["scattered"])
+    for f, i in (("frostbite", 3), ("dust-bowl", 4)):
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--mode", 1, seconds=1)
+        check(d["styled"][i] > 10, f + ": its own", d["styled"])
+        check(d["scattered"][0] > 100, f + ": its rocks", d["scattered"])
 
 
 @test
@@ -4057,7 +4073,7 @@ def every_weapon_hurts_mini_wardens():
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 3, seconds=8)
     check(d["rocketsFired"] == 1 and d["miniKilled"] == 1, "a rocket from the car takes it down", (d["rocketsFired"], d["miniKilled"]))
     f = os.path.join(tempfile.mkdtemp(), "ev.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -170 0 -110  k 3  on time 1\n")
+    open(f, "w").write("event m1 minis  at -147 30 -93  to -165 0 -120  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line)
     for g in range(1, 6):
         h = sim("--track", 0, "--state", 3, "--pos", -160, -98, 3.9, "--onfoot", "--hipfire", "--gun", g, "--events", f, seconds=20)
         check(h["jetDowned"] >= 2, "jetted down, gun %d from the hip: they go down" % g, h["jetDowned"])

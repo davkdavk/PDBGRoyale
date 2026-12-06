@@ -682,7 +682,8 @@ int main(int argc, char** argv) {
         else if (a == "--jetcfg") { jet::hull::dumpCfg(stdout); exit(0); }   // 3.6.10.32 print the jetski's settings as a jetski.cfg (docs/jetski.cfg is this) and stop
         else if (a == "--holdat") { std::string q = argv[++i]; size_t c = q.find(':'), c2 = q.find(':', c + 1); if (c != std::string::npos) { int sc = SDL_GetScancodeFromName(q.substr(c + 1, c2 == std::string::npos ? std::string::npos : c2 - c - 1).c_str()); if (sc) holdAts.push_back({ (float)atof(q.c_str()), c2 == std::string::npos ? 0.15f : (float)atof(q.c_str() + c2 + 1), sc }); } }
         else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
-        else if (a == "--objdone") obj::cliDone = 1;   // (tests: free roam's objectives done)
+        else if (a == "--objdone") obj::cliDone = 1;
+        else if (a == "--noscatter") World::noScatter = true;   // (tests: no rocks, plants or wrecks)   // (tests: free roam's objectives done)
         else if (a == "--footto" && i + 3 < argc) { marine::cliFootT = (float)atof(argv[i + 1]); marine::cliFootX = (float)atof(argv[i + 2]); marine::cliFootZ = (float)atof(argv[i + 3]); i += 3; }
         else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);
         else if (a == "--camp" && i + 2 < argc) { cliCampD = atoi(argv[i + 1]); cliCampE = atoi(argv[i + 2]); i += 2; }   // (tests: straight into district D's event E)

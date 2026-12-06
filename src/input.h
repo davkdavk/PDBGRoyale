@@ -757,6 +757,8 @@ static void printJSON(FILE* o) {
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
     { fprintf(o, "\"objHave\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%.2f", i ? "," : "", obj::have(obj::list[i])); fprintf(o, "],"); }
     fprintf(o, "\"objOpen\":%d,", (int)obj::allDone());
+    fprintf(o, "\"scattered\":[%d,%d,%d],", World::scattered[0].load(), World::scattered[1].load(), World::scattered[2].load());
+    fprintf(o, "\"styled\":[%d,%d,%d,%d,%d],", World::styledN[1].load(), World::styledN[2].load(), World::styledN[3].load(), World::styledN[4].load(), World::styledN[5].load());
     fprintf(o, "\"portal\":[%d,%.1f,%.1f,%.1f,%.2f,%d],", (int)portal::have, portal::P.x, portal::P.y, portal::P.z, portal::yaw, portal::used);
     fprintf(o, "\"mmSkiAt\":[%.1f,%.1f],", jet::mine.pos.x, jet::mine.pos.z);
     { Car pc = player; pc.type = player.type; fprintf(o, "\"mmParkGap\":%.3f,", marine::parkCar(pc) ? marine::parkGap(pc) : -1.0f); }

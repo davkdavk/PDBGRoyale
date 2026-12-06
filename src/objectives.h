@@ -38,7 +38,7 @@ static const char* name(const Obj& o) {
     switch (o.k) {
     case KEYS: return "FIND THE KEYS"; case WARDENS: return "TAKE DOWN WARDENS"; case JUMP: return "A BIG JUMP";
     case SPEED: return "TOP SPEED"; case SKI_AIR: return "JETSKI JUMP"; case SKI_SPEED: return "JETSKI SPEED";
-    case CAR_DRIVE: return "DRIVE YOUR CAR"; case BEARS: return W.desert() ? "SAND MINIS DOWN" : "POLAR BEARS DOWN"; case ELEMENTAL: return "BRING DOWN THE SAND ELEMENTAL";
+    case CAR_DRIVE: return "DRIVE YOUR CAR"; case BEARS: return W.desert() ? "SAND MINIS DOWN" : "POLAR BEARS DOWN"; case ELEMENTAL: return "SAND ELEMENTAL DOWN";
     }
     return "";
 }

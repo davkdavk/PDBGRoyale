@@ -844,6 +844,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   so the inner rim flickered and every joint was jagged. It's now one smooth ring: a glowing band round the opening and
   a glowing inside, dark metal outside, and the vortex's sparks kept inside the opening rather than cutting into it.
 
+## What's new in 3.6.10.48
+
+- **Every Warden counts.** Free roam's "take down Wardens" objective (and a campaign district's roam event) counted only
+  the roaming mini Wardens; the rooftop snipers and the Wardens that jet in from a track's triggers didn't count. Now
+  every one you take down does.
+- **Wardens come sooner when you need them.** Once a group is down and your objectives still want Wardens, the next
+  group lands within 20 seconds instead of 45 to 80. With the objectives done, they keep their usual pace.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which
