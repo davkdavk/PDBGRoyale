@@ -1009,7 +1009,7 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pGlass, "glass", VS_PART, FS_COMMON, FS_GLASS);
     FCF_MAKE_PROG(pPost, "post", VS_SKY, "", FS_POST);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
-    FCF_MAKE_PROG(pVol, "volfog", VS_SKY, FS_COMMON, FS_VOLFOG); FCF_MAKE_PROG(pVolC, "volcomp", VS_SKY, "", FS_VOLCOMP);   // (3.6.10.66)
+    pVol = makeProg("volfog", VS_SKY, FS_COMMON, FS_VOLFOG); pVolC = makeProg("volcomp", VS_SKY, "", FS_VOLCOMP);   // (3.6.10.66 the PC alone: not FCF_MAKE_PROG, which every_xbox_program_gets_the_vertex_layout_of_its_vertex_shader reads as the 360's list)
 #endif
 #ifdef FCF_XENOS_LEAN
     FCF_MAKE_PROG(pSkySpace, "skyspace", VS_SKY, FS_COMMON, FS_SKY);   // (3.3 the space track's sky, a program of its own on the 360)

@@ -3878,6 +3878,9 @@ def no_code_is_swallowed_by_a_comment():
             if i < 0 or not l[:i].strip(): continue
             c = l[i:]
             if re.search(r'\)\s+\w[\w.:]*\.\w+\(.*\);\s*$', c) or re.search(r'\)\s+(p|pw|P)\.\w+\("u\w+"', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.6.10.66 also an if, a for, a return, or a plain call after a note's closing bracket (the landing's rumble and a sea
+            # jump's clearing had gone that way, unseen since 3.6.10.52)
+            elif re.search(r'\)\s+(if \(|for \(|while \(|return\b[^.]*;|[A-Za-z_][\w:]*\([^()]*(\([^()]*\))?[^()]*\);)\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
     check(not bad, "no calls inside a trailing comment", bad[:5])
 
 
@@ -4078,10 +4081,16 @@ def the_campaign_takes_fog_city_back():
     check(d["state"] == 5 and 1 <= d["finalPlace"] <= 3 and d["campDone"][1] == 1 and d["campEvents"] == 1, "a race in the top three: done", (d["finalPlace"], d["campDone"]))
     d = sim("--seed", 1, "--ai", 0, "--camp", 0, 0, "--auto", seconds=260)
     check(d["state"] == 5 and d["finalPlace"] > 3 and d["campDone"][0] == 0, "lower down: not done, try again", (d["finalPlace"], d["campDone"]))
-    win = sim("--seed", 4, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, seconds=200)   # (3.6.10.64 a seed the auto-you wins with: it wins about one showdown in six, before and after the new movement; seed 1 no longer does)
-    check(win["shdWinner"] == 0 and win["campDone"][0] == 7 and win["campTaken"] == 1, "the showdown won: the district taken", (win["shdWinner"], win["campDone"], win["campTaken"]))
-    lost = sim("--seed", 2, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, "--press", "199:RETURN", seconds=201)
-    check(lost["campDone"][0] == 3 and lost["state"] == 12, "lost: still to take; the results go back to the map", (lost["campDone"], lost["state"]))
+    # (3.6.10.66 the auto-you wins about one showdown in six, so the seeds are tried until one wins and one loses: any change
+    # to the races before them (3.6.10.64's movement, 3.6.10.66's cars) shifts which seeds those are)
+    win = lost = None
+    for sd in (6, 10, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16):
+        r = sim("--seed", sd, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, "--press", "199:RETURN", seconds=201)
+        if r["campTaken"] == 1 and win is None: win = r   # (the results left with RETURN: shdWinner is reset by then, so the district says who won)
+        if r["campTaken"] == 0 and lost is None: lost = r
+        if win and lost: break
+    check(win is not None and win["campDone"][0] == 7 and win["state"] == 12, "the showdown won: the district taken, the map again", win and (win["campDone"], win["campTaken"], win["state"]))
+    check(lost is not None and lost["campDone"][0] == 3 and lost["state"] == 12, "lost: still to take; the results go back to the map", lost and (lost["campDone"], lost["state"]))
     d = sim("--campdone", "7,7,7,7,7,7,0", "--state", 12, seconds=1)
     check(d["campAt"][0] == 6, "all six taken: the finale open, and picked", d["campAt"])
     d = sim("--campdone", "7,7,7,7,7,7,0", "--camp", 6, 0, seconds=3)

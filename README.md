@@ -116,6 +116,9 @@ in the options.
   toolbar too.
 - **360: façades.** The building façades (shop signs, shutters at night, posters, air conditioners) now appear on the
   360. They're drawn at start-up as on the PC and packed into one texture, since the 360 has no texture arrays.
+- **Two old slips fixed.** Since 3.6.10.52 a landing no longer rumbled the controller, and a jump placed in the
+  editor no longer kept buildings and props off its run-up: in each case a note in the code had swallowed the line
+  after it. Both are back, and the test that guards against it now catches these forms too.
 - **360: better water.** A finer ripple up close, light glowing through the wave crests, a broad path of sunlight
   under the glint, and foam in streaks at the shore, over shoals and on whitecaps.
 

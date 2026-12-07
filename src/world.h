@@ -684,7 +684,7 @@ struct World {
             int i = ((int)(J[q] * n) % n + n) % n; const TS& s = ts[i]; float lat = J[q + 1], L = J[q + 2], rise = J[q + 3], dir = J[q + 4] < 0 ? -1.0f : 1.0f;
             V3 fw(s.tx * dir, 0, s.tz * dir), mid(s.x + s.tz * lat, 0, s.z - s.tx * lat), st = mid - fw * (L * 0.5f);
             float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water && H(mid.x, mid.z) < -0.6f;   // (3.6.10.52 in a water track's sea: its lip that far under the calm water)
-            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? 0.25f - dep : 1e9f);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much) addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);
+            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? 0.25f - dep : 1e9f); addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much; 3.6.10.66 the clearing round it and its run-up had been swallowed by this note since 3.6.10.52)
             if (fabsf(lat) < ROADW + 5) for (int k = -1; k <= 1; k++) jumpObs.push_back({ ((int)(i + k * L * 0.5f * dir) % n + n) % n, lat, 4.6f });
             placed.push_back({ st, fw, L });
         }
