@@ -187,8 +187,8 @@ void main(){
       vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
       w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
       g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
-  vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
-  if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed);
+  if(uSimWin.z > 0.0){ vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));   // (3.6.10.65 only with the simulated ripples: without them (a phone, the web) the window was 0, the
+    if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed); }                                                       // divide by it infinite, and a phone's GPU, not bound to IEEE there, put blocks of height on the sea)
   w.y += wk(w.xz).z;   // (3.6.10.34 a boat's wake)
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2]; vMat = b.x*eMat[0] + b.y*eMat[1] + b.z*eMat[2];
   gl_Position = uVP*w; }

@@ -370,8 +370,9 @@ static Input readInput() {
 #ifndef FCF_GFX_XSDK
     if (key(SDL_SCANCODE_I)) in.lean += 1; if (key(SDL_SCANCODE_K)) in.lean -= 1;   // (3.6.10.32 the jetski rider: I forward, K back)
 #endif
-    if (cliTouchSteer > -2 && state == RACE && !me.on) { tsteer.on = true; tsteer.ox = 230; tsteer.x = 230 + cliTouchSteer * touchSteerR(); tsteer.y = 600; }   // (--touchsteer, tests)
-    if (tsteer.on && state == RACE && !me.on) { float v = clampf((tsteer.x - tsteer.ox) / touchSteerR(), -1, 1), a = fabsf(v); if (a > 0.06f) in.steer = clampf(in.steer - copysignf(steerCurve((a - 0.06f) / 0.94f), v), -1, 1); }   // 2.9.5 the touch stick: right of where the thumb went down steers right
+    if (cliTouchSteer > -2 && state == RACE && (!me.on || jet::isRiding())) { tsteer.on = true; tsteer.ox = 230; tsteer.x = 230 + cliTouchSteer * touchSteerR(); tsteer.y = 600; }   // (--touchsteer, tests)
+    if (tsteer.on && state == RACE && (!me.on || jet::isRiding())) { float v = clampf((tsteer.x - tsteer.ox) / touchSteerR(), -1, 1), a = fabsf(v); if (a > 0.06f) in.steer = clampf(in.steer - copysignf(steerCurve((a - 0.06f) / 0.94f), v), -1, 1); }
+    if (tsteer.on && state == RACE && jet::isRiding()) { float v = clampf((tsteer.oy - tsteer.y) / touchSteerR(), -1, 1), a = fabsf(v); if (a > 0.25f) in.lean = clampf(in.lean + copysignf((a - 0.25f) / 0.75f, v), -1, 1); }   // (3.6.10.65 on the jetski the stick pushed up leans forward, down back: past a quarter, so steering alone doesn't)   // 2.9.5 the touch stick: right of where the thumb went down steers right
     if (pad) {
         { float ly = -plat::padAxisRaw(pad, plat::AX_LY) / 32767.f; if (fabsf(ly) > 0.2f) in.lean = clampf(copysignf((fabsf(ly) - 0.2f) / 0.8f, ly), -1, 1); }   // (3.6.10.32 stick up: lean forward)
         float ax = plat::padAxisRaw(pad, plat::AX_LX) / 32767.f; if (fabsf(ax) > 0.12f) in.steer = clampf(in.steer - copysignf(steerCurve((fabsf(ax) - 0.12f) / 0.88f), ax), -1, 1);   // (2.9.5 past the dead zone, on the sensitivity curve)

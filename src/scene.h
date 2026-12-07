@@ -606,30 +606,41 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         if (!envPass && wake::made > 0) {
             static std::vector<float> st; st.clear(); const V3 foam(0.92f, 0.95f, 1.0f);
-            auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.03f; };
-            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {   // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab; the water's height at a and b: 3.6.10.43 once a point, not once a corner)
+            auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.07f; };
+            auto quad1 = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {   // (one flat piece: 3.6.10.43 the water's height once a point)
                 V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }, hy[4] = { ya, ya, yb, yb }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
                 for (int k : ix) { float d[11] = { p[k].x, hy[k], p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
+            // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab; the water's height at a and b. 3.6.10.65 the user: square bands
+            // over the water on Android. A piece ran straight from one wake point to the next, metres apart at speed, so it cut through the swell: under
+            // the crests, over the troughs, slabs of foam with straight edges. Now cut every 2 m, each cut at the sea's height there)
+            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {
+                int m = std::min(12, std::max(1, (int)ceilf(flatDist(a, b) / 1.5f))); V3 pa = a, pn = na; float pw = wa, pal = aa, py = ya;
+                for (int j = 1; j <= m; j++) { float t = (float)j / m; V3 q = a + (b - a) * t, qn = na + (nb - na) * t; float ql = len(qn); qn = ql > 0.01f ? qn * (1 / ql) : nb;
+                    float qw = wa + (wb - wa) * t, qa = aa + (ab - aa) * t, qy = j == m ? yb : y(q.x, q.z);
+                    if (j < m) { uint32_t hh = (uint32_t)(int)floorf(q.x * 0.7f) * 73856093u ^ (uint32_t)(int)floorf(q.z * 0.7f) * 19349663u; hh ^= hh >> 13; hh *= 0x5bd1e995u; hh ^= hh >> 15; qa *= 0.35f + 0.65f * (float)(hh & 1023) / 1023.0f; }   // (foam comes in patches: fixed to the water, so it doesn't shimmer)
+                    quad1(pa, q, pn, qn, pw, qw, pal, qa, py, qy);
+                    pa = q; pn = qn; pw = qw; pal = qa; py = qy; } };
             for (int tr = firstStrip; tr < wake::TRAILS; tr++) {
                 if (tr >= 1 && tr <= NAI && !showAI()) continue;   // (3.6.10.44 the others' wakes go with them after the race)
             const wake::Trail& TR = wake::trails[tr]; if (!TR.made) continue;
             if (flatDist(V3(TR.sternX, 0, TR.sternZ), cam) > 350 && TR.sternA > 0) continue;   // (far off: not worth its triangles)
-            struct K { V3 p, dir; float r, a; bool on; float y; }; K ks[wake::N + 1]; int n = 0;
+            struct K { V3 p, dir; float r, a; bool on; float y; }; K ks[wake::N + 1]; int n = 0;   // (3.6.10.65 a: also faded by how far back along the wake it is)
             ks[n++] = { V3(TR.sternX, 0, TR.sternZ), V3(), wake::R0, TR.sternA, TR.sternA > 0, y(TR.sternX, TR.sternZ) };
             for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(tr, k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true, y(x, z) }; }
             for (int i = 1; i < n; i++) { V3 d = ks[i - 1].p - ks[i].p; float l = len(d); ks[i].dir = l > 0.01f ? d * (1 / l) : (i > 1 ? ks[i - 1].dir : V3(0, 0, 1)); }
             if (n > 1) ks[0].dir = ks[1].dir;
+            { float back = 0; for (int i = 1; i < n; i++) { back += flatDist(ks[i].p, ks[i - 1].p); ks[i].a *= clampf(1 - back / 14.0f, 0, 1); } }   // (3.6.10.65 square bands, the user: at a race's speed the points lie far apart and the strips ran 40 m back, straight; now none past 14 m)
             for (int i = 0; i + 1 < n; i++) {
                 const K& A = ks[i]; const K& B = ks[i + 1]; if (!A.on && i > 0) continue;
                 V3 na(A.dir.z, 0, -A.dir.x), nb(B.dir.z, 0, -B.dir.x);
-                auto trailA = [](const K& k) { return clampf(2.2f * k.a * clampf(1 - k.r * 0.055f, 0, 1), 0, 0.55f); };
-                quad(A.p, B.p, na, nb, 0.4f + 0.12f * A.r, 0.4f + 0.12f * B.r, i == 0 ? trailA(B) : trailA(A), trailA(B), A.y, B.y);   // the churned trail
+                auto trailA = [](const K& k) { return clampf(1.4f * k.a * clampf(1 - k.r * 0.11f, 0, 1), 0, 0.30f); };   // (3.6.10.65 fainter, and gone by 9 m out, not 18: at a race's speed it lay 35 m behind a rider, a pale slab 4 m wide)
+                quad(A.p, B.p, na, nb, std::min(1.1f, 0.35f + 0.06f * A.r), std::min(1.1f, 0.35f + 0.06f * B.r), i == 0 ? trailA(B) : trailA(A), trailA(B), A.y, B.y);   // the churned trail (3.6.10.65 at most 2.2 m across, not 4.4: square bands, the user)
                 for (int s = -1; s <= 1; s += 2) {   // the V's arms: each ring's edge 70 degrees off its way, joined to the next one's
                     auto arm = [&](const K& k) { V3 nn(k.dir.z, 0, -k.dir.x); return k.p + (k.dir * 0.33f + nn * (0.943f * s)) * k.r; };
-                    auto armA = [](const K& k) { return clampf(1.6f * k.a * clampf(1 - k.r * 0.08f, 0, 1) * clampf((k.r - 1.0f) / 2.0f, 0, 1), 0, 0.4f); };   // (fading in off the hull)
+                    auto armA = [](const K& k) { return clampf(1.1f * k.a * clampf(1 - k.r * 0.10f, 0, 1) * clampf((k.r - 1.0f) / 2.0f, 0, 1), 0, 0.24f); };   // (fading in off the hull)
                     if (i == 0) continue; V3 pa = arm(A), pb = arm(B), dd = pb - pa; float l = len(dd); if (l < 0.01f) continue; V3 ac = dd * (1 / l), across(ac.z, 0, -ac.x);
                     float aa = armA(A), ab = armA(B); if (aa < 0.004f && ab < 0.004f) continue;   // (3.6.10.43 faded to nothing: no triangles, no heights)
-                    quad(pa, pb, across, across, 0.25f + 0.05f * A.r, 0.25f + 0.05f * B.r, aa, ab, y(pa.x, pa.z), y(pb.x, pb.z));
+                    quad(pa, pb, across, across, std::min(0.55f, 0.18f + 0.03f * A.r), std::min(0.55f, 0.18f + 0.03f * B.r), aa, ab, y(pa.x, pa.z), y(pb.x, pb.z));   // (3.6.10.65 a line of foam, not a band)
                 }
             }
             }

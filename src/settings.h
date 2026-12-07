@@ -77,7 +77,8 @@ static void findSongs() {
 }   // (2.9.9.3: and the AI drivers' speed)
 static float touchSteerR() { static const float R[3] = { 100, 140, 190 }; return R[optTouchWide < 0 ? 0 : optTouchWide > 2 ? 2 : optTouchWide]; }   // half the touch stick's travel, in UI pixels (720 high)
 static float steerCurve(float a) { return powf(std::max(0.0f, std::min(1.0f, a)), 100.0f / std::max(50, std::min(200, optSteerSens))); }   // a: 0..1 past the dead zone; 100 %: straight, more: quicker off the centre, less: finer
-static struct TouchSteer { bool on = false; SDL_FingerID id = 0; float ox = 0, x = 0, y = 0; } tsteer;   // 2.9.5 the car's touch steering stick: where the thumb went down (it follows past full lock) and where it is
+namespace jet { static bool isRiding(); static bool gunOut(); }   // (jetski.h)
+static struct TouchSteer { bool on = false; SDL_FingerID id = 0; float ox = 0, x = 0, y = 0, oy = 0; } tsteer;   // (3.6.10.65 oy: on the jetski, up or down from where the thumb went down leans)   // 2.9.5 the car's touch steering stick: where the thumb went down (it follows past full lock) and where it is
 // 2.9.8.3 levelling up: experience from each race you finish (more the higher you place), a level every 10, up to 5.
 // Each level holds one more rocket: 5 to start, 10 at level 5. Kept with the career (fogcityfury.career)
 static int xp = 0, cliXp = -1, cliHeld = -1; static bool cliOverlap = false;   // (--overlap, tests: the race starts with your car inside the pole sitter's)   // (--held N, tests: start each race holding N shields and N ghosts)
@@ -109,7 +110,7 @@ static bool roamAfterOk();   // (showdown.h)
 static bool haveGun(const Fighter& f, int g); static bool usesMag(const Fighter& f);   // (foot.h)
 static bool touchHasAmmo(); static int touchItems(); static bool careerToGrid(); static bool edTesting(); static int edToolNow(); static bool selIsCustom();
 static void touchLayout() {
-    long long sig = (long long)state * 100 + srvMode * 10 + optPage + (me.on ? 2 : 0) + (showdownOn ? 4 : 0) + (nc.on ? 5000 : 0) + (long long)uiW * 10000
+    long long sig = (long long)state * 100 + srvMode * 10 + optPage + (me.on ? (jet::isRiding() ? (jet::gunOut() ? 8 : 7) : 2) : 0) + (showdownOn ? 4 : 0) + (nc.on ? 5000 : 0) + (long long)uiW * 10000
                   + ((long long)touchHasAmmo() << 32) + ((long long)touchItems() << 59) + ((long long)careerToGrid() << 62) + ((long long)edTesting() << 36) + ((long long)edToolNow() << 37) + ((long long)selIsCustom() << 41) + ((long long)(voteOpen() && !voteMine()) << 33) + ((long long)shareOpen << 34) + ((long long)!shareList().empty() << 35)
                   + ((long long)optTouchSteer << 58) + ((long long)touchGunMenu << 42) + ((long long)(me.on ? me.gun : 0) << 43) + ((long long)[] { int m = 0; for (int g = 0; g < NGUNS; g++) if (haveGun(me, g)) m |= 1 << g; return m; }() << 47);
     static long long laidSig = -1; if (sig == laidSig && touchLaid >= 0) return;
@@ -148,6 +149,17 @@ static void touchLayout() {
 #endif
     case RACE:
         cKey("II", 300, topY, 36, SDLK_ESCAPE, IC_PAUSE);
+        if (me.on && jet::isRiding()) {   // 3.6.10.65 on the jetski (the user: the controls are all screwy on a jetski, on Android): it had the on-foot
+            // buttons (RUN, JUMP, ROLL, a walking stick), none of which ride it. Now the car's: the steering stick on the left (pushed up it
+            // leans forward, down back: touchDown, readInput), GAS, BRAKE and BOOST on the right; GUN draws it, FIRE then shoots; OFF gets off
+            if (optTouchSteer == 1) { cHold("<", 115, H - 120, 86, B_LEFT, IC_LEFT); cHold(">", 305, H - 120, 86, B_RIGHT, IC_RIGHT); }
+            cHold("GAS", W - 125, H - 125, 95, B_GAS, IC_NONE, TS_GO); cHold("BRAKE", W - 305, H - 80, 62, B_BRAKE, IC_NONE, TS_STOP);
+            cHold("BOOST", W - 445, H - 92, 56, B_NITRO, IC_NONE, TS_NITRO);
+            cAct(jet::gunOut() ? "HOLSTER" : "GUN", W - 370, H - 236, 50, TA_WEAPON, IC_GUN);
+            if (jet::gunOut()) cHold("FIRE", W - 140, H - 300, 62, B_FIRE, IC_NONE, TS_FIRE);
+            cAct("OFF", W - 420, 56, 36, TA_EXIT);
+            break;
+        }
         if (me.on) {   // on foot: the left thumb gets a stick wherever it lands (see touchDown); the right thumb gets the gun
             if (touchGunMenu) {   // 2.9.1 the weapon menu: the guns you have, in an arc round GUN, and nothing else to land on by mistake
                 cAct("GUN", W - 465, H - 80, 52, TA_WEAPON, IC_GUN); int n = 0; for (int g = 0; g < NGUNS; g++) if (haveGun(me, g)) n++;
@@ -256,11 +268,12 @@ static void drawTouch() {
         V3 c = footAimHot ? V3(1, 0.3f, 0.25f) : V3(1, 1, 1); ring(taim.x, taim.y, 26, 3, c, 0.9f); ui.rect(taim.x - 40, taim.y - 1.5f, 24, 3, c, 0.9f); ui.rect(taim.x + 16, taim.y - 1.5f, 24, 3, c, 0.9f);
         ui.rect(taim.x - 1.5f, taim.y - 40, 3, 24, c, 0.9f); ui.rect(taim.x - 1.5f, taim.y + 16, 3, 24, c, 0.9f);
     }
-    if (!me.on && state == RACE && optTouchSteer == 0 && !(showdownOn && shdSpectate)) {   // 2.9.5 the steering stick: a wide track, the knob where the thumb is
-        float R = touchSteerR(), ox = tsteer.on ? tsteer.ox : std::max(R + 50, 230.0f), oy = tsteer.on ? tsteer.y : 720 - 120, kx = tsteer.on ? ox + clampf(tsteer.x - ox, -R, R) : ox;
+    if ((!me.on || jet::isRiding()) && state == RACE && optTouchSteer == 0 && !(showdownOn && shdSpectate)) {   // 2.9.5 the steering stick: a wide track, the knob where the thumb is (3.6.10.65 and on the jetski)
+        float R = touchSteerR(), ox = tsteer.on ? tsteer.ox : std::max(R + 50, 230.0f), oy = tsteer.on ? (jet::isRiding() ? tsteer.oy : tsteer.y) : 720 - 120, kx = tsteer.on ? ox + clampf(tsteer.x - ox, -R, R) : ox;
         oy = std::max(oy, 400.0f); ui.rect(ox - R - 40, oy - 34, 2 * R + 80, 68, V3(0.04f, 0.05f, 0.08f), tsteer.on ? 0.35f : 0.22f);
         ui.rect(ox - R, oy - 2, 2 * R, 4, V3(0.9f, 0.93f, 1), tsteer.on ? 0.5f : 0.3f); ui.rect(ox - 1.5f, oy - 14, 3, 28, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.35f);
-        ui.disc(kx, oy, 30, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.25f); if (!tsteer.on) ui.text(ox, oy - 62, 1.8f, V3(0.9f, 0.93f, 1), "STEER", 1, 0.45f);
+        { float ky = oy + (tsteer.on && jet::isRiding() ? clampf(tsteer.y - tsteer.oy, -R * 0.6f, R * 0.6f) : 0.0f);   // (on the jetski the knob rides up and down with the lean)
+          ui.disc(kx, ky, 30, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.25f); if (!tsteer.on) ui.text(ox, oy - 62, 1.8f, V3(0.9f, 0.93f, 1), jet::isRiding() ? "STEER  UP/DOWN LEAN" : "STEER", 1, 0.45f); }
     }
     if (me.on && state == RACE) {   // the thumb-stick: a ring where the thumb went down, a knob where it is now
         float ox = tstick.on ? tstick.ox : 190, oy = tstick.on ? tstick.oy : 560, kx = tstick.on ? ox + clampf(tstick.x - ox, -70, 70) : ox, ky = tstick.on ? oy + clampf(tstick.y - oy, -70, 70) : oy;

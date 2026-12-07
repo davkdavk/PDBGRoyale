@@ -960,15 +960,15 @@ static int touchHit(float x, float y) { for (size_t i = 0; i < tbtn.size(); i++)
 static void touchDown(SDL_FingerID id, float x, float y) {
     if (!touchOn) { touchOn = true; touchLaid = -1; touchLayout(); return; }           // the first touch only brings the buttons up
     touchLayout(); int b = touchHit(x, y);
-    if (b < 0 && state == RACE && !me.on) for (size_t i = 0; i < tbtn.size(); i++) if (tbtn[i].hold == B_GAS) {   // 2.9.9.10 a thumb just off GAS's edge is on GAS
+    if (b < 0 && state == RACE && (!me.on || jet::isRiding())) for (size_t i = 0; i < tbtn.size(); i++) if (tbtn[i].hold == B_GAS) {   // 2.9.9.10 a thumb just off GAS's edge is on GAS
         float cx = tbtn[i].x + tbtn[i].w / 2, cy = tbtn[i].y + tbtn[i].h / 2, r = tbtn[i].w / 2 * 1.35f; if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) b = (int)i; }
     if (b < 0) {
 #ifdef FCF_EDITOR
         if (state == EDIT) { edTouchDown(id, x, y); return; }
 #endif
         if (touchGunMenu) { touchGunMenu = false; touchLaid = -1; return; }   // (a tap off the weapon menu closes it)
-        if (!me.on && state == RACE && optTouchSteer == 0 && !tsteer.on && x < uiW * 0.45f && y > 300) { tsteer.on = true; tsteer.id = id; tsteer.ox = tsteer.x = x; tsteer.y = y; }   // 2.9.5 the steering stick, where the thumb lands
-        else if (me.on && state == RACE && !tstick.on && x < uiW * 0.5f && y > 150) { tstick.on = true; tstick.id = id; tstick.ox = tstick.x = x; tstick.oy = tstick.y = y; }
+        if ((!me.on || jet::isRiding()) && state == RACE && optTouchSteer == 0 && !tsteer.on && x < uiW * 0.45f && y > 300) { tsteer.on = true; tsteer.id = id; tsteer.ox = tsteer.x = x; tsteer.oy = tsteer.y = y; }   // (3.6.10.65 and on the jetski)   // 2.9.5 the steering stick, where the thumb lands
+        else if (me.on && !jet::isRiding() && state == RACE && !tstick.on && x < uiW * 0.5f && y > 150) { tstick.on = true; tstick.id = id; tstick.ox = tstick.x = x; tstick.oy = tstick.y = y; }
         else if (me.on && state == RACE && !taim.on && x >= uiW * 0.5f && y > 110) { taim.on = true; taim.id = id; taim.x = x; taim.y = y; }   // 2.9.1 the crosshair and the trigger
         // lists: tap a row to pick it, tap the picked one again to choose it
         const float mx = x, Wd = uiW;   // (the menus are drawn in the same units)
@@ -986,7 +986,7 @@ static void touchMove(SDL_FingerID id, float x, float y) {   // sliding a thumb 
 #ifdef FCF_EDITOR
     if (state == EDIT) { edTouchMove(id, x, y); return; }
 #endif
-    if (tsteer.on && tsteer.id == id) { float R = touchSteerR(); tsteer.x = x; if (x - tsteer.ox > R) tsteer.ox = x - R; if (tsteer.ox - x > R) tsteer.ox = x + R; return; }   // (past full lock the middle follows, so the way back is short)
+    if (tsteer.on && tsteer.id == id) { float R = touchSteerR(); tsteer.x = x; tsteer.y = y; if (x - tsteer.ox > R) tsteer.ox = x - R; if (tsteer.ox - x > R) tsteer.ox = x + R; return; }   // (past full lock the middle follows, so the way back is short)
     if (tstick.on && tstick.id == id) { tstick.x = x; tstick.y = y; return; }
     if (taim.on && taim.id == id) { if (touchAds && me.on) { float k = 0.0042f * (optAimSens / 100.0f) * (1 - 0.85f * scopeK()); footYaw -= (x - taim.x) * k; footPitch = clampf(footPitch + (y - taim.y) * k, FOOT_PITCH_UP, 0.9f); }   // (2.9.9.29 aiming: the finger turns the view)
         taim.x = x; taim.y = y; return; }
@@ -1003,7 +1003,7 @@ static void touchUp(SDL_FingerID id) {
     if (tstick.on && tstick.id == id) tstick.on = false;
     if (tsteer.on && tsteer.id == id) tsteer.on = false;
     if (taim.on && taim.id == id) taim.on = false;
-    for (size_t i = 0; i < fingers.size();) if (fingers[i].id == id) { Finger f = fingers[i]; fingers.erase(fingers.begin() + i); if (f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].act == TA_WEAPON && !f.swiped) { touchGunMenu = !touchGunMenu; touchLaid = -1; } } else i++; }   // (2.9.1 a tap on GUN opens the weapon menu; a swipe still steps through)
+    for (size_t i = 0; i < fingers.size();) if (fingers[i].id == id) { Finger f = fingers[i]; fingers.erase(fingers.begin() + i); if (f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].act == TA_WEAPON && !f.swiped) { if (jet::isRiding()) jet::holster(); else touchGunMenu = !touchGunMenu; touchLaid = -1; } } else i++; }   // (2.9.1 a tap on GUN opens the weapon menu; a swipe still steps through)
 static int touchFind(const std::string& label) { touchLayout(); for (size_t i = 0; i < tbtn.size(); i++) if (label == tbtn[i].label) return (int)i; return -1; }
 static std::vector<std::string> touchHoldLabels;   // --touchhold LABEL (tests): a finger that never lets go
 struct Press { float t; std::string name; }; static std::vector<Press> presses, taps, holdsAt; static float fixedT = 0;   // --press T:KEY, --tap T:LABEL

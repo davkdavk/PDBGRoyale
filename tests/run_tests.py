@@ -2703,6 +2703,24 @@ def free_roam_builds_ramps_with_flowers():
 
 
 @test
+def a_phone_rides_the_jetski():
+    """3.6.10.65 (the user: on Android the controls are all screwy on a jetski): sat on it, a phone had the on-foot buttons
+    (RUN, JUMP, ROLL, a walking stick), none of which ride it. Now the car's: GAS, BRAKE, BOOST, the steering stick (pushed
+    up it leans forward), GUN to draw it (then FIRE), and OFF."""
+    J = ("--noeyes", "--touch", "--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*J, seconds=2)
+    btns = d["touchBtns"].split(",")
+    check(d["jskiRiding"] == 1 and all(b in btns for b in ("GAS", "BRAKE", "BOOST", "GUN", "OFF")) and not any(b in btns for b in ("RUN", "JUMP", "ROLL", "CROUCH")),
+          "on the jetski: its own buttons, none of the on-foot ones", d["touchBtns"])
+    g = sim(*J, "--touchhold", "GAS", seconds=8)
+    check(g["jskiTravel"] > 60 and g["jskiTop"] > 12, "GAS rides it across the lake (m, m/s)", (g["jskiTravel"], g["jskiTop"]))
+    t = sim(*J, "--touchhold", "GAS", "--touchsteer", 1, seconds=8)
+    check(abs(math.remainder(t["jskiYaw"] - g["jskiYaw"], 2 * math.pi)) > 0.8, "and the steering stick turns it", (t["jskiYaw"], g["jskiYaw"]))
+    b = sim(*J, "--touchhold", "BOOST", "--touchhold", "GAS", seconds=8)
+    check(b["jskiTop"] > g["jskiTop"] + 1, "BOOST goes faster", (b["jskiTop"], g["jskiTop"]))
+
+
+@test
 def a_jetski_waits_on_bayside_breakers_lake():
     """3.6.10.25: in free roam on Bayside Breaker a jetski is moored at the edge of the lake; GET OUT / IN (G) near it puts
     you on it; the throttle takes it across the lake on the water's surface, and it stops at the shore. Out on the lake

@@ -92,20 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.64
+## What's new in 3.6.10.65
 
-- **On foot, you move like a person.** You build up to speed instead of being at a full run in a seventh of a second,
-  and a stop takes a step or two. Changing direction arcs round (tight when walking, wider flat out), and turning
-  right round at a run plants a foot and pushes back. The body turns smoothly and leans into turns. Kerbs and steps are
-  taken over a few frames, and the camera rides over them instead of jumping.
-- **Walk, run and sprint each have their own gait.** A walk has short steps, loose arms and the hips rising over each
-  step. A sprint has long strides, high knees and pumping arms. The step length matches the speed, so feet don't skate
-  any more. The pelvis turns with each stride and drops a little on the swinging side, and you lean into a start and
-  back on a stop. Feet are set on the ground under them on slopes and steps. Stand still a while and you shift your
-  weight from foot to foot and look about.
-- **Footsteps that sound like the ground:** hard road and pavement, grass, sand or snow, splashing water, or the
-  metal of a car's roof. They're made in the game, and other players' steps can be heard close by. A sprint across
-  sand, snow or open grass kicks up a little dust.
+- **Jetski controls on a phone.** Riding a jetski on Android used to leave the on-foot buttons on screen (RUN, JUMP,
+  ROLL and a walking stick), none of which ride it. Now it has its own: the steering stick on the left (push it up to
+  lean forward, down to lean back), GAS, BRAKE and BOOST on the right, GUN to draw your gun (then FIRE), and OFF to
+  get off.
+- **No more square bands across the water on Android and the web.** There, wakes are drawn as strips of foam, and at
+  racing speed each rider's trail lay as a straight pale slab up to 40 m long and 4 m wide, cutting through the swell.
+  Wakes now follow the waves, fade out 14 m behind the boat, are narrower and fainter, and break up into patches of
+  foam. Other riders' wakes on the PC look better too.
+- The water shader no longer reads the PC's ripple simulation where there isn't one (phones and the web), which on
+  some phone GPUs could put blocks of height on the sea.
+- On the jetski the camera follows it directly again; this afternoon's trailing on-foot camera lagged behind at
+  jetski speeds.
 
 ## For developers and AI models
 
