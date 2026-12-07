@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.60
+
+- **A camera with moments.** Wreck a car near you, or wreck your own, and the camera cuts low to the side of it for a
+  beat while the slow motion plays, then swings back to the chase. Off a long jump it eases back and up and looks
+  down at where you'll land, so the jump is a moment and not a bump. In a slide it moves out to the slide's outside
+  and widens a little, so you see the car's flank sweep round instead of the world turning. And when a building gets
+  between it and your car it comes in in front of it at once, then eases back out as the way clears.
+
 ## What's new in 3.6.10.59
 
 - **Rooms with walls.** 3.6.10.58's offices and lofts ran a room across the whole floor, past the end of the building,

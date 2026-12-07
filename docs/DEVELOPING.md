@@ -205,7 +205,7 @@ lead lines are in `LEAD`, and `SONG` orders the sections. `--wav out.wav 60` ren
 **Add a screen effect.** `FS_POST` in `shaders.h`, uniforms set at the end of `render()`.
 
 **Add a HUD element.** `drawHUD()`. Coordinates are a 720-high virtual screen, width `ui.W`.
-The font only has ASCII 32..90 (upper case, digits, basic punctuation).
+The UI font (3.6.10.61, Rajdhani Bold from `tools/bake_font.py`) has printable ASCII 32..126, lower case included.
 
 ## Pitfalls that have already cost time
 

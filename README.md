@@ -92,13 +92,12 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.60
+## What's new in 3.6.10.61
 
-- **A camera with moments.** Wreck a car near you, or wreck your own, and the camera cuts low to the side of it for a
-  beat while the slow motion plays, then swings back to the chase. Off a long jump it eases back and up and looks
-  down at where you'll land, so the jump is a moment and not a bump. In a slide it moves out to the slide's outside
-  and widens a little, so you see the car's flank sweep round instead of the world turning. And when a building gets
-  between it and your car it comes in in front of it at once, then eases back out as the way clears.
+- **New lettering.** Every word the game shows (the HUD, the menus, the messages, the title) is in Rajdhani Bold, a
+  squared-off, slightly technical typeface, instead of the old 5 by 7 pixel font. Letters have their own widths, are
+  sharp at any size and any resolution, and carry a thin dark outline and a soft drop shadow so they read over
+  anything. The same on the PC, phones, the web and the 360. Lower case works now too.
 
 ## For developers and AI models
 
@@ -117,5 +116,6 @@ Fog City Fury is free software under the **GNU General Public License, version 3
 You may copy, change and share it, as long as what you share stays under the same licence with its source.
 
 - "Dolphin" by **Tarnyloo** (Blend Swap #83681), CC-BY 3.0: the dolphins. See [models/dolphin/README.md](models/dolphin/README.md).
+- **Rajdhani** Bold by Indian Type Foundry, SIL Open Font License 1.1: the game's text. See [assets/fonts](assets/fonts).
 - SDL 2 (zlib) and xsdk (MIT) carry the PC, Android and Xbox 360 builds. Recast & Detour (zlib) finds the way on foot; minimp3 (CC0) plays your mp3s; the showdown bots' fighting is adapted from Quake III Arena's bots (Id Software, GPL).
 - Everything the game is built on, and the rules for bringing in other projects' code, are in [CREDITS.md](CREDITS.md).

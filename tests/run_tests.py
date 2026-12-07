@@ -2999,6 +2999,19 @@ def the_camera_has_its_moments():
 
 
 @test
+def the_text_is_rajdhani():
+    """3.6.10.61 (the user: clean fonts, a bit edgy, instead of the old blocky text): every word the game draws is in
+    Rajdhani Bold (SIL Open Font License, assets/fonts), from a distance-field atlas (tools/bake_font.py, font_sdf.h):
+    letters their own widths now, sharp at any size, an outline and a soft shadow on every platform."""
+    d = sim("--track", 0, "--state", 3, seconds=0.1)
+    W, I, pad = d["fontW"]
+    check(W > I * 1.8, "letters their own widths (WWW wider than III; the old font made them the same)", (W, I))
+    check(14 < W < 30 and pad > 8, "a W about one and a half old letters wide (a real W is wide), controller buttons still inline", d["fontW"])
+    hdr = open(os.path.join(ROOT, "src", "font_sdf.h")).read(1000)
+    check("Open Font License" in hdr and os.path.exists(os.path.join(ROOT, "assets", "fonts", "Rajdhani-OFL.txt")), "the font's licence travels with it", None)
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""

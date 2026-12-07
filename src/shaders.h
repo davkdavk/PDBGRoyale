@@ -1106,7 +1106,15 @@ void main(){ oCol = vec4(1.0); }
 
 static const char* FS_UI_FULL = R"(#version 330 core
 in vec2 vUV; in vec4 vC; uniform sampler2D uFont; out vec4 oCol;
-void main(){ float a = vUV.x < -0.5 ? 1.0 : texture(uFont, vUV).r; oCol = vec4(vC.rgb, vC.a*a); }
+// 3.6.10.61 text from the font's distance field (base.h UI::glyph): 0.5 is the letter's edge. A letter: its fill, ringed
+// by a thin dark outline so it reads over anything; its shadow (u past 1.5): wider and soft. vUV.x < -0.5: a solid quad
+void main(){
+  if(vUV.x < -0.5){ oCol = vC; return; }
+  bool sh = vUV.x > 1.5; float d = texture(uFont, vec2(vUV.x - (sh ? 2.0 : 0.0), vUV.y)).r, w = max(fwidth(d), 1e-4)*0.75;
+  if(sh){ oCol = vec4(vC.rgb, vC.a*smoothstep(0.22, 0.5, d)*0.85); return; }
+  float fill = smoothstep(0.5 - w, 0.5 + w, d), edge = smoothstep(0.41 - w, 0.41 + w, d);
+  oCol = vec4(mix(vec3(0.03, 0.03, 0.04), vC.rgb, fill), vC.a*edge);
+}
 )";
 
 static const char* FS_MARK = R"(

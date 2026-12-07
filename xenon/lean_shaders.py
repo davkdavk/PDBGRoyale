@@ -405,19 +405,24 @@ out vec4 oCol;
 void main(){ oCol = vec4(1.0); }
 '''
 LEAN_EXTRA = ('ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet', 'ground_n', 'road_n', 'roadwet_n', 'wall_n', 'misc_n')   # programs only the lean build has
-# Text: the font texture holds, for the 5x7 pixel font, the signed distance to each glyph's edge in font pixels
+# (Before 3.6.10.61) Text: the font texture held, for the 5x7 pixel font, the signed distance to each glyph's edge in font pixels
 # (base.h, UI::init under FCF_XENOS_LEAN), sampled linearly. Each font pixel comes out as a square with a smooth
 # one-screen-pixel edge at any text size, where point sampling at sizes like 1.8 or 3.2 gave pixels of uneven widths.
 # The edge is one screen pixel wide from the text's size, which UI::glyph carries in vUV.y's whole part (eighths of a
 # screen pixel per font pixel; the 720-line UI is drawn 1:1). No fwidth: on the console it drew a line down each letter.
 # vUV.x < -0.5 marks the solid quads (panels, bars).
+# 3.6.10.61 the font is Rajdhani Bold's distance field (font_sdf.h): the texel is 0.5 at the edge, 6 atlas pixels
+# (FNT_SPREAD) to either end; k is eighths of a screen pixel per atlas pixel (base.h UI::glyph). A letter gets a thin
+# dark outline as on the PC; its shadow (u past 1.5) is drawn wider and soft
 UI = '''#version 330 core
 in vec2 vUV; in vec4 vC; uniform sampler2D uFont; out vec4 oCol;
 void main(){
-  float k = floor(vUV.y + 0.25);
-  float d = (texture(uFont, vec2(vUV.x, (vUV.y - k)*2.0)).r - 0.5)*2.0;
-  float a = vUV.x < -0.5 ? 1.0 : clamp(d*k*0.125 + 0.5, 0.0, 1.0);
-  oCol = vec4(vC.rgb, vC.a*a);
+  float k = floor(vUV.y + 0.25), sh = step(1.5, vUV.x);
+  float d = (texture(uFont, vec2(vUV.x - 2.0*sh, (vUV.y - k)*2.0)).r - 0.5)*12.0*k*0.125;   // (screen pixels from the edge)
+  float fill = clamp(d + 0.5, 0.0, 1.0), edge = clamp(d + 0.5 + 1.1*max(k*0.125*0.6, 1.0), 0.0, 1.0), soft = clamp(d*0.25 + 0.9, 0.0, 1.0);
+  float a = mix(edge, soft*0.85, sh);
+  vec3 c = mix(mix(vec3(0.03, 0.03, 0.04), vC.rgb, fill), vC.rgb, sh);
+  oCol = vUV.x < -0.5 ? vC : vec4(c, vC.a*a);
 }
 '''
 
