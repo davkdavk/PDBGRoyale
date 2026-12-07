@@ -3914,10 +3914,11 @@ def the_throttle_is_a_pedal():
 def strafing_is_a_pure_sidestep_when_something_else_looks():
     """2.8: with the mouse (or a pad's right stick) to look, sideways only sidesteps and he faces where you look, so
     you can circle someone. With keys alone the view still swings round as you sidestep, as before."""
-    keys = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", seconds=6)
+    keys = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", seconds=3)   # (3.6.10.64 at 3 s: by 6 s it had swung right round, back to where it began)
     look = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", "--mouselook", seconds=6)
     still = sim("--track", 0, "--state", 3, "--onfoot", "--mouselook", seconds=6)
-    check(keys["strafeOnly"] == 0 and abs(keys["footYaw"] - still["footYaw"]) > 0.5, "keys alone: the view swings round", (keys["footYaw"], still["footYaw"]))
+    swing = abs(math.remainder(keys["footYaw"] - still["footYaw"], 2 * math.pi))
+    check(keys["strafeOnly"] == 0 and swing > 0.5, "keys alone: the view swings round", (keys["footYaw"], still["footYaw"]))
     check(look["strafeOnly"] == 1 and abs(look["footYaw"] - still["footYaw"]) < 0.01, "mouse look: the view holds while he sidesteps", (look["footYaw"], still["footYaw"]))
     check(abs(look["meYaw"] - look["footYaw"]) < 0.15, "and he faces where you look", (look["meYaw"], look["footYaw"]))
 
@@ -3991,7 +3992,7 @@ def the_campaign_takes_fog_city_back():
     check(d["state"] == 5 and 1 <= d["finalPlace"] <= 3 and d["campDone"][1] == 1 and d["campEvents"] == 1, "a race in the top three: done", (d["finalPlace"], d["campDone"]))
     d = sim("--seed", 1, "--ai", 0, "--camp", 0, 0, "--auto", seconds=260)
     check(d["state"] == 5 and d["finalPlace"] > 3 and d["campDone"][0] == 0, "lower down: not done, try again", (d["finalPlace"], d["campDone"]))
-    win = sim("--seed", 1, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, seconds=200)
+    win = sim("--seed", 4, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, seconds=200)   # (3.6.10.64 a seed the auto-you wins with: it wins about one showdown in six, before and after the new movement; seed 1 no longer does)
     check(win["shdWinner"] == 0 and win["campDone"][0] == 7 and win["campTaken"] == 1, "the showdown won: the district taken", (win["shdWinner"], win["campDone"], win["campTaken"]))
     lost = sim("--seed", 2, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, "--press", "199:RETURN", seconds=201)
     check(lost["campDone"][0] == 3 and lost["state"] == 12, "lost: still to take; the results go back to the map", (lost["campDone"], lost["state"]))
