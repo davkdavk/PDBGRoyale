@@ -92,12 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.61
+## What's new in 3.6.10.62
 
-- **New lettering.** Every word the game shows (the HUD, the menus, the messages, the title) is in Rajdhani Bold, a
-  squared-off, slightly technical typeface, instead of the old 5 by 7 pixel font. Letters have their own widths, are
-  sharp at any size and any resolution, and carry a thin dark outline and a soft drop shadow so they read over
-  anything. The same on the PC, phones, the web and the 360. Lower case works now too.
+- **Architecture.** The city's buildings have real shape now, on the PC and the 360. Older blocks stand on a stone
+  base, with a band over the shop fronts, bands every few floors, corner pilasters and a cornice that throws a shadow
+  line. Mid-rise flats get mansard roofs with dormers, and some are L-shaped, with a lower back wing. Towers can end
+  in a green copper pyramid, a lit lantern under a spire, or a stepped top. Glass towers have fins up every bay and a
+  spandrel band at every floor. The 360 gets the same shapes, a little sparser.
 
 ## For developers and AI models
 

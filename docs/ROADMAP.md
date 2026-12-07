@@ -77,7 +77,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.10.24 | Reload animations (the user's ask of 2026-12-04; the weapon wheel left out at his word) and the cars' bodies tessellated on HIGH (was part of the 3.6.10.5 row's plan) | a reload's magazine out and in; a car's curves cut finer near the camera (small on HIGH's already fine bodies) | done |
 | 3.6.10.25 | The user's asks of 2026-12-04: ramps and jumps crafted with flowers; a jetski on Bayside Breaker's lake in free roam (his own licensed model baked privately, never committed: 3DLowPoly's licence allows it only inside a compiled game); the track select faster (the first part of 3.6.9.3: previews kept packed in memory) | a ramp built and jumped; the jetski ridden; a flicked-back preview from memory | done (online roam has neither ramps nor the jetski yet; the 360's flick times want its log) |
 | 3.6.10.26 | The user's asks of 2026-12-04 evening: the jetski buoyant, not stiff; random waves per lap like Wave Race; a 3-2-1 start once lined up; the rider natural; the hull's reflection | the course raced with the countdown, new waves each lap, airs off them | done (next if wanted: Kerner's whole-hull buoyancy; leaning, wipeouts) |
-| 3.6.10.61 | Rajdhani (the user) | all text from a distance-field atlas, every platform | done. Next: volumetric fog (1 of the list) |
+| 3.6.10.62 | Architecture (the user) | cornices, bases, bands, pilasters, mansards with dormers, crowns, glass fins, L-shaped flats; PC and 360 | done. Next: volumetric fog (1 of the list) |
+| 3.6.10.61 | Rajdhani (the user) | all text from a distance-field atlas, every platform | done |
 | 3.6.10.60 | The camera's moments (the user) | crash cam, big-air framing, slide swing, walls pulled in front of | done |
 | 3.6.10.59 | Rooms with walls (the user) | rooms a few windows wide | done |
 | 3.6.10.58 | Floors behind the windows (the user) | offices, flats, hotels, lofts and shops inside | done |

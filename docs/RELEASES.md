@@ -870,6 +870,13 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.61
+
+- **New lettering.** Every word the game shows (the HUD, the menus, the messages, the title) is in Rajdhani Bold, a
+  squared-off, slightly technical typeface, instead of the old 5 by 7 pixel font. Letters have their own widths, are
+  sharp at any size and any resolution, and carry a thin dark outline and a soft drop shadow so they read over
+  anything. The same on the PC, phones, the web and the 360. Lower case works now too.
+
 ## What's new in 3.6.10.60
 
 - **A camera with moments.** Wreck a car near you, or wreck your own, and the camera cuts low to the side of it for a

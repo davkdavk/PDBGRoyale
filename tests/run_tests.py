@@ -3012,6 +3012,20 @@ def the_text_is_rajdhani():
 
 
 @test
+def the_buildings_have_architecture():
+    """3.6.10.62 (the user: the buildings need to look a lot better architecturally, on the 360 and the PC): stone bases,
+    a band over the shops, bands and corner pilasters on older blocks, cornices with a shadow line under them, mansard
+    roofs with dormers, crowns on towers (pyramid, lantern and spire, stepped), fins and spandrels on glass, L-shaped
+    flats. All geometry (world.h cityBuilding), so the 360 gets it too, thinner. The cost stays moderate: the city's
+    building triangles before were 199036 / 121260 / 72780 on Hilltop, Bayside and Downtown."""
+    for t, before in ((0, 199036), (1, 121260), (2, 72780)):
+        n = sim("--track", t, "--state", 3, seconds=0.1)["bldTris"]
+        check(before * 1.15 < n < before * 1.8, "track %d: the buildings have more to them, and not too much more" % t, (n, before))
+    src = open(os.path.join(ROOT, "src", "world.h")).read()
+    check(all(k in src for k in ("auto relief", "auto mansard", "auto crown", "auto glassSkin")), "the parts are there", None)
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""

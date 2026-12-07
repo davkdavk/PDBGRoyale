@@ -2027,20 +2027,77 @@ struct World {
                     V3 o = c + n * 0.68f, s0 = along * (bw * 0.42f);
                     S.quad(o - s0, o + s0, o + s0 + V3(0, 1.0f, 0), o - s0 + V3(0, 1.0f, 0), rl, 3);
                 } } };
+        // ---- 3.6.10.62 architecture (the user: the buildings need to look a lot better architecturally, on the 360 and the
+        // PC). The walls had no relief and every top was a flat line: now a stone base, a band over the shops, bands up an
+        // older building every few floors, corner pilasters, a cornice that throws a shadow; mansard roofs with dormers;
+        // crowns on the towers; fins and spandrels on the glass. All geometry, so both platforms (the 360 a little less:
+        // rich). Bands sit on the floor lines (FL), so the window shader's rows stay between them
+        V3 stoneBase = col * 0.55f + V3(0.36f, 0.35f, 0.33f) * 0.45f;
+        auto ledge = [&](float cx, float cz, float bx, float bz, float ya, float yb, float out, V3 c) {   // a band round a block: its face, its top, and an underside (dark: the shadow line)
+            float ox = bx + out, oz = bz + out; S.box(cx, cz, ox, oz, 0, ya, yb, c, 3, c * 0.92f, 3);
+            V3 in[4] = { V3(cx - bx, ya, cz - bz), V3(cx + bx, ya, cz - bz), V3(cx + bx, ya, cz + bz), V3(cx - bx, ya, cz + bz) }, ot[4] = { V3(cx - ox, ya, cz - oz), V3(cx + ox, ya, cz - oz), V3(cx + ox, ya, cz + oz), V3(cx - ox, ya, cz + oz) };
+            for (int k = 0; k < 4; k++) S.quad(ot[k], ot[(k + 1) & 3], in[(k + 1) & 3], in[k], c * 0.45f, 3); };
+        auto relief = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, int old, bool base, bool cornice) {
+            V3 st = c * 0.5f + stoneBase * 0.5f;
+            if (base) ledge(cx, cz, bx, bz, y0, gy + 0.85f, 0.14f, stoneBase * 0.8f);                                           // the base, darker stone
+            if (b0 <= gy + 0.5f && b1 > ref + FL + 1.5f) ledge(cx, cz, bx, bz, ref + FL - 0.2f, ref + FL + 0.12f, 0.18f, st);   // the band over the shops
+            if (old) for (float y = ref + FL * 4; y < b1 - FL * 1.5f; y += FL * (rich ? 3 : 6)) ledge(cx, cz, bx, bz, y - 0.1f, y + 0.06f, 0.09f, st);
+            if (old) for (int k = 0; k < 4; k++) S.box(cx + (k & 1 ? bx : -bx), cz + (k & 2 ? bz : -bz), 0.42f, 0.42f, 0, std::max(b0, gy + 0.85f), b1 - 0.35f, st * 0.95f, 3, st, 3);   // pilasters at the corners
+            if (cornice) { ledge(cx, cz, bx, bz, b1 - 0.6f, b1 - 0.28f, 0.26f, st); ledge(cx, cz, bx, bz, b1 - 0.28f, b1 + 0.06f, 0.55f, st * 1.06f); } };
+        // a mansard: the top floor sloping back under a darker roof, dormers through it on the street sides
+        auto mansard = [&](float cx, float cz, float bx, float bz, float b, float h, V3 rc) {
+            float in = 1.3f; V3 lo[4] = { V3(cx - bx, b, cz - bz), V3(cx + bx, b, cz - bz), V3(cx + bx, b, cz + bz), V3(cx - bx, b, cz + bz) };
+            V3 hi[4] = { V3(cx - bx + in, b + h, cz - bz + in), V3(cx + bx - in, b + h, cz - bz + in), V3(cx + bx - in, b + h, cz + bz - in), V3(cx - bx + in, b + h, cz + bz - in) };
+            for (int k = 0; k < 4; k++) bo.mb.quad(lo[(k + 1) & 3], lo[k], hi[k], hi[(k + 1) & 3], rc, 3);
+            bo.mb.quad(hi[0], hi[3], hi[2], hi[1], rc * 0.8f, 3); bo.box(cx, cz, bx - 0.6f, bz - 0.6f, 0, b, b + h * 0.7f);
+            for (int f = 0; f < 4; f++) { if (!street[f]) continue;
+                V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f), along(n.z, 0, -n.x); float half = f < 2 ? bz : bx, out = f < 2 ? bx : bz;
+                int bays = std::max(1, (int)roundf(2 * half / 3.4f)); float bw = 2 * half / bays;
+                for (int k = 0; k < bays; k += rich ? 1 : 2) { V3 c = V3(cx, 0, cz) + n * (out - in * 0.55f) + along * (-half + (k + 0.5f) * bw);   // a dormer: a little box with its own window and a gable
+                    float dw = 0.75f, yb = b + 0.35f, yt = b + h * 0.72f;
+                    bo.mb.box(c.x, c.z, n.x != 0 ? in * 0.55f : dw, n.z != 0 ? in * 0.55f : dw, 0, yb, yt, col * 1.05f, 3, rc, 3);
+                    V3 wc = c + n * (in * 0.56f); S.quad(wc - along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yt - 0.25f, 0), wc - along * 0.5f + V3(0, yt - 0.25f, 0), V3(0.05f, 0.06f, 0.08f), 3);
+                    S.tri(wc - along * (dw + 0.1f) + V3(0, yt, 0), wc + along * (dw + 0.1f) + V3(0, yt, 0), wc + V3(0, yt + 0.6f, 0), rc * 0.9f, 3); } } };
+        // a tower's crown: a pyramid cap, a lantern under a spire, or a stepped top
+        auto crown = [&](float cx, float cz, float bx, float bz, float b, V3 c) {
+            float r = br.f(); V3 dk = c * 0.55f, cop(0.30f, 0.50f, 0.42f);
+            if (r < 0.34f) {   // a pyramid, copper gone green
+                V3 o[4] = { V3(cx - bx, b, cz - bz), V3(cx + bx, b, cz - bz), V3(cx + bx, b, cz + bz), V3(cx - bx, b, cz + bz) }; V3 t(cx, b + std::min(bx, bz) * 1.1f, cz);
+                for (int k = 0; k < 4; k++) bo.mb.tri(o[(k + 1) & 3], o[k], t, cop * (0.85f + 0.1f * (k & 1)), 3);
+                S.box(cx, cz, 0.12f, 0.12f, 0, t.y, t.y + 4, dk, 3, dk, 3);
+            } else if (r < 0.67f) {   // a lantern: a lit glass box, a spire over it
+                float s = std::min(bx, bz) * 0.45f; bo.mb.box(cx, cz, s, s, 0, b, b + 5, V3(1.0f, 0.85f, 0.55f), 6, dk, 3);
+                for (int k = 0; k < 4; k++) S.box(cx + (k & 1 ? s : -s), cz + (k & 2 ? s : -s), 0.25f, 0.25f, 0, b, b + 5.2f, c * 0.8f, 3, c * 0.8f, 3);
+                bo.mb.box(cx, cz, s + 0.4f, s + 0.4f, 0, b + 5, b + 5.6f, c * 0.8f, 3, dk, 3);
+                V3 o[4] = { V3(cx - s, b + 5.6f, cz - s), V3(cx + s, b + 5.6f, cz - s), V3(cx + s, b + 5.6f, cz + s), V3(cx - s, b + 5.6f, cz + s) }; V3 t(cx, b + 5.6f + s * 4.0f, cz);
+                for (int k = 0; k < 4; k++) bo.mb.tri(o[(k + 1) & 3], o[k], t, dk * (0.9f + 0.15f * (k & 1)), 3);
+            } else {   // stepped back in three rings
+                for (int k = 0; k < 3; k++) { float sx = bx * (0.8f - 0.2f * k), sz = bz * (0.8f - 0.2f * k); bo.mb.box(cx, cz, sx, sz, 0, b + k * 2.2f, b + (k + 1) * 2.2f, c * (1.02f + 0.04f * k), 3, dk, 3); ledge(cx, cz, sx, sz, b + (k + 1) * 2.2f - 0.25f, b + (k + 1) * 2.2f, 0.25f, c * 0.8f); }
+            } };
+        // a glass tower's skin: thin fins up each face at every bay, a spandrel band at every floor (rich: the 360 every other)
+        auto glassSkin = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 gc) {
+            V3 fin = gc * 0.5f + V3(0.55f, 0.57f, 0.60f) * 0.5f;
+            for (int f = 0; f < 4; f++) { V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f), along(n.z, 0, -n.x); float half = f < 2 ? bz : bx, out = f < 2 ? bx : bz;
+                int bays = std::max(1, (int)roundf(2 * half / 3.4f)); float bw = 2 * half / bays;
+                for (int k = 0; k <= bays; k += rich ? 1 : 2) { V3 c = V3(cx, 0, cz) + n * (out + 0.18f) + along * (-half + k * bw);
+                    S.box(c.x, c.z, n.x != 0 ? 0.18f : 0.07f, n.z != 0 ? 0.18f : 0.07f, 0, b0, b1, fin, 3, fin, 3); } }
+            for (float y = ref + FL; y < b1 - 0.5f; y += FL * (rich ? 1 : 2)) ledge(cx, cz, bx, bz, y - 0.32f, y + 0.08f, 0.06f, gc * 0.7f); };
         switch (kind) {
         case B_SETBACK: {   // two or three tiers, each stepped in from the one below
             int nt = ht > 45 ? 3 : 2; float t1 = ref + roundf((ht * (nt == 3 ? 0.45f : 0.55f)) / FL) * FL, t2 = nt == 3 ? ref + roundf(ht * 0.75f / FL) * FL : top;
-            block(x, z, hx, hz, y0, t1, col, 1); parapet(x, z, hx, hz, t1, col); roof(x, z, hx, hz, t1, false, false);
-            block(x, z, hx - 2.2f, hz - 2.2f, t1, t2, col * 1.04f, 1);
-            if (nt == 3) { parapet(x, z, hx - 2.2f, hz - 2.2f, t2, col); block(x, z, hx - 4.4f, hz - 4.4f, t2, top, col * 1.08f, 1); roof(x, z, hx - 4.4f, hz - 4.4f, top, true, false); }
-            else roof(x, z, hx - 2.2f, hz - 2.2f, top, true, false);
+            block(x, z, hx, hz, y0, t1, col, 1); parapet(x, z, hx, hz, t1, col); roof(x, z, hx, hz, t1, false, false); relief(x, z, hx, hz, y0, t1, col, 1, true, true);
+            block(x, z, hx - 2.2f, hz - 2.2f, t1, t2, col * 1.04f, 1); relief(x, z, hx - 2.2f, hz - 2.2f, t1, t2, col * 1.04f, 0, false, true);
+            if (nt == 3) { parapet(x, z, hx - 2.2f, hz - 2.2f, t2, col); block(x, z, hx - 4.4f, hz - 4.4f, t2, top, col * 1.08f, 1); relief(x, z, hx - 4.4f, hz - 4.4f, t2, top, col * 1.08f, 0, false, true);
+                if (br.f() < 0.6f) crown(x, z, hx - 4.4f, hz - 4.4f, top + 0.06f, col); else roof(x, z, hx - 4.4f, hz - 4.4f, top, true, false); }
+            else if (br.f() < 0.5f) crown(x, z, hx - 2.2f, hz - 2.2f, top + 0.06f, col); else roof(x, z, hx - 2.2f, hz - 2.2f, top, true, false);
             front(x, z, hx, hz, true); break; }
         case B_PODIUM: {   // three floors of shops filling the lot, an office tower set back on top
-            float p = ref + 3 * FL; block(x, z, hx, hz, y0, p, col * 0.9f, 1); parapet(x, z, hx, hz, p, col * 0.9f); roof(x, z, hx, hz, p, false, false);
-            V3 tc = br.f() < 0.5f ? V3(0.24f, 0.31f, 0.38f) : col; block(x, z, hx - 3.2f, hz - 3.2f, p, top, tc, br.f() < 0.5f ? 2.4f : 1.0f);
+            float p = ref + 3 * FL; block(x, z, hx, hz, y0, p, col * 0.9f, 1); parapet(x, z, hx, hz, p, col * 0.9f); roof(x, z, hx, hz, p, false, false); relief(x, z, hx, hz, y0, p, col * 0.9f, 1, true, true);
+            bool glassT = br.f() < 0.5f; V3 tc = glassT ? V3(0.24f, 0.31f, 0.38f) : col; block(x, z, hx - 3.2f, hz - 3.2f, p, top, tc, glassT ? 2.4f : 1.0f);
+            if (glassT) glassSkin(x, z, hx - 3.2f, hz - 3.2f, p, top, tc); else relief(x, z, hx - 3.2f, hz - 3.2f, p, top, tc, 0, false, true);
             parapet(x, z, hx - 3.2f, hz - 3.2f, top, tc); roof(x, z, hx - 3.2f, hz - 3.2f, top, ht > 38, false); front(x, z, hx, hz, true); break; }
         case B_GLASS: {   // an office block: blue-grey glass in close-set strips, a lighter crown, a canopy over the door
-            V3 gc = V3(0.22f, 0.30f, 0.38f) * br.r(0.85f, 1.15f); block(x, z, hx, hz, y0, top, gc, 2.4f);
+            V3 gc = V3(0.22f, 0.30f, 0.38f) * br.r(0.85f, 1.15f); block(x, z, hx, hz, y0, top, gc, 2.4f); glassSkin(x, z, hx, hz, y0 + (gy - y0), top - 1.4f, gc); ledge(x, z, hx, hz, y0, gy + 0.9f, 0.16f, V3(0.32f, 0.33f, 0.35f));
             bo.mb.box(x, z, hx + 0.12f, hz + 0.12f, 0, top - 1.4f, top + 0.4f, gc * 1.6f, 3, gc * 0.8f, 3);
             roof(x, z, hx - 0.5f, hz - 0.5f, top + 0.4f, ht > 38, false); front(x, z, hx, hz, false);
             for (int f = 0; f < 4; f++) if (street[f]) { V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f); V3 c = V3(x, 0, z) + n * ((f < 2 ? hx : hz) + 1.2f);
@@ -2054,8 +2111,17 @@ struct World {
                 bo.mb.tri(V3(q0.x, top, q0.z), V3(x, top, z), V3(q1.x, top, q1.z), gc * 0.5f, 3); }
             bo.box(x, z, rr * 0.8f, rr * 0.8f, 0, y0, top); roof(x, z, rr * 0.6f, rr * 0.6f, top, true, false); front(x, z, hx, hz, true); break; }
         case B_FLATS: {   // a block of flats: brick, balconies on the street, a water tank on the roof, shops on the ground floor half the time
-            V3 bc = col * 0.6f + V3(0.30f, 0.14f, 0.09f) * (br.f() < 0.6f ? 1.0f : 0.4f); block(x, z, hx, hz, y0, top, bc, 1);
-            parapet(x, z, hx, hz, top, bc); roof(x, z, hx, hz, top, false, true); balconies(x, z, hx, hz, top); front(x, z, hx, hz, br.f() < 0.5f); break; }
+            V3 bc = col * 0.6f + V3(0.30f, 0.14f, 0.09f) * (br.f() < 0.6f ? 1.0f : 0.4f);
+            bool man = top - gy < 26 && br.f() < 0.45f; float tb = man ? top - FL : top;
+            if (!man && hx > 9 && hz > 9 && br.f() < 0.4f) {   // an L: the street wing full height, the back wing lower
+                bool ax = br.f() < 0.5f; float wx = ax ? hx : hx * 0.5f, wz = ax ? hz * 0.5f : hz, ox = ax ? 0 : (br.f() < 0.5f ? hx * 0.5f : -hx * 0.5f), oz = ax ? (br.f() < 0.5f ? hz * 0.5f : -hz * 0.5f) : 0;
+                float back = ref + std::max(2.0f, roundf((top - ref) * 0.6f / FL)) * FL; block(x, z, hx, hz, y0, back, bc, 1); relief(x, z, hx, hz, y0, back, bc, 1, true, true); roof(x, z, hx, hz, back, false, true);
+                block(x + ox, z + oz, wx, wz, back, top, bc, 1); relief(x + ox, z + oz, wx, wz, back, top, bc, 1, false, true); parapet(x + ox, z + oz, wx, wz, top, bc);
+            } else {
+                block(x, z, hx, hz, y0, tb, bc, 1); relief(x, z, hx, hz, y0, tb, bc, 1, true, !man);
+                if (man) mansard(x, z, hx, hz, tb, FL + 0.8f, V3(0.24f, 0.25f, 0.28f)); else { parapet(x, z, hx, hz, top, bc); roof(x, z, hx, hz, top, false, true); }
+            }
+            balconies(x, z, hx, hz, tb); front(x, z, hx, hz, br.f() < 0.5f); break; }
         case B_SHED: {   // a warehouse by the water: low, plain walls, big roller doors, a sawtooth roof with skylights
             top = mx + std::min(std::max(ht, 7.0f), 11.0f); V3 wc = col * 0.5f + V3(0.20f, 0.21f, 0.22f), door(0.30f, 0.31f, 0.33f), sky(0.45f, 0.62f, 0.72f);
             bo.mb.box(x, z, hx, hz, 0, y0, top, wc, 3, wc * 0.6f, 3); bo.box(x, z, hx, hz, 0, y0, top);
@@ -2066,12 +2132,17 @@ struct World {
                 bo.mb.quad(a, b, c, d, wc * 0.7f, 3); bo.mb.quad(g, e, c, d, sky, 3); bo.mb.tri(a, d, g, wc * 0.6f, 3); bo.mb.tri(b, e, c, wc * 0.6f, 3); }
             break; }
         default: {   // a plain block (out of town: a smaller one, often with a water tank)
-            block(x, z, hx, hz, y0, top, col, 1); parapet(x, z, hx, hz, top, col); roof(x, z, hx, hz, top, ct && ht > 40, !ct || br.f() < 0.3f); if (ct) front(x, z, hx, hz, br.f() < 0.6f); break; }
+            bool man = ct && top - gy < 24 && br.f() < 0.35f; float tb = man ? top - FL : top;
+            block(x, z, hx, hz, y0, tb, col, 1); relief(x, z, hx, hz, y0, tb, col, ct && top - gy < 30 ? 1 : 0, ct, ct && !man);
+            if (man) mansard(x, z, hx, hz, tb, FL + 0.8f, V3(0.26f, 0.27f, 0.30f));
+            else { parapet(x, z, hx, hz, top, col); if (ct && ht > 40 && br.f() < 0.5f) crown(x, z, hx, hz, top + 0.06f, col); else roof(x, z, hx, hz, top, ct && ht > 40, !ct || br.f() < 0.3f); }
+            if (ct) front(x, z, hx, hz, br.f() < 0.6f); break; }
         }
 #ifdef FCF_XENOS_CULL
         bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
 #endif
     }
+    int bldTris = 0;   // (3.6.10.62)
     uint64_t buildT0 = 0; float buildMs = 0; unsigned buildSum = 0, propSum = 0;   // (3.1 how long the last build took; a checksum of its ground: tests)
     // 3.6.4 how long each part of the last build took, for the load log (combat.h logLoad)
     struct LoadMark { const char* name; uint64_t t; }; std::vector<LoadMark> loadMarks;
@@ -2267,6 +2338,7 @@ struct World {
         // furniture, in lot order: the same world, byte for byte, on any number of threads
         { std::vector<BOut> outs(plan.size());
           jobs::parallelFor((int)plan.size(), 4, [&](int a, int b) { for (int k = a; k < b; k++) { const Plan& p = plan[k]; if (inWin(p.x, p.z, 40)) cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k]); } });   // (a preview: only the window's)
+          bldTris = 0; for (const BOut& o : outs) bldTris += (int)((o.mb.idx.size() + o.small.idx.size()) / 3);   // (3.6.10.62 the buildings' triangles: tests watch the cost)
           std::vector<BOut> furn(plan.size()); for (size_t k = 0; k < plan.size(); k++) furniture(plan[k].x, plan[k].z, plan[k].hx, plan[k].hz, plan[k].ct, furn[k]);   // (its numbers in lot order)
           std::vector<const BOut*> parts; parts.reserve(plan.size() * 2); for (size_t k = 0; k < plan.size(); k++) { parts.push_back(&outs[k]); parts.push_back(&furn[k]); }
           joinAll(parts); }

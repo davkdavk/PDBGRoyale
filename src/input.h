@@ -761,6 +761,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"seaJumps\":[%d,%d],", jet::seaDecks, jet::seaLaunches);
     fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     fprintf(o, "\"camThuds\":%d,", camThuds);
+    fprintf(o, "\"bldTris\":%d,", W.bldTris);
     fprintf(o, "\"fontW\":[%.2f,%.2f,%.2f],", ui.textW("WWW", 1), ui.textW("III", 1), ui.textW("{A} GO", 1));
     fprintf(o, "\"camMoments\":[%d,%d,%.2f,%.2f],", crashCams, camPulls, camAir, camSlide);
     fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
