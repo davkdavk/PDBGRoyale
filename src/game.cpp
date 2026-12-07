@@ -335,6 +335,11 @@ static float frameDt = 1 / 60.f, slowT = 0, flashT = 0, caT = 0, fovKick = 0, sh
 // camera rides, about 9 Hz, so a landing knocks it down a few cm and rolls it a fraction of a degree, two or three
 // bounces gone in a third of a second (update.h steps it, hud.h adds it to the chase view and the rider's)
 static float camThud = 0, camThudV = 0, camThudR = 0, camThudRV = 0; static int camThuds = 0;
+// 3.6.10.60 the camera's moments (the user: make the camera add to the feel): a wreck near you is seen from the side for
+// a beat (crashCam, real seconds left; crashAt where; crashSide which side), a long jump eased back and up looking at
+// the landing (camAir), a slide shown from its outside (camSlide), a wall between camera and car pulled in front of
+// (camPull: how much nearer). Camera only: the race runs exactly as before (its slow motion is the wreck's own, as ever)
+static float crashCam = 0, crashSide = 1, camAir = 0, camSlide = 0, camPull = 0; static V3 crashAt; static int crashCams = 0, camPulls = 0;
 static void camKick(float imp, float side) { if (imp < 2.5f) return; camThuds++; camThudV -= clampf((imp - 2.5f) * 0.22f, 0, 2.2f); camThudRV += side * clampf((imp - 2.5f) * 0.045f, 0, 0.45f); }
 static V3 flashCol(1, 1, 1);
 static std::vector<float> marks; static bool marksDirty = false, markOn[2] = { false, false }; static V3 markLast[2]; static gfx::Buf markBuf = 0;

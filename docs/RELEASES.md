@@ -870,6 +870,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.59
+
+- **Rooms with walls.** 3.6.10.58's offices and lofts ran a room across the whole floor, past the end of the building,
+  so their floors and ceilings went on with no side wall. An office room is now three or four windows wide and a loft
+  four, each with its walls, and rooms are a little shallower and darker towards the back.
+
 ## What's new in 3.6.10.58
 
 - **Floors behind the windows, not a box per window.** A room now runs across as many windows as the building's kind

@@ -518,6 +518,8 @@ static void shieldPop(Car& c) {   // the shield breaks, taking the hit
             spawn(c.pos + V3(0, 0.8f, 0) + d * 2.4f, c.vel + d * 9, 0.5f, 0.24f, 0, V3(0.6f, 2.4f, 4), 1, 1, 0); } }
 }
 static void explode(Car& c) {
+    if ((&c == &player || (c.pos.x - player.pos.x) * (c.pos.x - player.pos.x) + (c.pos.z - player.pos.z) * (c.pos.z - player.pos.z) < 3600) && !me.on && crashCam <= 0) { crashCam = 1.0f; crashAt = c.pos; crashCams++;   // (3.6.10.60 seen from the side for a beat)
+        V3 v = len(c.vel) > 1 ? norm(V3(c.vel.x, 0, c.vel.z)) : V3(sinf(c.yaw), 0, cosf(c.yaw)); V3 sd(v.z, 0, -v.x); crashSide = dot(sd, player.pos - c.pos) > 0 ? 1.0f : -1.0f; }
     tm.wrecks++; c.dead = true; c.sunk = false; c.deadT = 1.7f; blast(c.pos + V3(0, 0.8f, 0), c.vel, 1); leaveWreck(c); c.vel = V3(); c.vf = 0; slowT = 0.5f;
 }
 static void remoteWreck(const Car& c) { if (len(c.pos - player.pos) < 400) { blast(c.pos + V3(0, 0.8f, 0), c.vel, nearK(c.pos)); leaveWreck(c); } }

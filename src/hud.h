@@ -579,18 +579,35 @@ static void render(int fbw, int fbh) {
         followYaw(camYaw, dt);
         camLag += (clampf(player.accS, -40, 25) * 0.045f - camLag) * (1 - expf(-3.5f * dt));      // pulled back under power, shoved in on the brakes
         camRoll += ((player.grounded ? clampf(player.yawRate * clampf(sp / 40, 0, 1) * 0.07f, -0.09f, 0.09f) : 0) - camRoll) * (1 - expf(-5 * dt));
-        V3 cf(sinf(camYaw), 0, cosf(camYaw)), cs(cosf(camYaw), 0, -sinf(camYaw)); float dist = (camMode == 1 ? 10.5f : 6.4f) + sp * 0.02f + camLag, hgt = camMode == 1 ? 4.2f : 2.2f;
+        // 3.6.10.60 a slide shown from its outside: how far the car's going from where it points (the nose follows less of it)
+        float slip = sp > 8 && player.grounded && !player.dead ? wrapPi(atan2f(player.vel.x, player.vel.z) - player.yaw) : 0.0f;
+        camSlide += (clampf(slip, -0.8f, 0.8f) - camSlide) * (1 - expf(-4 * dt));
+        // a long jump: back and up, looking down at where it lands
+        camAir += ((!player.grounded && !player.dead && player.airT > 0.3f ? smooth(0.3f, 0.9f, player.airT) : 0.0f) - camAir) * (1 - expf(-(player.grounded ? 6.0f : 2.5f) * dt));
+        V3 cf(sinf(camYaw), 0, cosf(camYaw)), cs(cosf(camYaw), 0, -sinf(camYaw)); float dist = (camMode == 1 ? 10.5f : 6.4f) + sp * 0.02f + camLag + camAir * 3.5f, hgt = (camMode == 1 ? 4.2f : 2.2f) + camAir * 2.2f;
         if (camMode == 2 && state != TITLE) { camPos = player.pos + V3(0, 1.25f + (player.type == 2 ? 0.7f : 0) + player.heave, 0) + f * 0.4f; camTgt = camPos + f * 10 + V3(0, sinf(player.pitch) * 10 - 0.6f, 0); }
         else {
-            V3 w2 = player.pos - cf * dist + V3(0, hgt, 0); camPos.x = w2.x; camPos.z = w2.z; camPos.y += (w2.y - camPos.y) * (1 - expf(-9 * dt)); if (fabsf(camPos.y - w2.y) > 10) camPos.y = w2.y;
+            V3 w2 = player.pos - cf * dist + cs * (camSlide * 2.2f) + V3(0, hgt, 0); camPos.x = w2.x; camPos.z = w2.z; camPos.y += (w2.y - camPos.y) * (1 - expf(-9 * dt)); if (fabsf(camPos.y - w2.y) > 10) camPos.y = w2.y;   // (3.6.10.60 out to the slide's outside)
             camPos.y = std::max(camPos.y, W.H(camPos.x, camPos.z) + 0.8f); camTgt = player.pos + V3(0, 1.25f, 0) + f * (3.0f + sp * 0.05f);
+            if (camAir > 0.01f) { V3 land = player.pos + V3(player.vel.x, 0, player.vel.z) * 0.7f; land.y = W.ground(land.x, land.z, player.pos.y) + 0.5f; camTgt = camTgt + (land - camTgt) * (camAir * 0.45f); }   // (3.6.10.60 the landing in view)
+            {   // 3.6.10.60 a wall between: the camera comes in in front of it (fast), and goes back out as it clears (slowly)
+                V3 o = player.pos + V3(0, 1.25f, 0), dv = camPos - o; float L = len(dv), want = 0;
+                if (L > 1.5f && !W.dry(player.pos.x, player.pos.z)) { dv = dv * (1 / L); float t = rayWorld(o, dv, L, false); if (t < L) { want = L - std::max(1.2f, t - 0.5f); if (camPull < 0.5f) camPulls++; } }
+                camPull += (want - camPull) * (1 - expf(-(want > camPull ? 20.0f : 2.5f) * dt)); if (camPull > 0.01f && L > 0.01f) camPos = camPos - dv * std::min(camPull, L - 1.2f);
+            }
             if (W.dry(player.pos.x, player.pos.z)) keepInTube(camPos);   // in the tunnel: the camera stays inside it (or it sees the world from outside the glass)
         }
-        fov = 64 + clampf(sp / 75, 0, 1) * 22 + fovKick;
+        fov = 64 + clampf(sp / 75, 0, 1) * 22 + fovKick + fabsf(camSlide) * 5 + camAir * 6;
         float amp = shake * 0.25f + smooth(0.8f, 1.0f, sp / S.top) * 0.018f + (player.offroad && player.grounded ? clampf(sp / 40, 0, 1) * 0.03f : 0);
         eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * amp + V3(0, camDip, 0); upv = norm(V3(0, 1, 0) + cs * camRoll); chase = true;
         if (footView()) { footCamera(camPos, camTgt, upv, fov, dt); eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * (shake * 0.25f); }   // on foot: over the shoulder
-        { eye.y += camThud; camTgt.y += camThud * 0.6f; upv = norm(upv + cs * camThudR); }   // (3.6.10.52 the landing thud: the look point moves a little less, so it nods)
+        { eye.y += camThud; camTgt.y += camThud * 0.6f; upv = norm(upv + cs * camThudR); }
+        if (crashCam > 0 && !footView()) {   // 3.6.10.60 a wreck near you: a beat from its side, low, then back to the chase
+            crashCam -= dt; float k = smooth(0.0f, 0.25f, crashCam) * smooth(1.0f, 0.8f, crashCam);   // (in fast, held, out over the last quarter second)
+            V3 sd = norm(V3(cs.x, 0, cs.z)) * crashSide, ce = crashAt + sd * 9 + cf * 3 + V3(0, 2.4f, 0), ct = crashAt + V3(0, 0.9f, 0);
+            { V3 o = ct, dv = ce - o; float L = len(dv); if (L > 0.1f) { dv = dv * (1 / L); float t = rayWorld(o, dv, L, false); if (t < L) ce = o + dv * std::max(2.5f, t - 0.5f); } }
+            eye = eye + (ce - eye) * k; camTgt = camTgt + (ct - camTgt) * k; upv = norm(upv + (V3(0, 1, 0) - upv) * k); fov += (52 - fov) * k;
+        }   // (3.6.10.52 the landing thud: the look point moves a little less, so it nods)
         if (introT > 0 && state == RACE) {   // fly-in: hold the view from straight above the grid, then sweep down to the usual camera
             float t = 1 - introT / INTRO_LEN, e = clampf((t - 0.22f) / 0.78f, 0, 1); e = e * e * (3 - 2 * e);
             V3 topTgt = player.pos + f * 17, topEye = topTgt + V3(0, 44, 0) - f * 0.6f;

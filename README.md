@@ -92,11 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.59
+## What's new in 3.6.10.60
 
-- **Rooms with walls.** 3.6.10.58's offices and lofts ran a room across the whole floor, past the end of the building,
-  so their floors and ceilings went on with no side wall. An office room is now three or four windows wide and a loft
-  four, each with its walls, and rooms are a little shallower and darker towards the back.
+- **A camera with moments.** Wreck a car near you, or wreck your own, and the camera cuts low to the side of it for a
+  beat while the slow motion plays, then swings back to the chase. Off a long jump it eases back and up and looks
+  down at where you'll land, so the jump is a moment and not a bump. In a slide it moves out to the slide's outside
+  and widens a little, so you see the car's flank sweep round instead of the world turning. And when a building gets
+  between it and your car it comes in in front of it at once, then eases back out as the way clears.
 
 ## For developers and AI models
 

@@ -2987,6 +2987,18 @@ def render_the_facades_are_drawn_at_start():
 
 
 @test
+def the_camera_has_its_moments():
+    """3.6.10.60: a wreck near you (yours too) is seen from the side for a beat; a long jump eased back and up looking at
+    the landing; a slide shown from its outside; a wall between camera and car pulled in front of. All camera: the race
+    runs as before. (Headless runs don't draw, so the jump, slide and wall are seen in pictures; the wreck counts here.)"""
+    t, k = find_key("courtyard")
+    d = keyrun(t, k, "--gas", seconds=10)
+    check(d["wrecks"] == 1 and d["camMoments"][0] == 1, "your wreck: the crash cam, once", (d["wrecks"], d["camMoments"]))
+    d = sim("--seed", 5, "--track", 1, "--state", 3, "--auto", seconds=60)
+    check(d["camMoments"][0] <= d["wrecks"] + 1, "no crash cam without a wreck", (d["camMoments"], d["wrecks"]))
+
+
+@test
 def bundled_tracks_reach_players_who_had_them_before():
     """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
     said all were in); one they delete stays deleted; a new player gets them all."""
