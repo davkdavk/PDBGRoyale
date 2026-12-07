@@ -92,35 +92,10 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.66
+## What's new in 3.6.10.67
 
-- **Cars with weight.** The body is on springs: it dives under braking and rocks back as the brakes come off, squats
-  under power, and rolls into corners and over through a flick. Braking shifts a little more weight forward, so the
-  nose bites on the way into a corner. The handbrake eases on and lets go over a third of a second, so you can hold a
-  drift and catch it instead of snapping straight.
-- **Tyres with a voice.** The wheels roll: a low roar on the road that rises with speed, gravel crackling in town
-  lots, a swish on grass, a crunch in sand and snow, a slosh in water, fading from one to the next. A skid on the road
-  squeals, a tone that climbs the further you slide. Smaller landings thump the suspension.
-- **Volumetric fog (PC, HIGH).** Fog now lies in banks that drift down the streets on the wind, thickest at street
-  level and gone 30 m up. The sun throws shafts through it between buildings, and at night the street lamps, the other
-  cars' beams and your headlights glow in it. In foggy weather the streets close in. It's worked out once a frame at
-  half size, so it's cheaper than the old light in the air, which every surface worked out for itself.
-  `--novolfog` turns it off.
-- **Fog by height everywhere.** On phones, the web and the 360 the fog now thins with height as on the PC, so
-  hilltops and rooftops stand out of it and streets sit in it.
-- **Water races in the editor.** **W** makes any track a water race. On one, the ROAD tool's 9 and 0 set how wide
-  the course's channel is at each point, from a 16 m canal to an 80 m strait.
-- **Shoals.** The new **SHOALS** tool (F9) lays sandbars, reefs and rocks in the sea at a depth you choose. The swell
-  dies and foams over them, cars can wade across, and a jetski scrapes and slows over shallows and grounds on anything
-  under 35 cm. A shoal across a race course is kept skimmable. The SEA, ISLETS and SHOALS tools are now on the touch
-  toolbar too.
-- **360: façades.** The building façades (shop signs, shutters at night, posters, air conditioners) now appear on the
-  360. They're drawn at start-up as on the PC and packed into one texture, since the 360 has no texture arrays.
-- **Two old slips fixed.** Since 3.6.10.52 a landing no longer rumbled the controller, and a jump placed in the
-  editor no longer kept buildings and props off its run-up: in each case a note in the code had swallowed the line
-  after it. Both are back, and the test that guards against it now catches these forms too.
-- **360: better water.** A finer ripple up close, light glowing through the wave crests, a broad path of sunlight
-  under the glint, and foam in streaks at the shore, over shoals and on whitecaps.
+- **W makes a water race in the track editor.** In 3.6.10.66 it only panned the map, because outside a race the game
+  reads W as the up arrow. In the track editor W is W again; the arrow keys still pan.
 
 ## For developers and AI models
 

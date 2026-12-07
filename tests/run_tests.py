@@ -364,6 +364,12 @@ def water_races_are_made_in_the_editor_with_channels_and_shoals():
         check(len(sh) == 1 and "depth 0.4" in sh[0] and sh[0].rstrip().endswith("reef") and "width 12" in sh[0] and "length 50" in sh[0] and "angle 15" in sh[0], "one shoal (the click on land refused): shallower, a reef, wider, longer, turned", sh)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp()   # (3.6.10.67 the user: W only panned the map. The script above calls the editor's keys directly; a real key went
+    try:                       # through the menus' WASD-as-arrows first and became UP. --press takes the real way)
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--press", "0.5:W", "--edscript", "wait", seconds=1.5)
+        p = os.path.join(tmp, "my-track.fcft"); check(os.path.exists(p) and "water" in open(p).read().splitlines(), "a real W key makes a water race", None)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read().splitlines()
     head = "\n".join(l for l in mm if l.split()[:1] and l.split()[0] in ("fcft", "name", "sub", "seed", "land", "sky", "sun", "night", "song", "weather", "waves", "water"))
     body = head + "\nroad    -200 -200  0 -260  200 -200  260 0  200 200  0 260  -200 200  -260 0\nisland  0 0 330\n"

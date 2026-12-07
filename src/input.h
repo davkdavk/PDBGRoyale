@@ -951,7 +951,7 @@ static void handleKey(SDL_Keycode k, int sc) {
     }
     if (k == SDLK_F1 && (state == TITLE || (state == PAUSED && !netRace))) { optReturn = state; state = OPTS; findSongs(); optRow = 0; optCapture = false; tone(700, 0.08f, 0.3f, 2); return; }
     if (state != RACE && state != NETJOIN && state != EVEDIT) { if (k == SDLK_a) k = SDLK_LEFT;   // (menus take WASD as arrows; the event editor wants its letters: CTRL+S, flying)
-        if (k == SDLK_d) k = SDLK_RIGHT; if (k == SDLK_w) k = SDLK_UP; if (k == SDLK_s) k = SDLK_DOWN; }
+        if (k == SDLK_d) k = SDLK_RIGHT; if (k == SDLK_w && state != EDIT) k = SDLK_UP; if (k == SDLK_s) k = SDLK_DOWN; }   // (3.6.10.67 not W in the track editor: W makes a water race there, the user found it only panned)
     onKey(k, sc);
 }
 // fingers (and, with --touch, the mouse) on the on-screen buttons. x, y in HUD units
