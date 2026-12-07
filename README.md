@@ -92,14 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.58
+## What's new in 3.6.10.59
 
-- **Floors behind the windows, not a box per window.** A room now runs across as many windows as the building's kind
-  gives it, and each building has its own insides: OFFICES are open floors 12 m deep with columns, rows of desks and
-  a grid of ceiling light panels, some windows behind blinds, and at night a whole floor is lit or dark together;
-  FLATS have rooms two windows wide with painted walls, furniture, pictures and curtains; HOTELS a room a window,
-  each with a bed and a warm lamp; LOFTS are open and two storeys high, with a brick back wall, beams overhead and a
-  concrete floor; and at street level SHOPS run deep, with shelves of goods, a counter and a tiled floor.
+- **Rooms with walls.** 3.6.10.58's offices and lofts ran a room across the whole floor, past the end of the building,
+  so their floors and ceilings went on with no side wall. An office room is now three or four windows wide and a loft
+  four, each with its walls, and rooms are a little shallower and darker towards the back.
 
 ## For developers and AI models
 

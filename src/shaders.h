@@ -715,7 +715,7 @@ void main(){
       // 3.6.10.58 whole floors behind the glass, not a box per window (the user: "floors instead of cube windows ... so
       // they look like they have different internals"). The view's ray goes on through the glass into a room that spans
       // as many bays as the building's kind gives it, as deep as that kind is: OFFICES an open floor (columns, rows of
-      // desks, a grid of ceiling panels; a floor lit or dark together); FLATS rooms two bays wide (paint, furniture, a
+      // desks, a grid of ceiling panels, 3 or 4 bays to a room; a floor lit or dark together); FLATS rooms two bays wide (paint, furniture, a
       // picture, curtains); HOTELS one bay each (a bed's headboard, a warm lamp); LOFTS two storeys high and open (a
       // brick back wall, beams, a concrete floor); and at street level SHOPS, deep, with shelves and a counter
       vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
@@ -723,8 +723,10 @@ void main(){
       vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
       vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3;
       float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
-      float nb = kind == 0.0 || kind == 3.0 ? 64.0 : kind == 1.0 ? 2.0 : kind == 4.0 ? 3.0 : 1.0;
-      float dep = kind == 0.0 ? 12.0 : kind == 1.0 ? 5.5 : kind == 2.0 ? 4.2 : kind == 3.0 ? 15.0 : 8.0;
+      // (3.6.10.59 a few bays at most: the shader can't know where the building ends, so a room as wide as the floor ran
+      // on past its end, floor and ceiling with no wall: the user. Offices 3 or 4 bays, a loft 4, a room's depth to suit)
+      float nb = kind == 0.0 ? 3.0 + step(0.5, hash(bk + 9.1)) : kind == 3.0 ? 4.0 : kind == 1.0 ? 2.0 : kind == 4.0 ? 3.0 : 1.0;
+      float dep = kind == 0.0 ? 8.0 : kind == 1.0 ? 5.5 : kind == 2.0 ? 4.2 : kind == 3.0 ? 9.0 : 7.0;
       float ns = kind == 3.0 ? 2.0 : 1.0;                                                              // (storeys a room is high)
       float bx = mod(id.x, nb), sy = mod(id.y, ns);
       vec2 rid = vec2(floor(id.x/nb), floor(id.y/ns)) + bk;                                            // (the room: its own dice)
@@ -767,7 +769,7 @@ void main(){
         else if(t == tb.y) c = d.y < 0.0 ? mix(vec3(0.30,0.20,0.12), vec3(0.32,0.30,0.34), step(0.6, r3)) : vec3(0.86,0.85,0.82);
         else c = paint*0.78;
       }
-      float deep = 1.0 - 0.55*clamp(t/(dep*1.6), 0.0, 1.0);
+      float deep = 1.0 - 0.7*clamp(t/(dep*1.4), 0.0, 1.0);
       room = c*deep*mix(vec3(0.16 + 0.22*(1.0 - uNight))*(0.7 + 0.6*r2), lamp*0.9, lit) + c*glow*mix(vec3(0.25), lamp*0.6, lit);
       if((kind == 1.0 || kind == 2.0) && rw > 0.72){ float side = r3 > 0.5 ? f.x : 1.0 - f.x, cut = 0.38 + 0.25*hash(id.yx + bk);   // curtains, half drawn, window by window
         if(side < cut){ vec3 cloth = mix(vec3(0.55,0.20,0.18), vec3(0.75,0.70,0.58), step(0.5, r3))*(0.85 + 0.15*sin(side*22.0));

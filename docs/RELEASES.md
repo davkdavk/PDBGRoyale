@@ -870,6 +870,15 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.58
+
+- **Floors behind the windows, not a box per window.** A room now runs across as many windows as the building's kind
+  gives it, and each building has its own insides: OFFICES are open floors 12 m deep with columns, rows of desks and
+  a grid of ceiling light panels, some windows behind blinds, and at night a whole floor is lit or dark together;
+  FLATS have rooms two windows wide with painted walls, furniture, pictures and curtains; HOTELS a room a window,
+  each with a bed and a warm lamp; LOFTS are open and two storeys high, with a brick back wall, beams overhead and a
+  concrete floor; and at street level SHOPS run deep, with shelves of goods, a counter and a tiled floor.
+
 ## What's new in 3.6.10.57
 
 - **Streets with character.** The buildings' walls now carry the things that make one street unlike the next, picked
