@@ -72,8 +72,15 @@ struct TrackDef {
     // and other water the swell). jumpDepth, one a jump: on a water track a jump in the sea has its lip this far under
     // the calm water (m), so the rolls cover and bare it
     std::vector<float> seas, jumpDepth; int seaDef = -1;
+    // 3.6.10.66 (the user: channels through land, and sandbars and things). chanW, one a road point (or none): on a water track
+    // how wide the channel is there (half, m; 0 the usual 10.5, 8 to 40), blended along the course between the points.
+    // shoals, seven each: x, z, length, angle (rad), half-width, depth (m under the calm sea, 0.1 to 3; a rock's peaks break
+    // it), kind (0 sandbar, 1 reef, 2 rocks): a bar of the seabed raised to that depth, the swell dying and foaming over it
+    std::vector<float> chanW, shoals;
 };
 static const float WATER_DEPTH = 2.6f;
+static const float CHAN_HW = ROADW + 2.5f;   // (3.6.10.66 a water track's channel, half its width at full depth, where chanW says nothing)
+static const char* const SHOAL_NAME[3] = { "SANDBAR", "REEF", "ROCKS" };
 static const int MAXCUSTOM = 40, MAXT = NTRACKS + 1 + MAXCUSTOM;   // (+1: the space track, made with the built-in ones)   // (the list never grows past MAXT, so a TrackDef never moves once made)
 static std::vector<TrackDef> TRACKS;
 
@@ -188,6 +195,7 @@ struct World {
     std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
     std::vector<float> h, hr, rd; std::vector<TS> ts; int n = 0;
+    std::vector<float> chanHW;   // 3.6.10.66 a water track: the channel's half-width at each road sample
     std::vector<int> rdi;   // 2.9.9.3 each ground node's nearest road sample (route * 1000000 + index; route 0 the loop, b + 1 branch b; -1 none)
     // Custom tracks: metres from each point of the ground to the nearest water (up to 30), so the ground types agree
     // with the land as it was shaped: a beach of sand along every shore and lagoon, however high the bank, with no
@@ -2189,6 +2197,11 @@ struct World {
                     V3 p = dense[di] + (dense[(di + 1) % dense.size()] - dense[di]) * t;
                     ts[i].x = p.x;
                     ts[i].z = p.z;
+                    if (def->water) {   // (3.6.10.66 the channel's width here, from the road points either side (chanW), eased between them)
+                        float cp = (di + t) / 60.0f; int k0 = (int)cp % m, k1 = (k0 + 1) % m; float u = cp - floorf(cp);
+                        auto cw = [&](int k) { return k < (int)def->chanW.size() && def->chanW[k] > 0 ? def->chanW[k] : CHAN_HW; };
+                        if (i == 0) chanHW.assign(n, CHAN_HW); chanHW[i] = cw(k0) + (cw(k1) - cw(k0)) * u * u * (3 - 2 * u);
+                    }
                     break;
                 }
                 acc += sl;
@@ -2270,8 +2283,22 @@ struct World {
                 for (; i <= i1; i++) cellAt(i, j);
             }
         } });
+        if (!def->water) chanHW.clear();
         for (int q = 0; q < GN * GN; q++) {
-            if (rdh[q] < ROADW + 34) h[q] = lerpf(h[q], def->water ? std::min(h[q], -WATER_DEPTH) : by[q], 1 - smooth(ROADW + 2.5f, ROADW + 34, rdh[q]));   // (3.6.10.36 a water track: dug under the sea, never raised)
+            if (def->water) { int c = rdi[q]; float cw = c >= 0 && c < (int)chanHW.size() ? chanHW[c] : CHAN_HW;   // (3.6.10.66 the channel as wide here as chanW says, its banks 31.5 m on)
+                if (rdh[q] < cw + 31.5f) h[q] = lerpf(h[q], std::min(h[q], -WATER_DEPTH), 1 - smooth(cw, cw + 31.5f, rdh[q])); }
+            else if (rdh[q] < ROADW + 34) h[q] = lerpf(h[q], by[q], 1 - smooth(ROADW + 2.5f, ROADW + 34, rdh[q]));   // (3.6.10.36 a water track: dug under the sea, never raised)
+            if (!def->shoals.empty()) {   // 3.6.10.66 shoals: the seabed raised to their depth (never land lowered), a reef lumpy, rocks with peaks out of the water
+                const float x = -HALF + (q % GN) * CELL, z = -HALF + (q / GN) * CELL;
+                for (size_t k = 0; k + 6 < def->shoals.size(); k += 7) { const float* s = &def->shoals[k];
+                    float ca = cosf(s[3]), sa = sinf(s[3]), dx = x - s[0], dz = z - s[1], along = dx * sa + dz * ca, across = dx * ca - dz * sa;
+                    float o = std::max(0.0f, fabsf(along) - s[2] * 0.5f), dist = sqrtf(o * o + across * across); if (dist > s[4]) continue;
+                    float w = 1 - smooth(s[4] * 0.55f, s[4], dist), top = -s[5]; int kind = (int)s[6];
+                    if (kind == 1) top += 0.55f * (vnoise(x * 0.11f + k, z * 0.11f) - 0.5f) + 0.3f * (vnoise(x * 0.31f, z * 0.31f + k) - 0.5f);
+                    if (kind == 2) { float pk = vnoise(x * 0.09f + k * 3.1f, z * 0.09f); top = pk > 0.68f ? 0.5f + (pk - 0.68f) * 4 : top + 0.4f * (pk - 0.5f); }
+                    if (def->water && rdh[q] < CHAN_HW) top = std::min(top, -0.6f);   // (never a bar the racers can't skim over, across the course)
+                    if (top > h[q]) h[q] += (top - h[q]) * w;
+                } }
             // the drawn terrain dips under the road ribbon so the two never fight (ground() knows about the dip just outside the ribbon's edge)
             hr[q] = h[q] - 0.28f * (1 - smooth(ROADW - 1.6f, ROADW + 0.6f, rdh[q]));
         }

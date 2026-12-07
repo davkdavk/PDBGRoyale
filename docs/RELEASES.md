@@ -870,6 +870,21 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.65
+
+- **Jetski controls on a phone.** Riding a jetski on Android used to leave the on-foot buttons on screen (RUN, JUMP,
+  ROLL and a walking stick), none of which ride it. Now it has its own: the steering stick on the left (push it up to
+  lean forward, down to lean back), GAS, BRAKE and BOOST on the right, GUN to draw your gun (then FIRE), and OFF to
+  get off.
+- **No more square bands across the water on Android and the web.** There, wakes are drawn as strips of foam, and at
+  racing speed each rider's trail lay as a straight pale slab up to 40 m long and 4 m wide, cutting through the swell.
+  Wakes now follow the waves, fade out 14 m behind the boat, are narrower and fainter, and break up into patches of
+  foam. Other riders' wakes on the PC look better too.
+- The water shader no longer reads the PC's ripple simulation where there isn't one (phones and the web), which on
+  some phone GPUs could put blocks of height on the sea.
+- On the jetski the camera follows it directly again; this afternoon's trailing on-foot camera lagged behind at
+  jetski speeds.
+
 ## What's new in 3.6.10.64
 
 - **On foot, you move like a person.** You build up to speed instead of being at a full run in a seventh of a second,

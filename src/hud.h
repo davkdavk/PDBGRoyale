@@ -682,12 +682,29 @@ static void render(int fbw, int fbh) {
         gfx::depthTest(true); wideTex = wTex[0]; wideOn = true;
     }
 #endif
+    // 3.6.10.66 the volumetric fog (FS_VOLFOG): on HIGH where the GPU can copy the depth (GL 4) and the sun's shadow map is drawn
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    const bool volOn = gl4on && camDepFBO && pVol.id && pVolC.id && detailHigh() && xsdkPasses >= 2 && !debugTop && !volPassOff;
+#else
+    const bool volOn = false;
+#endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
-    drawScene(V, P, eye, true);
+    volPass = volOn; drawScene(V, P, eye, true); volPass = false;
     gfx::resolve(sceneFBO, resFBO, rw, rh);
     bool haveDep = false;
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-    if (gl4on && camDepFBO && (optMB || optDof)) { copyDepth(sceneFBO, camDepFBO, rw, rh); haveDep = true; }   // (3.6.10.56)
+    if (gl4on && camDepFBO && (optMB || optDof || volOn)) { copyDepth(sceneFBO, camDepFBO, rw, rh); haveDep = true; }   // (3.6.10.56)
+#endif
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    if (volOn && haveDep) { PROF("volumetric fog");   // half the screen's size: the air, then laid over the scene (light added, the banks dimming what's behind)
+        static gfx::Target vFBO; static gfx::Tex vTex = 0; static int vw0 = 0, vh0 = 0; int vw = std::max(1, rw / 2), vh = std::max(1, rh / 2);
+        if (vw != vw0 || vh != vh0) { vw0 = vw; vh0 = vh; gfx::tex2D(vTex, hdrOK ? gfx::RGBA16F : gfx::RGBA8, vw, vh, nullptr, gfx::Sampler()); gfx::target(vFBO, vTex, -1, 0); }
+        M4 VPm = mul(P, V); gfx::depthTest(false); gfx::blend(gfx::B_OFF); gfx::use(vFBO, vw, vh); pVol.use(); setCommon(pVol, VPm, eye, 1.0f);
+        gfx::bind(13, camDep); pVol.i1("uVDep", 13); pVol.m4("uVInv", inverse(VPm));
+        { const WxDef& w = wx(); float a = 0.7f + T * 0.004f, k = W.space || underSea ? 0.0f : clampf(W.def->fogDen * w.fog * 9.0f + (weather == W_FOG ? 0.014f : 0.0f), 0.0f, 0.045f); pVol.f1("uBankK", k); pVol.f2("uWind", cosf(a) * (1 + 3 * w.wind), sinf(a) * (1 + 3 * w.wind)); }   // (the banks: thicker where the track is foggier, thickest in fog)
+        gfx::drawFull();
+        gfx::use(resFBO, rw, rh); pVolC.use(); gfx::bind(4, vTex); pVolC.i1("uVolT", 4); gfx::blend(gfx::B_FOG); gfx::drawFull(); gfx::blend(gfx::B_OFF); gfx::depthTest(true); volFrames++;
+    }
 #endif
     // ---- post: bloom, radial speed blur, chromatic aberration, vignette, tonemap ----
     gfx::depthTest(false); pPost.use(); pPost.i1("uTex", 4); pPost.i1("uBloom", 5);

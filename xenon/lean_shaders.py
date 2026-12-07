@@ -181,6 +181,16 @@ _WALL = '''  { vec2 q = vUV*vec2(0.2941, 0.3030), f = abs(fract(q) - vec2(0.5, 0
     float rr = fract(dot(floor(q), vec2(0.6180, 0.4142))*7.0);
     vec3 room = mix(vec3(0.20,0.17,0.13), vec3(0.12,0.16,0.20), rr)*(0.5 + rr) * (1.1 - 1.7*(f.x + f.y));   // (darker in from the frame)
     alb = mix(alb*(0.8 + 0.4*nz), room, win);
+    // 3.6.10.66 the façades (facades.h) on the 360 too (the user): the PC's layers, packed four by four in one texture (no texture
+    // arrays here), fewer of them a bay. Grime on every wall; at street level a shop's sign (some shut behind a shutter by
+    // night) or posters; up the wall an air conditioner now and then; ivy up some buildings, over the glass too
+    {   // (one look a pixel: the bay's layer, picked by arithmetic, no branches: the 360 flattens them and pays for both sides)
+      float bid = fract(dot(floor(vC.xy*91.0), vec2(0.7548, 0.5698))*3.17), cid = fract(rr*5.31 + bid*3.7);
+      float low = step(vUV.y, 3.3)*step(0.0, vUV.y), shop = low*step(bid, 0.45);
+      float L = mix(mix(5.0, 2.0, low), 3.0 + step(cid, 0.2 + 0.4*uNight), shop), on = uFacadeOn*max(shop, mix(step(cid, 0.12), step(cid, 0.45), low));
+      vec4 b = fac(q, L); float a = b.a*on;
+      alb = mix(alb, b.rgb*mix(vec3(1.0), vec3(1.44, 0.24, 0.24), shop*step(b.r, 0.9)), a*mix(1.0 - win, 1.0, shop)); win *= 1.0 - shop*a*step(0.3, b.a);
+    }
     glow = vec3(2.0,1.56,0.9)*(uNight*win*step(0.55, fract(dot(floor(q), vec2(0.37, 0.71))))) + vec3(1.0,0.9,0.72)*(vFog.w*win); }
 '''
 _MISC = '''  { vec2 c = floor(vUV*1.4286);                                  // plain (3), checker (4), hazard stripes (5), lamps (6)
@@ -210,18 +220,22 @@ _ROAD_WET = '''  {
     alb *= 1.0 - (0.40 + 0.28*pud)*wk;
     glow = sky*wk*mix(0.03 + 0.30*F, 0.06 + 0.80*F, pud); }
 '''
+# 3.6.10.66 the walls' head: the façades' texture (four layers by four, 256 texels each: facades.h) and a lookup into one layer,
+# kept a texel and a half off each layer's edge so its neighbours don't bleed in
+_HEAD_WALL = _HEAD.replace('uniform sampler2D uNoise;', '''uniform sampler2D uNoise, uFacade; uniform float uFacadeOn;
+vec4 fac(vec2 uv, float L){ float ty = floor(L*0.25); return texture(uFacade, (vec2(L - 4.0*ty, ty) + 0.006 + fract(uv)*0.988)*0.25); }''')
 _HEAD_WET = _HEAD.replace('uniform vec3 uSkyHor, uHeadPos, uHeadDir;', 'uniform vec3 uSkyHor, uHeadPos, uHeadDir, uSkyTop, uCamPos; uniform float uRain, uTime; uniform sampler2D uHash;')
 GROUND = _HEAD + _GROUND + _TAIL_DAY
 ROAD = _HEAD + _ROAD + _TAIL_DAY
 ROAD_WET = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL_DAY
-WALL = _HEAD + _WALL + _TAIL_DAY
+WALL = _HEAD_WALL + _WALL + _TAIL_DAY
 MISC = _HEAD + _MISC + _TAIL_DAY
 GROUND_N = _HEAD + _GROUND + _TAIL   # (3.3 the night programs: with the headlights)
 ROAD_N = _HEAD + _ROAD + _TAIL
 ROAD_WET_N = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL
-WALL_N = _HEAD + _WALL + _TAIL
+WALL_N = _HEAD_WALL + _WALL + _TAIL
 MISC_N = _HEAD + _MISC + _TAIL
-WORLD = (_HEAD + '  vec3 base = alb, g0 = glow;\n' + _ROAD + '  vec3 aRoad = alb, lRoad = lit; alb = base; lit = vL;\n' + _WALL
+WORLD = (_HEAD_WALL + '  vec3 base = alb, g0 = glow;\n' + _ROAD + '  vec3 aRoad = alb, lRoad = lit; alb = base; lit = vL;\n' + _WALL
          + '  vec3 aWall = alb, gWall = glow; alb = base; glow = g0;\n' + _MISC
          + '  alb = vMat < 1.5 ? aRoad : vMat < 2.5 ? aWall : alb; lit = vMat < 1.5 ? lRoad : vL; glow = vMat < 1.5 ? g0 : vMat < 2.5 ? gWall : glow;\n' + _TAIL)
 
@@ -312,14 +326,22 @@ void main(){
   vec3 toCam = uCamPos - vP; float dist = length(toCam); vec3 V = toCam/dist;
   float ts = uTime*(1.0 + 0.8*uSea);
   vec2 w = texture(uNoise, vP.xz*0.011 + vec2(ts*0.014, ts*0.009)).rg + texture(uNoise, vP.xz*0.07 + vec2(-ts*0.06, ts*0.04)).gr - 1.0;
+  // 3.6.10.66 (the user: better water on the 360) a third, fine ripple close by, fading out by 60 m
+  w += (texture(uNoise, vP.xz*0.23 + vec2(ts*0.11, -ts*0.08)).rg - 0.5)*0.6*clamp(1.0 - dist*0.0167, 0.0, 1.0);
   vec3 n = normalize(vec3(w.x*(1.0 + 1.6*uSea) + vN.x/vN.y*1.4, 1.4 + dist*0.02, w.y*(1.0 + 1.6*uSea) + vN.z/vN.y*1.4));   // (+ the swell's slope)
   float f1 = 1.0 - max(dot(n, V), 0.0), f2 = f1*f1, F = 0.03 + 0.97*f2*f2*f1;
   vec3 R = reflect(-V, n);
   vec3 sky = mix(uSkyHor, uSkyTop, sqrt(clamp(abs(R.y), 0.0, 1.0)));
   float sd = max(dot(R, uSunDir), 0.0), s = sd*sd; s *= s; s *= s; s *= s; s *= s; s *= s;
   vec3 body = mix(vec3(0.07,0.30,0.30), vec3(0.012,0.07,0.11), clamp(depth*0.2, 0.0, 1.0))*(ambient(n.y)*1.4 + uSunCol*0.35);
-  vec3 col = mix(body, sky, F) + uSunCol*s*(1.0 - uOvercast);
-  float foam = max(clamp(1.0 - depth*2.2, 0.0, 1.0)*step(0.45, w.x + 0.6), step(1.05 - uSea*0.35, w.x + 0.6)*clamp(uSea - 0.35, 0.0, 1.0)*1.4);
+  // (3.6.10.66) light through the crests: the side of a wave facing the sun glows green-blue, behind it; and a broad path of
+  // light on the water towards the sun under the sharp glint
+  body += vec3(0.04, 0.16, 0.14)*uSunCol*clamp(dot(n.xz, uSunDir.xz)*2.0 + 0.2, 0.0, 1.0)*clamp(dot(-V, uSunDir)*0.5 + 0.5, 0.0, 1.0);
+  float sp = sd*sd; sp *= sp; sp *= sp;
+  vec3 col = mix(body, sky, F) + uSunCol*(s + sp*0.12)*(1.0 - uOvercast);
+  // (3.6.10.66) foam in streaks that wander with the water rather than hard patches: at the shore and over shoals, whitecaps in a rough sea
+  float fn = texture(uNoise, vP.xz*0.045 + w*0.08 + vec2(ts*0.02, 0.0)).g;
+  float foam = max(clamp(1.0 - depth*1.8, 0.0, 1.0)*clamp((fn + w.x*0.4 - 0.35)*3.0, 0.0, 1.0), clamp((w.x + 0.6 - 1.05 + uSea*0.35)*4.0, 0.0, 1.0)*clamp(uSea - 0.35, 0.0, 1.0)*1.4);
   col = mix(col, vec3(0.9)*(ambient(1.0) + uSunCol*0.6), foam*0.8);
   col = mix(col, uSkyHor, 1.0 - exp(-dist*uFogDen));
   oCol = vec4(tone(col), clamp(depth*1.1 + 0.25, 0.0, 1.0));

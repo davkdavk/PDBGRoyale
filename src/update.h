@@ -345,10 +345,15 @@ static void update(float dt) {
         target = std::max(target, player.boost);
         rpm += (target - rpm) * std::min(1.0f, 7 * dt);
         snd.engF = (62 + 185 * rpm) * S.snd; snd.engV = state == RACE || state == RESULTS ? 0.3f + 0.7f * in.gas : 0.25f;
-        snd.skid = skid && !player.offroad ? clampf(0.25f + player.slip * 0.03f, 0, 0.9f) : (player.offroad && sp > 6 && player.grounded ? 0.18f : 0); snd.wind = clampf(sp / 75, 0, 1) * 0.6f + wx().wind * 0.45f; snd.nitro = player.boost * 0.5f; snd.rain = wx().rain * 0.3f;
-        if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; }
-        if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; }   // on foot: your engine idles behind you
-    } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
+        snd.skid = skid && !player.offroad ? clampf(0.25f + player.slip * 0.03f, 0, 0.9f) : 0;
+        { float x = player.pos.x, z = player.pos.z;   // 3.6.10.66 the tyres: what they roll on, how loud, and the squeal
+          snd.tyreS = player.wet || player.afloat ? 4 : !player.offroad ? 0 : W.desert() || W.icy() || W.beach(x, z) ? 3 : W.city(x, z) ? 1 : 2;
+          snd.tyreV = player.grounded && !player.dead ? clampf(sp / 42, 0, 1) * (player.afloat ? 0.6f : 1.0f) : 0;
+          snd.squeal = skid && !player.offroad && !player.wet ? clampf(0.25f + player.slip * 0.05f, 0, 1) : 0; snd.squealF = 560 + 45 * std::min(player.slip, 8.0f) + sp * 1.5f;
+          tyreSnd[0] = snd.tyreS; tyreSnd[1] = std::max(tyreSnd[1], snd.tyreV); tyreSnd[2] = std::max(tyreSnd[2], snd.squeal); } snd.wind = clampf(sp / 75, 0, 1) * 0.6f + wx().wind * 0.45f; snd.nitro = player.boost * 0.5f; snd.rain = wx().rain * 0.3f;
+        if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; snd.tyreV *= 0.3f; snd.squeal *= 0.2f; }
+        if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; snd.tyreV = snd.squeal = 0; }   // on foot: your engine idles behind you
+    } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.tyreV = snd.squeal = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
     {   // 2.9.9.14 the engines: yours, and the three nearest other cars, where they are
         bool racing = state == RACE || state == RESULTS;
         eng::In& e = eng::in[0]; e.type = player.type; e.dop = 1; e.pan = 0; e.boost = player.boost;

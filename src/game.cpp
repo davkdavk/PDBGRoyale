@@ -193,6 +193,7 @@ static void buildKey(MB& m) {
 struct Car {
     int type = 0, paint = 0; V3 pos, vel; float yaw = 0, pitch = 0, roll = 0, lean = 0, pitchV = 0, steer = 0, wheelRot = 0, vf = 0, slip = 0, yawRate = 0;
     float heave = 0, heaveV = 0, squat = 0, accS = 0, prevVf = 0, droop = 0, slipF = 0, slipR = 0, landT = 0, brakeS = 0, nitro = 1, boost = 0;
+    float squatV = 0, leanV = 0, hbK = 0, accB = 0;   // (accB: the push or brake the body feels, quicker than accS)   // 3.6.10.66 the body on springs (it rocks back as the brakes come off); the handbrake's hold on the rear, eased on and off
     bool nitroLock = false; float wy[4] = {}, ride = 0;   // each wheel's suspension travel to reach the ground under it, and the body's share of it (drawing only)
     bool grounded = true, dead = false, sunk = false, braking = false, wheelspin = false, offroad = false, wet = false, afloat = false; float deadT = 0, airT = 0, floatT = 0;   // (3.6.10.23 afloat: the sea carries it; floatT: for how long)
     // AI / race bookkeeping
@@ -345,6 +346,9 @@ static V3 flashCol(1, 1, 1);
 static std::vector<float> marks; static bool marksDirty = false, markOn[2] = { false, false }; static V3 markLast[2]; static gfx::Buf markBuf = 0;
 static gfx::Target sceneFBO = 0, resFBO = 0, blFBO[2] = {}; static gfx::Tex sceneCol = 0, sceneDep = 0, resTex = 0, blTex[2] = {}; static int postW = 0, postH = 0;
 static Prog pMark, pPost, pGlass;   // pGlass: the undersea tunnel's glass
+static std::vector<float> cliGroundAt;   // (3.6.10.66 --groundat)
+static float facadeMs = 0;   // (3.6.10.66 how long drawing the façades took)
+static Prog pVol, pVolC; static bool volPass = false, volPassOff = false; static int volFrames = 0;   // 3.6.10.66 the volumetric fog pass (PC, HIGH): its programs, whether this frame's main view has it, --novolfog, frames drawn with it
 // test instrumentation (see docs/TESTING.md)
 static struct Metrics {
     float maxBeta = 0, maxSlipF = 0, maxSlipR = 0, maxSpeed = 0, dist = 0, heading = 0, maxYawRate = 0, simT = 0, boostT = 0, minNitro = 1;
@@ -825,6 +829,8 @@ int main(int argc, char** argv) {
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
         else if (a == "--noeyes") eyes::cliOff = true;
+        else if (a == "--groundat" && i + 2 < argc) { cliGroundAt.push_back((float)atof(argv[i + 1])); cliGroundAt.push_back((float)atof(argv[i + 2])); i += 2; }   // (3.6.10.66 tests: the ground's height at x z, reported)
+        else if (a == "--novolfog") volPassOff = true;   // (3.6.10.66 the volumetric fog pass off: the HIGH surfaces light the air themselves, as before)
         else if (a == "--mb" && i + 2 < argc) { optMB = atoi(argv[++i]); optDof = atoi(argv[++i]); }   // (3.6.10.56 tests and pictures: motion blur 0-2, depth of field 0-1)   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
         else if (a == "--trackcache") tcache::cli = true;
@@ -1002,6 +1008,9 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pRing, "ring", VS_PART, FS_COMMON, FS_RING);
     FCF_MAKE_PROG(pGlass, "glass", VS_PART, FS_COMMON, FS_GLASS);
     FCF_MAKE_PROG(pPost, "post", VS_SKY, "", FS_POST);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    FCF_MAKE_PROG(pVol, "volfog", VS_SKY, FS_COMMON, FS_VOLFOG); FCF_MAKE_PROG(pVolC, "volcomp", VS_SKY, "", FS_VOLCOMP);   // (3.6.10.66)
+#endif
 #ifdef FCF_XENOS_LEAN
     FCF_MAKE_PROG(pSkySpace, "skyspace", VS_SKY, FS_COMMON, FS_SKY);   // (3.3 the space track's sky, a program of its own on the 360)
     FCF_MAKE_PROG(pGround, "ground", VS_MESH, FS_COMMON, FS_WORLD);
@@ -1079,9 +1088,11 @@ int main(int argc, char** argv) {
 
     { unsigned char w[4] = { 255, 255, 255, 255 }; gfx::Sampler s; gfx::tex2D(whiteTex, gfx::RGBA8, 1, 1, w, s); }
     buildCarMeshes();   // (3.6.10.5 the cars and the wheel)
-#ifndef FCF_GFX_XSDK
-    facade::build();   // (3.6.10.57 the façades' layers)
+    { uint64_t t0 = prof::now(); facade::build(); facadeMs = (float)((prof::now() - t0) / 1e6);   // (3.6.10.57 the façades' layers; 3.6.10.66 the 360 too, packed in one texture)
+#ifdef FCF_GFX_XSDK
+      xsdk_log_write("boot: facades %d ms", (int)facadeMs);
 #endif
+    }
     dolphin::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: car meshes complete");

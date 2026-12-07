@@ -442,6 +442,10 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"fullPending\":%d,", (int)bgbuild::fullPending);
     fprintf(o, "\"detail\":%d,", (int)detailHigh());
     fprintf(o, "\"volFog\":%d,", (int)(detailHigh() && xsdkPasses >= 2));
+    fprintf(o, "\"volPassFrames\":%d,", volFrames);
+    { std::string g; char b[32]; for (size_t k = 0; k + 1 < cliGroundAt.size(); k += 2) { snprintf(b, sizeof b, "%s%.2f", g.empty() ? "" : ",", W.H(cliGroundAt[k], cliGroundAt[k + 1])); g += b; } fprintf(o, "\"groundAt\":[%s],", g.c_str()); }   // 3.6.10.66 the ground at each --groundat
+    fprintf(o, "\"skimT\":%.2f,", jet::skimT);
+    fprintf(o, "\"facadeMs\":%.1f,", facadeMs);   // 3.6.10.66 drawing the façades at start (ms)   // 3.6.10.66 seconds your jetski has scraped over shallows   // 3.6.10.66 frames drawn with the volumetric fog pass
     fprintf(o, "\"gunTexVerts\":%d,", detailHigh() ? gun_models_tex::rifle.nv + gun_models_tex::sniper.nv + gun_models_tex::grenade.nv : 0);
     fprintf(o, "\"gunTexMade\":%d,", gtex::made);
     fprintf(o, "\"gpuSkin\":%d,", (int)skin::gpu);
@@ -591,6 +595,9 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"footFeel\":[%.3f,%.3f,%.3f,%.3f,%d,%.3f],", ffeel.t90, ffeel.tStop, ffeel.bank, ffeel.stepOff, ffeel.plants, ffeel.arc);   // 3.6.10.64 to nine-tenths of the run (s), to a stop (s), most bank (rad), most step catch-up (m), plants, most arc lag (rad)
     fprintf(o, "\"footSteps\":[%d,%d,%d,%d,%d],", ffeel.steps[0], ffeel.steps[1], ffeel.steps[2], ffeel.steps[3], ffeel.steps[4]);   // your footsteps on each ground: hard, grass, sand, water, metal
     fprintf(o, "\"footDust\":%d,", ffeel.dust);
+    fprintf(o, "\"tyreSnd\":[%d,%.3f,%.3f],", (int)tyreSnd[0], tyreSnd[1], tyreSnd[2]);   // 3.6.10.66 the tyres: last surface, loudest roll, hardest squeal
+    fprintf(o, "\"carThumps\":%d,", carThumps);
+    fprintf(o, "\"carBody\":[%.4f,%.4f,%.3f],", carBodyDive, carBodyRock, player.hbK);   // the deepest dive, the furthest the nose rocked back up past level after it, the handbrake's hold now
     fprintf(o, "\"footPlant\":[%d,%.3f],", footPlants, footPlantMax);   // feet set on the ground drawn (a slope, a kerb), and the most one was lifted (m)
     fprintf(o, "\"footYaw\":%.3f,", footYaw);
     fprintf(o, "\"meYaw\":%.3f,", me.yaw);

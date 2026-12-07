@@ -29,7 +29,8 @@
 #include <algorithm>
 
 static const char* const FCFT_WX[4] = { "clear", "rain", "fog", "storm" };
-static const char* const FCFT_SEA[5] = { "calm", "swell", "slow", "fast", "mixed" };   // (3.6.10.52 the sea's kinds: TrackDef::seas)
+static const char* const FCFT_SEA[5] = { "calm", "swell", "slow", "fast", "mixed" };
+static const char* const FCFT_SHOAL[3] = { "sandbar", "reef", "rocks" };   // (3.6.10.66 TrackDef::shoals)   // (3.6.10.52 the sea's kinds: TrackDef::seas)
 static const int FCFT_MAXPTS = 60, FCFT_MAXHILLS = 24, FCFT_MAXBR = 3, FCFT_MAXTUN = 2, FCFT_MAXISL = 6,   /* (3.6.10.36 six islands, and a mainland's middle off the map: a bay needs land round it) */ FCFT_MAXJUMP = 12, FCFT_MAXISLET = 6;
 
 // a track name as the game's font can draw it
@@ -75,6 +76,11 @@ static bool trackSanitize(TrackDef& d) {
     d.jumps.resize(std::min(d.jumps.size() / 5, (size_t)FCFT_MAXJUMP) * 5);
     for (size_t k = 0; k + 4 < d.jumps.size(); k += 5) { float* j = &d.jumps[k]; j[0] = clampf(fin(j[0], 0.5f), 0.01f, 0.99f); j[1] = clampf(fin(j[1], 0), -45, 45); j[2] = clampf(fin(j[2], 16), 8, 32); j[3] = clampf(fin(j[3], 4), 1.5f, 9); j[4] = j[4] < 0 ? -1.0f : 1.0f; }
     d.jumpDepth.resize(d.jumps.size() / 5, 0.3f); for (float& v : d.jumpDepth) v = clampf(fin(v, 0.3f), -1, 3);   // (under 0: its lip stands out of the calm water)   // (3.6.10.52)
+    if (!d.chanW.empty()) d.chanW.resize(d.ctrl.size() / 2, 0.0f);   // (3.6.10.66 a channel width a road point, 0 the usual)
+    for (float& v : d.chanW) { v = fin(v, 0); if (v != 0) v = clampf(v, 8, 40); }
+    d.shoals.resize(std::min(d.shoals.size() / 7, (size_t)8) * 7);   // (3.6.10.66 eight shoals at most)
+    for (size_t k = 0; k + 6 < d.shoals.size(); k += 7) { float* s = &d.shoals[k]; s[0] = clampf(fin(s[0], 0), -900, 900); s[1] = clampf(fin(s[1], 0), -900, 900); s[2] = clampf(fin(s[2], 40), 0, 400);
+        s[3] = wrapPi(fin(s[3], 0)); s[4] = clampf(fin(s[4], 10), 4, 80); s[5] = clampf(fin(s[5], 0.5f), 0.1f, 3); s[6] = (float)std::max(0, std::min(2, (int)fin(s[6], 0))); }
     d.seas.resize(std::min(d.seas.size() / 4, (size_t)4) * 4);
     for (size_t k = 0; k + 3 < d.seas.size(); k += 4) { float* s = &d.seas[k]; s[0] = clampf(fin(s[0], 0), -900, 900); s[1] = clampf(fin(s[1], 0), -900, 900); s[2] = clampf(fin(s[2], 60), 15, 300); s[3] = (float)std::max(0, std::min(4, (int)fin(s[3], 1))); }
     d.seaDef = d.seaDef < -1 ? -1 : d.seaDef > 4 ? 4 : d.seaDef;
@@ -135,6 +141,8 @@ static void trackWrite(const TrackDef& d, FILE* f) {
         float dep = k / 5 < d.jumpDepth.size() ? d.jumpDepth[k / 5] : 0.3f; if (fabsf(dep - 0.3f) > 0.001f) fprintf(f, "  depth %g", dep); fprintf(f, "\n"); }
     if (d.seaDef >= 0) fprintf(f, "sea     default %s\n", FCFT_SEA[d.seaDef]);
     for (size_t k = 0; k + 3 < d.seas.size(); k += 4) fprintf(f, "sea     %g %g  radius %g  %s\n", d.seas[k], d.seas[k + 1], d.seas[k + 2], FCFT_SEA[std::max(0, std::min(4, (int)d.seas[k + 3]))]);
+    for (size_t k = 0; k < d.chanW.size(); k++) if (d.chanW[k] > 0) fprintf(f, "channel %d  %g\n", (int)k, d.chanW[k]);   // (3.6.10.66 road point k: the channel this wide (half, m))
+    for (size_t k = 0; k + 6 < d.shoals.size(); k += 7) fprintf(f, "shoal   %g %g  length %g  angle %g  width %g  depth %g  %s\n", d.shoals[k], d.shoals[k + 1], d.shoals[k + 2], roundf(d.shoals[k + 3] * 57.2958f), d.shoals[k + 4], d.shoals[k + 5], FCFT_SHOAL[std::max(0, std::min(2, (int)d.shoals[k + 6]))]);
     for (size_t k = 0; k + 3 < d.islets.size(); k += 4) fprintf(f, "islet   %g %g  radius %g%s\n", d.islets[k], d.islets[k + 1], d.islets[k + 2], d.islets[k + 3] > 0.5f ? "  lighthouse" : "");
     for (size_t k = 0; k + 2 < d.keyPts.size(); k += 3) fprintf(f, "key     %g %g  height %g\n", d.keyPts[k], d.keyPts[k + 1], d.keyPts[k + 2]);
 }
@@ -145,7 +153,7 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
 static bool trackRead(FILE* f, TrackDef& d, const TrackDef& base) { std::string t; char b[1024]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0 && t.size() < 65536) t.append(b, n); return trackParse(t, d, base); }
 // a track from its text (a file's contents, or one sent by a server)
 static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& base) {
-    d = base; d.ctrl.clear(); d.hills.clear(); d.branches.clear(); d.tunnel.clear(); d.cutTun.clear(); d.islands.clear(); d.jumps.clear(); d.jumpDepth.clear(); d.seas.clear(); d.seaDef = -1; d.keyPts.clear(); d.wardens = 2; d.waves = 1; d.theme = 0; d.lapMul = 1; d.deco = -1; d.song = -1; d.wx = 0; d.nameS = ""; d.subS = ""; d.file = ""; d.water = false;
+    d = base; d.ctrl.clear(); d.hills.clear(); d.branches.clear(); d.tunnel.clear(); d.cutTun.clear(); d.islands.clear(); d.jumps.clear(); d.jumpDepth.clear(); d.seas.clear(); d.seaDef = -1; d.chanW.clear(); d.shoals.clear(); d.keyPts.clear(); d.wardens = 2; d.waves = 1; d.theme = 0; d.lapMul = 1; d.deco = -1; d.song = -1; d.wx = 0; d.nameS = ""; d.subS = ""; d.file = ""; d.water = false;
     char line[1024]; bool head = false; int lines = 0; size_t pos = 0;
     auto nextLine = [&]() { if (pos >= textAll.size()) return false; size_t e = textAll.find('\n', pos); if (e == std::string::npos) e = textAll.size(); size_t n = std::min(e - pos, sizeof line - 1); memcpy(line, textAll.data() + pos, n); line[n] = 0; pos = e + 1; return true; };
     while (nextLine() && lines++ < 400) {
@@ -186,6 +194,9 @@ static bool trackParse(const std::string& textAll, TrackDef& d, const TrackDef& 
             d.jumpDepth.push_back(after("depth", 0, 0.3f)); }   // (3.6.10.52 how far under the calm sea its lip sits, if it stands in the sea)
         else if (K == "sea") { int kd = 1; for (int w = 0; w < 5; w++) if (text.find(FCFT_SEA[w]) != std::string::npos) kd = w;   // (3.6.10.52 the sea's kinds)
             if (text.find("default") != std::string::npos) d.seaDef = kd; else if (num.size() >= 2) { float v[4] = { num[0], num[1], after("radius", 0, 60), (float)kd }; d.seas.insert(d.seas.end(), v, v + 4); } }
+        else if (K == "channel" && num.size() >= 2) { int k = (int)num[0]; if (k >= 0 && k < 400) { if ((int)d.chanW.size() <= k) d.chanW.resize(k + 1, 0.0f); d.chanW[k] = num[1]; } }   // (3.6.10.66 road point k's channel width)
+        else if (K == "shoal" && num.size() >= 2) { int kd = 0; for (int w = 0; w < 3; w++) if (text.find(FCFT_SHOAL[w]) != std::string::npos) kd = w;   // (3.6.10.66 a sandbar, reef or rocks in the sea)
+            float v[7] = { num[0], num[1], after("length", 0, 40), after("angle", 0, 0) * 0.0174533f, after("width", 0, 10), after("depth", 0, 0.5f), (float)kd }; d.shoals.insert(d.shoals.end(), v, v + 7); }
         else if (K == "islet" && num.size() >= 2) { float v[4] = { num[0], num[1], after("radius", 0, 13), text.find("lighthouse") != std::string::npos ? 1.0f : 0.0f }; d.islets.insert(d.islets.end(), v, v + 4); }
         else if (K == "key" && num.size() >= 2) { float v[3] = { num[0], num[1], after("height", 0, 1.3f) }; d.keyPts.insert(d.keyPts.end(), v, v + 3); }
         else if (K == "laps" && !num.empty()) d.lapMul = (int)num[0]; else if (K == "laps" && word.size() > 1 && word[0] == 'x') d.lapMul = atoi(word.c_str() + 1);

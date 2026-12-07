@@ -166,7 +166,7 @@ static void depthTest(bool on) { if (on) glEnable(GL_DEPTH_TEST); else glDisable
 static void depthWrite(bool on) { glDepthMask(on ? GL_TRUE : GL_FALSE); }
 static void blend(Blend m) {
     if (m == B_OFF) { glDisable(GL_BLEND); return; }
-    glEnable(GL_BLEND); glBlendFunc(m == B_ALPHA ? GL_SRC_ALPHA : GL_ONE, m == B_ADD ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_BLEND); glBlendFunc(m == B_ALPHA ? GL_SRC_ALPHA : GL_ONE, m == B_ADD ? GL_ONE : m == B_FOG ? GL_SRC_ALPHA : GL_ONE_MINUS_SRC_ALPHA);
 }
 static void offset(float factor, float units) { if (factor == 0 && units == 0) { glDisable(GL_POLYGON_OFFSET_FILL); return; } glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(factor, units); }
 static void cull(bool on) { if (on) { glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW); } else glDisable(GL_CULL_FACE); }

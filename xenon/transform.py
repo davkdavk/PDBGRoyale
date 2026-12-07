@@ -35,7 +35,7 @@ def add_locations(t, locmap):
         return ' '.join(out)
     return re.sub(r'(?<!layout\(location=\d\) )\b(in|out)\s+(vec[234]|float|int)\s+([A-Za-z_][\w, ]*);', repl, t)
 
-SAMPLER_UNITS = {'uShadow':0, 'uEnv':1, 'uHeight':2, 'uFont':3, 'uTex':4, 'uBloom':5, 'uDetail':6, 'uNoise':7, 'uHash':8, 'uCarTex':9, 'uWide':10, 'uDep':13}   # (uDep: 3.6.10.56 the PC's depth copy for motion blur; the 360 never binds it, uHasDep 0)
+SAMPLER_UNITS = {'uShadow':0, 'uEnv':1, 'uHeight':2, 'uFont':3, 'uTex':4, 'uBloom':5, 'uDetail':6, 'uNoise':7, 'uHash':8, 'uCarTex':9, 'uFacade':5, 'uWide':10, 'uDep':13}   # (uDep: 3.6.10.56 the PC's depth copy for motion blur; the 360 never binds it, uHasDep 0)
 
 def uniforms_to_block(t):
     t = strip_comments(t)

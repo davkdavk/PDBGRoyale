@@ -34,6 +34,7 @@ static void followYaw(float& cam, float dt) {
 // normalised tyre curve: grip builds to a peak at slip ratio 1, then falls away as the tyre slides
 static float tyre(float x) { float a = fabsf(x), y = a < 1 ? sinf(a * 1.5708f) : 1 - 0.20f * smooth(1, 3.5f, a); return x < 0 ? -y : y; }
 
+static int carThumps = 0; static float carBodyDive = 0, carBodyRock = 0;   // (3.6.10.66 tests)
 static void stepPlayer(Car& c, const Input& in, float dt) {
     const CarSpec& S = SPECS[c.type];
     if (c.dead) { c.deadT -= dt; if (c.deadT <= 0) respawn(c); return; }
@@ -59,12 +60,15 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
         if (in.gas > 0) { drive = S.acc * (&c == &player ? carAccK() : 1.0f) * in.gas * (shiftCut > 0 ? 0.1f : 1.0f) * clampf((1 - vf / (top * gasTop)) * 2.2f, 0, 1); vf += drive * dt; if (vf < 7) c.wheelspin = true; }
         float boostA = S.acc * 1.3f * c.boost * clampf((1 - vf / top) * 2.5f, 0, 1); vf += boostA * dt;   // nitro drives whether or not the throttle is down
         if (vf > 0.5f) vf -= 26 * (0.55f + 0.45f * wx().grip) * c.brakeS * dt; else if (in.brake > 0) vf = std::max(vf - S.acc * 0.7f * in.brake * dt, -17.0f);
+        // 3.6.10.66 the handbrake eases on in a twentieth of a second and lets go over a third: pulled, the tail steps out; let go,
+        // the rear finds its grip again through the slide instead of snapping straight, so a drift can be held and caught
+        c.hbK += ((in.hb ? 1.0f : 0.0f) - c.hbK) * (1 - expf(-(in.hb ? 22.0f : 4.5f) * dt));
         if (in.hb) vf -= clampf(vf, -12 * dt, 12 * dt);
         vf -= vf * (0.05f + 0.22f * o + (c.wet ? 0.7f * clampf(0.6f + 1.25f * (seaY(c.pos.x, c.pos.z, T, W.seaAmp(c.pos.x, c.pos.z)) - c.pos.y), 0.6f, 2.2f) : 0)) * dt;   // (3.6.10.23 the deeper the water, the more it drags: 32 cm, a sandbar at mid tide, is as it was)
         if (in.gas == 0 && in.brake == 0) vf -= clampf(vf, -2.5f * dt, 2.5f * dt);
         // --- lateral: each axle has a slip angle and a saturating tyre, so the car can under- and oversteer (docs/HANDLING.md) ---
         float surf = (c.wet ? 0.6f : (onRoad ? 1.0f : 0.72f)) * wx().grip, aPk = (onRoad && !c.wet) ? 0.13f : 0.21f, L = S.wbF + S.wbR;
-        float lt = clampf(c.accS * 0.006f, -0.055f, 0.09f);                                   // weight transfer, + = on to the rear axle
+        float lt = c.accS > 0 ? clampf(c.accS * 0.006f, 0.0f, 0.09f) : clampf(c.accS * 0.0061f, -0.060f, 0.0f);   // weight transfer, + = on to the rear axle (3.6.10.66 a little more on the brakes: the nose bites, the tail lightens)
         float pkF = S.gF * surf * (1 - 2 * lt), pkR = S.gR * surf * (1 + 2 * lt);
         float torque = (drive + boostA * 0.45f) * (1 + 1.0f * clampf(1 - sp / 25, 0, 1));                          // low gears put far more thrust through the tyres
         // Power eats the same *fraction* of grip whatever the weather (divide out wx().grip), so a wet road
@@ -72,16 +76,16 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
         float wxg = 0.45f + 0.55f * wx().grip;   // partly normalised: wheelspin comes a little easier in the wet, but not enough to spin the car
         float uR = clampf(S.drv * torque * wxg / (pkR * S.trac + 0.01f), 0, 0.80f), uF = clampf((1 - S.drv) * torque * wxg / (pkF * S.trac + 0.01f), 0, 0.80f);
         pkR *= sqrtf(1 - uR * uR); pkF *= sqrtf(1 - uF * uF);                                // traction circle: power costs side grip
-        if (in.hb) pkR *= 0.30f;
+        pkR *= 1 - 0.72f * c.hbK;   // (3.6.10.66 was 0.30 while held, all at once)
         c.landT = std::max(0.0f, c.landT - dt); pkR *= 1 + 0.5f * c.landT * 2;                  // assist: planted rear for half a second after a landing                                                             // locked rear wheels
         float dMax = std::min(0.55f, L * 24.0f / std::max(sp * sp, 1.0f) + aPk * 1.35f);     // steering lock shrinks with speed, but still reaches past peak slip
         float r = c.yawRate, den = std::max(sp, 4.0f), beta = atan2f(vs, den);
         float delta = c.steer * dMax + (beta < 0 ? -1 : 1) * std::min(std::max(fabsf(beta) - 0.06f, 0.0f) * 0.7f, 0.45f);   // caster: the front wheels trail into a slide, so opposite lock can catch it
         float aF = atan2f(vs + S.wbF * r, den) - delta, aR = atan2f(vs - S.wbR * r, den);
-        if (!in.hb) pkR *= 1 + 0.5f * clampf(fabsf(beta) - 0.25f, 0, 0.5f);   // assist: the rear digs in once the car is well sideways
+        pkR *= 1 + 0.5f * (1 - c.hbK) * clampf(fabsf(beta) - 0.25f, 0, 0.5f);   // assist: the rear digs in once the car is well sideways (not while the handbrake holds it)
         float fF = -pkF * tyre(aF / aPk), fR = -pkR * tyre(aR / aPk);
         float dr = (S.wbF * fF * cosf(delta) - S.wbR * fR) / S.k2 - r * 0.5f;                // 0.5/s yaw damping keeps slides catchable
-        if (!in.hb && fabsf(beta) > 0.3f) dr -= r * 4.0f * (fabsf(beta) - 0.3f);             // assist: resist spinning right round unless the handbrake is on
+        if (fabsf(beta) > 0.3f) dr -= r * 4.0f * (1 - c.hbK) * (fabsf(beta) - 0.3f);         // assist: resist spinning right round unless the handbrake is on
         float w = vf > 0 ? smooth(3, 9, vf) : 0;                                             // below walking pace and in reverse: plain kinematic steering
         vf -= fF * sinf(delta) * dt * w;                                                     // scrub: a turned front tyre drags
         vs = lerpf(vs * expf(-8 * dt), vs + (fF * cosf(delta) + fR) * dt, w);
@@ -132,7 +136,7 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
     float hgt = W.ground(np.x, np.z, cy);
     if (np.y <= hgt) {
         if (!c.grounded || c.airT > 0.2f) {   // touchdown: compress the suspension, dip the camera, celebrate long jumps (3.6.10.52 or after a jump: the 15 cm above the ground that counts as on it marked a car coming down as landed a frame early, so none of this ran)
-            c.landT = 0.5f; float imp = -c.vel.y; c.heaveV -= clampf(imp * 0.24f, 0, 4.8f); if (&c == &player) { camDipV -= clampf(imp * 0.10f, 0, 2.4f); camKick(imp * 0.8f, c.roll > 0 ? 1.f : -1.f); }   // (3.6.10.52 yours only: any car landing near you dipped your camera) if (imp > 6) rumble(imp / 26, 160);
+            c.landT = 0.5f; float imp = -c.vel.y; c.heaveV -= clampf(imp * 0.24f, 0, 4.8f); if (&c == &player && imp > 2.5f && imp <= 8) { tone(72 + imp * 4, 0.13f, clampf(imp / 12, 0.12f, 0.6f), 0, -40); carThumps++; }   // (3.6.10.66 a smaller landing thumps the springs too) if (&c == &player) { camDipV -= clampf(imp * 0.10f, 0, 2.4f); camKick(imp * 0.8f, c.roll > 0 ? 1.f : -1.f); }   // (3.6.10.52 yours only: any car landing near you dipped your camera) if (imp > 6) rumble(imp / 26, 160);
             if (c.airT > 0.9f && state == RACE) { tm.bigAirs++; char b[48]; snprintf(b, sizeof b, "BIG AIR  %.1f S", c.airT); say(b, SAY_GOOD, 1.6f); tone(988, 0.12f, 0.3f, 2); tone(1319, 0.2f, 0.3f, 2, 0, 0.08f); }
             if (imp > 13) for (int i = 0; i < 14; i++) spawn(np + V3(grng.r(-0.8f, 0.8f), 0.15f, grng.r(-1.6f, 1.6f)), V3(grng.r(-5, 5), grng.r(1, 5), grng.r(-5, 5)) + c.vel * 0.5f, grng.r(0.2f, 0.45f), 0.09f, 0, V3(4, 2.6f, 0.7f), 1, 1, -9);
         }
@@ -182,8 +186,13 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
     }
     // suspension: squat under power, dive on the brakes, roll in corners, heave spring, wheels droop in the air
     float la = (vf - c.prevVf) / dt; c.prevVf = vf; c.accS += (clampf(la, -45, 30) - c.accS) * std::min(1.0f, 8 * dt);
-    c.squat += ((c.grounded ? clampf(c.accS * 0.0042f, -0.075f, 0.055f) : 0) - c.squat) * std::min(1.0f, 9 * dt);
-    c.lean += ((c.grounded ? clampf(c.yawRate * vf * 0.0030f - vs * 0.012f, -0.15f, 0.15f) : 0) - c.lean) * std::min(1.0f, 8 * dt);
+    // 3.6.10.66 the body on springs, a little under-damped: it dives on the brakes and rocks back as they come off, squats under
+    // power, and rolls into a corner and over to the other side through a flick (was a plain ease to the target, no rock)
+    c.accB += (clampf(la, -45, 30) - c.accB) * std::min(1.0f, 22 * dt);
+    { float sq = c.grounded ? clampf(c.accB * 0.0046f, -0.095f, 0.055f) : 0, ln = c.grounded ? clampf(c.yawRate * vf * 0.0032f - vs * 0.012f, -0.16f, 0.16f) : 0;
+      c.squatV += ((sq - c.squat) * 140 - c.squatV * 12) * dt; c.squat = clampf(c.squat + c.squatV * dt, -0.13f, 0.08f);
+      c.leanV += ((ln - c.lean) * 110 - c.leanV * 10) * dt; c.lean = clampf(c.lean + c.leanV * dt, -0.2f, 0.2f);
+      if (&c == &player) { carBodyDive = std::min(carBodyDive, c.squat); if (carBodyDive < -0.05f && c.brakeS < 0.05f) carBodyRock = std::max(carBodyRock, c.squat - sq); } }   // (the rock: the body past level with nothing pushing it)
     if (c.grounded && c.offroad) c.heaveV += grng.r(-1, 1) * fabsf(vf) * 0.03f;
     c.heaveV += (-c.heave * 190 - c.heaveV * 13) * dt; c.heave = clampf(c.heave + c.heaveV * dt, -0.2f, 0.14f);
     c.droop += ((c.grounded ? 0 : 0.13f) - c.droop) * std::min(1.0f, 10 * dt);

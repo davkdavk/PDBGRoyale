@@ -314,6 +314,72 @@ def hazard_deep_water_sinks_then_respawns():
 
 # ----------------------------------------------------------------------------- handling (flat plane)
 @test
+def the_car_has_weight_and_its_tyres_have_a_voice():
+    """3.6.10.66 (the user: make the car's feel and sound stand out): the body on springs dives on the brakes and rocks
+    back as they come off; the handbrake eases on and lets go over a third of a second, so a drift can be held; the
+    tyres roll with a sound for the ground (road, gravel, grass, sand or snow, water) and squeal in a skid, a tone."""
+    d = flat(0, 35, "0:0,0,1,0;0.8:0,0,0,0", seconds=2.5)
+    check(d["carBody"][0] < -0.08 and d["carBody"][1] > 0.004, "a dive on the brakes, and a rock back past level after (rad)", d["carBody"])
+    h = flat(0, 25, "0:0.5,1,0,1;1:0.5,1,0,0", seconds=1.12)
+    check(0.4 < h["carBody"][2] < 0.9, "the handbrake lets go over a third of a second, not at once", h["carBody"][2])
+    check(h["tyreSnd"][2] > 0.5 and d["tyreSnd"][1] > 0.4 and d["tyreSnd"][0] == 0, "the road rolls loud at speed, and a slide squeals", (d["tyreSnd"], h["tyreSnd"]))
+    import wave
+    def bands(env):
+        f = os.path.join(tempfile.gettempdir(), "fcf_tyre.wav"); subprocess.run([BIN, "--wav", f, "2"], env=dict(os.environ, **env), capture_output=True, timeout=60)
+        w = wave.open(f); n = w.getnframes(); x = struct.unpack("<%dh" % (n * 2), w.readframes(n))[::2][n // 2:]
+        rms = (sum(v * v for v in x) / len(x)) ** 0.5 / 32768
+        low = sum(abs(x[i] + x[i - 1]) for i in range(1, len(x))) / max(1, sum(abs(x[i] - x[i - 1]) for i in range(1, len(x))))   # (high when the sound is low)
+        return rms, low
+    import struct
+    road, grass, sand, water, sq = bands({"FCF_TYRE": "0"}), bands({"FCF_TYRE": "2"}), bands({"FCF_TYRE": "3"}), bands({"FCF_TYRE": "4"}), bands({"FCF_SQUEAL": "1"})
+    check(all(b[0] > 0.01 for b in (road, grass, sand, water, sq)), "every ground rolls, and the squeal sounds", [round(b[0], 3) for b in (road, grass, sand, water, sq)])
+    check(road[1] > grass[1] * 1.2 and road[1] > sand[1] * 1.5, "the road a low roar; grass and sand brighter", [round(b[1], 2) for b in (road, grass, sand, water)])
+
+
+@test
+def render_the_fog_has_banks_and_light_in_it():
+    """3.6.10.66: on HIGH (the PC) the volumetric fog pass draws every frame (half size, from the depth: 24 steps through
+    the haze and banks of fog drifting down the streets, the sun's shafts, the lamps at night); --novolfog turns it off
+    (the surfaces light the air as before). Phones, the web and the 360 have fog that thins with height."""
+    _shot("volfog_on", "--track", 2, "--state", 3, "--weather", 2, "--frames", 30); a = _shot.last[1]
+    _shot("volfog_off", "--track", 2, "--state", 3, "--weather", 2, "--novolfog", "--frames", 30); b = _shot.last[1]
+    check(a["volPassFrames"] >= 25 and b["volPassFrames"] == 0, "the pass draws (and not with --novolfog)", (a["volPassFrames"], b["volPassFrames"]))
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("FS_VOLFOG" in src and "float f = 1.0-exp(-fogDepth(" in src, "the pass, and fog by height everywhere", None)
+
+
+@test
+def water_races_are_made_in_the_editor_with_channels_and_shoals():
+    """3.6.10.66 (the user: how do I make a marine event; channels through land; sandbars): W in the editor makes the
+    track a water race; on one, the ROAD tool's 9 and 0 widen or narrow the channel the course is dug into at a point;
+    the SHOALS tool (F9) lays sandbars, reefs and rocks at a depth. A jetski scrapes and slows over shallows."""
+    tmp = tempfile.mkdtemp()
+    try:
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "key w;tool 0;down -380 -60;up;key 0;key 0;key 0;tool 8;down 0 0;up;down 0 -650;up;key plus;key r;key 0;key rb;key period;wait", seconds=1)
+        text = open(os.path.join(tmp, "my-track.fcft")).read() if os.path.exists(os.path.join(tmp, "my-track.fcft")) else ""
+        lines = text.splitlines()
+        check("water" in lines, "W made it a water race", text[-200:])
+        check(any(l.startswith("channel 0") and "16.5" in l for l in lines), "the channel at the first point 33 m wide", [l for l in lines if l.startswith("channel")])
+        sh = [l for l in lines if l.startswith("shoal")]
+        check(len(sh) == 1 and "depth 0.4" in sh[0] and sh[0].rstrip().endswith("reef") and "width 12" in sh[0] and "length 50" in sh[0] and "angle 15" in sh[0], "one shoal (the click on land refused): shallower, a reef, wider, longer, turned", sh)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read().splitlines()
+    head = "\n".join(l for l in mm if l.split()[:1] and l.split()[0] in ("fcft", "name", "sub", "seed", "land", "sky", "sun", "night", "song", "weather", "waves", "water"))
+    body = head + "\nroad    -200 -200  0 -260  200 -200  260 0  200 200  0 260  -200 200  -260 0\nisland  0 0 330\n"
+    def tr(extra):
+        p = os.path.join(tempfile.gettempdir(), "fcf_chan_%d.fcft" % (abs(hash(extra)) % 100000)); open(p, "w").write(body + extra); return p
+    P = ("--groundat", 0, -242, "--groundat", 0, -228, "--groundat", 0, -380)
+    a = sim("--trackfile", tr(""), "--state", 3, *P, seconds=0.1)["groundAt"]
+    b = sim("--trackfile", tr("channel 0 34\nchannel 1 34\nchannel 2 34\n"), "--state", 3, *P, seconds=0.1)["groundAt"]
+    c = sim("--trackfile", tr("shoal 0 -380 length 60 angle 90 width 12 depth 0.4 sandbar\n"), "--state", 3, *P, seconds=0.1)["groundAt"]
+    check(a[1] > 1 and b[0] <= -2.5 and b[1] <= -2.5, "across an island the course is a channel; widened, the land beside it is dug out too", (a, b))
+    check(a[2] < -3 and abs(c[2] + 0.4) < 0.05, "a sandbar raises the sea floor to 40 cm under the calm water", (a[2], c[2]))
+    r = sim("--trackfile", tr("shoal -100 -230 length 30 angle 0 width 14 depth 0.3 sandbar\n"), "--state", 3, "--auto", seconds=25)
+    check(r["skimT"] > 0.2, "racing over a shoal across the course, the jetski scrapes over it (s)", r["skimT"])
+
+
+@test
 def handling_straight_line_is_stable():
     tops = []
     for car in range(3):
@@ -3846,7 +3912,9 @@ def every_360_shader_compiles_with_the_real_xsc():
     check(0 < n <= 70 and tf <= 1, "the 360's plain sky stays short", (n, tf))
     # 3.3 the world by day: no headlights in its pixel shaders (the block, inside an if that xsc flattens, cost as much
     # again: ground 113 with it, 49 without). The night programs (..._n) carry them without the if (ground 64)
-    for prog, cap in (("ground", 60), ("road", 64), ("wall", 50), ("misc", 46), ("roadwet", 120)):
+    # 3.6.10.66 the wall 100: the façades (one look into their texture a pixel, its layer picked by arithmetic) cost 48 more,
+    # about 4% of the GPU at 720p with the depth pre-pass (each wall pixel shaded once). Two looks and branches were 130
+    for prog, cap in (("ground", 60), ("road", 64), ("wall", 100), ("misc", 46), ("roadwet", 120)):
         src = open(os.path.join(out, prog + ".frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", src))
         night = os.path.join(out, prog + "_n.frag.xsc.log"); nn = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", open(night).read())) if os.path.exists(night) else 0
         print("      %-8s frag: %d instructions by day, %d by night" % (prog, n, nn))

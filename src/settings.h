@@ -136,15 +136,15 @@ static void touchLayout() {
     switch (state) {
 #ifdef FCF_EDITOR
     case EDIT: {   // the editor: tools along the bottom, actions down the right, the track's settings on the left. The map itself takes one finger for the tool and two to move and zoom (edTouch)
-        static const char* TN[6] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS" };
-        for (int t = 0; t < 6; t++) pKey(TN[t], 16 + t * 128.0f, H - 68, 120, (SDL_Keycode)(SDLK_1 + t), t == edToolNow() ? TS_FIRE : TS_PLAIN, 58);
+        static const char* TN[9] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS", "ISLETS", "SEA", "SHOALS" };   // (3.6.10.66 the sea's tools too)
+        for (int t = 0; t < 9; t++) pKey(TN[t], 16 + t * 104.0f, H - 68, 98, t < 8 ? (SDL_Keycode)(SDLK_1 + t) : SDLK_F9, t == edToolNow() ? TS_FIRE : TS_PLAIN, 58);
         float rx = W - 150; pKey("DRIVE", rx, 100, 136, SDLK_RETURN, TS_GO, 60); pKey("UNDO", rx, 170, 136, SDLK_z, TS_PLAIN, 54); pKey("DEL", rx, 232, 136, SDLK_DELETE, TS_STOP, 54);
         cKey("+", rx + 34, 326, 30, SDLK_EQUALS); cKey("-", rx + 102, 326, 30, SDLK_MINUS);
         if (edToolNow() == 1 || edToolNow() == 4) { pKey("WIDE", rx, 366, 136, SDLK_0, TS_PLAIN, 50); pKey("SLIM", rx, 422, 136, SDLK_9, TS_PLAIN, 50); }
         if (edToolNow() == 4) pKey("TURN", rx, 478, 136, SDLK_r, TS_PLAIN, 50);
         pKey("DONE", rx, H - 68, 136, SDLK_ESCAPE, TS_PLAIN, 58);
         pKey("NAME", 16, 272, 142, SDLK_F2, TS_PLAIN, 50); pKey("SKY", 166, 272, 142, SDLK_k, TS_PLAIN, 50); pKey("WEATHER", 16, 328, 142, SDLK_x, TS_PLAIN, 50); pKey("SONG", 166, 328, 142, SDLK_m, TS_PLAIN, 50);
-        pKey("CITY", 16, 384, 142, SDLK_c, TS_PLAIN, 50); pKey("LAYOUT", 166, 384, 142, SDLK_g, TS_PLAIN, 50);
+        pKey("CITY", 16, 384, 142, SDLK_c, TS_PLAIN, 50); pKey("LAYOUT", 166, 384, 142, SDLK_g, TS_PLAIN, 50); pKey("WATER", 16, 440, 142, SDLK_w, TS_PLAIN, 50);   // (3.6.10.66 a water race on and off)
         break; }
 #endif
     case RACE:

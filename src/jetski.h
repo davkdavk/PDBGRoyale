@@ -151,6 +151,7 @@ static int rides = 0; static float rideT = 0; static float& topSpeed = mine.topS
 static bool isRiding() { return riding; }
 namespace course { static void show(); static void hide(); }   // (the buoy course, below)
 static bool active() { return state == RACE && exploreMode && !netRace && !nc.on && !showdownOn && countdown <= 0 && W.id == TRACK && !W.space; }
+static float skimT = 0;   // (3.6.10.66 tests: seconds yours has scraped over shallows)
 static bool water(float x, float z) { return W.HW(x, z) < -0.35f && !W.dry(x, z); }
 
 // the lake: its middle from the water inside the island west of the causeway, then the shore towards the nearest stretch
@@ -653,6 +654,9 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {
             if (sp > 6) { s.beachings++; skiTone(s, 160, 0.12f, 0.35f, 2); spray(s, s.pos + fw * 1.2f, 0.6f); }
             s.vel = s.vel * -0.15f; s.yawRate *= 0.3f; np.x = s.pos.x; np.z = s.pos.z;
+        } else {   // 3.6.10.66 over a shoal (or any shallows) the hull scrapes: under 75 cm of water it drags, the shallower the more, spray off the bar
+            float dep = -W.HW(np.x, np.z), k = clampf((0.75f - dep) / 0.4f, 0, 1);
+            if (k > 0 && sp > 2) { s.vel = s.vel * expf(-1.8f * k * dt); if (grng.f() < k * 0.5f) spray(s, s.pos - fw * 0.8f, 0.35f * k); if (&s == &mine) skimT += dt; }
         }
     }
     s.travelled += len(V3(np.x - s.pos.x, 0, np.z - s.pos.z)); s.pos = np; s.pos.y = std::max(s.pos.y, surfaceFor(s.trail, s.pos.x, s.pos.z) - 0.9f);

@@ -35,7 +35,7 @@ static bool parkCar(Car& c) {
     float fl = G(S.tw, S.wbF), fr = G(-S.tw, S.wbF), rl = G(S.tw, -S.wbR), rr = G(-S.tw, -S.wbR);
     c.pitch = atan2f((fl + fr - rl - rr) / 2, S.wbF + S.wbR); c.roll = atan2f((fl + rl - fr - rr) / 2, 2 * S.tw);
     float mid = (fl + fr + rl + rr) / 4 - tanf(c.pitch) * (S.wbF - S.wbR) / 2;   // (the car's origin is not midway between its axles)
-    c.pos = V3(p.x, mid, p.z); c.yaw = yaw; c.vel = V3(); c.heave = c.ride = c.squat = c.lean = 0; for (float& w : c.wy) w = 0;
+    c.pos = V3(p.x, mid, p.z); c.yaw = yaw; c.vel = V3(); c.heave = c.ride = c.squat = c.lean = c.squatV = c.leanV = 0; for (float& w : c.wy) w = 0;
     return true;
 }
 // (tests) how far its wheels' feet are from the ground under them, the worst of the four (m)

@@ -25,8 +25,9 @@ The editor shows the island from straight above. Every change rebuilds the world
 | 6 Keys | Click to hide a key (up to five), drag it. Right-click removes it. | + and - raise it off the ground (into the air past a jump, or onto a roof) |
 | 7 Islets | Click the sea within 300 m of a shore: a small flat island there, with a sandbar of shallow water (cars and people cross it) from the nearest land. Drag it. Right-click removes it. Up to six. Hide a key on it with the Keys tool. | + and - its size, R puts a lighthouse on it, Del removes it |
 | 8 Sea | Click the water: a stretch of sea of its own kind (up to four), drag it. Right-click removes it. | R its kind: calm, swell, slow rolls, fast rolls, mixed rolls (with none chosen, R sets the rest of the sea: AUTO is mixed rolls racing, the swell roaming). + and - its size. Del removes it |
+| F9 Shoals | Click the sea: a shoal there (up to eight), drag it. Right-click removes it. | R sandbar, reef or rocks; + and - its depth (shallower with +, 0.1 to 3 m under the calm water); 9 and 0 its width, [ and ] its length, `,` and `.` turn it. The swell dies and foams over it; a jetski scrapes and slows in under 75 cm of water and grounds under 35 cm; cars wade it. A shoal across a water race's course is kept at least 60 cm deep there, so racers skim it. |
 
-Everywhere: wheel (or PgUp/PgDn) zooms, right-drag or the arrow keys move the map, **Z** undoes,
+Everywhere: **W** makes the track a water race (everyone on jetskis, the course dug into a channel; on one, the ROAD tool's **9** and **0** narrow and widen the channel at the chosen point, 16 to 80 m across), wheel (or PgUp/PgDn) zooms, right-drag or the arrow keys move the map, **Z** undoes,
 **F2** renames, **K** sky, **X** weather, **M** song, **C** how much city, **G** a new city layout,
 **Enter** drives the track (free roam), **T** races it, **F4** comes back from the drive, **Esc** is done.
 
@@ -35,7 +36,7 @@ Everywhere: wheel (or PgUp/PgDn) zooms, right-drag or the arrow keys move the ma
 On the track screen tap **EDIT** or **NEW** (and **DELETE** for one of your own). In the editor the tools are the
 row of buttons along the bottom; the rest are down the sides: **DRIVE**, **UNDO**, **DEL**, **+**, **-**,
 **WIDE**, **SLIM**, **TURN** and **DONE** on the right, **NAME**, **SKY**, **WEATHER**, **SONG**, **CITY** and
-**LAYOUT** on the left. One finger does what the left mouse button does: drag a point, tap the road to add one.
+**LAYOUT** and **WATER** on the left (the tools along the bottom now include ISLETS, SEA and SHOALS). One finger does what the left mouse button does: drag a point, tap the road to add one.
 Dragging on empty map moves the map; two fingers move it and pinch to zoom. Tap a tunnelled shortcut again
 with the TUNNEL tool to bring it back up. While test-driving, pause and tap **EDITOR** to come back.
 
@@ -120,6 +121,9 @@ One setting per line. Lines the game does not know are skipped. `#` starts a com
 | `key` | `x z  height H`: a hidden key, H metres above the ground. Up to five. A key just past a jump, in line with it, is reached off the jump. |
 | `islet` | `x z  radius R` (and `lighthouse`): an islet in the sea, its flat top R metres across the middle (8 to 30), reached over a sandbar from the nearest land within 300 m (none in reach, or on land: not built). Up to six. A key on it is reached along the bar. |
 | `sea` | `x z  radius R  kind` (kind: `calm`, `swell`, `slow`, `fast` or `mixed`): a stretch of sea of that kind, full strength inside 70% of R and blending out to R. Up to four. `sea default kind`: the rest of the sea (left out: mixed rolls in a water race, the swell otherwise). |
+| `water` | On its own: a water race. The course is dug at least 2.6 m under the calm sea wherever it crosses land (a channel 21 m across at full depth, its banks sloping up over 31 m each side). |
+| `channel` | `K  W`: at road point K the channel is W metres from the line to its full-depth edge (8 to 40; the usual 10.5), eased along the course between points. |
+| `shoal` | `x z  length L  angle A  width W  depth D  kind` (kind: `sandbar`, `reef` or `rocks`; A in degrees): a bar of the seabed raised to D metres under the calm water, W either side of a line L long. A reef is lumpy; rocks break the surface here and there. Up to eight. |
 
 Every number is clamped to what the track builder can take (`trackSanitize`), so a hand-made file
 cannot crash the game; a file with fewer than four usable road points is not loaded.

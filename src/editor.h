@@ -8,8 +8,8 @@
 
 namespace evx { static void open(int t); }   // (2.9.9.9 F7: from one editor to the other)
 namespace ed {
-enum { ROAD, HILL, TUNNEL, CUT, JUMP, KEY, ISLET, SEA, NTOOL };   // (3.6.10.52 SEA: the sea's kinds, TrackDef::seas)
-static const char* const TOOL_NAME[NTOOL] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS", "ISLETS", "SEA" };
+enum { ROAD, HILL, TUNNEL, CUT, JUMP, KEY, ISLET, SEA, SHOAL, NTOOL };   // (3.6.10.52 SEA: the sea's kinds, TrackDef::seas; 3.6.10.66 SHOAL: sandbars, reefs and rocks, TrackDef::shoals)
+static const char* const TOOL_NAME[NTOOL] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS", "ISLETS", "SEA", "SHOALS" };
 static const char* const SEA_NAME[5] = { "CALM", "SWELL", "SLOW ROLLS", "FAST ROLLS", "MIXED ROLLS" };
 static bool testing = false, naming = false, drag = false, pan = false, moved = false, dirty = false;
 static int slot = -1, tool = ROAD, sel = -1, pick = -1, sky = 0;
@@ -67,7 +67,7 @@ static void rebuild() {
     TrackDef& d = def();
     if (!trackSanitize(d) && !undo.empty()) { d = undo.back(); undo.pop_back(); trackNames(d); trackSanitize(d); }
     W.build(slot); setupCars(true); dirty = false; check(); save();
-    int m = tool == ROAD ? (int)d.ctrl.size() / 2 : tool == HILL ? (int)d.hills.size() : tool == CUT ? (int)d.branches.size() * 2 : tool == JUMP ? (int)d.jumps.size() / 5 : tool == KEY ? (int)d.keyPts.size() / 3 : tool == SEA ? (int)d.seas.size() / 4 : tool == ISLET ? (int)d.islets.size() / 4 : (int)d.tunnel.size() / 5 * 2; if (sel >= m) sel = -1;
+    int m = tool == ROAD ? (int)d.ctrl.size() / 2 : tool == HILL ? (int)d.hills.size() : tool == CUT ? (int)d.branches.size() * 2 : tool == JUMP ? (int)d.jumps.size() / 5 : tool == KEY ? (int)d.keyPts.size() / 3 : tool == SEA ? (int)d.seas.size() / 4 : tool == SHOAL ? (int)d.shoals.size() / 7 : tool == ISLET ? (int)d.islets.size() / 4 : (int)d.tunnel.size() / 5 * 2; if (sel >= m) sel = -1;
 }
 static void push() { undo.push_back(def()); if (undo.size() > 60) undo.erase(undo.begin()); }
 static void touch(float wait = 0.25f) { dirty = true; dirtyT = wait; }
@@ -132,11 +132,11 @@ static void mouseDown(int button) {
     bool right = button == SDL_BUTTON_RIGHT; int h = -1;
     if (tool == ROAD) {
         int m = (int)d.ctrl.size() / 2; for (int k = 0; k < m; k++) if (hit(d.ctrl[k * 2], d.ctrl[k * 2 + 1])) h = k;
-        if (h >= 0 && right) { if (m > 4) { push(); d.ctrl.erase(d.ctrl.begin() + h * 2, d.ctrl.begin() + h * 2 + 2); sel = -1; touch(0); } else tell("A TRACK NEEDS AT LEAST 4 POINTS"); return; }
+        if (h >= 0 && right) { if (m > 4) { push(); d.ctrl.erase(d.ctrl.begin() + h * 2, d.ctrl.begin() + h * 2 + 2); if (h < (int)d.chanW.size()) d.chanW.erase(d.chanW.begin() + h); sel = -1; touch(0); } else tell("A TRACK NEEDS AT LEAST 4 POINTS"); return; }
         if (h < 0 && !right) {   // a click on the road between two points puts a new point there
             std::vector<V3> sp; spline(d, sp, 12); float best = 1e9f; int bi = -1; for (size_t i = 0; i < sp.size(); i++) { float dx = sp[i].x - p.x, dz = sp[i].z - p.z, q = dx * dx + dz * dz; if (q < best) { best = q; bi = (int)i; } }
             float lim = std::max(26.0f, topH * 0.03f);
-            if (bi >= 0 && best < lim * lim) { if (m >= FCFT_MAXPTS) { tell("NO MORE POINTS: THAT IS THE MOST A TRACK CAN HAVE"); return; } push(); h = bi / 12 + 1; d.ctrl.insert(d.ctrl.begin() + h * 2, { p.x, p.z }); sel = h; drag = true; moved = true; touch(); return; }
+            if (bi >= 0 && best < lim * lim) { if (m >= FCFT_MAXPTS) { tell("NO MORE POINTS: THAT IS THE MOST A TRACK CAN HAVE"); return; } push(); h = bi / 12 + 1; d.ctrl.insert(d.ctrl.begin() + h * 2, { p.x, p.z }); if (h <= (int)d.chanW.size() && !d.chanW.empty()) d.chanW.insert(d.chanW.begin() + h, h > 0 ? d.chanW[h - 1] : 0.0f); sel = h; drag = true; moved = true; touch(); return; }
         }
         if (h >= 0) { push(); sel = h; drag = true; moved = false; return; }
     } else if (tool == HILL) {
@@ -199,6 +199,14 @@ static void mouseDown(int button) {
         if (!right) { if (nz >= 4) { tell("FOUR STRETCHES OF SEA IS THE MOST A TRACK CAN HAVE"); return; }
             if (W.H(p.x, p.z) > -0.3f) { tell("PUT IT ON THE WATER"); return; }
             push(); float v[4] = { p.x, p.z, 60, 4 }; d.seas.insert(d.seas.end(), v, v + 4); sel = nz; drag = true; moved = true; touch(); tell("SEA: R CHANGES ITS KIND, + AND - ITS SIZE. NOTHING CHOSEN, R: THE REST OF THE SEA"); return; }
+    } else if (tool == SHOAL) {   // 3.6.10.66 a sandbar, a reef or rocks in the sea, at a depth
+        int nz = (int)d.shoals.size() / 7; for (int k = 0; k < nz; k++) if (hit(d.shoals[k * 7], d.shoals[k * 7 + 1], std::min(d.shoals[k * 7 + 4], 30.0f))) h = k;
+        if (h >= 0 && right) { push(); d.shoals.erase(d.shoals.begin() + h * 7, d.shoals.begin() + h * 7 + 7); sel = -1; touch(0); return; }
+        if (h >= 0) { push(); sel = h; drag = true; moved = false; return; }
+        if (!right) { if (nz >= 8) { tell("EIGHT SHOALS IS THE MOST A TRACK CAN HAVE"); return; }
+            if (W.H(p.x, p.z) > 0.25f) { tell("PUT A SHOAL IN THE SEA"); return; }
+            push(); float v[7] = { p.x, p.z, 40, 0, 10, 0.5f, 0 }; d.shoals.insert(d.shoals.end(), v, v + 7); sel = nz; drag = true; moved = true; touch();
+            tell("SHOAL: R ITS KIND, + AND - ITS DEPTH, 9 AND 0 ITS WIDTH, [ AND ] ITS LENGTH, , AND . TURN IT"); return; }
     } else if (tool == ISLET) {   // 3.6.10.23 an islet in the sea, a sandbar to it from the nearest land
         int ni = (int)d.islets.size() / 4; for (int k = 0; k < ni; k++) if (hit(d.islets[k * 4], d.islets[k * 4 + 1], d.islets[k * 4 + 2] + 6)) h = k;
         if (h >= 0 && right) { push(); d.islets.erase(d.islets.begin() + h * 4, d.islets.begin() + h * 4 + 4); sel = -1; touch(0); return; }
@@ -235,6 +243,8 @@ static void mouseMove(float nx, float ny) {
     } else if (tool == ISLET && sel < (int)d.islets.size() / 4) {
         d.islets[sel * 4] = clampf(p.x, -740, 740); d.islets[sel * 4 + 1] = clampf(p.z, -740, 740);
         touch();
+    } else if (tool == SHOAL && sel < (int)d.shoals.size() / 7) {
+        d.shoals[sel * 7] = clampf(p.x, -900, 900); d.shoals[sel * 7 + 1] = clampf(p.z, -900, 900); touch();
     } else if (tool == SEA && sel < (int)d.seas.size() / 4) {
         d.seas[sel * 4] = clampf(p.x, -900, 900); d.seas[sel * 4 + 1] = clampf(p.z, -900, 900);
         touch(1.0f);
@@ -268,14 +278,18 @@ static void key(SDL_Keycode k) {
     case SDLK_F2: if (slot < NTRACKS) { tell("A BUILT-IN TRACK KEEPS ITS NAME"); return; } naming = true; return;
     case SDLK_F8: if (slot < NTRACKS) { if (!stockEdited[slot]) { tell("THIS IS THE ORIGINAL"); return; } push(); stockRestore(slot); stockNames(d, STOCK_KEEP[slot]); d.file = dir.empty() ? "" : stockFile(slot); dirty = false; W.build(slot); setupCars(true); check(); tell("THE ORIGINAL IS BACK (Z UNDOES IT)"); } return;
     case SDLK_TAB: tool = (tool + 1) % NTOOL; sel = pick = -1; drag = false; return;
+    case SDLK_F9: tool = SHOAL; sel = pick = -1; drag = false; return;   // (3.6.10.66 9 is taken: it narrows)
     case SDLK_1: case SDLK_2: case SDLK_3: case SDLK_4: case SDLK_5: case SDLK_6: case SDLK_7: case SDLK_8: tool = k - SDLK_1; sel = pick = -1; drag = false; return;
-    case SDLK_r: if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets[sel * 4 + 3] = d.islets[sel * 4 + 3] > 0.5f ? 0.0f : 1.0f; touch(0); return; }
+    case SDLK_w: push(); d.water = !d.water; touch(0); tell(d.water ? "A WATER RACE: EVERYONE ON JETSKIS, THE COURSE DUG INTO A CHANNEL (ROAD TOOL: 9 AND 0 ITS WIDTH AT A POINT)" : "A ROAD RACE AGAIN"); return;   // (3.6.10.66)
+    case SDLK_r: if (tool == SHOAL && sel >= 0 && sel < (int)d.shoals.size() / 7) { push(); float& kd = d.shoals[sel * 7 + 6]; kd = (float)(((int)kd + 1) % 3); tell(SHOAL_NAME[(int)kd]); touch(0); return; }
+        if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets[sel * 4 + 3] = d.islets[sel * 4 + 3] > 0.5f ? 0.0f : 1.0f; touch(0); return; }
         if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps[sel * 5 + 4] = -d.jumps[sel * 5 + 4]; touch(0); return; }
         if (tool == SEA) { push(); char b[64];   // (3.6.10.52 the chosen stretch's kind, or with none chosen the rest of the sea's: AUTO is mixed rolls racing, the swell roaming)
             if (sel >= 0 && sel < (int)d.seas.size() / 4) { float& kd = d.seas[sel * 4 + 3]; kd = (float)(((int)kd + 1) % 5); snprintf(b, sizeof b, "THIS STRETCH: %s", SEA_NAME[(int)kd]); }
             else { d.seaDef = d.seaDef >= 4 ? -1 : d.seaDef + 1; snprintf(b, sizeof b, "THE REST OF THE SEA: %s", d.seaDef < 0 ? "AUTO" : SEA_NAME[d.seaDef]); }
             tell(b); save(); } return;
     case SDLK_COMMA: case SDLK_PERIOD:   // 3.6.10.52 a jump in a water track's sea: how far under the calm water it sits (0: a hull planing on calm water meets it)
+        if (tool == SHOAL && sel >= 0 && sel < (int)d.shoals.size() / 7) { push(); d.shoals[sel * 7 + 3] = wrapPi(d.shoals[sel * 7 + 3] + (k == SDLK_PERIOD ? 0.2618f : -0.2618f)); touch(0.5f); return; }   // (3.6.10.66 a shoal turns 15 degrees)
         if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumpDepth.resize(d.jumps.size() / 5, 0.3f); float& dp = d.jumpDepth[sel]; dp = clampf(roundf((dp + (k == SDLK_PERIOD ? 0.1f : -0.1f)) * 10) / 10, -1, 3);
             char b[64]; snprintf(b, sizeof b, dp < 0 ? "ITS LIP %.1f M OUT OF THE CALM WATER" : "ITS LIP %.1f M UNDER THE CALM WATER", fabsf(dp)); tell(d.water ? b : "DEPTH: ONLY FOR A JUMP IN A WATER TRACK'S SEA"); touch(0.5f); }
         return;
@@ -297,12 +311,13 @@ static void key(SDL_Keycode k) {
     case SDLK_c: push(); d.cityThr = d.cityThr >= 0.74f ? 0.25f : d.cityThr + 0.1f; touch(0); return;
     case SDLK_g: push(); d.seed = (d.seed * 31 + 7) % 9973; touch(0); return;
     case SDLK_DELETE: case SDLK_BACKSPACE:
-        if (tool == ROAD && sel >= 0) { if (d.ctrl.size() > 8) { push(); d.ctrl.erase(d.ctrl.begin() + sel * 2, d.ctrl.begin() + sel * 2 + 2); sel = -1; touch(0); } else tell("A TRACK NEEDS AT LEAST 4 POINTS"); }
+        if (tool == ROAD && sel >= 0) { if (d.ctrl.size() > 8) { push(); d.ctrl.erase(d.ctrl.begin() + sel * 2, d.ctrl.begin() + sel * 2 + 2); if (sel < (int)d.chanW.size()) d.chanW.erase(d.chanW.begin() + sel); sel = -1; touch(0); } else tell("A TRACK NEEDS AT LEAST 4 POINTS"); }
         else if (tool == HILL && sel >= 0 && sel < (int)d.hills.size()) { push(); d.hills.erase(d.hills.begin() + sel); sel = -1; touch(0); }
         else if (tool == TUNNEL && nTun() > 0) { push(); int k = sel >= 0 && sel / 2 < nTun() ? sel / 2 : nTun() - 1; d.tunnel.erase(d.tunnel.begin() + k * 5, d.tunnel.begin() + k * 5 + 5); sel = pick = -1; touch(0); }   // (the chosen one, or the last)
         else if (tool == CUT && sel >= 0 && sel / 2 < (int)d.branches.size()) { push(); d.branches.erase(d.branches.begin() + sel / 2); dropCut(sel / 2); sel = -1; touch(0); }
         else if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps.erase(d.jumps.begin() + sel * 5, d.jumps.begin() + sel * 5 + 5); if (sel < (int)d.jumpDepth.size()) d.jumpDepth.erase(d.jumpDepth.begin() + sel); sel = -1; touch(0); }
         else if (tool == SEA && sel >= 0 && sel < (int)d.seas.size() / 4) { push(); d.seas.erase(d.seas.begin() + sel * 4, d.seas.begin() + sel * 4 + 4); sel = -1; touch(0); }
+        else if (tool == SHOAL && sel >= 0 && sel < (int)d.shoals.size() / 7) { push(); d.shoals.erase(d.shoals.begin() + sel * 7, d.shoals.begin() + sel * 7 + 7); sel = -1; touch(0); }
         else if (tool == KEY && sel >= 0 && sel < (int)d.keyPts.size() / 3) { push(); d.keyPts.erase(d.keyPts.begin() + sel * 3, d.keyPts.begin() + sel * 3 + 3); sel = -1; touch(0); }
         else if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets.erase(d.islets.begin() + sel * 4, d.islets.begin() + sel * 4 + 4); sel = -1; touch(0); }
         return;
@@ -313,10 +328,16 @@ static void key(SDL_Keycode k) {
         else if (tool == KEY && sel >= 0 && sel < (int)d.keyPts.size() / 3) { push(); d.keyPts[sel * 3 + 2] = clampf(d.keyPts[sel * 3 + 2] + s, 0.8f, 40); touch(0.5f); }
         else if (tool == ISLET && sel >= 0 && sel < (int)d.islets.size() / 4) { push(); d.islets[sel * 4 + 2] = clampf(d.islets[sel * 4 + 2] + s * 2, 8, 30); touch(0.5f); }
         else if (tool == SEA && sel >= 0 && sel < (int)d.seas.size() / 4) { push(); d.seas[sel * 4 + 2] = clampf(d.seas[sel * 4 + 2] + s * 10, 15, 300); save(); }
+        else if (tool == SHOAL && sel >= 0 && sel < (int)d.shoals.size() / 7) { push(); float& dp = d.shoals[sel * 7 + 5]; dp = clampf(roundf((dp - s * 0.1f) * 10) / 10, 0.1f, 3); char b[48]; snprintf(b, sizeof b, "%.1f M UNDER THE CALM WATER", dp); tell(b); touch(0.5f); }   // (+ raises it: shallower)
         else if (tool == TUNNEL && nTun() > 0) { push(); for (int k = 0; k < nTun(); k++) if (sel < 0 || sel / 2 == k) d.tunnel[k * 5 + 2] = -clampf(-d.tunnel[k * 5 + 2] + s, 12, 26); touch(0.5f); }   // (the chosen one, or all)
         else zoom(s * 2);
         return; }
     case SDLK_LEFTBRACKET: case SDLK_RIGHTBRACKET: case SDLK_9: case SDLK_0:
+        if (tool == SHOAL && sel >= 0 && sel < (int)d.shoals.size() / 7) { push(); bool more = k == SDLK_RIGHTBRACKET || k == SDLK_0;   // (3.6.10.66 9 and 0 its width, [ and ] its length)
+            if (k == SDLK_9 || k == SDLK_0) d.shoals[sel * 7 + 4] = clampf(d.shoals[sel * 7 + 4] + (more ? 2.0f : -2.0f), 4, 80); else d.shoals[sel * 7 + 2] = clampf(d.shoals[sel * 7 + 2] + (more ? 10.0f : -10.0f), 0, 400); touch(0.5f); return; }
+        if (tool == ROAD && d.water && sel >= 0 && sel < (int)d.ctrl.size() / 2 && (k == SDLK_9 || k == SDLK_0)) { push();   // (3.6.10.66 a water track: the channel's width at this point)
+            d.chanW.resize(d.ctrl.size() / 2, 0.0f); float& w = d.chanW[sel]; w = clampf((w > 0 ? w : CHAN_HW) + (k == SDLK_0 ? 2.0f : -2.0f), 8, 40); if (fabsf(w - CHAN_HW) < 0.01f) w = 0;
+            char b[64]; snprintf(b, sizeof b, "THE CHANNEL HERE: %d M WIDE", (int)lroundf((w > 0 ? w : CHAN_HW) * 2)); tell(b); touch(0.5f); return; }
         if (tool == HILL && sel >= 0 && sel < (int)d.hills.size()) { push(); d.hills[sel].s = clampf(d.hills[sel].s + (k == SDLK_RIGHTBRACKET || k == SDLK_0 ? 8.0f : -8.0f), 20, 260); touch(0.5f); }
         if (tool == JUMP && sel >= 0 && sel < (int)d.jumps.size() / 5) { push(); d.jumps[sel * 5 + 2] = clampf(d.jumps[sel * 5 + 2] + (k == SDLK_RIGHTBRACKET || k == SDLK_0 ? 2.0f : -2.0f), 8, 32); touch(0.5f); }
         return;
@@ -327,7 +348,7 @@ static void key(SDL_Keycode k) {
 static void script(const char* p) {
     while (*p) {
         char w[16] = "", a[16] = ""; float x = 0, z = 0; int used = 0; if (sscanf(p, " %15[a-z]%n", w, &used) != 1) break; p += used; std::string c = w;
-        if (c == "tool") { int t = 0; if (sscanf(p, "%d%n", &t, &used) == 1) p += used; key(SDLK_1 + clampi(t, 0, NTOOL - 1)); }
+        if (c == "tool") { int t = 0; if (sscanf(p, "%d%n", &t, &used) == 1) p += used; tool = clampi(t, 0, NTOOL - 1); sel = pick = -1; drag = false; }   // (3.6.10.66 directly: tool 8 is past the number keys)
         else if (c == "down" || c == "move" || c == "rdown") { if (sscanf(p, "%f %f%n", &x, &z, &used) == 2) p += used; if (dirty && !drag) rebuild(); float sx, sy; screenXZ(x, z, sx, sy); mouseMove(sx, sy); if (c != "move") mouseDown(c == "down" ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT); }
         else if (c == "up") mouseUp();
         else if (c == "key") { if (sscanf(p, " %15[a-z0-9]%n", a, &used) == 1) p += used; std::string k = a;
@@ -416,6 +437,18 @@ static void draw(float Wd) {
         ring(sx, sy, r, c, 0.95f, 3); ring(sx, sy, r * 0.7f, c, 0.4f, 1); ui.text(sx, sy - 9, 2.2f, c, SEA_NAME[clampi((int)q[3], 0, 4)], 1);
     }
     if (tool == SEA) { char sb[64]; snprintf(sb, sizeof sb, "THE REST OF THE SEA: %s", d.seaDef < 0 ? "AUTO" : SEA_NAME[d.seaDef]); ui.text(Wd / 2, 66, 2.4f, V3(0.35f, 0.75f, 1.0f), sb, 1); }
+    if (tool == SHOAL || tool == SEA || tool == ISLET) for (int k = 0; k < (int)d.shoals.size() / 7; k++) {   // 3.6.10.66 each shoal: its outline (sand, coral or rock coloured; white chosen), its kind and depth
+        const float* q = &d.shoals[k * 7]; V3 fw(sinf(q[3]), 0, cosf(q[3])), rt(cosf(q[3]), 0, -sinf(q[3])); bool sl = k == sel && tool == SHOAL;
+        V3 c = sl ? WHT : (int)q[6] == 0 ? V3(0.95f, 0.85f, 0.55f) : (int)q[6] == 1 ? V3(1.0f, 0.55f, 0.5f) : V3(0.7f, 0.7f, 0.72f);
+        V3 m(q[0], 0, q[1]); float h2 = q[2] * 0.5f, w = q[4]; V3 cs[4] = { m + fw * h2 + rt * w, m - fw * h2 + rt * w, m - fw * h2 - rt * w, m + fw * h2 - rt * w };
+        for (int e = 0; e < 4; e++) { float ax, ay, bx2, by2; screenXZ(cs[e].x, cs[e].z, ax, ay); screenXZ(cs[(e + 1) & 3].x, cs[(e + 1) & 3].z, bx2, by2); ui.line(ax, ay, bx2, by2, sl ? 3 : 2, c, 0.95f); }
+        screenXZ(q[0], q[1], sx, sy); snprintf(b, sizeof b, "%s %.1fM", SHOAL_NAME[clampi((int)q[6], 0, 2)], q[5]); ui.text(sx, sy - 9, 2.0f, c, b, 1);
+    }
+    if (tool == ROAD && d.water) for (int k = 0; k < (int)d.ctrl.size() / 2; k++) {   // 3.6.10.66 a water track: the channel's width at each road point
+        float w = k < (int)d.chanW.size() && d.chanW[k] > 0 ? d.chanW[k] : CHAN_HW; screenXZ(d.ctrl[k * 2], d.ctrl[k * 2 + 1], sx, sy);
+        float ex, ey; screenXZ(d.ctrl[k * 2] + w, d.ctrl[k * 2 + 1], ex, ey); ring(sx, sy, std::max(6.0f, fabsf(ex - sx)), V3(0.35f, 0.75f, 1.0f), 0.5f, 1);
+        if (k == sel) { snprintf(b, sizeof b, "CHANNEL %dM", (int)lroundf(w * 2)); ui.text(sx + 14, sy + 8, 2.0f, V3(0.35f, 0.75f, 1.0f), b); }
+    }
     if (tool == KEY || tool == JUMP || tool == ISLET) for (int k = 0; k < (int)d.keyPts.size() / 3; k++) {   // each key: a gold diamond, and how high it floats
         screenXZ(d.keyPts[k * 3], d.keyPts[k * 3 + 1], sx, sy); bool sl = k == sel && tool == KEY; float r = sl ? 11.0f : 9.0f; V3 gold(1, 0.82f, 0.2f);
         ui.line(sx - r, sy, sx, sy - r, 4, gold, 1); ui.line(sx, sy - r, sx + r, sy, 4, gold, 1); ui.line(sx + r, sy, sx, sy + r, 4, gold, 1); ui.line(sx, sy + r, sx - r, sy, 4, gold, 1);
@@ -426,13 +459,13 @@ static void draw(float Wd) {
     panel(0, 0, Wd, 54, 0.72f);
     snprintf(b, sizeof b, "%s%s", d.name, naming && fmodf(T, 0.6f) < 0.3f ? "_" : ""); ui.text(18, 15, 2.9f, naming ? YEL : WHT, b);
     snprintf(b, sizeof b, "%.2f KM%s", W.n / 1000.f, dirty ? "  ..." : ""); ui.text(Wd - 18, 16, 2.8f, GREY, b, 2);
-    { float x = Wd - 18 - ui.textW(b, 2.8f) - 28, w[NTOOL]; char nb[24]; for (int t = NTOOL - 1; t >= 0; t--) { snprintf(nb, sizeof nb, "%d %s", t + 1, TOOL_NAME[t]); w[t] = ui.textW(nb, 2.4f); x -= w[t] + 26; }
-      for (int t = 0; t < NTOOL; t++) { snprintf(nb, sizeof nb, "%d %s", t + 1, TOOL_NAME[t]); if (t == tool) ui.rect(x - 8, 8, w[t] + 16, 38, V3(1, 0.55f, 0.1f), 0.9f); ui.text(x, 17, 2.4f, t == tool ? V3(0.05f, 0.05f, 0.08f) : WHT, nb, 0, 1, 0, t != tool); x += w[t] + 26; } }
+    { float x = Wd - 18 - ui.textW(b, 2.8f) - 28, w[NTOOL]; char nb[24]; for (int t = NTOOL - 1; t >= 0; t--) { if (t < 8) snprintf(nb, sizeof nb, "%d %s", t + 1, TOOL_NAME[t]); else snprintf(nb, sizeof nb, "F9 %s", TOOL_NAME[t]); w[t] = ui.textW(nb, 2.4f); x -= w[t] + 26; }
+      for (int t = 0; t < NTOOL; t++) { if (t < 8) snprintf(nb, sizeof nb, "%d %s", t + 1, TOOL_NAME[t]); else snprintf(nb, sizeof nb, "F9 %s", TOOL_NAME[t]); if (t == tool) ui.rect(x - 8, 8, w[t] + 16, 38, V3(1, 0.55f, 0.1f), 0.9f); ui.text(x, 17, 2.4f, t == tool ? V3(0.05f, 0.05f, 0.08f) : WHT, nb, 0, 1, 0, t != tool); x += w[t] + 26; } }
     // left: the settings
     const bool keys = !touchOn && !padUI;   // the keyboard's letters only when there is one
     panel(12, 66, 300, 196, 0.6f); float y = 78;
     auto row = [&](const char* k, const char* name, const char* val) { if (keys) ui.text(24, y, 2.2f, YEL, k); ui.text(keys ? 64 : 24, y, 2.2f, GREY, name); ui.text(300, y, 2.2f, WHT, val, 2); y += 26; };
-    if (slot < NTRACKS) row("F8", "ORIGINAL", stockEdited[slot] ? "EDITED" : "AS BUILT"); else row("F2", "NAME", naming ? "TYPE, THEN ENTER" : ""); row("K", "SKY", SKY_NAME[sky]); row("X", "WEATHER", WX[d.wx % NWX].name);
+    if (slot < NTRACKS) row("F8", "ORIGINAL", stockEdited[slot] ? "EDITED" : "AS BUILT"); else row("F2", "NAME", naming ? "TYPE, THEN ENTER" : ""); row("W", "WATER RACE", d.water ? "ON" : "OFF"); row("K", "SKY", SKY_NAME[sky]); row("X", "WEATHER", WX[d.wx % NWX].name);
     { static int seenFor = -1; static std::string mus; if (seenFor != slot) { seenFor = slot; director::load(slot); mus = director::music; }   // (2.9.9.9 the event file's music line)
       if (director::loadedKey == director::keyFor(slot)) mus = director::music; row("M", "MUSIC", mus.empty() ? "ITS OWN MP3" : mus.c_str()); row("F7", "EVENTS", ""); }
     snprintf(b, sizeof b, "%d%%", (int)lroundf((0.8f - d.cityThr) / 0.55f * 100)); row("C", "CITY", b); row("G", "NEW CITY LAYOUT", ""); row("Z", "UNDO", undo.empty() ? "-" : "");
@@ -445,7 +478,8 @@ static void draw(float Wd) {
         "CLICK BY THE ROAD   -   DRAG IT   -   + AND - HEIGHT   -   9 AND 0 LENGTH   -   R TURNS IT ROUND",
         "CLICK TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR",
         "CLICK THE SEA NEAR A SHORE: AN ISLET AND A SANDBAR TO IT   -   DRAG IT   -   + AND - SIZE   -   R LIGHTHOUSE",
-        "CLICK THE WATER: A STRETCH OF SEA   -   DRAG IT   -   R ITS KIND (NONE CHOSEN: THE REST)   -   + AND - SIZE" };
+        "CLICK THE WATER: A STRETCH OF SEA   -   DRAG IT   -   R ITS KIND (NONE CHOSEN: THE REST)   -   + AND - SIZE",
+        "CLICK THE SEA: A SHOAL   -   DRAG IT   -   R SANDBAR, REEF OR ROCKS   -   + AND - DEPTH   -   9 0 WIDTH   -   [ ] LENGTH   -   , . TURN" };
     static const char* const HELP_TOUCH[NTOOL] = {
         "DRAG A POINT   -   TAP THE YELLOW LINE TO ADD ONE   -   TAP A POINT, THEN DEL, TO REMOVE IT",
         "TAP TO ADD A HILL   -   DRAG IT   -   + AND - HEIGHT (UNDER 0 MAKES WATER)   -   WIDE AND SLIM",
@@ -453,7 +487,9 @@ static void draw(float Wd) {
         "TAP THE ROAD WHERE THE SHORTCUT LEAVES, THEN WHERE IT REJOINS   -   DRAG THE ENDS",
         "TAP BY THE ROAD   -   DRAG IT   -   + AND - HEIGHT   -   WIDE AND SLIM LENGTH",
         "TAP TO HIDE A KEY (UP TO 5)   -   DRAG IT   -   + AND - RAISE IT INTO THE AIR",
-        "TAP THE SEA NEAR A SHORE: AN ISLET AND A SANDBAR TO IT   -   DRAG IT   -   + AND - SIZE" };
+        "TAP THE SEA NEAR A SHORE: AN ISLET AND A SANDBAR TO IT   -   DRAG IT   -   + AND - SIZE",
+        "TAP THE WATER: A STRETCH OF SEA   -   DRAG IT   -   TURN: ITS KIND   -   + AND - SIZE",   // (3.6.10.66 was missing: a pad reaching SEA had no line)
+        "TAP THE SEA: A SHOAL   -   DRAG IT   -   TURN: SANDBAR, REEF OR ROCKS   -   + AND - DEPTH   -   WIDE AND SLIM" };
     if (touchOn) { panel(Wd / 2 - 470, 720 - 118, 940, 34, 0.6f); ui.text(Wd / 2, 720 - 110, 2.0f, WHT, HELP_TOUCH[tool], 1); }   // (the buttons have the bottom of the screen)
     else {
         panel(0, 720 - 62, Wd, 62, 0.72f); ui.text(Wd / 2, 720 - 54, 2.1f, WHT, padUI ? HELP_TOUCH[tool] : HELP[tool], 1);

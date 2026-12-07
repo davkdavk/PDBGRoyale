@@ -130,6 +130,14 @@ static void build() {
                      case SHUTTER: shutter(m, r); break; case AIRCON: aircon(m, r); break; case IVY: ivy(m, r); break; case CRACKS: cracks(m, r); break;
                      case PIPES: pipes(m, r); break; case WINBOX: winbox(m, r); break; case GHOST: ghost(m, r); break; case DAMP: damp(m, r); break; }
         memcpy(&all[(size_t)S * S * 4 * L], m.p.data(), m.p.size()); layersMade++; }
+#ifdef FCF_GFX_XSDK
+    {   // 3.6.10.66 the 360 has no texture arrays: the layers packed four by four in one texture (the lean wall shader's fac())
+        const int A = 4; std::vector<uint8_t> at((size_t)S * A * S * A * 4, 0);
+        for (int L = 0; L < N; L++) { int tx = L % A, ty = L / A; for (int y = 0; y < S; y++) memcpy(&at[(((size_t)(ty * S + y)) * S * A + tx * S) * 4], &all[((size_t)S * S * L + (size_t)y * S) * 4], (size_t)S * 4); }
+        gfx::Sampler s; s.mips = false; s.repeat = false; gfx::tex2D(tex, gfx::RGBA8, S * A, S * A, at.data(), s);
+    }
+#else
     gfx::Sampler s; s.mips = true; s.repeat = true; gfx::tex2DArray(tex, S, S, N, all.data(), s);
+#endif
 }
 }  // namespace facade

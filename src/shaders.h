@@ -336,6 +336,16 @@ float shadow(vec3 wp, vec3 n){
   float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
   return mix(1.0, r/9.0, edge);
 }
+// the fog's optical depth to d along rd, from the eye: thickest at the ground where you are (uFogBase) and thinning upwards (half
+// as thick every 17 m), so roofs and hills stand out of it (3.5 HIGH; 3.6.10.66 every platform: a phone and the web had fog by
+// distance alone, the same over a hilltop as down a street)
+uniform float uFogBase;
+float fogDepth(vec3 rd, float d, float bank){
+  const float H = 25.0;
+  float y0 = uCamPos.y - uFogBase, x = clamp(rd.y*d/H, -12.0, 60.0);
+  float F = abs(x) > 1e-3 ? (1.0 - exp(-x))/x : 1.0 - 0.5*x;
+  return d*uFogDen*bank*1.25*exp(-clamp(y0, -40.0, 200.0)/H)*F;
+}
 #ifdef FCF_HIGH
 // 3.5 HIGH: fog that lies in the streets and light in it. uVol is 1 when this frame drew the sun's shadow map.
 // The fog is thickest at the ground (uFogBase, where you are) and thins upwards (half as thick every 17 m), so roofs
@@ -343,18 +353,12 @@ float shadow(vec3 wp, vec3 n){
 // different fraction of a step on neighbouring pixels, so the steps don't show as bands): where the sun reaches a
 // step, that air glows towards you, mostly when you look towards the sun; where a building's shadow falls it doesn't.
 // That is what makes shafts of light between buildings. At night the headlights' cone lights the air the same way.
-uniform float uVol, uFogBase;
+uniform float uVol, uVolPass;   // (3.6.10.66 uVolPass: the volumetric pass (FS_VOLFOG) lights the air this frame, so the surfaces don't)
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float sunVis(vec3 p){
   vec4 lp = uLightVP*vec4(p, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
   if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
   return texture(uShadow, vec3(s.xy, s.z-0.002));
-}
-float fogDepth(vec3 rd, float d, float bank){   // the fog's optical depth to d along rd, from the eye
-  const float H = 25.0;
-  float y0 = uCamPos.y - uFogBase, x = clamp(rd.y*d/H, -12.0, 60.0);
-  float F = abs(x) > 1e-3 ? (1.0 - exp(-x))/x : 1.0 - 0.5*x;
-  return d*uFogDen*bank*1.25*exp(-clamp(y0, -40.0, 200.0)/H)*F;
 }
 // 3.6 HIGH at night: the city's street lamps (a 49 x 49 grid, every other crossing; uLamps holds 1 and the ground's
 // height where there is one) and the four nearest other cars' headlights light whatever is near them, and the fog
@@ -434,9 +438,9 @@ vec3 applyFog(vec3 c, vec3 wp){
   float bank = uFogNoise > 0.0 ? 1.0 + uFogNoise*(fbm(wp.xz*0.011 + vec2(uTime*0.035, uTime*0.02)) - 0.45)*1.5 : 1.0;
   vec3 fc = uSkyHor + uSunCol*0.12*pow(max(dot(normalize(wp-uCamPos),uSunDir),0.0), 6.0);
 #ifdef FCF_HIGH
-  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); return mix(c, fc, 1.0-exp(-fogDepth(rd, d, bank))) + fogLight(rd, d); }
+  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); return mix(c, fc, 1.0-exp(-fogDepth(rd, d, bank))) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)); }
 #endif
-  float f = 1.0-exp(-d*uFogDen*bank);
+  float f = 1.0-exp(-fogDepth((wp-uCamPos)/max(d, 1e-3), d, bank));   // (3.6.10.66 by height too)
   return mix(c, fc, f);
 }
 float aoHigh(vec3 p){   // (3.6 ambient occlusion on HIGH; 1 elsewhere)
@@ -480,7 +484,7 @@ in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan;
 void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
   vec3 c = skyColor(d); if(d.y<0.0 && uSpace < 0.5) c = mix(c, uSkyHor*0.8, smoothstep(0.0,0.25,-d.y));
 #ifdef FCF_HIGH
-  if(uVol > 0.5) c += fogLight(d, 150.0);   // (3.5 the air between you and the sky: shafts against it)
+  if(uVol > 0.5 && uVolPass < 0.5) c += fogLight(d, 150.0);   // (3.5 the air between you and the sky: shafts against it; 3.6.10.66 or the volumetric pass)
 #endif
   finish(c, 1.0);
 }
@@ -1123,6 +1127,48 @@ void main(){
   float e = vMisc.y > 0.5 ? 1.0 - smoothstep(0.25, 1.0, length(vUV)) : 1.0 - smoothstep(0.5, 1.0, abs(vUV.x));   // misc.y = 1: a soft round patch (the shadow where a car meets the ground)
   vec3 c = vC.rgb*(ambient(vec3(0.0,1.0,0.0)) + uSunCol*0.5); finish(applyFog(c, vP), vC.a*e);
 }
+)";
+
+// 3.6.10.66 volumetric fog (the user: something nobody else has). Before, on HIGH every surface drawn walked its own 14 steps
+// of air for the light in it (a building drawn over a road paid twice). Now, once a frame and at half the screen's size, each
+// pixel's line of sight is walked in 24 steps from the depth buffer: through the haze, and through banks of fog that drift
+// on the wind down the streets (two layers of 3D noise, thickest at street level, gone 30 m up). The sun lights the air
+// where its shadow map says it reaches (shafts between buildings), the sky lights the banks softly from all round, and at
+// night the street lamps, the other cars' beams and your own headlights light them. rgb: the light gathered, a: how much
+// of what's behind still shows through the banks (the haze's own dimming stays in applyFog)
+static const char* FS_VOLFOG = R"(
+in vec2 vNdc; out vec4 oF;
+uniform sampler2D uVDep; uniform mat4 uVInv; uniform float uBankK; uniform vec2 uWind;
+float h1(float n){ return fract(sin(n)*43758.5453); }
+float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float n = dot(i, vec3(1.0, 57.0, 113.0));
+  return mix(mix(mix(h1(n), h1(n+1.0), f.x), mix(h1(n+57.0), h1(n+58.0), f.x), f.y), mix(mix(h1(n+113.0), h1(n+114.0), f.x), mix(h1(n+170.0), h1(n+171.0), f.x), f.y), f.z); }
+float bankAt(vec3 p){
+  vec3 q = p*vec3(0.028, 0.06, 0.028) + vec3(uWind.x, 0.0, uWind.y)*uTime*0.03 + vec3(0.0, uTime*0.012, 0.0);
+  float n = vn3(q)*0.62 + vn3(q*2.31 + vec3(3.1, 1.7, 5.3))*0.38;
+  return smoothstep(0.38, 0.72, n)*exp(-max(p.y - uFogBase + 1.0, 0.0)/10.0);
+}
+void main(){
+  vec2 uv = vNdc*0.5 + 0.5; float z = texture(uVDep, uv).r;
+  vec4 h = uVInv*vec4(vNdc, z*2.0 - 1.0, 1.0); vec3 wp = h.xyz/h.w, rd = wp - uCamPos; float d = length(rd); rd /= max(d, 1e-3); if(z >= 0.99999) d = 400.0;
+  const int N = 24; float L = min(d, 220.0), dt = L/float(N), t = dt*ign(gl_FragCoord.xy);
+  float cs = dot(rd, uSunDir), g = 0.62, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
+  float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast), head = uNight*uHeadOn;
+  vec3 amb = (uSkyHor*0.5 + uSkyTop*0.3)*(1.0 - 0.6*uNight), acc = vec3(0.0); float T = 1.0;
+  for(int i = 0; i < N; i++){
+    vec3 p = uCamPos + rd*t; float b = uBankK*bankAt(p), w = exp(-haze*t)*dt*haze;
+    vec3 sun = uSunCol*(ph*sunVis(p)), lit = vec3(0.0);
+    if(uNight > 0.5){ vec4 l = lampAt(lampCell(p.xz)); vec3 Ld = l.xyz - p; lit += LAMPC*(l.w*90.0*lampGlow(Ld, max(dot(Ld, Ld), 1e-3))*1.5);
+      for(int k = 0; k < 4; k++) lit += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*4.0); }
+    if(head > 0.0){ vec3 Lh = p - uHeadPos; float dh = length(Lh); lit += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*4.0); }
+    acc += T*((sun + lit)*w + (sun*0.5 + amb + lit*0.6)*(b*dt));
+    T *= exp(-b*dt); t += dt;
+  }
+  oF = vec4(acc, T);
+}
+)";
+static const char* FS_VOLCOMP = R"(#version 330 core
+in vec2 vNdc; out vec4 o; uniform sampler2D uVolT;
+void main(){ o = texture(uVolT, vNdc*0.5 + 0.5); }
 )";
 
 // the showdown's ring: a wall of light. vUV.x runs round it in metres, vUV.y from the ground (0) to its top (1); vMisc.y = 1 while it is closing in
