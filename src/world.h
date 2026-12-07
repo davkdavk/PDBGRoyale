@@ -2033,10 +2033,19 @@ struct World {
         // crowns on the towers; fins and spandrels on the glass. All geometry, so both platforms (the 360 a little less:
         // rich). Bands sit on the floor lines (FL), so the window shader's rows stay between them
         V3 stoneBase = col * 0.55f + V3(0.36f, 0.35f, 0.33f) * 0.45f;
-        auto ledge = [&](float cx, float cz, float bx, float bz, float ya, float yb, float out, V3 c) {   // a band round a block: its face, its top, and an underside (dark: the shadow line)
-            float ox = bx + out, oz = bz + out; S.box(cx, cz, ox, oz, 0, ya, yb, c, 3, c * 0.92f, 3);
-            V3 in[4] = { V3(cx - bx, ya, cz - bz), V3(cx + bx, ya, cz - bz), V3(cx + bx, ya, cz + bz), V3(cx - bx, ya, cz + bz) }, ot[4] = { V3(cx - ox, ya, cz - oz), V3(cx + ox, ya, cz - oz), V3(cx + ox, ya, cz + oz), V3(cx - ox, ya, cz + oz) };
-            for (int k = 0; k < 4; k++) S.quad(ot[k], ot[(k + 1) & 3], in[(k + 1) & 3], in[k], c * 0.45f, 3); };
+        // a band round a block: only a ring outside the wall, its face, its top and an underside (dark: the shadow line).
+        // (3.6.10.63 the user: roof tops flickering on the 360. These were whole boxes, so the cornice's lid lay over the
+        // entire roof 6 cm above it, and a crown's ledge lid sat level with its step's roof: on the 360's coarser depth
+        // the two fought. A ring covers nothing of the roof, and a thin band (a spandrel) is just its face)
+        auto ledge = [&](float cx, float cz, float bx, float bz, float ya, float yb, float out, V3 c) {
+            float ox = bx + out, oz = bz + out; V3 in[4], ot[4]; float ix[4] = { -bx, bx, bx, -bx }, iz[4] = { -bz, -bz, bz, bz }, sx[4] = { -ox, ox, ox, -ox }, sz[4] = { -oz, -oz, oz, oz };
+            for (int k = 0; k < 4; k++) { in[k] = V3(cx + ix[k], 0, cz + iz[k]); ot[k] = V3(cx + sx[k], 0, cz + sz[k]); }
+            auto at = [](V3 v, float y) { return V3(v.x, y, v.z); };
+            for (int k = 0; k < 4; k++) { int j = (k + 1) & 3;
+                S.quad(at(ot[j], ya), at(ot[k], ya), at(ot[k], yb), at(ot[j], yb), c, 3);
+                if (out < 0.12f) continue;
+                S.quad(at(in[k], yb), at(in[j], yb), at(ot[j], yb), at(ot[k], yb), c * 0.92f, 3);
+                S.quad(at(ot[k], ya), at(ot[j], ya), at(in[j], ya), at(in[k], ya), c * 0.45f, 3); } };
         auto relief = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, int old, bool base, bool cornice) {
             V3 st = c * 0.5f + stoneBase * 0.5f;
             if (base) ledge(cx, cz, bx, bz, y0, gy + 0.85f, 0.14f, stoneBase * 0.8f);                                           // the base, darker stone
@@ -2056,7 +2065,7 @@ struct World {
                 for (int k = 0; k < bays; k += rich ? 1 : 2) { V3 c = V3(cx, 0, cz) + n * (out - in * 0.55f) + along * (-half + (k + 0.5f) * bw);   // a dormer: a little box with its own window and a gable
                     float dw = 0.75f, yb = b + 0.35f, yt = b + h * 0.72f;
                     bo.mb.box(c.x, c.z, n.x != 0 ? in * 0.55f : dw, n.z != 0 ? in * 0.55f : dw, 0, yb, yt, col * 1.05f, 3, rc, 3);
-                    V3 wc = c + n * (in * 0.56f); S.quad(wc - along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yt - 0.25f, 0), wc - along * 0.5f + V3(0, yt - 0.25f, 0), V3(0.05f, 0.06f, 0.08f), 3);
+                    V3 wc = c + n * (in * 0.55f + 0.06f); S.quad(wc - along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yb + 0.25f, 0), wc + along * 0.5f + V3(0, yt - 0.25f, 0), wc - along * 0.5f + V3(0, yt - 0.25f, 0), V3(0.05f, 0.06f, 0.08f), 3);   // (3.6.10.63 the glass and gable 6 cm proud of the dormer, not 1: on the 360 it flickered)
                     S.tri(wc - along * (dw + 0.1f) + V3(0, yt, 0), wc + along * (dw + 0.1f) + V3(0, yt, 0), wc + V3(0, yt + 0.6f, 0), rc * 0.9f, 3); } } };
         // a tower's crown: a pyramid cap, a lantern under a spire, or a stepped top
         auto crown = [&](float cx, float cz, float bx, float bz, float b, V3 c) {
@@ -2068,11 +2077,11 @@ struct World {
             } else if (r < 0.67f) {   // a lantern: a lit glass box, a spire over it
                 float s = std::min(bx, bz) * 0.45f; bo.mb.box(cx, cz, s, s, 0, b, b + 5, V3(1.0f, 0.85f, 0.55f), 6, dk, 3);
                 for (int k = 0; k < 4; k++) S.box(cx + (k & 1 ? s : -s), cz + (k & 2 ? s : -s), 0.25f, 0.25f, 0, b, b + 5.2f, c * 0.8f, 3, c * 0.8f, 3);
-                bo.mb.box(cx, cz, s + 0.4f, s + 0.4f, 0, b + 5, b + 5.6f, c * 0.8f, 3, dk, 3);
+                bo.mb.box(cx, cz, s + 0.4f, s + 0.4f, 0, b + 4.95f, b + 5.6f, c * 0.8f, 3, dk, 3);   // (each part sunk a little into the one below: no two faces level)
                 V3 o[4] = { V3(cx - s, b + 5.6f, cz - s), V3(cx + s, b + 5.6f, cz - s), V3(cx + s, b + 5.6f, cz + s), V3(cx - s, b + 5.6f, cz + s) }; V3 t(cx, b + 5.6f + s * 4.0f, cz);
                 for (int k = 0; k < 4; k++) bo.mb.tri(o[(k + 1) & 3], o[k], t, dk * (0.9f + 0.15f * (k & 1)), 3);
             } else {   // stepped back in three rings
-                for (int k = 0; k < 3; k++) { float sx = bx * (0.8f - 0.2f * k), sz = bz * (0.8f - 0.2f * k); bo.mb.box(cx, cz, sx, sz, 0, b + k * 2.2f, b + (k + 1) * 2.2f, c * (1.02f + 0.04f * k), 3, dk, 3); ledge(cx, cz, sx, sz, b + (k + 1) * 2.2f - 0.25f, b + (k + 1) * 2.2f, 0.25f, c * 0.8f); }
+                for (int k = 0; k < 3; k++) { float sx = bx * (0.8f - 0.2f * k), sz = bz * (0.8f - 0.2f * k); bo.mb.box(cx, cz, sx, sz, 0, b + k * 2.2f - 0.05f, b + (k + 1) * 2.2f, c * (1.02f + 0.04f * k), 3, dk, 3); ledge(cx, cz, sx, sz, b + (k + 1) * 2.2f - 0.25f, b + (k + 1) * 2.2f, 0.25f, c * 0.8f); }
             } };
         // a glass tower's skin: thin fins up each face at every bay, a spandrel band at every floor (rich: the 360 every other)
         auto glassSkin = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 gc) {
@@ -2080,7 +2089,7 @@ struct World {
             for (int f = 0; f < 4; f++) { V3 n(f == 0 ? 1.f : f == 1 ? -1.f : 0.f, 0, f == 2 ? 1.f : f == 3 ? -1.f : 0.f), along(n.z, 0, -n.x); float half = f < 2 ? bz : bx, out = f < 2 ? bx : bz;
                 int bays = std::max(1, (int)roundf(2 * half / 3.4f)); float bw = 2 * half / bays;
                 for (int k = 0; k <= bays; k += rich ? 1 : 2) { V3 c = V3(cx, 0, cz) + n * (out + 0.18f) + along * (-half + k * bw);
-                    S.box(c.x, c.z, n.x != 0 ? 0.18f : 0.07f, n.z != 0 ? 0.18f : 0.07f, 0, b0, b1, fin, 3, fin, 3); } }
+                    S.box(c.x, c.z, n.x != 0 ? 0.18f : 0.07f, n.z != 0 ? 0.18f : 0.07f, 0, b0 - 0.05f, b1, fin, 3, fin, 3); } }
             for (float y = ref + FL; y < b1 - 0.5f; y += FL * (rich ? 1 : 2)) ledge(cx, cz, bx, bz, y - 0.32f, y + 0.08f, 0.06f, gc * 0.7f); };
         switch (kind) {
         case B_SETBACK: {   // two or three tiers, each stepped in from the one below
@@ -2088,8 +2097,8 @@ struct World {
             block(x, z, hx, hz, y0, t1, col, 1); parapet(x, z, hx, hz, t1, col); roof(x, z, hx, hz, t1, false, false); relief(x, z, hx, hz, y0, t1, col, 1, true, true);
             block(x, z, hx - 2.2f, hz - 2.2f, t1, t2, col * 1.04f, 1); relief(x, z, hx - 2.2f, hz - 2.2f, t1, t2, col * 1.04f, 0, false, true);
             if (nt == 3) { parapet(x, z, hx - 2.2f, hz - 2.2f, t2, col); block(x, z, hx - 4.4f, hz - 4.4f, t2, top, col * 1.08f, 1); relief(x, z, hx - 4.4f, hz - 4.4f, t2, top, col * 1.08f, 0, false, true);
-                if (br.f() < 0.6f) crown(x, z, hx - 4.4f, hz - 4.4f, top + 0.06f, col); else roof(x, z, hx - 4.4f, hz - 4.4f, top, true, false); }
-            else if (br.f() < 0.5f) crown(x, z, hx - 2.2f, hz - 2.2f, top + 0.06f, col); else roof(x, z, hx - 2.2f, hz - 2.2f, top, true, false);
+                if (br.f() < 0.6f) crown(x, z, hx - 4.4f, hz - 4.4f, top - 0.05f, col); else roof(x, z, hx - 4.4f, hz - 4.4f, top, true, false); }
+            else if (br.f() < 0.5f) crown(x, z, hx - 2.2f, hz - 2.2f, top - 0.05f, col); else roof(x, z, hx - 2.2f, hz - 2.2f, top, true, false);
             front(x, z, hx, hz, true); break; }
         case B_PODIUM: {   // three floors of shops filling the lot, an office tower set back on top
             float p = ref + 3 * FL; block(x, z, hx, hz, y0, p, col * 0.9f, 1); parapet(x, z, hx, hz, p, col * 0.9f); roof(x, z, hx, hz, p, false, false); relief(x, z, hx, hz, y0, p, col * 0.9f, 1, true, true);
@@ -2135,7 +2144,7 @@ struct World {
             bool man = ct && top - gy < 24 && br.f() < 0.35f; float tb = man ? top - FL : top;
             block(x, z, hx, hz, y0, tb, col, 1); relief(x, z, hx, hz, y0, tb, col, ct && top - gy < 30 ? 1 : 0, ct, ct && !man);
             if (man) mansard(x, z, hx, hz, tb, FL + 0.8f, V3(0.26f, 0.27f, 0.30f));
-            else { parapet(x, z, hx, hz, top, col); if (ct && ht > 40 && br.f() < 0.5f) crown(x, z, hx, hz, top + 0.06f, col); else roof(x, z, hx, hz, top, ct && ht > 40, !ct || br.f() < 0.3f); }
+            else { parapet(x, z, hx, hz, top, col); if (ct && ht > 40 && br.f() < 0.5f) crown(x, z, hx, hz, top - 0.05f, col); else roof(x, z, hx, hz, top, ct && ht > 40, !ct || br.f() < 0.3f); }
             if (ct) front(x, z, hx, hz, br.f() < 0.6f); break; }
         }
 #ifdef FCF_XENOS_CULL

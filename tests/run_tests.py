@@ -3023,6 +3023,8 @@ def the_buildings_have_architecture():
         check(before * 1.15 < n < before * 1.8, "track %d: the buildings have more to them, and not too much more" % t, (n, before))
     src = open(os.path.join(ROOT, "src", "world.h")).read()
     check(all(k in src for k in ("auto relief", "auto mansard", "auto crown", "auto glassSkin")), "the parts are there", None)
+    led = src[src.index("auto ledge"):src.index("auto relief")]
+    check(".box(" not in led and "top + 0.06f" not in src, "3.6.10.63 (the user: roof tops flickering on the 360): a ledge is a ring outside the wall, never a lid over the roof, and crowns sink into the roof instead of hovering over it", None)
 
 
 @test

@@ -92,13 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.62
+## What's new in 3.6.10.63
 
-- **Architecture.** The city's buildings have real shape now, on the PC and the 360. Older blocks stand on a stone
-  base, with a band over the shop fronts, bands every few floors, corner pilasters and a cornice that throws a shadow
-  line. Mid-rise flats get mansard roofs with dormers, and some are L-shaped, with a lower back wing. Towers can end
-  in a green copper pyramid, a lit lantern under a spire, or a stepped top. Glass towers have fins up every bay and a
-  spandrel band at every floor. The 360 gets the same shapes, a little sparser.
+- **No more flickering roofs on the 360.** 3.6.10.62's cornices were drawn as whole slabs, so their tops lay over each
+  roof only a few centimetres above it, and the 360's depth buffer couldn't tell the two apart. Cornices and bands are
+  now just a ring around the wall, so the real roof (its colour, its tank, its shadows) shows on every platform.
+  Crowns, crown steps, lantern caps and glass fins now sink slightly into what they stand on instead of resting level
+  with it, and dormer windows stand clear of the dormer.
 
 ## For developers and AI models
 

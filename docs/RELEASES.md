@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.62
+
+- **Architecture.** The city's buildings have real shape now, on the PC and the 360. Older blocks stand on a stone
+  base, with a band over the shop fronts, bands every few floors, corner pilasters and a cornice that throws a shadow
+  line. Mid-rise flats get mansard roofs with dormers, and some are L-shaped, with a lower back wing. Towers can end
+  in a green copper pyramid, a lit lantern under a spire, or a stepped top. Glass towers have fins up every bay and a
+  spandrel band at every floor. The 360 gets the same shapes, a little sparser.
+
 ## What's new in 3.6.10.61
 
 - **New lettering.** Every word the game shows (the HUD, the menus, the messages, the title) is in Rajdhani Bold, a
