@@ -712,26 +712,67 @@ void main(){
     // (it was a stretched sky, the same in every window)
     vec3 room = vec3(0.0);
     if(win > 0.0){
+      // 3.6.10.58 whole floors behind the glass, not a box per window (the user: "floors instead of cube windows ... so
+      // they look like they have different internals"). The view's ray goes on through the glass into a room that spans
+      // as many bays as the building's kind gives it, as deep as that kind is: OFFICES an open floor (columns, rows of
+      // desks, a grid of ceiling panels; a floor lit or dark together); FLATS rooms two bays wide (paint, furniture, a
+      // picture, curtains); HOTELS one bay each (a bed's headboard, a warm lamp); LOFTS two storeys high and open (a
+      // brick back wall, beams, a concrete floor); and at street level SHOPS, deep, with shelves and a counter
       vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
       vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
-      vec3 RS = vec3(cell, 4.0); vec3 o = vec3(f*cell, 0.0);
+      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3;
+      float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
+      float nb = kind == 0.0 || kind == 3.0 ? 64.0 : kind == 1.0 ? 2.0 : kind == 4.0 ? 3.0 : 1.0;
+      float dep = kind == 0.0 ? 12.0 : kind == 1.0 ? 5.5 : kind == 2.0 ? 4.2 : kind == 3.0 ? 15.0 : 8.0;
+      float ns = kind == 3.0 ? 2.0 : 1.0;                                                              // (storeys a room is high)
+      float bx = mod(id.x, nb), sy = mod(id.y, ns);
+      vec2 rid = vec2(floor(id.x/nb), floor(id.y/ns)) + bk;                                            // (the room: its own dice)
+      vec3 RS = vec3(nb*cell.x, ns*cell.y, dep); vec3 o = vec3((bx + f.x)*cell.x, (sy + f.y)*cell.y, 0.0);
       vec3 tb = vec3(d.x > 0.0 ? (RS.x - o.x)/d.x : -o.x/min(d.x, -1e-4), d.y > 0.0 ? (RS.y - o.y)/d.y : -o.y/min(d.y, -1e-4), RS.z/d.z);
       float t = min(tb.x, min(tb.y, tb.z)); vec3 h = o + d*t;
-      float r2 = hash(id + floor(vC.xy*91.0) + 13.1), r3 = hash(id.yx + 5.3);
-      vec3 paint = mix(mix(vec3(0.78,0.72,0.60), vec3(0.62,0.70,0.74), step(0.5, r2)), mix(vec3(0.70,0.74,0.62), vec3(0.80,0.64,0.56), step(0.5, r3)), step(0.65, r2*r3 + 0.3));
-      vec3 c;
-      if(t == tb.z){ c = paint; vec2 bw = h.xy/RS.xy;
-        if(r3 > 0.45 && bw.y < 0.32 && abs(bw.x - 0.25 - 0.5*r2) < 0.22) c = vec3(0.10,0.08,0.07) + 0.12*r3;        // furniture against the back
-        else if(r3 < 0.25 && bw.y > 0.4 && bw.y < 0.75 && abs(bw.x - 0.5) < 0.15) c = mix(paint, vec3(0.2,0.3,0.4), 0.7); }   // a picture
-      else if(t == tb.y) c = d.y < 0.0 ? mix(vec3(0.30,0.20,0.12), vec3(0.32,0.30,0.34), step(0.6, r3)) : vec3(0.86,0.85,0.82);   // floor (wood or carpet), ceiling
-      else c = paint*0.78;
-      float lit = uNight*step(0.52, r), deep = 1.0 - 0.55*clamp(t/9.0, 0.0, 1.0);
-      vec3 lamp = mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r))*(1.2+1.6*hash(id.yx+3.0));
-      room = c*deep*mix(vec3(0.16 + 0.22*(1.0 - uNight))*(0.7 + 0.6*r2), lamp*0.9, lit);
-      if(r2 > 0.72){ float side = r3 > 0.5 ? f.x : 1.0 - f.x, cut = 0.38 + 0.25*r3;   // curtains, half drawn
+      float r2 = hash(rid + 13.1), r3 = hash(rid.yx + 5.3), rw = hash(id + bk + 13.1);
+      float lit = uNight*(kind == 0.0 ? step(0.35, hash(vec2(id.y, 1.0) + bk)) : step(0.5, hash(rid + 2.0)));   // (an office floor lit or dark together)
+      vec3 lamp = kind == 0.0 ? vec3(0.85,0.95,1.05)*1.6 : mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r3))*(1.2+1.6*hash(rid.yx+3.0));
+      vec3 c; float glow = 0.0;
+      if(kind == 0.0){   // offices
+        vec3 carpet = mix(vec3(0.30,0.32,0.36), vec3(0.36,0.33,0.30), step(0.5, r2)), wallc = mix(vec3(0.82,0.82,0.80), vec3(0.70,0.74,0.78), step(0.5, r3));
+        if(t == tb.z){ c = wallc; float col = fract(h.x/7.2); if(col < 0.07) c = vec3(0.55,0.55,0.56);                       // the back wall, its columns
+          if(h.y < 1.1 && fract(h.x/3.6) > 0.15) c = mix(c, vec3(0.22,0.23,0.26), 0.8); }                                   // (low partitions along it)
+        else if(t == tb.y){
+          if(d.y > 0.0){ c = vec3(0.86,0.86,0.84); vec2 pg = fract(h.xz/vec2(2.4, 2.4)); float pan = step(0.2, pg.x)*step(pg.x, 0.7)*step(0.35, pg.y)*step(pg.y, 0.6);
+            c = mix(c, vec3(1.0), pan); glow = pan*(0.35 + 1.0*lit); }                                                       // the ceiling's light panels
+          else { c = carpet; vec2 dg = vec2(fract(h.x/3.6), fract(h.z/3.0)); if(dg.y > 0.45 && dg.y < 0.75 && dg.x > 0.1 && dg.x < 0.9) c = vec3(0.62,0.58,0.52);   // rows of desks
+            if(dg.y > 0.75 && dg.y < 0.8 && dg.x > 0.3 && dg.x < 0.55) c = vec3(0.05,0.05,0.07); } }                         // (a chair, a screen's shadow)
+        else c = wallc*0.8;
+      } else if(kind == 3.0){   // a loft
+        if(t == tb.z){ vec2 b = h.xy/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bf = fract(b); c = mix(vec3(0.55,0.53,0.5), mix(vec3(0.5,0.22,0.16), vec3(0.62,0.32,0.22), hash(floor(b))), step(0.08, bf.x)*step(0.12, bf.y)); }
+        else if(t == tb.y){ c = d.y > 0.0 ? (fract(h.z/3.0) < 0.12 ? vec3(0.12,0.11,0.1) : vec3(0.42,0.40,0.38)) : vec3(0.48,0.47,0.45)*(0.9 + 0.2*hash(floor(h.xz/2.0))); }   // beams, a concrete floor
+        else c = vec3(0.6,0.58,0.55);
+        if(t == tb.z && abs(h.x - RS.x*0.5 + 7.0*(r2 - 0.5)) < 1.6 && h.y < 1.0) c = vec3(0.35,0.18,0.12);                    // (a sofa against it)
+      } else if(kind == 4.0){   // a shop
+        vec3 wallc = mix(vec3(0.92,0.90,0.86), vec3(0.85,0.90,0.88), step(0.5, r3));
+        if(t == tb.z){ c = wallc; float sh = fract(h.y/0.55); if(h.y > 0.4 && h.y < 2.4 && sh < 0.12) c = vec3(0.4,0.32,0.25);   // shelves
+          else if(h.y > 0.4 && h.y < 2.4) c = mix(wallc, vec3(hash(floor(h.xy*vec2(3.0, 1.8))), hash(floor(h.xy*vec2(3.0, 1.8)) + 1.0), hash(floor(h.xy*vec2(3.0, 1.8)) + 2.0)), 0.55); }   // goods on them
+        else if(t == tb.y) { c = d.y > 0.0 ? vec3(0.95) : mix(vec3(0.75,0.72,0.66), vec3(0.3,0.3,0.32), step(0.5, mod(floor(h.x/0.6) + floor(h.z/0.6), 2.0))); glow = d.y > 0.0 ? 0.5 : 0.0; }   // tiled floor
+        else c = wallc*0.85;
+        if(t != tb.z && d.y < 0.0 && abs(h.z - 3.0) < 0.5 && h.x > RS.x*0.3) c = vec3(0.35,0.25,0.18);                          // (the counter)
+        lit = max(lit, uNight*step(0.4, hash(rid + 7.0)));
+      } else {   // flats and a hotel
+        vec3 paint = mix(mix(vec3(0.78,0.72,0.60), vec3(0.62,0.70,0.74), step(0.5, r2)), mix(vec3(0.70,0.74,0.62), vec3(0.80,0.64,0.56), step(0.5, r3)), step(0.65, r2*r3 + 0.3));
+        if(t == tb.z){ c = paint; vec2 bw = h.xy/RS.xy;
+          if(kind == 2.0 && bw.y < 0.38 && abs(bw.x - 0.5) < 0.32) c = bw.y > 0.3 ? vec3(0.35,0.2,0.12) : vec3(0.9,0.88,0.85);   // a bed, its headboard
+          else if(r3 > 0.45 && bw.y < 0.32 && abs(bw.x - 0.25 - 0.5*r2) < 0.22) c = vec3(0.10,0.08,0.07) + 0.12*r3;              // furniture against the back
+          else if(r3 < 0.25 && bw.y > 0.4 && bw.y < 0.75 && abs(bw.x - 0.5) < 0.15) c = mix(paint, vec3(0.2,0.3,0.4), 0.7); }      // a picture
+        else if(t == tb.y) c = d.y < 0.0 ? mix(vec3(0.30,0.20,0.12), vec3(0.32,0.30,0.34), step(0.6, r3)) : vec3(0.86,0.85,0.82);
+        else c = paint*0.78;
+      }
+      float deep = 1.0 - 0.55*clamp(t/(dep*1.6), 0.0, 1.0);
+      room = c*deep*mix(vec3(0.16 + 0.22*(1.0 - uNight))*(0.7 + 0.6*r2), lamp*0.9, lit) + c*glow*mix(vec3(0.25), lamp*0.6, lit);
+      if((kind == 1.0 || kind == 2.0) && rw > 0.72){ float side = r3 > 0.5 ? f.x : 1.0 - f.x, cut = 0.38 + 0.25*hash(id.yx + bk);   // curtains, half drawn, window by window
         if(side < cut){ vec3 cloth = mix(vec3(0.55,0.20,0.18), vec3(0.75,0.70,0.58), step(0.5, r3))*(0.85 + 0.15*sin(side*22.0));
           room = cloth*mix(vec3(0.22 + 0.2*(1.0 - uNight)), lamp*0.5, lit); } }
+      if(kind == 0.0 && rw > 0.8) room = mix(room, vec3(0.55,0.58,0.6)*(0.3 + 0.7*lit + 0.2*(1.0 - uNight)), step(fract(f.y*14.0), 0.55)*0.85);   // (some office windows behind blinds)
     }
     vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.04+0.7*F);
 #ifdef FCF_HIGH

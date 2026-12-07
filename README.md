@@ -92,15 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.57
+## What's new in 3.6.10.58
 
-- **Streets with character.** The buildings' walls now carry the things that make one street unlike the next, picked
-  bay by bay and building by building: grime running down from the sills, shops with a sign board and a striped
-  awning in their own colour (some shut behind roller shutters, more of them at night), posters pasted up and torn,
-  graffiti tags, rising damp at the foot of the wall, air conditioners and window boxes of flowers under the windows,
-  cracked plaster with the brick showing through, drainpipes and sagging cables, ivy climbing some buildings (over
-  their windows too), and old painted adverts faded high on others. All drawn by the game when it starts, a texture
-  array of twelve layers, on the PC, phones and the web (the 360's walls have their own lighter shader).
+- **Floors behind the windows, not a box per window.** A room now runs across as many windows as the building's kind
+  gives it, and each building has its own insides: OFFICES are open floors 12 m deep with columns, rows of desks and
+  a grid of ceiling light panels, some windows behind blinds, and at night a whole floor is lit or dark together;
+  FLATS have rooms two windows wide with painted walls, furniture, pictures and curtains; HOTELS a room a window,
+  each with a bed and a warm lamp; LOFTS are open and two storeys high, with a brick back wall, beams overhead and a
+  concrete floor; and at street level SHOPS run deep, with shelves of goods, a counter and a tiled floor.
 
 ## For developers and AI models
 

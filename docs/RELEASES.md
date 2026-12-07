@@ -870,6 +870,16 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.57
+
+- **Streets with character.** The buildings' walls now carry the things that make one street unlike the next, picked
+  bay by bay and building by building: grime running down from the sills, shops with a sign board and a striped
+  awning in their own colour (some shut behind roller shutters, more of them at night), posters pasted up and torn,
+  graffiti tags, rising damp at the foot of the wall, air conditioners and window boxes of flowers under the windows,
+  cracked plaster with the brick showing through, drainpipes and sagging cables, ivy climbing some buildings (over
+  their windows too), and old painted adverts faded high on others. All drawn by the game when it starts, a texture
+  array of twelve layers, on the PC, phones and the web (the 360's walls have their own lighter shader).
+
 ## What's new in 3.6.10.56
 
 - **Motion blur.** The world smears as the camera swings and rushes past (the near road and its lines most), while
