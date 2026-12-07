@@ -92,13 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.63
+## What's new in 3.6.10.64
 
-- **No more flickering roofs on the 360.** 3.6.10.62's cornices were drawn as whole slabs, so their tops lay over each
-  roof only a few centimetres above it, and the 360's depth buffer couldn't tell the two apart. Cornices and bands are
-  now just a ring around the wall, so the real roof (its colour, its tank, its shadows) shows on every platform.
-  Crowns, crown steps, lantern caps and glass fins now sink slightly into what they stand on instead of resting level
-  with it, and dormer windows stand clear of the dormer.
+- **On foot, you move like a person.** You build up to speed instead of being at a full run in a seventh of a second,
+  and a stop takes a step or two. Changing direction arcs round (tight when walking, wider flat out), and turning
+  right round at a run plants a foot and pushes back. The body turns smoothly and leans into turns. Kerbs and steps are
+  taken over a few frames, and the camera rides over them instead of jumping.
+- **Walk, run and sprint each have their own gait.** A walk has short steps, loose arms and the hips rising over each
+  step. A sprint has long strides, high knees and pumping arms. The step length matches the speed, so feet don't skate
+  any more. The pelvis turns with each stride and drops a little on the swinging side, and you lean into a start and
+  back on a stop. Feet are set on the ground under them on slopes and steps. Stand still a while and you shift your
+  weight from foot to foot and look about.
+- **Footsteps that sound like the ground:** hard road and pavement, grass, sand or snow, splashing water, or the
+  metal of a car's roof. They're made in the game, and other players' steps can be heard close by. A sprint across
+  sand, snow or open grass kicks up a little dust.
 
 ## For developers and AI models
 

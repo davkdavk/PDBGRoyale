@@ -588,6 +588,10 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"navQueries\":%d,", nav::queries);
     fprintf(o, "\"navFails\":%d,", nav::fails);
     fprintf(o, "\"strafeOnly\":%d,", (int)footStrafeOnly);
+    fprintf(o, "\"footFeel\":[%.3f,%.3f,%.3f,%.3f,%d,%.3f],", ffeel.t90, ffeel.tStop, ffeel.bank, ffeel.stepOff, ffeel.plants, ffeel.arc);   // 3.6.10.64 to nine-tenths of the run (s), to a stop (s), most bank (rad), most step catch-up (m), plants, most arc lag (rad)
+    fprintf(o, "\"footSteps\":[%d,%d,%d,%d,%d],", ffeel.steps[0], ffeel.steps[1], ffeel.steps[2], ffeel.steps[3], ffeel.steps[4]);   // your footsteps on each ground: hard, grass, sand, water, metal
+    fprintf(o, "\"footDust\":%d,", ffeel.dust);
+    fprintf(o, "\"footPlant\":[%d,%.3f],", footPlants, footPlantMax);   // feet set on the ground drawn (a slope, a kerb), and the most one was lifted (m)
     fprintf(o, "\"footYaw\":%.3f,", footYaw);
     fprintf(o, "\"meYaw\":%.3f,", me.yaw);
     fprintf(o, "\"roamAfters\":%d,", roamAfters);

@@ -2361,6 +2361,37 @@ def foot_mantle_onto_a_car():
 
 
 @test
+def on_foot_you_move_like_a_person():
+    """3.6.10.64 (the user: the player feels super clanky around the world now that everything else is good): a run-up to
+    speed and a stop that takes a step (were a seventh and a sixth of a second), a change of way that arcs round, a plant
+    when you turn right round at a run, the body leaning into a turn, feet set on the ground under them, and footsteps
+    that sound like the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground."""
+    d = sim(*FOOT, "--holdat", "0.8:W:2.0", seconds=4.5)
+    t90, stop = d["footFeel"][0], d["footFeel"][1]
+    between(t90, 0.18, 0.40, "a run-up to nine-tenths of running speed (s)")
+    between(stop, 0.15, 0.40, "and a stop that takes a step or two (s)")
+    check(d["footSteps"][0] >= 5 and sum(d["footSteps"][1:]) == 0, "footsteps on the road: hard ground", d["footSteps"])
+    r = sim(*FOOT, "--holdat", "0.8:W:2.0", "--holdat", "2.8:S:1.0", seconds=4.5)
+    check(r["footFeel"][4] >= 1, "turned right round at a run: a plant and a push back", r["footFeel"])
+    t = sim(*FOOT, "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
+    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "a turn at a run arcs round, the body leaning in (not over)", t["footFeel"])
+    g = sim("--track", 1, "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
+    check(g["footSteps"][1] >= 2 and g["footDust"] >= 1, "off the road: grass underfoot, and a sprint kicks up a little dust", (g["footSteps"], g["footDust"]))
+    check(g["footPlant"][0] > 20 and g["footPlant"][1] < 0.46, "the feet are set on the ground under them", g["footPlant"])
+    dust = sim("--trackfile", os.path.join(ROOT, "tracks", "dust-bowl.fcft"), "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
+    check(dust["footSteps"][2] >= 2, "the desert is sand underfoot off the road", dust["footSteps"])
+    c = sim(*FOOT, "--holdat", "0.5:D:1.0", "--holdat", "1.0:Space", "--holdat", "1.6:W:1.0", seconds=3)
+    check(c["fMantles"] == 1 and c["footSteps"][4] >= 1, "up on a car: its roof rings underfoot", (c["fMantles"], c["footSteps"]))
+    import tempfile, wave, struct
+    w = tempfile.mkdtemp(); subprocess.run([BIN, "--gunsounds", w], capture_output=True, timeout=60)
+    for n in ("hard", "grass", "sand", "water", "metal"):
+        for v in ("", "2"):
+            f = os.path.join(w, "step_%s%s.wav" % (n, v)); ok = os.path.exists(f)
+            if ok: x = wave.open(f); ok = x.getnframes() > 1000 and max(abs(q) for q in struct.unpack("<%dh" % x.getnframes(), x.readframes(x.getnframes()))) > 8000
+            check(ok, "a footstep on %s (%s), made and heard" % (n, v or "1"), None)
+
+
+@test
 def character_model_poses_are_sound():
     d = sim(*FOOT, seconds=0.5)
     check(d["poseParts"] == 6 and d["poseTris"] < 4000, "the body: six rigid parts, well inside the 360's budget", (d["poseParts"], d["poseTris"]))

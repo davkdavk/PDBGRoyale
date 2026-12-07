@@ -11,7 +11,8 @@
 namespace gsfx {
 
 enum { S_FISTS, S_PISTOL, S_RIFLE, S_SMG, S_SHOTGUN, S_LAUNCHER, S_SNIPER, S_DRY, S_PIN,
-       S_PISTOL_OUT, S_PISTOL_IN, S_AK_OUT, S_AK_IN, S_308_OUT, S_308_IN, S_SHELL, S_AK_RACK, S_PISTOL_RACK, S_PUMP, S_BOLT, NS };
+       S_PISTOL_OUT, S_PISTOL_IN, S_AK_OUT, S_AK_IN, S_308_OUT, S_308_IN, S_SHELL, S_AK_RACK, S_PISTOL_RACK, S_PUMP, S_BOLT,
+       S_STEP, S_STEP_END = S_STEP + 10, NS = S_STEP_END };   // 3.6.10.64 footsteps: five grounds (hard, grass, sand, water, metal), two each (made here)
 static std::vector<float> smp[NS]; static float smpRate[NS];   // (each sound's own sample rate: the recordings are 32 kHz)
 struct Voice { int s = -1; double pos = 0; float rate = 1, gL = 0, gR = 0, lpK = 1, lp = 0; unsigned age = 0; };
 static Voice vo[16]; static unsigned ageNow = 0; static int played = 0;   // (played: tests)
@@ -63,6 +64,7 @@ static void unpack(int id, const gun_sounds::Snd& d) {   // 4-bit IMA ADPCM (two
         o[k] = pred / 32768.0f;
     }
 }
+static std::vector<float> footstep(int kind, int v);   // (3.6.10.64, below)
 static void build() {
     namespace G = gun_sounds;
     unpack(S_PISTOL, G::pistol); unpack(S_RIFLE, G::rifle); unpack(S_SMG, G::smg); unpack(S_SHOTGUN, G::shotgun); unpack(S_SNIPER, G::sniper);
@@ -73,6 +75,31 @@ static void build() {
     smp[S_FISTS] = make(F); finish(smp[S_FISTS], 0.55f); smpRate[S_FISTS] = (float)SR;
     smp[S_PIN] = std::vector<float>((size_t)(0.3f * SR), 0.0f); click(smp[S_PIN], 0.0f, 3800, 0.45f, 0.05f); click(smp[S_PIN], 0.12f, 1400, 0.3f, 0.04f);   // a grenade's pin, and the spoon
     finish(smp[S_PIN], 0.45f); smpRate[S_PIN] = (float)SR;
+    for (int k = 0; k < 5; k++) for (int v = 0; v < 2; v++) { smp[S_STEP + k * 2 + v] = footstep(k, v); smpRate[S_STEP + k * 2 + v] = (float)SR; }
+}
+// 3.6.10.64 a footstep on each ground, made from noise: the heel, then the rest of the foot. Hard ground a click and a
+// scuff with a little body; grass a soft, crackly brush; sand (and snow) a dense, gritty crunch; water a slap and its
+// splash with a bubble or two rising; a car's roof a dull clank, its panel ringing. v: the other foot (another shoe, a
+// little different), so a run isn't one sound over and over
+static std::vector<float> footstep(int kind, int v) {
+    static const float LEN[5] = { 0.16f, 0.20f, 0.22f, 0.30f, 0.34f };
+    int n = (int)(LEN[kind] * SR); std::vector<float> o(n, 0.0f); rs = 0x51f15u + kind * 977u + v * 131u; SVF a, b, c; float lp = 0, prev = 0;
+    float heel = 0.0f, toe = (kind == 3 ? 0.05f : 0.045f) + 0.01f * v, pv = v ? 1.08f : 0.94f;
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SR, x = nz(), th = t - heel, tt = t - toe, y = 0;
+        float eh = th >= 0 ? expf(-th / 0.010f) : 0, et = tt >= 0 ? expf(-tt / 0.022f) * (1 - expf(-tt / 0.002f)) : 0, thump = th >= 0 ? sinf(th * 6.2832f * (85 * pv)) * expf(-th / 0.018f) : 0;
+        switch (kind) {
+        case 0: y = a.run(x, 2300 * pv, 3) * eh * 0.9f + b.run(x, 4200 * pv, 1.5f) * et * 0.35f + thump * 0.55f; break;                                          // hard
+        case 1: { float crk = nz() > 0.94f ? nz() * 1.6f : 0; lp += (x - lp) * 0.35f; y = (b.run(x, 3400 * pv, 0.9f) * 0.6f + crk) * (eh * 0.6f + et * 0.9f) * 0.5f + thump * 0.30f; break; }   // grass
+        case 2: { float g = nz() > 0.80f ? nz() * 1.5f : 0; y = (a.run(g, 2600 * pv, 1.4f) * 1.1f + b.run(x, 1200 * pv, 1.2f) * 0.3f) * (eh * 0.7f + et * 1.1f) + thump * 0.35f; break; }   // sand
+        case 3: { float sw = 700 + 2600 * clampf(t / 0.15f, 0, 1); float bub = tt > 0.04f && tt < 0.12f ? sinf(tt * 6.2832f * (500 + 2200 * (tt - 0.04f)) * pv) * expf(-(tt - 0.04f) / 0.03f) * 0.4f : 0;
+                  y = a.run(x, sw * pv, 1.2f) * (eh * 1.0f + (tt >= 0 ? expf(-tt / 0.07f) : 0) * 0.8f) + bub + thump * 0.25f; break; }                          // water
+        case 4: { float ring = th >= 0 ? (sinf(th * 6.2832f * 410 * pv) * 0.5f + sinf(th * 6.2832f * 1130 * pv) * 0.3f + sinf(th * 6.2832f * 2390 * pv) * 0.15f) * expf(-th / 0.09f) : 0;
+                  y = a.run(x, 1800 * pv, 4) * eh * 0.7f + ring * 0.45f + thump * 0.8f + b.run(x, 3000, 1.5f) * et * 0.2f; break; }                                 // metal
+        }
+        o[i] = y; prev = x;
+    }
+    (void)prev; (void)c; finish(o, kind == 4 ? 0.42f : 0.36f); return o;
 }
 // each gun's reload (the magazine out at the start, in at the end; a shotgun's shells) and the rack as it comes up
 static int reloadOut(int g) { return g == 1 ? S_PISTOL_OUT : (g == 2 || g == 3) ? S_AK_OUT : g == 6 ? S_308_OUT : g == 4 ? S_SHELL : -1; }
@@ -92,7 +119,8 @@ static inline void render(float& L, float& R) {   // (in the audio thread, per s
 }
 // --gunsounds dir: each sound as a WAV (mono, 16-bit), to listen to; and the tests' check that each is there and loud
 static void writeAll(const std::string& dir) {
-    static const char* N[NS] = { "fists", "pistol", "rifle", "smg", "shotgun", "launcher", "sniper", "dry", "pin", "pistol_out", "pistol_in", "ak_out", "ak_in", "308_out", "308_in", "shell", "ak_rack", "pistol_rack", "pump", "bolt" };
+    static const char* N[NS] = { "fists", "pistol", "rifle", "smg", "shotgun", "launcher", "sniper", "dry", "pin", "pistol_out", "pistol_in", "ak_out", "ak_in", "308_out", "308_in", "shell", "ak_rack", "pistol_rack", "pump", "bolt",
+        "step_hard", "step_hard2", "step_grass", "step_grass2", "step_sand", "step_sand2", "step_water", "step_water2", "step_metal", "step_metal2" };
     build();
     for (int k = 0; k < NS; k++) {
         std::string p = dir + "/" + N[k] + ".wav"; FILE* f = fopen(p.c_str(), "wb"); if (!f) continue;

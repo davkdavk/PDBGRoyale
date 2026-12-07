@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.63
+
+- **No more flickering roofs on the 360.** 3.6.10.62's cornices were drawn as whole slabs, so their tops lay over each
+  roof only a few centimetres above it, and the 360's depth buffer couldn't tell the two apart. Cornices and bands are
+  now just a ring around the wall, so the real roof (its colour, its tank, its shadows) shows on every platform.
+  Crowns, crown steps, lantern caps and glass fins now sink slightly into what they stand on instead of resting level
+  with it, and dormer windows stand clear of the dormer.
+
 ## What's new in 3.6.10.62
 
 - **Architecture.** The city's buildings have real shape now, on the PC and the 360. Older blocks stand on a stone

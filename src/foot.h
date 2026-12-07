@@ -430,6 +430,50 @@ static void stepShells(float dt) {
 
 // ---- one step of one fighter ----
 static const float FOOT_CROUCH = 2.6f, JUMP_V = 6.8f, G_UP = 22, G_DOWN = 30;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (a snappy arc: about 1 m, 0.57 s)
+// ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
+// Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
+// speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
+// at every speed, feet skating at a walk. Now: a push-off and a run-up to speed, a stop that takes a step or two, a change
+// of way that arcs round (tighter slow, wider fast), a hard reversal that plants and pushes back; the body turns on a
+// spring and leans into the turn; kerbs and steps are taken over a few frames; each speed its own step length.
+static float stepLenAt(float sp) { return 0.55f + 0.17f * sp; }   // one step's length (m) at a speed: short at a walk, long flat out
+static float strideAdv(float sp, float dt) { return sp * dt * (float)M_PI / stepLenAt(sp); }   // the stride's phase (a footfall each half turn), so the feet keep pace with the ground
+static struct FootFeel { float startT = -1, t90 = -1, relT = -1, tStop = -1, bank = 0, stepOff = 0, arc = 0; int plants = 0, steps[5] = {}, dust = 0; } ffeel;   // (tests: yours)
+static V3 footSteer(Fighter& f, V3 hv, V3 want, bool precise, float dt) {   // precise: aiming, or sidestepping with the mouse: crisper
+    float sp = len(hv), ws = len(want);
+    if (ws < 0.05f) { float dec = (precise ? 34.0f : 21.0f) * dt; return sp <= dec ? V3() : hv * ((sp - dec) / sp); }   // a stop: a step or two
+    if (sp < 0.6f) { V3 dv = want - hv; float dl = len(dv), a = (precise ? 34.0f : 22.0f) * dt; return dl <= a ? want : hv + dv * (a / dl); }   // the push-off
+    V3 d = hv * (1 / sp), wd = want * (1 / ws); float ang = wrapPi(atan2f(wd.x, wd.z) - atan2f(d.x, d.z));
+    if (!precise && fabsf(ang) > 2.3f && sp > 3.0f) {   // turned right round at speed: plant and push back
+        if (f.plantT <= 0 && &f == &me) ffeel.plants++; f.plantT = 0.2f; float dec = 38 * dt; return sp <= dec ? V3() : hv * ((sp - dec) / sp); }
+    float tr = (precise ? 16.0f : clampf(13.5f - 1.15f * sp, 4.5f, 12.0f)) * dt, r = clampf(ang, -tr, tr), c = cosf(r), s = sinf(r);   // (the velocity swings round: an arc)
+    d = V3(d.x * c + d.z * s, 0, -d.x * s + d.z * c);
+    float tgt = ws * (1 - 0.3f * clampf((fabsf(ang) - 0.7f) / 1.5f, 0, 1));   // (a sharp turn sheds a little speed into it)
+    float up = std::max(9.0f, (precise ? 32.0f : 25.0f) - 2.1f * sp), nsp = sp < tgt ? std::min(tgt, sp + up * dt) : std::max(tgt, sp - 22 * dt);   // (quick off the mark, building more slowly to a sprint)
+    if (&f == &me && fabsf(ang) > 0.3f) ffeel.arc = std::max(ffeel.arc, fabsf(ang) - fabsf(r));
+    return d * nsp;
+}
+// what's underfoot: 0 hard (road, pavement, a roof), 1 grass and earth, 2 sand (or snow), 3 water, 4 a car's metal
+static int footSurface(const Fighter& f, bool wading) {
+    if (wading) return 3; float x = f.pos.x, z = f.pos.z;
+    if (f.pos.y > W.H(x, z) + 0.4f) return carTopAt(f.pos, f.pos.y + 0.3f) > f.pos.y - 0.25f ? 4 : 0;
+    if (W.RD(x, z) < ROADW + 0.6f) return 0;
+    if (W.desert() || W.icy() || W.beach(x, z)) return 2;   // (the desert's town is sand underfoot off the road; so is snow, and a beach)
+    return W.city(x, z) ? 0 : 1;
+}
+static void footstep(Fighter& f, bool wading, int foot) {
+    int k = footSurface(f, wading); bool you = &f == &me && !f.bot; float d = len(f.pos - earPos());
+    if (you) ffeel.steps[k]++;
+    float v = (you ? 0.55f : 0.40f) * (f.crouch ? 0.45f : 1.0f) * (f.sprinting ? 1.25f : 1.0f) * clampf(f.run / FOOT_RUN, 0.45f, 1.3f);
+    if (you || d < 24) { if (!gsfx::smp[gsfx::S_STEP].empty()) placedSfx(gsfx::S_STEP + k * 2 + (foot & 1), f.pos, v); else if (you) tone(wading ? 500.0f : 900.0f, 0.03f, f.crouch ? 0.05f : 0.10f, 1); }
+    if (wading) for (int i = 0; i < 3; i++) spawn(V3(f.pos.x, 0.05f, f.pos.z), V3(grng.r(-1, 1), grng.r(1, 2.5f), grng.r(-1, 1)), 0.4f, 0.12f, 0.4f, V3(0.75f, 0.85f, 0.95f), 0.6f, 0, -6);
+    else if ((k == 2 || (k == 1 && f.sprinting)) && d < 60) {   // loose ground: a little dust kicked back off the heel
+        V3 col = W.icy() ? V3(0.90f, 0.93f, 0.97f) : k == 2 ? V3(0.72f, 0.60f, 0.43f) : V3(0.45f, 0.38f, 0.27f), back = yawDir(f.yaw) * -1.0f, side = yawRight(f.yaw) * (foot & 1 ? -0.12f : 0.12f);
+        for (int i = 0; i < (k == 2 ? 3 : 2); i++) spawn(f.pos + side + V3(0, 0.06f, 0), back * grng.r(0.4f, 1.2f) + V3(grng.r(-0.4f, 0.4f), grng.r(0.3f, 0.9f), grng.r(-0.4f, 0.4f)), grng.r(0.45f, 0.8f), 0.14f, 0.7f, col, 0.30f, 0, 0.25f);
+        if (you) ffeel.dust++;
+    }
+}
+static void plantForTests(const Fighter& f);   // (3.6.10.64, with the poses below)
 static bool footLookMouse = false, footStrafeOnly = false;   // the mouse has been used to look (game.cpp); sideways is a pure strafe (test metric)
 static float botWallT = 0, botCarT = 0;   // (tests) bot-seconds spent walking into a wall, and into a car
 static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canMove) {
@@ -487,11 +531,17 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
         if (ml > 0.2f) { float a = wrapPi(atan2f(mv.x, mv.z) - atan2f(f.slideDir.x, f.slideDir.z)), r = clampf(a, -1.5f * dt, 1.5f * dt), c = cosf(r), s = sinf(r); f.slideDir = V3(f.slideDir.x * c + f.slideDir.z * s, 0, -f.slideDir.x * s + f.slideDir.z * c); }
         f.slideV = std::max(3.5f, f.slideV - dt * 7.8f); hv = f.slideDir * f.slideV; f.slideT -= dt;
         fmv.slideT += dt;
-    } else hv = dl <= acc ? want : hv + dv * (acc / dl);
+    } else if (f.air || rolling || f.mini) hv = dl <= acc ? want : hv + dv * (acc / dl);
+    else hv = footSteer(f, hv, want, aiming || (you && footStrafeOnly && !f.sprinting), dt);   // 3.6.10.64 a run-up, a stop, an arc
     // facing: the target while aiming, otherwise the way you run (or slide)
     bool faceView = you && footStrafeOnly && !f.sprinting && ml > 0.1f;   // (2.8 with the mouse or right stick to look: he faces where you look and sidesteps, he does not turn side-on)
     float tgtYaw = rolling ? f.rollYaw : aiming || faceView ? aimYaw : sliding ? atan2f(f.slideDir.x, f.slideDir.z) : ml > 0.1f ? atan2f(mv.x, mv.z) : f.yaw, turn = (aiming ? (&f == &me && !f.bot ? 26.0f : 16.0f) : 11.0f) * dt;   // (you snap round to aim)
-    f.yaw = wrapPi(f.yaw + clampf(wrapPi(tgtYaw - f.yaw), -turn, turn));
+    float yaw0 = f.yaw;
+    if ((you && aiming) || rolling) { f.yaw = wrapPi(f.yaw + clampf(wrapPi(tgtYaw - f.yaw), -turn, turn)); f.yawV = 0; }   // (you, aiming: straight round to it, as before)
+    else {   // 3.6.10.64 the body turns on a spring (critically damped, exact at any frame rate): it eases into a turn and settles, no snap
+        float w = aiming ? 22.0f : 15.0f, ex = expf(-w * dt), e = -wrapPi(tgtYaw - f.yaw), t = (f.yawV + w * e) * dt;
+        f.yawV = clampf((f.yawV - w * t) * ex, -14, 14); e = (e + t) * ex; f.yaw = wrapPi(tgtYaw + e);
+    }
     // a jump, or (a ledge or a car in front, low enough) a mantle up onto it. In the air, pushing at a ledge in reach climbs it too
     if (!mantling && !rolling && !f.mini) {
         V3 dir = ml > 0.2f ? mv * (1 / ml) : yawDir(f.yaw), to; bool want2 = f.jumpBuf > 0 && (!f.air || f.coyote > 0);
@@ -516,9 +566,10 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
         if ((!vyJet && W.HW(np.x, np.z) < -1.0f) || g > f.pos.y + 0.8f) { np.x = f.pos.x; np.z = f.pos.z; hv = V3(); g = g0; }
         if (sliding && len(hv) < 2.0f) f.slideT = 0;   // (slid into something)
         float y = f.pos.y, vy = f.vel.y; bool wasAir = f.air; if (vyJet) vy += 19 * dt;   // the jet nearly holds it up
-        if (!wasAir && !vyJet && vy <= 0 && y > g + 0.02f && y - g < 0.35f) y = g;   // (running down a slope or off a kerb: stay on your feet)
+        float moved = flatDist(np, f.pos), slopeOK = 0.05f + 0.75f * moved;   // (3.6.10.64 a kerb or a step, not a slope: the body drawn takes it over a few frames, stepOff)
+        if (!wasAir && !vyJet && vy <= 0 && y > g + 0.02f && y - g < 0.35f) { if (y - g > slopeOK) f.stepOff += y - g; y = g; }   // (running down a slope or off a kerb: stay on your feet)
         if (y > g + 0.02f || vy > 0) { vy -= (f.mini || vy > 0 ? G_UP : G_DOWN) * dt; y += vy * dt; if (y <= g) { if (wasAir && f.airT > 0.12f && !f.mini) { f.landK = clampf(-vy / 10, 0.35f, 1.0f); fmv.lands++; sfx(f.pos, 160, 0.06f, 0.25f * f.landK, 1); } y = g; vy = 0; } }
-        else { y = g; vy = 0; }
+        else { if (!wasAir && g - y > slopeOK) f.stepOff -= g - y; y = g; vy = 0; }
         f.pos = V3(np.x, y, np.z); f.vel = V3(hv.x, vy, hv.z); f.air = y > g + 0.02f;
         sp = sqrtf(hv.x * hv.x + hv.z * hv.z);
     }
@@ -528,14 +579,24 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (&f == &me) fmv.minHead = std::min(fmv.minHead, headY(f));
     // animation state
     f.crouchK += ((f.crouch && !f.air ? 1.0f : 0.0f) - f.crouchK) * (1 - expf(-16 * dt)); f.slideK += ((f.slideT > 0 ? 1.0f : 0.0f) - f.slideK) * (1 - expf(-14 * dt));
-    f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += (f.air || f.slideT > 0 ? 0.0f : sp) * dt * 2.3f;
+    f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += strideAdv(f.air || f.slideT > 0 ? 0.0f : sp, dt);
     f.moveAng = sp > 0.5f ? wrapPi(atan2f(f.vel.x, f.vel.z) - f.yaw) : f.moveAng * expf(-8 * dt);
     f.aim += ((aiming ? 1.0f : 0.0f) - f.aim) * (1 - expf(-(you ? 24.0f : 14.0f) * dt));   // (yours comes up quicker: no wait before the first shot)
-    float ph = fmodf(f.stride, (float)M_PI);   // a footfall each half cycle
-    if (ph < f.stepPh && sp > 1.5f && !rolling && !f.air && f.slideT <= 0) {
-        if (&f == &me) tone(wading ? 500.0f : 900.0f, 0.03f, f.crouch ? 0.05f : 0.10f, 1);
-        if (wading) for (int i = 0; i < 3; i++) spawn(V3(f.pos.x, 0.05f, f.pos.z), V3(grng.r(-1, 1), grng.r(1, 2.5f), grng.r(-1, 1)), 0.4f, 0.12f, 0.4f, V3(0.75f, 0.85f, 0.95f), 0.6f, 0, -6);
+    // 3.6.10.64 the feel's state: the drawn body catching up a step; the lean into the turn (by how fast it turns, and how fast
+    // it's going); the forward push or brake (leaning into a start, back from a stop); the plant; standing still
+    f.stepOff = clampf(f.stepOff * expf(-11 * dt), -0.6f, 0.4f);
+    { float yr = wrapPi(f.yaw - yaw0) / std::max(dt, 1e-4f), bt = f.air || sliding || rolling || mantling || aiming || f.mini ? 0.0f : clampf(-yr * sp * 0.012f, -0.2f, 0.2f);
+      f.bank += (bt - f.bank) * (1 - expf(-9 * dt)); }
+    { V3 a = (V3(f.vel.x, 0, f.vel.z) - hv0) * (1 / std::max(dt, 1e-4f)); float af = f.air || rolling || sliding || mantling ? 0.0f : clampf(dot(a, yawDir(f.yaw)), -30, 30); f.accF += (af - f.accF) * (1 - expf(-9 * dt)); }
+    f.plantT = std::max(0.0f, f.plantT - dt); f.idleT = sp < 0.3f && !aiming && !f.air ? f.idleT + dt : 0;
+    if (&f == &me && !f.bot) {
+        if (ml > 0.05f && sp0 < 0.05f && ffeel.startT < 0) ffeel.startT = T - dt; if (ffeel.startT >= 0 && ffeel.t90 < 0 && sp >= 0.9f * top) ffeel.t90 = T - ffeel.startT;
+        if (ml < 0.05f && sp > 3 && ffeel.relT < 0 && ffeel.t90 >= 0) ffeel.relT = T; if (ffeel.relT >= 0 && ffeel.tStop < 0 && sp < 0.3f) ffeel.tStop = T - ffeel.relT;
+        ffeel.bank = std::max(ffeel.bank, fabsf(f.bank)); ffeel.stepOff = std::max(ffeel.stepOff, fabsf(f.stepOff));
     }
+    if (simMode && &f == &me) plantForTests(f);   // (tests: with nothing drawn, the feet are still set, so they can be counted)
+    float ph = fmodf(f.stride, (float)M_PI);   // a footfall each half cycle
+    if (ph < f.stepPh && sp > 1.0f && !rolling && !f.air && f.slideT <= 0) footstep(f, wading, (int)(f.stride / (float)M_PI));
     f.stepPh = ph;
     // the trigger: only once the gun is up and pointing the right way
     // 2.7: not while a magazine goes in or the gun is still coming up; a shot stops a shotgun's reload once a shell is in; empty, it reloads itself
@@ -799,7 +860,7 @@ static void buildFighter() {
 // [0] the left limb, [1] the right. twist turns the chest over the hips. gun: where the gun is, from the hips' frame
 // (base, then up hipY), when held in both hands (gunFree false: it rides in the right hand, as it did)
 static const float RIDE_HIP = 0.46f;   // (3.6.10.25 sat on the jetski: the hips this far above the feet's level, which is the seat's top less this)
-struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree, oneHand; M4 gun; float handErr; };   // (3.6.10.33 oneHand: the right hand alone on the gun, the left on the jetski's bars)
+struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, pelvis, hipRoll, headY, bank, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree, oneHand; M4 gun; float handErr; };   // (3.6.10.33 oneHand: the right hand alone on the gun, the left on the jetski's bars)
 static const float ARM_L1 = 0.29f; static const V3 ARM_HAND(0, -0.335f, 0.02f);   // the upper arm's length; the palm, from the elbow
 static const float LEG_L1 = 0.45f; static const V3 LEG_SOLE(0, -0.48f, 0.02f);    // the thigh; the sole under the ankle, from the knee
 static V3 xfP(const M4& m, V3 p) { return V3(m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12], m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13], m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]); }
@@ -825,13 +886,26 @@ static V3 gunFore(int g) {   // (2.9.9.25 the rifle, SMG and shotgun: their mode
     if (g == G_SHOTGUN) return V3(gun_models::shotgun.fx, gun_models::shotgun.fy, gun_models::shotgun.fz); return F[g]; }
 static Pose poseOf(const Fighter& f, float adsK = -1) {
     if (adsK < 0) adsK = &f == &me && !f.bot && !shdSpectate ? footAdsK : 0.0f;
-    Pose P = {}; P.gun = ident(); float s = clampf(f.run / FOOT_RUN, 0, 1.5f), A = 0.85f * std::min(s, 1.25f), ph = f.stride;
+    // 3.6.10.64 three gaits, blended by speed: a walk (short steps, the hips highest as a leg passes under, arms loose), a run,
+    // and a sprint (long strides, knees high, arms pumping, the hips lowest on landing). The leg's swing is set by the step's
+    // length at that speed (stepLenAt, the same the stride advances by), so a foot on the ground moves with the ground
+    Pose P = {}; P.gun = ident(); float s = clampf(f.run / FOOT_RUN, 0, 1.5f), ph = f.stride, A = asinf(std::min(0.92f, stepLenAt(f.run) / 1.86f)) * clampf(f.run / 0.8f, 0, 1);
+    const float walkK = 1 - smooth(0.42f, 0.80f, s), sprK = smooth(1.08f, 1.42f, s);
     P.legYaw = clampf(f.moveAng, -1.2f, 1.2f) * std::min(s, 1.0f); if (fabsf(f.moveAng) > 1.7f) { P.legYaw = clampf(wrapPi(f.moveAng + (float)M_PI), -1.2f, 1.2f) * std::min(s, 1.0f); A = -A * 0.7f; }   // backing away
-    P.hipY = 0.94f - 0.035f * std::min(s, 1.0f) * (0.5f + 0.5f * cosf(2 * ph)) + 0.006f * sinf(T * 2.1f + f.id); P.lean = 0.10f * s + (f.sprinting ? 0.14f : 0.0f);
+    { float c2 = cosf(2 * ph), run = -0.035f * std::min(s, 1.0f) * (0.5f + 0.5f * c2), spr = -0.052f * (0.5f + 0.5f * c2), walk = -0.024f * std::min(s * 2.5f, 1.0f) * (0.5f - 0.5f * c2);
+      P.hipY = 0.94f + (run + (spr - run) * sprK) * (1 - walkK) + walk * walkK + 0.006f * sinf(T * 2.1f + f.id); }
+    P.lean = 0.10f * s + (f.sprinting ? 0.14f : 0.0f) + clampf(f.accF * 0.02f, -0.22f, 0.17f) - 0.16f * (f.plantT / 0.2f);   // (into a start, back from a stop, back on a plant)
     for (int k = 0; k < 2; k++) {
-        float th = ph + k * (float)M_PI; P.thigh[k] = -A * sinf(th); P.knee[k] = 0.12f + fabsf(A) * 1.25f * std::max(0.0f, cosf(th));
-        P.shX[k] = A * 0.65f * sinf(th); P.elbow[k] = -(0.30f + 0.55f * std::min(s, 1.0f));
+        float th = ph + k * (float)M_PI, sw = std::max(0.0f, cosf(th)), kn = 0.12f + fabsf(A) * 1.25f * sw; kn += (0.16f + fabsf(A) * 1.65f * sw - kn) * sprK; kn += (0.05f + fabsf(A) * 0.85f * sw - kn) * walkK;
+        P.thigh[k] = -A * sinf(th); P.knee[k] = kn + 0.35f * (f.plantT / 0.2f);
+        float arm = 0.65f + 0.4f * sprK - 0.25f * walkK, el = 0.30f + 0.55f * std::min(s, 1.0f); el += (1.45f - el) * sprK; el += (0.18f + 0.15f * s - el) * walkK;
+        P.shX[k] = A * arm * sinf(th); P.elbow[k] = -el;
     }
+    // the pelvis turns with the leading leg (the shoulders stay square: they carry the gun), and drops a little on the side of the
+    // swinging leg; standing a while, the weight goes from foot to foot and the head looks about
+    P.pelvis = 0.16f * 0.5f * (P.thigh[0] - P.thigh[1]) * (1 - 0.5f * sprK); P.hipRoll = 0.045f * std::min(s, 1.0f) * cosf(ph) * (0.6f + 0.4f * walkK);
+    if (f.idleT > 0.6f && f.alive && f.on) { float k = smooth(0.6f, 1.8f, f.idleT), w = sinf(T * 0.55f + f.id * 1.3f), look = sinf(T * 0.23f + f.id * 1.7f) * smooth(0.2f, 0.7f, fabsf(sinf(T * 0.17f + f.id)));
+        P.hipRoll += 0.035f * w * k; P.knee[w > 0 ? 1 : 0] += 0.14f * fabsf(w) * k; P.thigh[w > 0 ? 1 : 0] -= 0.05f * fabsf(w) * k; P.headY = 0.55f * look * k * (1 - f.aim); }
     // the legs: down into a crouch (feet on the ground: they are reached for), out into a slide, tucked in the air, giving on landing
     float ck = clampf(f.crouchK, 0, 1), sk = clampf(f.slideK, 0, 1), airK = f.air && f.mantleT < 0 ? clampf(f.airT * 9, 0, 1) : 0.0f, lk = f.landK;
     if (ck > 0.001f) {
@@ -935,25 +1009,47 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
     }
     return P;
 }
+// 3.6.10.64 where a leg hangs from, in the body's frame: the hip joint turned with the pelvis and dropped with its roll; the leg
+// itself still points the way it did (legYaw), so the pelvis turns it no further
+static M4 legRoot(const Pose& P, int k) { float lx = k ? -0.10f : 0.10f, c = cosf(P.pelvis), s = sinf(P.pelvis);
+    return mul(translate(V3(lx * c, P.hipY + lx * sinf(P.hipRoll), -lx * s)), rotY(P.legYaw + (k ? -P.splay : P.splay))); }
 // the matrix of every part of the body (FB_ order, then both arms and legs: upper arm, forearm, thigh, shin for the left, then the right), the gun's
 struct BodyMats { M4 m[FB_PARTS + 6]; int mesh[FB_PARTS + 6]; int n = 0; M4 gun, number; V3 hand[2]; };
 static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
-    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), rotY(f.yaw));
+    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), mul(rotY(f.yaw), rotZ(P.bank)));   // (3.6.10.64 bank: leaning into a turn, the whole body about the feet)
     if (f.riding) base = mul(base, mul(translate(V3(0, P.hipY, 0)), mul(mul(rotX(-f.ridePitch), rotZ(f.rideRoll)), translate(V3(0, -P.hipY, 0)))));   // (3.6.10.26 tilted with the jetski about the seat, and further into the turn)
     if (P.bodyX != 0) base = mul(base, mul(translate(V3(0, P.pivotY, 0)), mul(rotX(P.bodyX), translate(V3(0, -P.pivotY, 0)))));
     M4 hips = mul(base, translate(V3(0, P.hipY, 0))), torso = mul(hips, mul(rotX(P.lean), rotY(P.twist)));
     B.n = 0; auto put = [&](const M4& m, int mesh) { B.m[B.n] = m; B.mesh[B.n++] = mesh; };
-    put(torso, FB_TORSO); put(mul(torso, mul(translate(V3(0, 0.60f, 0)), rotX(P.headX - P.lean * 0.6f))), FB_HEAD); B.number = mul(torso, translate(V3(0, 0.335f, -0.143f)));
+    put(torso, FB_TORSO); put(mul(torso, mul(translate(V3(0, 0.60f, 0)), mul(rotY(P.headY), rotX(P.headX - P.lean * 0.6f)))), FB_HEAD); B.number = mul(torso, translate(V3(0, 0.335f, -0.143f)));
     M4 elR = ident();
     for (int k = 0; k < 2; k++) {
-        float sx = k ? -0.26f : 0.26f, lx = k ? -0.10f : 0.10f;   // someone facing +z has their right hand at -x
+        float sx = k ? -0.26f : 0.26f;   // someone facing +z has their right hand at -x (the legs: legRoot)
         M4 sh = mul(torso, mul(translate(V3(sx, 0.455f, 0)), mul(rotY(P.shY[k]), rotX(P.shX[k])))); put(sh, FB_UPPER);
         M4 el = mul(sh, mul(translate(V3(0, -ARM_L1, 0)), rotX(P.elbow[k]))); put(el, FB_FORE); B.hand[k] = xfP(el, ARM_HAND); if (k) elR = el;
-        M4 hip = mul(base, mul(translate(V3(lx, P.hipY, 0)), mul(rotY(P.legYaw + (k ? -P.splay : P.splay)), rotX(P.thigh[k])))); put(hip, FB_THIGH);   // (3.6.10.25 splay: the knees out, each to its own side)
+        M4 hip = mul(base, mul(legRoot(P, k), rotX(P.thigh[k]))); put(hip, FB_THIGH);   // (3.6.10.25 splay: the knees out, each to its own side)
         put(mul(hip, mul(translate(V3(0, -LEG_L1, 0)), rotX(P.knee[k]))), FB_SHIN);
     }
     B.gun = P.gunFree ? mul(elR, mul(translate(V3(0, -0.335f, 0.035f)), rotX((float)M_PI / 2))) : mul(hips, P.gun);
 }
+// 3.6.10.64 the pose as drawn in the world: the body still catching up a kerb (stepOff), leaning into the turn, and each foot on
+// the ground under it (a slope, a step, a kerb: the lower foot's side sinks the hips, the higher foot's knee bends to it)
+static int footPlants = 0; static float footPlantMax = 0;   // (tests)
+static Pose drawPose(const Fighter& f) {
+    Pose P = poseOf(f); if (!f.on) return P;
+    P.sink += f.stepOff; P.bank = f.bank;
+    if (!f.alive || f.air || f.riding || f.mini || f.rollT > 0 || f.mantleT >= 0 || f.slideK > 0.3f || f.remote) return P;
+    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), rotY(f.yaw)); float dh[2]; V3 cur[2];
+    for (int k = 0; k < 2; k++) {
+        cur[k] = rotXv(V3(0, -LEG_L1, 0) + rotXv(LEG_SOLE, P.knee[k]), P.thigh[k]);
+        V3 sole = xfP(mul(base, legRoot(P, k)), cur[k]); dh[k] = clampf(footGround(sole, f.pos.y + 0.6f) - (f.pos.y + P.sink), -0.4f, 0.45f);
+    }
+    float low = std::min(0.0f, std::min(dh[0], dh[1])); P.sink += low;
+    for (int k = 0; k < 2; k++) { float up = dh[k] - low; if (up < 0.01f) continue; float a1, a2;
+        ik2(cur[k].y + up, cur[k].z, LEG_L1, LEG_SOLE, 0.0f, 2.6f, a1, a2); P.thigh[k] = a1; P.knee[k] = a2; footPlants++; footPlantMax = std::max(footPlantMax, up); }
+    return P;
+}
+static void plantForTests(const Fighter& f) { (void)drawPose(f); }
 // 2.9.9.22 --shotpose N U (screenshots): you, held in one of the poses the pose check uses, U (0..1) through it
 static int shotPose = -1; static float shotPoseU = 0.5f, shotReload = -1;   // (--shotreload U: you, held U of the way through a reload)
 static void holdPose(Fighter& q, int st, float u) {
@@ -984,7 +1080,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {  
     if (!f.on || f.gibbed) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;
     if (lit) { p.v3("uPaint", PAINTS[f.paint]); p.f1("uChrome", f.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", 0); p.f1("uGone", gone); }   // (a mini Warden: the Wardens' oxide red or deep teal)
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
-    Pose P = poseOf(f); BodyMats B; bodyMats(f, P, B);
+    Pose P = drawPose(f); BodyMats B; bodyMats(f, P, B);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
     if (!skin::draw(p, slot >= 0 ? slot : (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)

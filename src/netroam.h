@@ -235,7 +235,7 @@ static void roamRemoteMinis(float dt) {
         Fighter& f = fighters[j]; if (!f.on || !f.mini || !f.remote) continue; RoamMini& m = rmini[j];
         if (!f.alive) { f.deadT += dt; f.run = 0; continue; }
         float k = 1 - expf(-12 * dt); V3 tgt = m.pos + m.vel * 0.05f; if (len(tgt - f.pos) > 15) f.pos = tgt; else f.pos = f.pos + (tgt - f.pos) * k;
-        f.vel = m.vel; f.yaw = wrapPi(f.yaw + wrapPi(m.yaw - f.yaw) * k); float sp = sqrtf(m.vel.x * m.vel.x + m.vel.z * m.vel.z); f.run += (sp - f.run) * k; f.stride += sp * dt * 2.3f; f.kick = std::max(0.0f, f.kick - dt * 7);
+        f.vel = m.vel; f.yaw = wrapPi(f.yaw + wrapPi(m.yaw - f.yaw) * k); float sp = sqrtf(m.vel.x * m.vel.x + m.vel.z * m.vel.z); f.run += (sp - f.run) * k; f.stride += strideAdv(sp, dt); f.kick = std::max(0.0f, f.kick - dt * 7);
     }
 }
 static void roamPeopleStep(float dt) {
@@ -245,7 +245,7 @@ static void roamPeopleStep(float dt) {
         if (!rf.on) { f.on = false; continue; }
         V3 p(rf.s.x, rf.s.y, rf.s.z); if (!f.on) { footSpawn(f, 0, p, rf.s.yaw); f.paint = nc.r[rf.id].car.paint; f.name = nc.r[rf.id].name; }
         float kk = 1 - expf(-14 * dt); V3 v(rf.s.vx, 0, rf.s.vz); if (len(p - f.pos) > 12) f.pos = p; else f.pos = f.pos + (p - f.pos) * kk;
-        f.vel = v; f.yaw = wrapPi(f.yaw + wrapPi(rf.s.yaw - f.yaw) * kk); float sp = len(v); f.run += (sp - f.run) * kk; f.stride += sp * dt * 2.3f;
+        f.vel = v; f.yaw = wrapPi(f.yaw + wrapPi(rf.s.yaw - f.yaw) * kk); float sp = len(v); f.run += (sp - f.run) * kk; f.stride += strideAdv(sp, dt);
         f.alive = rf.s.flags & net::FF_ALIVE; f.gun = rf.s.gun % NGUNS; f.aim += (((rf.s.flags & net::FF_AIM) ? 1.0f : 0.0f) - f.aim) * kk; if (!f.alive) f.deadT += dt; else f.deadT = 0;
         footRemoteMove(f, rf.s.move, dt);
     }
