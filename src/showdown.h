@@ -818,6 +818,7 @@ static bool project(V3 q, float& sx, float& sy, float& cw) {
 static V3 hpCol(float hp) { return hp > 55 ? V3(0.3f, 1, 0.4f) : hp > 28 ? V3(1, 0.82f, 0.15f) : V3(1, 0.25f, 0.15f); }
 namespace br { static void hud(float Hb); static void results(); }
 static void drawFootHUD(float Hb) {
+    if (br::on && br::driving(0) && state != RESULTS) { br::hud(Hb); return; }   // (Pub Dick's BG, driving: its map, count, fog clock and feed over the car's dials)
     if (!footView() || state == RESULTS) return;
     float Wd = ui.W, Hd = ui.H, sx, sy, cw; char b[96]; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), org(1, 0.5f, 0.1f), red(1, 0.25f, 0.15f), dim(0.5f, 0.52f, 0.58f);
     bool arena = showdownOn && shdCut;

@@ -58,6 +58,7 @@ static net::BrFoot footOf(const Fighter& f) {
     s.flags = (f.on ? net::FF_ON : 0) | (f.alive ? net::FF_ALIVE : 0) | (f.aim > 0.5f ? net::FF_AIM : 0) | (f.rollT > 0 ? net::FF_ROLL : 0) | (f.sprinting ? net::FF_SPRINT : 0) | (f.gibbed ? net::FF_GIB : 0) | (f.reloadT > 0 ? net::FF_RELOAD : 0);
     int ts = slotOfLocal(f.target); s.target = ts >= 0 ? (uint8_t)ts : net::NOBODY; s.move = footMoveBits(f); s.air = (uint8_t)br::air_[f.id].ph;
     for (int g = G_PISTOL; g < NGUNS && g < 8; g++) if (f.ammo[g] > 0) s.guns |= (uint8_t)(1 << g);
+    { int k = br::carRiderOf(f.id); s.veh = k >= 0 ? (uint8_t)(k + 1) : 0; if (br::driving(f.id)) s.flags |= net::FF_ON; }   // (0.62 in a car: its place is the car's; still in the match)
     return s;
 }
 static void dealtOf(const Fighter& f, uint16_t* d) {
@@ -152,7 +153,14 @@ static void apply(float dt) {
         { bool roll = o.s.flags & net::FF_ROLL; if (roll && !n.roll) f.rollT = ROLL_LEN; n.roll = roll; }
         if (n.seen && f.alive && o.s.fireSeq != n.fireSeq && a.ph == br::P_GROUND) netRemoteFire(f);
         n.fireSeq = o.s.fireSeq; n.seen = true;
+        {   // 0.62 the vehicle they are in: theirs to move; out of it, it stays where they left it
+            int vk = (int)o.s.veh - 1; if (vk >= (int)br::vehs.size() || !f.alive) vk = -1;
+            for (size_t k = 0; k < br::vehs.size(); k++) if (br::vehs[k].rider == i && (int)k != vk) br::vehs[k].rider = -1;
+            if (vk >= 0 && vk != br::myVeh) { br::Veh& v = br::vehs[vk]; v.rider = i; }
+            f.riding = vk >= 0 && br::vehs[vk].kind == br::V_SKI;
+        }
     }
+    for (br::Veh& v : br::vehs) if (v.rider > 0 && v.rider < NSLOT && fighters[v.rider].remote) { const Fighter& r = fighters[v.rider]; v.p = r.pos; v.yaw = r.yaw; if (v.kind == br::V_SKI) v.p = v.p + yawDir(r.yaw) * 0.3f; }   // (smoothly, as they are drawn)
     // the end: the server calls it
     if (st.stage == net::BR_OVER && br::stage != br::S_OVER) {
         overSeen++; br::stage = br::S_OVER; br::overT = 0; br::winner = st.winner < NP ? localOfSlot(st.winner) : -1;

@@ -126,10 +126,10 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         else if (bindHit(B_CAM, sc) && !me.on) camMode = (camMode + 1) % 3;
         if (showdownOn && k == SDLK_RETURN) showdownSkip();
         static bool wasOnFoot; wasOnFoot = me.on;   // (Pub Dick's BG: the G that gets you out of the car does not also throw a grenade at your feet)
-        if (bindHit(B_EXIT, sc)) footToggle();
+        br::vehActed = false; if (bindHit(B_EXIT, sc)) footToggle();
         if (bindHit(B_WEAPON, sc)) { if (jet::isRiding()) jet::holster(); else lastGunToggle(); }   // (3.6.10.33 on the jetski Q draws and holsters)   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
         if (me.on && k >= SDLK_1 && k < SDLK_1 + NGSLOT) slotGun((int)(k - SDLK_1) + 1);
-        if (wasOnFoot && me.on && k == SDLK_g) throwGrenade(); if (me.on && k == SDLK_h) swapShoulder();   // (2.9.9.29 on foot: G throws a grenade, H moves you to the other side of the screen)
+        if (wasOnFoot && me.on && k == SDLK_g && !br::vehActed) throwGrenade(); if (me.on && k == SDLK_h) swapShoulder();   // (2.9.9.29 on foot: G throws a grenade, H moves you to the other side of the screen)
         if (me.on && me.alive && bindHit(B_RELOAD, sc)) reloadMe();   // on foot R reloads; in the car it is still BACK ON TRACK
         else if (bindHit(B_RESET, sc)) doReset();
         if (bindHit(B_ITEM, sc) && !me.on) useItem(); if (bindHit(B_ITEMSEL, sc) && !me.on) switchItem();   // 2.9.8.3 the shield or ghost you hold

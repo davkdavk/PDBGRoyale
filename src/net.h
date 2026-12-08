@@ -172,15 +172,16 @@ const int BR_MAX = 25, BR_CRATEBYTES = 96, BR_GRANTS = 16, BR_BOTPACK = 8, BR_PO
 const uint8_t BR_BOT = 255, BR_EMPTY = 254;   // BrSlot::pid: a bot, nobody
 enum BrStage : uint8_t { BR_LOBBY = 0, BR_MATCH = 1, BR_OVER = 2 };
 #pragma pack(push, 1)
-struct BrFoot {                                                                          // 37 bytes
+struct BrFoot {                                                                          // 38 bytes
     float x, y, z, vx, vy, vz, yaw;
     uint8_t hp, armour, gun, flags, fireSeq, target, move, air;                          // flags: FootFlags; target: a place or NOBODY; air: br.h's Ph (0 in the plane .. 3 on the ground)
     uint8_t guns;                                                                        // a bit for each gun carried (what they drop when downed)
+    uint8_t veh;                                                                         // 0.62 the vehicle they are in (br.h vehs: its number + 1), 0 on foot. In a car x..yaw are the car's
 };
 struct BrMe { Header h; uint32_t seq; uint8_t killedBy, ready, pad[2]; uint16_t claim, pad2; BrFoot s; uint16_t dealt[BR_MAX]; };   // C_BRME, from each game. claim: a crate it stands at (0xFFFF none); killedBy: the place that downed it
-struct BrBotOne { uint8_t slot, killedBy; uint16_t claim; BrFoot s; uint16_t dealt[BR_MAX]; };                                       // 91 bytes
+struct BrBotOne { uint8_t slot, killedBy; uint16_t claim; BrFoot s; uint16_t dealt[BR_MAX]; };                                       // 92 bytes
 struct BrBots { Header h; uint32_t seq; uint8_t n, pad[3]; BrBotOne b[BR_BOTPACK]; };                                                 // C_BRBOTS, from the host's game, a few packets for all its bots
-struct BrSlot { uint8_t pid, place, kills, hitBy; uint32_t taken; BrFoot s; };          // 45 bytes. pid: the person in this place (a player id), BR_BOT or BR_EMPTY; place: 0 while standing; hitBy: who last hurt them
+struct BrSlot { uint8_t pid, place, kills, hitBy; uint32_t taken; BrFoot s; };          // 46 bytes. pid: the person in this place (a player id), BR_BOT or BR_EMPTY; place: 0 while standing; hitBy: who last hurt them
 struct BrGrant { uint16_t crate; uint8_t slot, pad; };
 struct BrState {                                                                         // S_BR, 20 times a second
     Header h; uint32_t tick, seed; uint8_t stage, track, weather, players, alive, winner, host, people;   // host: the player id whose game runs the bots; winner: a place or NOBODY

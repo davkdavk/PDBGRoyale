@@ -364,7 +364,7 @@ static void drawHUD() {
     } else {
         // --- in-race HUD ---
         float Hb = Hd - (touchOn ? 212.0f : 0.0f);   // (2.9.9.10 the speedometer just above GAS)   // with on-screen buttons along the bottom, the speedometer and the map move up out of their way
-        float kmh = fabsf(player.vf) * 3.6f; char t[32]; bool arena = showdownOn && (me.on || shdSpectate);   // in the showdown the car's dials give way to the fighter's
+        float kmh = fabsf(player.vf) * 3.6f; char t[32]; bool arena = showdownOn && (me.on || shdSpectate || br::on);   // (Pub Dick's BG: driving too, no race panel: br::hud)   // in the showdown the car's dials give way to the fighter's
         if (!footView() && !(shdSpectate && showdownOn)) {   // (on foot the dials are no use: the fighter's own panels take their place)
         if (player.shield > 0 || shieldPopT > 0) {   // shield: time left, above the rockets
             float nx = Wd - 300, ny = Hb - 282, nw = 280, nh = 38; V3 sc(0.4f, 0.85f, 1); bool on = player.shield > 0;

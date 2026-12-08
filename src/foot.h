@@ -138,7 +138,7 @@ static struct FootMoves { int jumps = 0, slides = 0, mantles = 0, lands = 0; flo
 
 // ---- targets: another fighter, or (out of the car in a race) a racer ----
 // (100 + i: the rooftop mini Warden jetdrop::ms[i], 2.6.3: lock-on finds them too)
-static bool tgtAlive(int t) { if (t >= 100) return t - 100 < jetdrop::count(); if (t == FT_CAR) return roamCarTarget && !me.on && !player.dead; return t >= FT_AI ? (t - FT_AI < NAI && !ai[t - FT_AI].dead && racersAreTargets()) : (t >= 0 && t < NSLOT && fighters[t].on && fighters[t].alive && !br::hidden(t)); }
+static bool tgtAlive(int t) { if (t >= 100) return t - 100 < jetdrop::count(); if (t == FT_CAR) return roamCarTarget && !me.on && !player.dead; return t >= FT_AI ? (t - FT_AI < NAI && !ai[t - FT_AI].dead && racersAreTargets()) : (t >= 0 && t < NSLOT && (fighters[t].on || br::driving(t)) && fighters[t].alive && !br::hidden(t)); }
 static V3 tgtPos(int t) { if (t >= 100) return jetdrop::posOf(t - 100) + V3(0, 1.1f, 0); if (t == FT_CAR) return player.pos + V3(0, 0.7f, 0); return t >= FT_AI ? ai[t - FT_AI].pos + V3(0, 0.7f, 0) : fighters[t].pos + V3(0, 1.1f * bodyK(fighters[t]), 0); }
 // the best target for f: close to the direction yawRef (the camera, for you), in range and in view. The one already held is preferred, so the lock does not flicker
 static int pickFoe(const Fighter& f, float yawRef, float cone) {
@@ -290,7 +290,7 @@ static void killFighter(Fighter& t, int by) {
 }
 // by: the fighter who did it (-1: the ring, a racer's bumper). dir: the way the shot was travelling
 static void damageFighter(Fighter& t, float dmg, int by, V3 dir, bool pierce = false) {   // pierce: armour is no help (the ring)
-    if (!t.on || !t.alive) return;
+    if ((!t.on && !br::driving(t.id)) || !t.alive) return;   // (Pub Dick's BG: hurt in a car too)
     if (t.mini && t.remote) {   // online roam: a mini Warden the host's game runs. Our hit (any weapon, 2.6.3) is reported to it
         for (int i = 0; i < 5; i++) spawn(t.pos + V3(0, 1.1f, 0), V3(grng.r(-4, 4), grng.r(0, 5), grng.r(-4, 4)), 0.25f, 0.06f, 0, V3(4, 3, 1.2f), 1, 1, -9);
         if (by == 0) { netRoamHit(t.id, 0, headHit ? dmg * 2 : dmg); hitFlash = 0.2f; tone(1900, 0.035f, 0.22f, 2); t.hurtT = 0.25f; } else sfx(t.pos, 2600, 0.05f, 0.3f, 2);
@@ -343,7 +343,7 @@ static void shootLine(Fighter& f, V3 o, V3 d, const GunSpec& g) {
     const float rarDmg = RAR[f.rar[(int)(&g - GUNS)]].dmg;   // (2.7: a better gun hits a little harder)
     bool racers = racersAreTargets(); int what = 0, tg = -1; bool head = false; float bt = rayWorld(o, d, g.range, !racers, &what);
     for (int i = 0; i < NSLOT; i++) {
-        const Fighter& t = fighters[i]; if (i == f.id || !t.on || !t.alive || t.rollT > 0.12f || br::hidden(i)) continue;        // a roll goes under the shot
+        const Fighter& t = fighters[i]; if (i == f.id || (!t.on && !br::driving(i)) || !t.alive || t.rollT > 0.12f || br::hidden(i)) continue;        // a roll goes under the shot
         for (float h : { 0.45f, 0.95f, 1.45f }) { V3 q = t.pos + V3(0, h * bodyK(t), 0) - o; float tt = dot(q, d); if (tt < 0 || tt > bt) continue; if (len(q - d * tt) < 0.40f) { bt = tt; tg = i; head = false; } }
         { V3 q = t.pos + V3(0, headY(t), 0) - o; float tt = dot(q, d); if (tt > 0 && tt <= bt + 0.3f && len(q - d * tt) < 0.17f) { bt = std::min(bt, tt); tg = i; head = true; } }   // the head: small, double damage
     }
@@ -411,7 +411,7 @@ static void fireGun(Fighter& f, float aimYaw) {
 static void explodeShell(V3 p, int by, bool fake) {
     blast(p, V3(), clampf(1.1f - len(p - earPos()) / 60, 0.1f, 0.8f)); if (fake) return; float rk = by >= 0 && by < NSLOT ? RAR[fighters[by].rar[G_LAUNCHER]].dmg : 1.0f;
     for (auto& t : fighters) {   // close: killed outright and blown apart. Further out: hurt
-        if (!t.on || !t.alive) continue; V3 d = t.pos + V3(0, 0.9f, 0) - p; float L = len(d); if (L > BLAST_R) continue; V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0);
+        if ((!t.on && !br::driving(t.id)) || !t.alive) continue; V3 d = t.pos + V3(0, 0.9f, 0) - p; float L = len(d); if (L > BLAST_R) continue; V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0);
         if (L < GIB_R) { damageFighter(t, 1000, by, dir); if (!t.alive && !t.remote) gibFighter(t, p); }
         else damageFighter(t, GUNS[G_LAUNCHER].dmg * rk * (1 - (L - GIB_R) / (BLAST_R - GIB_R)), by, dir);
     }
@@ -1079,7 +1079,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {  
         if (shotReload >= 0) { held.reloadLen = MAG[held.gun].reload > 0 ? MAG[held.gun].reload : 1; held.reloadT = held.reloadLen * (1 - shotReload); held.swapT = 0; held.dip = handDipWant(held); } fp = &held; }
     if (lit && &f0 == &fighters[0] && scopeSeen()) return;   // (2.9.9.27 looking through the AK's scope: you aren't in your own view; your shadow still is)
     const Fighter& f = *fp;
-    if (!f.on || f.gibbed || br::hidden(f.id) || (br::on && len(f.pos - camPos) > 320)) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;   // (Pub Dick's BG: nobody drawn in the plane, nor far off)
+    if (!f.on || f.gibbed || br::hidden(f.id) || br::driving(f.id) || (br::on && len(f.pos - camPos) > 320)) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;   // (Pub Dick's BG: nobody drawn in the plane, nor far off)
     if (lit) { p.v3("uPaint", PAINTS[f.paint]); p.f1("uChrome", f.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", 0); p.f1("uGone", gone); }   // (a mini Warden: the Wardens' oxide red or deep teal)
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
     Pose P = drawPose(f); BodyMats B; bodyMats(f, P, B);
@@ -1200,6 +1200,7 @@ static void shdToggle();
 namespace marine { static bool on(); static bool carIn(); static V3 skiAt(); static bool carSpot(V3& p, float& yaw); static void takeCar(); static void takeSki(); }   // (3.6.10.38 marine.h; 3.6.10.44 your car)
 namespace jet { static bool shoreBy(V3 p, V3& best); static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
+    if (br::on) { br::vehToggle(); return; }   // (Pub Dick's BG: its cars and jetskis, br.h)
     if (state != RACE || W.space) return;   // (no getting out in space)
     if (showdownOn) { shdToggle(); return; }
     if (marine::on()) {   // 3.6.10.38 a water race (or roaming its track after): off at a shore, as on the lake; back on from the water's edge

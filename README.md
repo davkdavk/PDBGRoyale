@@ -18,6 +18,13 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.62
+
+- **Cars and jetskis:** eight cars parked by the roads and five jetskis at the shore of every island (green and blue
+  dots on the map). Walk up and press **G** (pad: d-pad down) to drive or ride; G again to get out, and it stays where
+  you left it. In a car you can still be shot through it, and a wreck throws you out hurt; on a jetski your gun comes
+  out with Q. Online everyone sees who is driving what.
+
 ## What's new in 0.61
 
 - **Medkits and body armour lying about:** a hundred on each island, by the buildings and out in the open.

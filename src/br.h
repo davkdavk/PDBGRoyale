@@ -59,10 +59,11 @@ static uint32_t netSeed = 0;   // (net: fighter.h)
 static void reseed(uint32_t salt) { if (net) grng.s = (netSeed ^ (salt * 0x9E3779B9u)) * 2654435761u + salt * 7919u + 1u; }
 static float netClock(float dt); static void netClaim(int i, int crate); static void netJSON(FILE* o); static void netHud(); static int netSlotOf(int i);   // (netbr.h)
 static int lootLaid = 0, bodyDrops = 0;   // test metrics
+static bool driving(int i); static bool inVehicle(int i);
 static bool hidden(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph == P_PLANE; }
 static bool air(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph != P_GROUND; }
 static bool over() { return on && stage == S_OVER; }   // the match is decided: nobody is hurt any more (a shell still in the air cannot take the win away)
-static int alive() { int n = 0; for (int i = 0; i < players; i++) if (fighters[i].on && fighters[i].alive) n++; return n; }
+static int alive() { int n = 0; for (int i = 0; i < players; i++) if ((fighters[i].on || driving(i)) && fighters[i].alive) n++; return n; }
 static bool land(V3 p) { return W.H(p.x, p.z) > 0.6f && !W.dry(p.x, p.z) && overMap(p); }   // dry ground a person can stand on, in the map
 
 // what a downed fighter drops, round where they fell: each gun they carried, a box of rounds, their armour. Online each
@@ -147,6 +148,79 @@ static void layLoot() {
     }
     lootLaid = n;
 }
+// ---- 0.62 vehicles: cars parked by the roads, jetskis at the shore. Walk up to one and press GET IN (G). A car you
+// drive is the game's own car (player), moved to where that one stood; a jetski, the free roam's (jetski.h), likewise.
+// Get out and it stays where you left it. In a car you can still be shot (through it); on a jetski you can shoot back.
+// Online each game says which one it is in (BrFoot::veh) and every game draws it with them
+enum VehKind { V_CAR, V_SKI };
+struct Veh { int kind = V_CAR, type = 0, paint = 0; V3 p; float yaw = 0; int rider = -1; bool wrecked = false; };   // rider: the fighter in it, -1 none
+static std::vector<Veh> vehs; static int myVeh = -1;   // myVeh: the one we are in (ours, fighters[0])
+static int vehRides = 0, vehCars = 0, vehSkis = 0;      // test metrics
+static int cliNearVeh = -1;   // --brnearveh K (tests): once you have landed, set down beside vehicle K
+static V3 vehStart;   // (tests: where the one you got in stood)
+static int carRiderOf(int i) { for (size_t k = 0; k < vehs.size(); k++) if (vehs[k].rider == i) return (int)k; return -1; }
+static bool inVehicle(int i) { return on && i >= 0 && carRiderOf(i) >= 0; }
+static bool driving(int i) { int k = on ? carRiderOf(i) : -1; return k >= 0 && vehs[k].kind == V_CAR; }
+static bool shallow(float x, float z) { float h = W.HW(x, z); return h < -0.5f && h > -1.6f && !W.dry(x, z); }
+static void layVehicles() {
+    reseed(4); vehs.clear(); myVeh = -1;
+    for (int tries = 0; tries < 200 && vehCars < 8; tries++) {   // cars: on the edge of the road, here and there round the island
+        if (W.n <= 0) break; float s = grng.f() * W.n, lat = (grng.f() < 0.5f ? -1 : 1) * (ROADW - 1.6f);
+        Car c = player; placeOnGrid(c, s, lat); if (!land(c.pos)) continue;
+        bool near = false; for (const Veh& v : vehs) if (flatDist(v.p, c.pos) < 120) near = true; if (near) continue;
+        Veh v; v.kind = V_CAR; v.type = (int)(grng.f() * NBASECARS) % NBASECARS; v.paint = (int)(grng.f() * 7) % 7; v.p = c.pos; v.yaw = c.yaw + (grng.f() < 0.5f ? 0.0f : (float)M_PI); vehs.push_back(v); vehCars++;
+    }
+    for (int tries = 0; tries < 6000 && vehSkis < 5; tries++) {   // jetskis: in the shallows just off a beach, nose out to sea
+        V3 p(grng.r(-HALF + 60, HALF - 60), 0, grng.r(-HALF + 60, HALF - 60)); if (!shallow(p.x, p.z)) continue;
+        V3 shore; bool got = false; for (int a = 0; a < 16 && !got; a++) { V3 d(sinf(a * 0.3927f), 0, cosf(a * 0.3927f)); for (float r = 2; r <= 7; r += 1) if (W.HW(p.x + d.x * r, p.z + d.z * r) > 0.1f) { shore = d; got = true; break; } }
+        if (!got) continue; bool near = false; for (const Veh& v : vehs) if (flatDist(v.p, p) < 150) near = true; if (near) continue;
+        Veh v; v.kind = V_SKI; v.p = p; v.yaw = atan2f(-shore.x, -shore.z); vehs.push_back(v); vehSkis++;
+    }
+}
+static void hideCar() { carHidden = true; player.pos = V3(HALF + 400, -50, HALF + 400); player.vel = V3(); player.vf = 0; }
+static bool vehToggle() {   // GET IN / OUT (G): true when it did something here (so G does not also throw a grenade)
+    vehActed = false; if (!on || state != RACE || !me.alive || air(0) || me.remote) return false;
+    if (myVeh >= 0) {
+        Veh& v = vehs[myVeh];
+        if (v.kind == V_CAR) {
+            if (fabsf(player.vf) > 6 && !player.dead) { say("SLOW DOWN TO GET OUT", SAY_INFO, 1.2f); return vehActed = true; }
+            v.p = player.pos; v.yaw = player.yaw; v.rider = -1; myVeh = -1; v.wrecked = player.dead;
+            V3 out = player.pos - yawRight(player.yaw) * 2.2f; if (solidAt(out + V3(0, 1, 0), false)) out = player.pos + yawRight(player.yaw) * 2.2f;
+            me.on = true; me.pos = V3(out.x, W.ground(out.x, out.z, player.pos.y + 2), out.z); me.vel = V3(); me.lastPos = me.pos; footYaw = player.yaw; footPitch = 0.2f; camInit = false; hideCar();
+            tone(420, 0.1f, 0.35f, 2); say("ON FOOT", SAY_INFO, 1.2f); return vehActed = true;
+        }
+        if (jet::isRiding()) { if (jet::toggle()) { if (!jet::isRiding()) { v.p = jet::pos; v.yaw = jet::yaw; v.rider = -1; myVeh = -1; } return vehActed = true; } }
+        return false;
+    }
+    int best = -1; float bd = 1e9f;
+    for (size_t k = 0; k < vehs.size(); k++) { const Veh& v = vehs[k]; if (v.rider >= 0 || v.wrecked) continue; float d = flatDist(me.pos, v.p); if (d < (v.kind == V_CAR ? 3.6f : 3.2f) && d < bd) { bd = d; best = (int)k; } }
+    if (best < 0) return false;
+    Veh& v = vehs[best];
+    if (v.kind == V_CAR) {
+        player.type = v.type; player.paint = v.paint; player.pos = v.p; player.yaw = v.yaw; player.vel = V3(); player.vf = 0; player.yawRate = 0; player.steer = 0; player.pitch = player.roll = 0;
+        player.dead = false; player.hp = 100; player.boost = 0; carHidden = false;
+        me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; v.rider = 0; myVeh = best; vehRides++; vehStart = v.p;
+        tone(640, 0.1f, 0.35f, 2); say(padUI ? "DRIVING  -  {DPAD} DOWN: GET OUT" : "DRIVING  -  G: GET OUT", SAY_COOL, 1.6f); return vehActed = true;
+    }
+    jet::placeAt(v.p, v.yaw); if (jet::toggle() && jet::isRiding()) { v.rider = 0; myVeh = best; vehRides++; vehStart = v.p; return vehActed = true; }
+    return false;
+}
+// each frame: you in your car (where the car is, for the others' aim and the fog); out if it is wrecked or you go down
+static void stepVehicles() {
+    if (cliNearVeh >= 0 && cliNearVeh < (int)vehs.size() && me.alive && me.on && !air(0) && matchT > 74.5f) {   // (just before a test presses G at 75 s)
+        const Veh& v = vehs[cliNearVeh]; V3 q = v.kind == V_CAR ? v.p - yawRight(v.yaw) * 2.0f : v.p; if (v.kind == V_SKI) { V3 s; if (jet::shoreBy(v.p, s)) q = v.p + norm(s - v.p) * 1.5f; }
+        me.pos = q; me.pos.y = v.kind == V_CAR ? W.ground(q.x, q.z, v.p.y + 2) : std::max(W.ground(q.x, q.z, 3.0f), -0.5f); me.vel = V3(); footYaw = v.yaw; cliNearVeh = -1; }
+    if (myVeh < 0) return; Veh& v = vehs[myVeh];
+    if (v.kind == V_CAR) {
+        if (!me.alive || player.dead) {   // wrecked, or you were shot in it: out you come, where it stopped
+            v.p = player.pos; v.yaw = player.yaw; v.rider = -1; v.wrecked = player.dead; myVeh = -1; me.on = true; me.pos = player.pos + V3(0, 0.3f, 0); me.pos.y = W.ground(me.pos.x, me.pos.z, player.pos.y + 2); camInit = false; hideCar();
+            if (me.alive) { damageFighter(me, 35, -1, V3(0, 1, 0), true); say("WRECKED", SAY_WARN, 1.6f); }
+            return;
+        }
+        me.pos = player.pos; me.vel = player.vel; me.yaw = player.yaw; v.p = player.pos; v.yaw = player.yaw;
+    } else if (!jet::isRiding()) { v.p = jet::pos; v.yaw = jet::yaw; v.rider = -1; myVeh = -1; }   // (off it: thrown, or down)
+    else { v.p = jet::pos; v.yaw = jet::yaw; }
+}
 // a supply drop: somewhere on land inside the next circle, coming down from the sky on its own canopy
 static void supplyDrop() {
     for (int tries = 0; tries < 200; tries++) {
@@ -179,7 +253,7 @@ static void stepZone(float dt) {
     }
     fogTick += dt; bool tick = fogTick >= 0.5f; if (tick) fogTick = 0;
     for (int i = 0; i < players; i++) {
-        Fighter& f = fighters[i]; if (!f.on || !f.alive || f.remote || hidden(i) || flatDist(f.pos, zoneC) <= zoneR) { f.ringT = 0; continue; }   // (online: each game burns its own)
+        Fighter& f = fighters[i]; if ((!f.on && !driving(i)) || !f.alive || f.remote || hidden(i) || flatDist(f.pos, zoneC) <= zoneR) { f.ringT = 0; continue; }   // (online: each game burns its own)
         f.ringT += dt; if (tick) damageFighter(f, PH.dmg, -1, V3(), true);
     }
     shdSite = zoneC; shdRing = zoneR; shdRingTgt = shrinking ? nextR : zoneR;   // (the ring's wall and the map draw these)
@@ -294,7 +368,7 @@ static FootIn think(Fighter& f, float dt) {
     if (b.scanT <= 0) {
         b.scanT = 0.22f + 0.03f * (f.id % 5); int best = -1; float bd = SIGHT;
         for (int i = 0; i < players; i++) {
-            const Fighter& o = fighters[i]; if (i == f.id || !o.on || !o.alive || air(i)) continue; float d = flatDist(f.pos, o.pos);
+            const Fighter& o = fighters[i]; if (i == f.id || (!o.on && !driving(i)) || !o.alive || air(i)) continue; float d = flatDist(f.pos, o.pos);
             if (d < bd && fabsf(o.pos.y - f.pos.y) < 30 && (d < 5 || canSee(eye, tgtPos(i), true))) { bd = d; best = i; }
         }
         if (f.hitBy >= 0 && f.hitBy < players && f.hitByT < 3 && fighters[f.hitBy].alive && !air(f.hitBy) && flatDist(f.pos, fighters[f.hitBy].pos) < SIGHT * 1.3f) best = f.hitBy;
@@ -339,7 +413,7 @@ static FootIn think(Fighter& f, float dt) {
 }
 
 // ---- the match ----
-static void stop() { on = false; net = false; stage = S_OFF; crates.clear(); feed.clear(); for (auto& a : air_) a = Air(); }
+static void stop() { if (myVeh >= 0 && !me.on) me.on = true; myVeh = -1; vehs.clear(); jet::leave(); on = false; net = false; stage = S_OFF; crates.clear(); feed.clear(); for (auto& a : air_) a = Air(); }
 // (online, netbr.h: the server's island, weather and seed; players is already its count)
 static void start(int t = -1, int wx = -1, uint32_t seed = 0) {
     static const int POOL[4] = { 0, 1, 5, 4 };   // day tracks with towns: Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour Deep
@@ -354,7 +428,7 @@ static void start(int t = -1, int wx = -1, uint32_t seed = 0) {
     showdownOn = true; shdCut = true; shdPhase = SH_FIGHT; shdResult = false; shdSpectate = false; drops.clear(); rockets.clear(); shells.clear();
     q3Reset(); for (auto& b : brain) b = Brain(); feed.clear(); nav::clear();
     on = true; stage = S_PLANE; phase = 0; winner = -1; supplies = cratesOpened = fogDeaths = landedN = waterSaves = 0; finished = false; matchT = 0; overT = 0; fogTick = 0; myPlaceT = -1;
-    layCrates(); layLoot(); bodyDrops = 0;
+    layCrates(); layLoot(); bodyDrops = 0; vehCars = vehSkis = 0; layVehicles(); jet::leave();
     for (int i = 0; i < NSLOT; i++) {
         Fighter& f = fighters[i]; f = Fighter(); f.id = i; f.name = NAMES[i]; f.paint = i == 0 ? player.paint : (i * 3 + 1) % NPAINT; f.strafe = (i % 2) ? 1.0f : -1.0f;
         f.on = i < players; f.alive = i < players; f.bot = i > 0 || footAuto; f.gun = G_FISTS; fillMags(f);
@@ -374,6 +448,7 @@ static void step(float dt) {
         if (stage != S_OVER) stepZone(d);   // (the winner is not burned while they cheer)
     }
     if (stage == S_PLANE) { bool any = false; for (int i = 0; i < players; i++) if (air_[i].ph == P_PLANE) any = true; if (!any) stage = S_FIGHT; }
+    stepVehicles();
     // crates: walk into one and it bursts open; a supply drop comes down first
     for (Crate& c : crates) {
         if (c.falling) { float g = W.ground(c.p.x, c.p.z, c.p.y); c.p.y -= 11 * dt; if (c.p.y <= g) { c.p.y = g; c.falling = false; sfx(c.p, 80, 0.3f, 0.6f, 1); } continue; }
@@ -514,6 +589,7 @@ static void hud(float Hb) {
           V3 a = planeA + planeDir * s0, e = planeA + planeDir * s1; ui.line(cx + a.x * sc, cy + a.z * sc, cx + e.x * sc, cy + e.z * sc, 1.5f, V3(0.6f, 0.9f, 1), 0.6f);
           V3 pp = planePos(); ui.rect(cx + pp.x * sc - 3, cy + pp.z * sc - 3, 6, 6, V3(0.6f, 0.9f, 1)); }
       for (const Crate& c : crates) if (c.supply && c.openT < 0) ui.rect(cx + c.p.x * sc - 3, cy + c.p.z * sc - 3, 6, 6, V3(1, 0.3f, 0.15f));
+      for (const Veh& v : vehs) if (!v.wrecked) ui.rect(cx + v.p.x * sc - 2.5f, cy + v.p.z * sc - 2.5f, 5, 5, v.kind == V_CAR ? V3(0.3f, 1, 0.5f) : V3(0.4f, 0.8f, 1));
       V3 mp = hidden(0) ? planePos() : me.pos, fw = yawDir(footYaw); float mx = cx + mp.x * sc, my2 = cy + mp.z * sc;
       ui.line(mx, my2, mx + fw.x * 12, my2 + fw.z * 12, 2.5f, yel, 1); ui.rect(mx - 4, my2 - 4, 8, 8, V3(0, 0, 0)); ui.rect(mx - 3, my2 - 3, 6, 6, yel);
       if (me.alive && !hidden(0) && flatDist(me.pos, nextC) > nextR) { snprintf(b, sizeof b, "SAFE ZONE %dM", (int)(flatDist(me.pos, nextC) - nextR)); ui.text(125, Hb - 254, 2.2f, white, b, 1); } }
@@ -528,6 +604,9 @@ static void hud(float Hb) {
     for (size_t i = 0; i < feed.size(); i++) { float age = T - feed[i].t; if (age > 7) continue; float a = clampf((7 - age) * 2, 0, 1);
         ui.text(Wd - 24, 110 + i * 24.0f, 2.0f, feed[i].mine ? yel : white, feed[i].text, 2, a); }
     if (net) netHud();   // (online: whom you are watching)
+    if (me.alive && me.on && myVeh < 0 && !air(0)) for (const Veh& v : vehs) if (v.rider < 0 && !v.wrecked && flatDist(me.pos, v.p) < (v.kind == V_CAR ? 3.6f : 3.2f)) {
+        snprintf(b, sizeof b, padUI ? "{DPAD} DOWN: %s" : "%s: %s", padUI ? (v.kind == V_CAR ? "DRIVE" : "RIDE THE JETSKI") : keyName(binds[B_EXIT][0] ? binds[B_EXIT][0] : binds[B_EXIT][1]), v.kind == V_CAR ? "DRIVE" : "RIDE THE JETSKI"); ui.text(Wd / 2, Hd - 230, 3, yel, b, 1, 1, 0.12f); break; }
+    if (driving(0)) ui.text(Wd / 2, Hd - 84, 1.8f, dim, padUI ? "{DPAD} DOWN: GET OUT" : "G: GET OUT", 1);   // (the car's own dials show the speed)
     // the plane and the drop
     if (me.alive && my.ph == P_PLANE) {
         if (planeOverMap() && planeS > 200) { if (fmodf(T, 1.0f) < 0.7f) ui.text(Wd / 2, Hd - 190, 4, yel, P("SPACE: JUMP", "{A} JUMP"), 1, 1, 0.12f); }
@@ -574,9 +653,9 @@ static void printJSON(FILE* o, bool open = false) {   // (open: without its clos
     int armed = 0; for (int i = 0; i < players; i++) if (bestGun(fighters[i]) != G_FISTS) armed++;
     fprintf(o, "{\"br\":%d,\"stage\":%d,\"state\":%d,\"players\":%d,\"alive\":%d,\"jumped\":%d,\"landed\":%d,\"armed\":%d,\"crates\":%d,\"cratesOpened\":%d,\"drops\":%d,"
                "\"phase\":%d,\"zoneR\":%.1f,\"nextR\":%.1f,\"fogDeaths\":%d,\"supplies\":%d,\"winner\":%d,\"myPlace\":%d,\"myKills\":%d,\"myHp\":%.1f,\"matchT\":%.1f,\"waterSaves\":%d,"
-               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d,\"lootLaid\":%d,\"bodyDrops\":%d,\"myArmour\":%.0f",
+               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d,\"lootLaid\":%d,\"bodyDrops\":%d,\"myArmour\":%.0f,\"vehCars\":%d,\"vehSkis\":%d,\"vehRides\":%d,\"myVeh\":%d,\"carSpeed\":%.1f,\"skiRiding\":%d,\"skiSpeed\":%.1f,\"vehMoved\":%.1f",
             (int)on, stage, (int)state, players, alive(), jumped, landedN, armed, (int)crates.size(), cratesOpened, (int)drops.size(), phase, zoneR, nextR, fogDeaths, supplies, winner, me.place, me.kills, me.hp, matchT, waterSaves,
-            me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok, lootLaid, bodyDrops, me.armour);
+            me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok, lootLaid, bodyDrops, me.armour, vehCars, vehSkis, vehRides, myVeh, fabsf(player.vf), (int)jet::isRiding(), fabsf(jet::vf), myVeh >= 0 && myVeh < (int)vehs.size() ? flatDist(vehs[myVeh].p, vehStart) : 0.0f);
     if (!open) fputs("}\n", o);
 }
 static void printJSONNet(FILE* o) {   // (--sim online: the match's report and netbr's, one line)
