@@ -518,18 +518,17 @@ static void titleScreen() {
 static void titleCam(V3& eye, V3& tgt, float& fov) { float a = T * 0.05f; eye = V3(cosf(a) * 700, 300, sinf(a) * 700); tgt = V3(0, 40, 0); fov = 55; }
 
 // the --sim report (tests)
-static void printJSON(FILE* o) {
+static void printJSON(FILE* o, bool open = false) {   // (open: without its closing brace, for more fields after)
     int jumped = 0; for (int i = 0; i < players; i++) if (air_[i].ph != P_PLANE) jumped++;
     int armed = 0; for (int i = 0; i < players; i++) if (bestGun(fighters[i]) != G_FISTS) armed++;
     fprintf(o, "{\"br\":%d,\"stage\":%d,\"state\":%d,\"players\":%d,\"alive\":%d,\"jumped\":%d,\"landed\":%d,\"armed\":%d,\"crates\":%d,\"cratesOpened\":%d,\"drops\":%d,"
                "\"phase\":%d,\"zoneR\":%.1f,\"nextR\":%.1f,\"fogDeaths\":%d,\"supplies\":%d,\"winner\":%d,\"myPlace\":%d,\"myKills\":%d,\"myHp\":%.1f,\"matchT\":%.1f,\"waterSaves\":%d,"
-               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d}\n",
+               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d",
             (int)on, stage, (int)state, players, alive(), jumped, landedN, armed, (int)crates.size(), cratesOpened, (int)drops.size(), phase, zoneR, nextR, fogDeaths, supplies, winner, me.place, me.kills, me.hp, matchT, waterSaves,
             me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok);
+    if (!open) fputs("}\n", o);
 }
 static void printJSONNet(FILE* o) {   // (--sim online: the match's report and netbr's, one line)
-    std::string s; { char* b = nullptr; size_t n = 0; FILE* m = open_memstream(&b, &n); printJSON(m); fclose(m); s.assign(b, n); free(b); }
-    while (!s.empty() && (s.back() == '\n' || s.back() == '}')) s.pop_back();
-    fputs(s.c_str(), o); netJSON(o); fputs("}\n", o);
+    printJSON(o, true); netJSON(o); fputs("}\n", o);
 }
 }
