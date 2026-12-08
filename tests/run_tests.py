@@ -2796,6 +2796,23 @@ def free_roam_builds_ramps_with_flowers():
 
 
 @test
+def the_jetski_sits_in_the_water():
+    # 3.6.10.69 (the user: the jetski needs to look slightly submerged, it looked above the water). Every ski and its
+    # rider are drawn through jet::shownAt, lower than the physics floats it, and less so up on the plane
+    out = subprocess.run([BIN, "--jetcfg"], capture_output=True, text=True, timeout=30).stdout
+    vals = dict(l.split(" = ") for l in out.splitlines() if " = " in l)
+    sink, plane = float(vals["DRAW_SINK"]), float(vals["DRAW_SINK_PLANE"])
+    check(0.12 <= sink <= 0.35 and 0 < plane < sink, f"drawn {sink} m low, {plane} m of it back on the plane")
+    doc = open(os.path.join(ROOT, "docs", "jetski.cfg")).read()
+    check("DRAW_SINK =" in doc and "DRAW_SINK_PLANE =" in doc, "jetski.cfg documents both")
+    for f in ("jetski.h", "marine.h"):
+        s = open(os.path.join(ROOT, "src", f)).read()
+        check("translate(pos), rotY(yaw)" not in s and "translate(s.pos), rotY" not in s and "translate(s->pos), rotY" not in s,
+              f"{f}: no ski or rider placed at its floating height")
+        check(s.count("shownAt(") >= 3, f"{f}: drawn through shownAt")
+
+
+@test
 def a_phone_rides_the_jetski():
     """3.6.10.65 (the user: on Android the controls are all screwy on a jetski): sat on it, a phone had the on-foot buttons
     (RUN, JUMP, ROLL, a walking stick), none of which ride it. Now the car's: GAS, BRAKE, BOOST, the steering stick (pushed

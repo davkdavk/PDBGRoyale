@@ -92,13 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.68
+## What's new in 3.6.10.69
 
-- **Waves break over shoals and leave calm water behind them.** Rolling waves now die away in water shallower than
-  about 1.6 m, so they fade as they cross a sandbar, reef or rocks. Behind a shoal, in the direction the waves are
-  travelling, the water stays calm: calmest just behind it, spreading a little to the sides, with the waves building
-  back over about 250 m. The sea's long swell has its lee too. Shallower shoals shelter more, and rocks and reefs a
-  little more than sand. Your jetski rides the same calmer water you see.
+- **The jetski sits in the water.** It used to look as if it floated on top of the water. Now it is drawn about
+  22 cm lower, so the sides of the hull are wet and the waves wash along them. When it gets up on the plane at speed,
+  it rises about 12 cm of that back out. The rider moves down with it, and the rivals' skis sit the same way. Only
+  the drawing changed: it handles exactly as before. The two new numbers, `DRAW_SINK` and `DRAW_SINK_PLANE`, are in
+  `jetski.cfg` if you want to tune them.
 
 ## For developers and AI models
 

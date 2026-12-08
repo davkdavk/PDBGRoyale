@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.68
+
+- **Waves break over shoals and leave calm water behind them.** Rolling waves now die away in water shallower than
+  about 1.6 m, so they fade as they cross a sandbar, reef or rocks. Behind a shoal, in the direction the waves are
+  travelling, the water stays calm: calmest just behind it, spreading a little to the sides, with the waves building
+  back over about 250 m. The sea's long swell has its lee too. Shallower shoals shelter more, and rocks and reefs a
+  little more than sand. Your jetski rides the same calmer water you see.
+
 ## What's new in 3.6.10.67
 
 - **W makes a water race in the track editor.** In 3.6.10.66 it only panned the map, because outside a race the game

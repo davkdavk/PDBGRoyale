@@ -33,6 +33,7 @@ struct Ski {
     bool mine = false; // yours: you hear its landings, see WIPEOUT, and the tests measure it
 };
 static Ski mine = [] { Ski k; k.mine = true; return k; }();
+static V3 shownAt(const Ski& s);   // 3.6.10.69 where it is drawn
 static V3& pos = mine.pos; static float& yaw = mine.yaw; static float& vf = mine.vf; static float& wakeT = mine.wakeT; static float& roll = mine.roll; static float sprayT = 0;
 // 3.6.10.25 the handling: velocity apart from the heading (it slides in a hard turn), a yaw rate with inertia, the
 // hull up on the plane above about 7 m/s, the throttle steering it (a jet steers with its thrust: off the throttle it
@@ -62,6 +63,7 @@ static float DEPTH_MAX = 0.5f;    // m: deeper than this a patch pushes no harde
 static float LIFT_OUT = 0.6f;     // the water's hold on a hull rising out of it, against 1 going in: let go a little,
                                   // so it leaves the water off a crest
 static float PLANE_LIFT = 0.16f, BOOST_LIFT = 0.05f, BOW_LIFT = 0.25f;   // m: up on the plane, the bow the most
+static float DRAW_SINK = 0.22f, DRAW_SINK_PLANE = 0.12f;   // 3.6.10.69 drawn this far lower than it floats (less up on the plane): it sat on the water, not in it (the user)
 static float PLANE_BITE = 0.3f;   // more damping on the plane (more and it lags the waves)
 // what you do to it: the lean into a turn and the nose up under power
 static float BANK_PER = 0.045f, BANK_MAX = 0.55f;   // rad of lean per m/s^2 sideways, and the most
@@ -93,7 +95,7 @@ struct Setting { const char* name; float* v; };
 static const Setting ALL[] = {
     { "MASS", &MASS }, { "IP", &IP }, { "IR", &IR }, { "K", &K }, { "C", &C }, { "KEEL", &KEEL }, { "DEPTH_MAX", &DEPTH_MAX },
     { "LIFT_OUT", &LIFT_OUT }, { "PLANE_LIFT", &PLANE_LIFT }, { "BOOST_LIFT", &BOOST_LIFT }, { "BOW_LIFT", &BOW_LIFT },
-    { "PLANE_BITE", &PLANE_BITE }, { "BANK_PER", &BANK_PER }, { "BANK_MAX", &BANK_MAX }, { "NOSE_GAS", &NOSE_GAS },
+    { "PLANE_BITE", &PLANE_BITE }, { "DRAW_SINK", &DRAW_SINK }, { "DRAW_SINK_PLANE", &DRAW_SINK_PLANE }, { "BANK_PER", &BANK_PER }, { "BANK_MAX", &BANK_MAX }, { "NOSE_GAS", &NOSE_GAS },
     { "NOSE_PLANE", &NOSE_PLANE }, { "NOSE_BOOST", &NOSE_BOOST }, { "SKIM", &SKIM }, { "HOLD_K", &HOLD_K }, { "HOLD_C", &HOLD_C },
     { "AIR_NOSE", &AIR_NOSE }, { "AIR_PITCH_DAMP", &AIR_PITCH_DAMP }, { "AIR_LEVEL_K", &AIR_LEVEL_K }, { "AIR_LEVEL_C", &AIR_LEVEL_C },
     { "PITCH_MAX", &PITCH_MAX }, { "ROLL_MAX", &ROLL_MAX }, { "STEP", &STEP },
@@ -130,6 +132,7 @@ static void loadCfg() {
 // the settings as a file (--jetcfg prints it; docs/jetski.cfg is this)
 static void dumpCfg(FILE* o) { for (int i = 0; i < NALL; i++) fprintf(o, "%s = %g\n", ALL[i].name, *ALL[i].v); }
 }   // namespace hull
+static V3 shownAt(const Ski& s) { return s.pos - V3(0, hull::DRAW_SINK - hull::DRAW_SINK_PLANE * clampf(s.plane, 0, 1), 0); }
 
 // ---- measuring it (tests): how the hull follows the water, and its roll the lean ----
 struct Corr {   // a running correlation of a with b
@@ -703,7 +706,7 @@ static void step(float dt) {
     { float out = course::stepCourse(dt, prevAlong); if (out > 0) vel = vel * expf(-0.9f * dt); }   // (outside the buoys: the course slows you as well as the clock)
     // (no spray thrown up behind it: from the camera, just behind, it was a wall of mist over the view)
     {   // you, sat on it: your hips on the seat (foot.h RIDE_HIP), carried with its pitch and bank; leaning into the turn
-        M4 b = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
+        M4 b = mul(mul(mul(translate(shownAt(mine)), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
         me.pos = seat - V3(0, RIDE_HIP, 0); me.vel = V3(); me.yaw = yaw; me.crouch = false; me.crouchK = clampf(gasS, 0, 1); me.slideK = 0; me.run = 0; me.riding = true;
         steerS += (in.steer - steerS) * (1 - expf(-7 * dt)); float acc = dt > 0 ? (vy - lastVy) / dt : 0; lastVy = vy;
         bumpS += (clampf(acc / 25.0f, -1, 1) - bumpS) * (1 - expf(-12 * dt)); bumpS *= expf(-3 * dt);
@@ -713,7 +716,7 @@ static void step(float dt) {
 static void draw(Prog& p, bool lit) {
     JET_ONCE("draw: first");
     if (!have || !active()) return; course::draw(p, lit); if (lit && flatDist(pos, camPos) > 700) return; if (!meshBuilt) buildMesh();
-    p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll))); mesh.draw();
+    p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(mul(mul(translate(shownAt(mine)), rotY(yaw)), rotX(-pitch)), rotZ(roll))); mesh.draw();
 }
 // its engine: a small three-cylinder that screams, over-revving in the air (eng::in[0], in place of the car's)
 static void sound(eng::In& e) {

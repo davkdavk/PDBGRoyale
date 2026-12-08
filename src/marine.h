@@ -200,7 +200,7 @@ static void drawSki(const Car& c, Prog& p, bool lit) {
     const jet::Ski* s = skiOf(c); if (!s || c.dead) return;
     if (!jet::meshBuilt) { MM_ONCE("drawSki: building the jetski mesh"); jet::buildMesh(); MM_ONCE("drawSki: mesh built"); }
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
-    p.m4("uModel", mul(mul(mul(translate(s->pos), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); MM_ONCE("drawSki: first draw");
+    p.m4("uModel", mul(mul(mul(translate(jet::shownAt(*s)), rotY(s->yaw)), rotX(-s->pitch)), rotZ(s->roll))); MM_ONCE("drawSki: first draw");
     bool lo = jet::fromLicensed && s != &jet::mine && flatDist(s->pos, camPos) > jet::LO_FROM;   // 3.6.10.42 far off: the game's own model (a 360's frame rate)
     (lo ? jet::meshLo : jet::mesh).draw(); (lo ? jet::loDrawn : jet::hiDrawn)++; MM_ONCE("drawSki: first draw done");
 }
@@ -210,7 +210,7 @@ static void drawSki(const Car& c, Prog& p, bool lit) {
 static void drawMine(Prog& p, bool lit) {
     if (!inCar || !on()) return; const jet::Ski& s = jet::mine; if (!jet::meshBuilt) jet::buildMesh();
     if (lit) { p.v3("uPaint", PAINTS[player.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); }
-    p.m4("uModel", mul(mul(mul(translate(s.pos), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll))); jet::mesh.draw();
+    p.m4("uModel", mul(mul(mul(translate(jet::shownAt(s)), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll))); jet::mesh.draw();
 }
 static bool riderShown(int k) { const Car& c = k == NAI ? player : ai[k]; return on() && !c.dead && (k < NAI ? ::showAI() : !me.on && !inCar); }
 static int ridersShown() { int n = 0; for (int k = 0; k <= NAI; k++) n += riderShown(k); return n; }
@@ -220,7 +220,7 @@ static void drawRiders(Prog& p, bool lit) {
         const Car& c = k == NAI ? player : ai[k]; const jet::Ski& s = k == NAI ? jet::mine : skis[k];
         if (!riderShown(k)) continue;
         Fighter& f = riders[k]; f.on = true; f.alive = true; f.bot = k < NAI; f.id = k; f.paint = c.paint; f.gun = G_FISTS; f.riding = true; f.rideGun = false;
-        M4 b = mul(mul(mul(translate(s.pos), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll)); V3 seat = xfP(b, V3(0, jet::SEAT_Y, jet::SEAT_Z));
+        M4 b = mul(mul(mul(translate(jet::shownAt(s)), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll)); V3 seat = xfP(b, V3(0, jet::SEAT_Y, jet::SEAT_Z));
         f.pos = seat - V3(0, RIDE_HIP, 0); f.vel = V3(); f.yaw = s.yaw; f.crouch = false; f.crouchK = clampf(s.gasS, 0, 1); f.slideK = 0; f.run = 0;
         f.rideRoll = s.roll * 1.5f; f.ridePitch = s.pitch; f.rideSteer = s.steerS; f.rideBump = s.bumpS;
         MM_ONCE("drawRiders: first rider"); drawFighter(p, f, lit, NSLOT + 4 + k); MM_ONCE("drawRiders: first rider done");
