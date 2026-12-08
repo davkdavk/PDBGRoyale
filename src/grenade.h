@@ -1,0 +1,66 @@
+// grenade.h - 2.9.9.29 hand grenades (the CC0 pack's frag grenade), and moving to the other shoulder.
+//
+// On foot, G (a pad's D-pad up) throws one where you're looking, arced up a little, from your right hand. It bounces
+// off the ground and off walls, losing most of its speed each time, and goes off 2.4 s after it leaves your hand: the
+// launcher's blast (foot.h explodeShell), so close in it kills outright and further out it hurts, minis and Wardens
+// too. You carry up to three. Free roam hands you two (once you've a gun at all), kept between trips out of the car;
+// a box of rounds adds one; a showdown starts you with two. H (D-pad right) moves you to the other side of the
+// screen, as the controls page's ON FOOT, YOU STAND does.
+namespace nade {
+
+struct N { V3 p, v; float fuse = 2.4f, spin = 0; int by = 0; };
+static std::vector<N> live; static Mesh mesh;
+static const int MAX = 3; static const float FUSE = 2.4f, G_ACC = 14.0f;
+static int roam = 2, thrown = 0, booms = 0, bounces = 0;   // roam: what you carry in free roam between trips; the rest: tests
+static float cd = 0;
+
+static void build() { MB m; gtex::nade.on = false; if (detailHigh()) { gunTexMB(gun_models_tex::grenade, m); gtex::load(gtex::nade, gun_models_tex::grenade); } else gunModelMB(gun_models::grenade, m); mesh.upload(m); }   // (3.4 HIGH: its real textures)
+static void reset() { live.clear(); cd = 0; }
+static bool solidAt(V3 p) { int bi = director::boxAt(p.x, p.z); return bi >= 0 && p.y < W.boxes[bi].top; }   // (inside a building)
+static void throwFrom(Fighter& f, V3 dir) {
+    V3 o = f.pos + V3(0, 1.45f, 0) + yawRight(f.yaw) * 0.22f + dir * 0.35f;
+    N n; n.p = o; n.v = dir * 15.0f + V3(0, 3.5f, 0) + V3(f.vel.x, 0, f.vel.z) * 0.6f; n.by = f.id; n.spin = 0; live.push_back(n);
+    f.nades--; thrown++; sfx(o, 320, 0.12f, 0.35f, 2, 400); placedSfx(gsfx::S_PIN, o, 0.7f);   // (a whoosh; the pin and the spoon)
+}
+static void step(float dt) {
+    cd = std::max(0.0f, cd - dt);
+    for (size_t i = 0; i < live.size();) {
+        N& n = live[i]; n.fuse -= dt; n.v.y -= G_ACC * dt; V3 np = n.p + n.v * dt; float sp = len(n.v); n.spin += dt * std::min(sp, 12.0f) * 1.3f;
+        if (solidAt(np)) {   // a wall: back out, the side it came in through bounces it
+            V3 tx(np.x, n.p.y, n.p.z), tz(n.p.x, n.p.y, np.z);
+            if (solidAt(tx)) n.v.x = -n.v.x * 0.4f; if (solidAt(tz)) n.v.z = -n.v.z * 0.4f; if (!solidAt(tx) && !solidAt(tz)) { n.v.x = -n.v.x * 0.4f; n.v.z = -n.v.z * 0.4f; }
+            np = n.p; bounces++; sfx(np, 900, 0.05f, 0.25f * nearK(np), 2, -300);
+        }
+        float gy = W.ground(np.x, np.z, n.p.y + 0.5f) + 0.05f;
+        if (np.y < gy) { np.y = gy; if (n.v.y < -1.5f) { bounces++; sfx(np, 700, 0.05f, 0.25f * nearK(np), 2, -250); } n.v.y = -n.v.y * 0.32f; n.v.x *= 0.55f; n.v.z *= 0.55f; if (fabsf(n.v.y) < 0.6f) n.v.y = 0; }
+        n.p = np;
+        if (n.fuse <= 0) { explodeShell(n.p + V3(0, 0.1f, 0), n.by, false); booms++; live.erase(live.begin() + i); continue; }
+        i++;
+    }
+}
+static void draw(Prog& p) {
+    gtex::bind(gtex::nade);
+    for (const N& n : live) { p.m4("uModel", mul(translate(n.p), mul(rotY(n.spin), mul(rotX(n.spin * 0.7f), translate(V3(0, 0.025f, 0.005f)))))); mesh.draw(); }
+}
+}  // namespace nade
+static void throwGrenade();
+static std::vector<float> cliNades;   // (--nade t, tests: a grenade thrown t seconds into the race)
+static void nadeStep(float dt) {
+    if (state != RACE) { nade::reset(); return; }
+    for (size_t i = 0; i < cliNades.size(); i++) if (raceT >= cliNades[i]) { if (me.on && me.nades <= 0) me.nades = 1; throwGrenade(); cliNades.erase(cliNades.begin() + i); break; }
+    nade::step(dt);
+}
+static void nadeDraw(Prog& p) { nade::draw(p); }
+static int nadeMax() { return nade::MAX; }
+static void buildCarMeshes();   // (game.cpp: the cars and the wheel, HIGH or LEAN)
+static void detailChanged() { buildFighter(); nade::build(); buildCarMeshes(); }   // (3.4 the video page's DETAIL row)
+
+// G / the D-pad's up, on foot: a grenade where you're looking
+static void throwGrenade() {
+    if (!me.on || !me.alive || shdSpectate || nade::cd > 0) return;
+    if (me.nades <= 0) { say("NO GRENADES", SAY_WARN, 1.0f); return; }
+    V3 D(sinf(footYaw) * cosf(footPitch), -sinf(footPitch), cosf(footYaw) * cosf(footPitch));
+    nade::throwFrom(me, norm(D + V3(0, 0.12f, 0))); nade::cd = 0.7f;
+}
+// H / the D-pad's right, on foot: stand on the other side of the screen (saved, as the controls page's setting)
+static void swapShoulder() { optShoulder = optShoulder ? 0 : 1; saveCfg(); say(optShoulder ? "RIGHT OF SCREEN" : "LEFT OF SCREEN", SAY_COOL, 0.8f); }

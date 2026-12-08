@@ -2,7 +2,7 @@
 // the showdown match itself is in showdown.h.) Included early by game.cpp so the menus and touch code can see who is on foot.
 #pragma once
 
-enum Gun { G_FISTS, G_PISTOL, G_RIFLE, G_SMG, G_SHOTGUN, G_LAUNCHER, NGUNS };
+enum Gun { G_FISTS, G_PISTOL, G_RIFLE, G_SMG, G_SHOTGUN, G_LAUNCHER, G_SNIPER, NGUNS };   // (G_SNIPER 2.9.9.29: last, so the others keep their numbers)
 // cd: seconds between shots. dmg: health per hit (per pellet). spread: radians, standing still. clip: rounds in one pick-up
 // (0 = never runs out). keys: hidden keys found, over all levels, before you can use this gun: one key for the pistol,
 // two for the rifle, and so on. With no keys at all you fight with your fists. carDmg: against a racer's car.
@@ -11,23 +11,25 @@ struct GunSpec { const char* name; float cd, dmg, range, spread; int pellets, cl
 // a shot throws the view up (radians, it drifts back) and sideways (alternating, so a burst wanders); full damage out
 // to falloff metres, down to fallMin of it at the gun's range
 struct GunFeel { float bloomAdd, bloomBack, climb, side, falloff, fallMin; };
-static const GunFeel FEEL[6] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.35f, 2.2f, 0.045f, 0.010f, 90, 1.0f },
-                                 { 0.10f, 2.6f, 0.012f, 0.009f, 18, 0.55f }, { 0.45f, 2.0f, 0.060f, 0.012f, 9, 0.35f }, { 0.3f, 2, 0.05f, 0, 99, 1 } };
+static const GunFeel FEEL[NGUNS] = { { 0, 5, 0, 0, 99, 1 }, { 0.22f, 3.0f, 0.020f, 0.006f, 30, 0.7f }, { 0.12f, 2.6f, 0.014f, 0.007f, 70, 0.8f },   /* (2.9.9.30 the AK: each round climbs a little and wanders, so a long burst walks up) */
+                                 { 0.10f, 2.6f, 0.012f, 0.009f, 18, 0.55f }, { 0.45f, 2.0f, 0.060f, 0.012f, 9, 0.35f }, { 0.3f, 2, 0.05f, 0, 99, 1 },
+                                 { 0.60f, 1.5f, 0.090f, 0.004f, 240, 1.0f } };   // (2.9.9.29 the sniper: a big kick, full damage all the way)
 static const GunSpec GUNS[NGUNS] = {
     { "FISTS",    0.45f,  14, 1.9f, 0,     1,  0,  0, 0.6f,   3 },
     { "PISTOL",   0.30f,  15, 60, 0.012f, 1,  0,  1, 0.5f,  34 },
-    { "RIFLE",    0.42f,  30, 90, 0.004f, 1, 12,  2, 0.8f,  40 },
+    { "RIFLE",    0.10f,  12, 90, 0.006f, 1, 60,  2, 0.35f,  9 },   // 2.9.9.30 the AK: automatic, about 600 a minute; less a round (it was 30, every 0.42 s)
     { "SMG",      0.085f,  7, 50, 0.030f, 1, 45,  3, 0.3f,  12 },
     { "SHOTGUN",  0.85f,   9, 24, 0.075f, 8,  8,  4, 1.0f,  12 },
-    { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 } };   // a grenade launcher: anyone within GIB_R of the burst is killed outright; dmg is for those further out
+    { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 },
+    { "SNIPER",   1.35f,  85, 240, 0.0012f, 1, 5,  7, 1.4f,  60 } };   // 2.9.9.29 a bolt-action sniper rifle with a strong scope: a body shot nearly kills, the head does   // a grenade launcher: anyone within GIB_R of the burst is killed outright; dmg is for those further out
 
 // 2.7 handling: each gun's magazine (rounds in it; 0 = fists, nothing to load), how long a reload takes (a shotgun's is
 // per shell: they go in one at a time and a shot stops it), and the swap: the gun in hand drops away and the next comes
 // up. Only the raise holds the trigger back. A gun's rounds are ammo[g] in all (the magazine's included); mag[g] are loaded
 struct GunMag { int size; float reload; bool shells; };
-static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 8, 1.45f, false }, { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false } };
+static const GunMag MAG[NGUNS] = { { 0, 0, false }, { 12, 0.85f, false }, { 30, 1.6f, false },   /* (2.9.9.30 the AK: a 30-round magazine) */ { 30, 1.30f, false }, { 6, 0.40f, true }, { 2, 1.55f, false }, { 5, 2.2f, false } };
 static const float SWAP_DOWN = 0.08f, SWAP_UP = 0.17f, SWAP_LEN = SWAP_DOWN + SWAP_UP;
-static const int NGSLOT = 5;   // weapon slots: keys 1-5 are the pistol (or fists, before the first key), rifle, SMG, shotgun, launcher
+static const int NGSLOT = 6;   // weapon slots: keys 1-6 are the pistol (or fists, before the first key), rifle, SMG, shotgun, launcher, sniper (2.9.9.29)
 // 2.7 rarity, for a gun lying on the ground: common to legendary (grey, green, blue, purple, gold). A better one hits a
 // little harder, kicks about a little less and reloads a little quicker. Rolled from a hash of where it lies, so it is the
 // same for every game (online too) and draws nothing from the race's random numbers
@@ -46,12 +48,13 @@ static const float ROLL_LEN = 0.55f;         // a dodge roll, seconds
 static const float SLIDE_LEN = 0.8f;         // 2.8 a slide, seconds
 static const float GIB_R = 3.5f, BLAST_R = 7.5f;   // a grenade: kills outright within GIB_R metres, hurts out to BLAST_R
 // what a fighter wants to do this step. mx, mz: where to run, in world axes (length up to 1)
+namespace jet { static bool isRiding(); static bool gunOut(); }   // (3.6.10.33 jetski.h: sat on the jetski, and a gun out on it)
 struct FootIn { float mx = 0, mz = 0; bool fire = false, sprint = false, roll = false, ads = false, jump = false, crouch = false; };   // ads: aiming down the sights (you only). jump, crouch: held (2.8)
 struct Fighter {
     float jetT = 0, jetCD = 0;   // a mini Warden's jetpack: seconds of burst left; seconds till it can fire again
-    bool on = false, alive = true, bot = false, mini = false;   // mini: a mini Warden (free roam, minis.h)
+    bool on = false, alive = true, bot = false, mini = false, riding = false, rideGun = false; float rideRoll = 0, ridePitch = 0, rideSteer = 0, rideBump = 0, rideAimRel = 0;   /* (3.6.10.33 rideGun: a gun out on the jetski, held one-handed or both down the sights; rideAimRel: where it points, from the way the ski faces) */   // (3.6.10.25 riding: sat astride the jetski, hands on its bars)   // mini: a mini Warden (free roam, minis.h)
     int id = 0, paint = 0, car = -1; const char* name = "";   // car: -1 the player's, else ai[car]
-    V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1;
+    V3 pos, vel; float yaw = 0, hp = 100, armour = 0, stamina = 1; int nades = 0;   // (nades: hand grenades, 2.9.9.29)
     int gun = G_PISTOL, ammo[NGUNS] = {}; float cd = 0;
     // 2.7: rounds loaded in each gun, and each gun's rarity (the best picked up); a reload under way (reloadT counts down
     // reloadLen: the whole of it, or one shell); a swap (swapT counts down from SWAP_LEN; prevGun is the one going away);
@@ -60,6 +63,10 @@ struct Fighter {
     int target = -1;                         // 0..NFIGHT-1 another fighter, 8+k the racer ai[k], -1 nobody
     // motion and animation
     float rollT = 0, rollCD = 0, rollYaw = 0, hurtT = 0, kick = 0, aim = 0, aimHold = 0, stride = 0, moveAng = 0, run = 0, deadT = 0, cheer = 0, stepPh = 0;
+    // 3.6.10.64 the feel: yawV the body's turning speed (turns ease in and out), bank its lean into a turn, stepOff how far the drawn body
+    // is still below (or above) a kerb it has just stepped up (or down), accF its forward acceleration (leaning into a start, back from a
+    // stop), plantT a hard reversal's plant, idleT how long it has stood still
+    float yawV = 0, bank = 0, stepOff = 0, accF = 0, plantT = 0, idleT = 0;
     bool prevRoll = false, sprinting = false, winded = false;   // winded: ran the stamina dry; no sprinting until some of it is back
     // 2.8 moving: in the air (and for how long), crouched (crouchK eases 0..1 for the body and the hitbox), a slide (slideT left, along
     // slideDir at slideV), a mantle (mantleT 0..1 from mantleA up onto mantleB), the dip on landing; the buttons' last state and a jump
@@ -81,13 +88,15 @@ struct Fighter {
 static Fighter fighters[NSLOT]; static Fighter& me = fighters[0];   // fighters[0] is always the player
 // Pub Dick's BG (br.h): the battle royale. hidden: still in the plane (not drawn, not a target); air: in the plane,
 // falling or under the canopy (br.h moves them, not stepFighter); killed: the kill feed and the placing
-namespace br { static bool on = false; static bool hidden(int i); static bool air(int i); static void killed(int victim, int by); static FootIn think(Fighter& f, float dt);
+namespace br { static bool on = false; static bool hidden(int i); static bool air(int i); static void killed(int victim, int by); static bool over(); static FootIn think(Fighter& f, float dt);
                static void stepAir(Fighter& f, const FootIn& in, float dt); }
 // your attributes, from the levels earned in free roam (minis.h sets them every frame; online they stay at these)
 static float footMaxHp = 100, footLungs = 4.5f, footAimMul = 1, footStartArmour = 0, footDmgMul = 1, carArmourMul = 1, nitroMul = 1;
 static void netRoamHit(int slot, int kind, float dmg);   // (netroam.h) our punch or bumper on a mini Warden another game runs
 static bool roamCarTarget = false, meleeHit = false, ramHit = false;
 static int shotGun = -1;
+static float jetBestSaved = 0;   // 3.6.10.25 the jetski course's best time (jetski.h course::best)
+static int roamFlowersEver = 0;   // 3.6.10.25 every flower picked up (the levels count these): roamFlowers is what you have, and it is spent on ramps
 static int roamFlowers =
         0; // shotGun: the gun whose bullet is landing (shootLine), -1 none.   // meleeHit, ramHit: the damage being dealt is a punch / a car running someone down (a mini Warden takes only those)   // roamFlowers: free roam flowers picked up (saved with the settings)   // free roam: the mini Wardens shoot at your car (target 7)
 
@@ -103,12 +112,14 @@ static bool mine(const Fighter& f) { return &f == &fighters[0] && !shdSpectate; 
 static bool footView() { return shdSpectate ? fighters[shdWatch].on : fighters[0].on; }   // is the view on somebody on foot (and not from a car)?
 
 // the camera on foot (kept in the simulation, not the renderer: running is relative to it)
+static const float FOOT_PITCH_UP = -1.45f;   // 2.9.9.28 on foot you can look up to about 83 degrees (it was 60 with a mouse, 9 with a stick)
 static float footYaw = 0, footPitch = 0.20f, footMouseX = 0, footMouseY = 0; static bool footMouseFire = false;
 // Aiming down the sights (2.4: the right mouse button, the left trigger): the camera comes in over the shoulder and
 // zooms, you face where it looks and strafe, and a shot goes exactly to the middle of the screen (footAimPt: what the
 // view's centre line meets), high or low: rooftops too. footAdsK: how far in it is (for the camera and the HUD)
+static bool touchAds = false;   // 2.9.9.29 the AIM touch button: aiming down the sights, toggled
 static bool footMouseAds = false, footAdsNow = false, footAimHot = false; static V3 footAimPt; static float footAdsK = 0;
-static bool cliHip = false, cliOnFoot = false, cliAds = false, cliAim = false, cliAimMini = false, cliAimDol = false, cliAimHead = false; static V3 cliAimAt;   // tests: --onfoot, --ads, --aimat X Y Z
+static bool cliHip = false, cliOnFoot = false, cliAds = false, cliAim = false, cliAimMini = false, cliAimDol = false, cliAimHead = false, cliAimCactus = false; static V3 cliAimAt;   // tests: --onfoot, --ads, --aimat X Y Z
 // a thumb-stick drawn where the left thumb lands (touch screens)
 static struct TouchStick { bool on = false; SDL_FingerID id = 0; float ox = 0, oy = 0, x = 0, y = 0; } tstick;
 // 2.9.1 on a touch screen, a finger on the open right of the screen is the crosshair and the trigger: the shot goes where it is

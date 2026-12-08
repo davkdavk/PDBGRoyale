@@ -11,8 +11,11 @@
 // 2.9.9.22 the arms and legs are each one unbroken tube now (shoulder to glove, hip to boot), weighted along their length
 // across the elbow and knee and into the torso at the shoulder and hip: they bend like skin, with no caps at the joints.
 //
-// On the CPU, not in a shader: no new shaders on any platform. A body is ~5,000 vertices, a few dozen on foot at most.
-// Not on the Xbox 360 (its meshes can't be re-sent each frame safely yet): it draws the rigid parts as before.
+// 2.9.9.29 on the graphics card. Each body is sent once, every vertex carrying its two bones and its weight packed into
+// its material number (material + 8*bone0 + 128*bone1 + 0.9*weight1); each frame only the bones' matrices go, as
+// uniforms uB0..uB29 (ten bones, three rows each), and the mesh vertex shaders (shaders.h VS_MESH, and the 360's
+// lean_shaders WORLD_VS) bend it, with uSkin on. So the 360 has smooth bodies too, at any distance, and a body costs
+// what a rigid one does. --cpuskin: the old way (bent on the CPU, sent each frame; PC). --noskin: the rigid parts.
 namespace skin {
 
 static const int NB = 10;
@@ -23,7 +26,26 @@ static std::vector<SV> bind; static std::vector<uint32_t> idx; static M4 inv[NB]
 static bool built = false, on = true;
 static std::vector<Mesh> meshes; static std::vector<float> doneAt; static std::vector<Vtx> scratch;
 static int blended = 0, skinnedThisFrame = 0;   // (tests)
-static const float FAR_M = 60;   // (metres from the camera: beyond, the rigid parts)
+static const float FAR_M = 60;   // (--cpuskin: metres from the camera beyond which the rigid parts are drawn)
+static bool gpu = true;          // (2.9.9.29 bent on the graphics card; --cpuskin turns it off)
+static const int GPU_NB = 10;    // (bones the shaders take)
+static int gpuDraws = 0, gpuUploads = 0;   // (tests)
+// one vertex for the graphics card: its bind position, and its bones and weight in the material number
+static bool packable(const std::vector<SV>& b) { for (const SV& v : b) if (v.mat < 0 || v.mat > 7.5f || v.b0 < 0 || v.b0 >= GPU_NB || v.b1 < 0 || v.b1 >= GPU_NB) return false; return true; }
+static void upload(Mesh& m, const std::vector<SV>& b, const std::vector<uint32_t>& ix) {
+    std::vector<Vtx> v(b.size());
+    for (size_t k = 0; k < b.size(); k++) { const SV& s = b[k]; Vtx& o = v[k]; o.px = s.p.x; o.py = s.p.y; o.pz = s.p.z; o.nx = s.n.x; o.ny = s.n.y; o.nz = s.n.z;
+        o.r = s.r; o.g = s.g; o.b = s.b; o.u = s.u; o.v = s.v; o.mat = floorf(s.mat + 0.5f) + 8 * s.b0 + 128 * s.b1 + 0.9f * clampf(s.b1 == s.b0 ? 0 : s.w1, 0, 0.999f); }
+    gfx::mesh(m.buf, v.data(), (int)v.size(), ix.data(), (int)ix.size()); m.n = (int)ix.size(); gpuUploads++;
+}
+// the bones' matrices of the moment (bind to now), three rows each, then draw
+static void gpuDraw(Prog& p, Mesh& m, const M4* S, int n) {
+    static const char* BN[3 * GPU_NB] = { "uB0", "uB1", "uB2", "uB3", "uB4", "uB5", "uB6", "uB7", "uB8", "uB9", "uB10", "uB11", "uB12", "uB13", "uB14",
+        "uB15", "uB16", "uB17", "uB18", "uB19", "uB20", "uB21", "uB22", "uB23", "uB24", "uB25", "uB26", "uB27", "uB28", "uB29" };
+    for (int i = 0; i < GPU_NB; i++) { M4 q = i < n ? S[i] : ident(); for (int r = 0; r < 3; r++) p.v4(BN[3 * i + r], q.m[r], q.m[4 + r], q.m[8 + r], q.m[12 + r]); }
+    p.f1("uSkin", 1); p.m4("uModel", ident()); m.draw(); p.f1("uSkin", 0); gpuDraws++;
+}
+static Mesh gpuMesh; static bool gpuUp = false;
 
 static M4 invRigid(const M4& m) {   // (a turn and a move: the turn transposed, the move undone)
     M4 r = ident(); for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) r.m[j * 4 + i] = m.m[i * 4 + j];
@@ -113,10 +135,13 @@ static void pose(const BodyMats& B) {
 }
 // draw fighter k's body as one smooth mesh; false: draw the rigid parts instead
 static bool draw(Prog& p, int k, const BodyMats& B, float now) {
-#ifdef FCF_GFX_XSDK
-    (void)p; (void)k; (void)B; (void)now; return false;
-#else
     if (!on || g_noGL || k < 0) return false;
+    if (gpu) { build(); if (!on || !packable(bind)) { gpu = false; } else {
+        if (!gpuUp) { upload(gpuMesh, bind, idx); gpuUp = true; }
+        M4 S[NB]; for (int i = 0; i < NB; i++) S[i] = mul(B.m[i], inv[i]); gpuDraw(p, gpuMesh, S, NB); skinnedThisFrame++; return true; } }
+#ifdef FCF_GFX_XSDK
+    (void)now; return false;   // (the 360: no sending meshes each frame; the rigid parts)
+#else
     if (len(V3(B.m[0].m[12], B.m[0].m[13], B.m[0].m[14]) - camPos) > FAR_M) return false;   // (far off: the rigid parts, which look the same from there and cost nothing)
     build(); if (!on) return false;
     if ((int)meshes.size() <= k) { meshes.resize(k + 1); doneAt.resize(k + 1, -1); }
@@ -144,6 +169,7 @@ static void audit(int& bad, float& stray) {
 // Built in its bind pose (the bones' bind matrices, which must be turns and moves only), drawn bent by the bones'
 // matrices of the moment, once a frame. Not on the 360 (draw says false: draw it the old way)
 struct Body {
+    Mesh gmesh; bool gup = false;   // (2.9.9.29 on the graphics card: sent once)
     std::vector<SV> bind; std::vector<uint32_t> idx; std::vector<M4> inv; Mesh mesh; float doneAt = -1; std::vector<Vtx> out;
     void bones(const std::vector<M4>& B) { inv.resize(B.size()); for (size_t i = 0; i < B.size(); i++) inv[i] = invRigid(B[i]); }
     // a piece in bone b0's frame (bindM its bind matrix); weigh(world position, b1, w) may lean it on another bone
@@ -171,10 +197,14 @@ struct Body {
             n = norm(n); o.px = p.x; o.py = p.y; o.pz = p.z; o.nx = n.x; o.ny = n.y; o.nz = n.z; o.r = s.r; o.g = s.g; o.b = s.b; o.u = s.u; o.v = s.v; o.mat = s.mat; }
     }
     bool draw(Prog& p, const std::vector<M4>& B, float now) {
-#ifdef FCF_GFX_XSDK
-        (void)p; (void)B; (void)now; return false;
-#else
         if (!on || g_noGL || bind.empty()) return false;
+        if (gpu && (int)B.size() <= GPU_NB && packable(bind)) {
+            if (!gup) { upload(gmesh, bind, idx); gup = true; }
+            M4 S[GPU_NB]; for (size_t i = 0; i < B.size(); i++) S[i] = mul(B[i], inv[i]); gpuDraw(p, gmesh, S, (int)B.size()); return true;
+        }
+#ifdef FCF_GFX_XSDK
+        (void)now; return false;
+#else
         if (doneAt != now) { pose(B); gfx::mesh(mesh.buf, out.data(), (int)out.size(), idx.data(), (int)idx.size()); mesh.n = (int)idx.size(); doneAt = now; }
         p.m4("uModel", ident()); mesh.draw(); return true;
 #endif

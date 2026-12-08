@@ -91,8 +91,9 @@ Choose the mode on the track screen.
     total for each track and lap count is kept as the record.
 - **Online.** Race other people (see [Playing online](#playing-online)).
 
-There are seven tracks: Hilltop Heights, Bayside Breaker, Summit Switchbacks, Midnight Mile, Harbour Deep,
-Lagoon Loop and Twin Isles (an endurance track: races are twice the laps you pick). Four cars, each with its
+There are six tracks built in: Hilltop Heights, Bayside Breaker, Summit Switchbacks, Midnight Mile, Lagoon Loop and
+Twin Isles (an endurance track: races are twice the laps you pick). Two more come with the game: Dust Bowl, the desert,
+and Frostbite, the ice. (Harbour Deep left the track screen in 2.9.9.30; Dust Bowl races its roads.) Four cars, each with its
 own character: RipDog (quick off the line, good in the dirt), Stallion GT (all-rounder), Katana RS (fastest,
 poor off-road) and Bruiser 4x4 (slower, goes anywhere).
 
@@ -174,6 +175,22 @@ Flowers add up to **levels**, and each level unlocks a lasting bonus:
 | 6 | 140 | Reinforced car: gunfire and rockets hurt your car less |
 | 7 | 190 | Nitro tank: nitro refills faster |
 | 8 | 250 | Green thumb: double flowers |
+
+The levels count every flower you have ever picked up, so **spending flowers** never costs a level:
+
+- **Ramps and jumps.** In the car, press **V** (gamepad: click the right stick) for a ramp on the ground ahead
+  of you, pointing the way you are going: 12 flowers. Hold it for half a second for a **big jump**: 30. It
+  needs room: land, fairly level ground, clear of buildings, walls, other ramps and the water. If there isn't room,
+  or you haven't the flowers, nothing is spent. Up to eight stand at once; they go when the track changes or you
+  leave Roam. (Offline Roam only for now.) The key can be changed in Options, Controls (BUILD RAMP).
+
+**The jetski.** On Bayside Breaker a jetski is moored at the edge of the lake between the town and the causeway.
+Get out of the car, walk up to it and press **G** (gamepad: D-pad down) to ride it with the car's controls. Ride
+to the shore and press G again to step off. NITRO (Shift; gamepad RB) is a boost. Once you're on it, a **buoy
+course** appears round the lake: stop behind the start gate, in the lane and facing it, for a 3, 2, 1 start
+(moving off early is a false start), then three laps against the clock, with new waves each lap, between the red buoys
+(on your left) and the yellow (on your right). Each second outside them costs a second. Your best time is kept.
+(Offline Roam only for now.)
 
 The bonuses count offline. Online, everyone is equal.
 

@@ -39,7 +39,8 @@ static std::vector<Crate> crates;
 struct Feed { char text[64]; float t; bool mine; };
 static std::vector<Feed> feed;
 struct Phase { float wait, shrink, r, dmg; };   // seconds before the fog moves, seconds it takes, the radius it closes to, health lost each half second in it
-static const Phase PHASES[] = { { 100, 60, 560, 2 }, { 55, 45, 330, 3 }, { 45, 40, 190, 4 }, { 35, 32, 105, 6 }, { 28, 26, 50, 8 }, { 22, 24, 18, 11 }, { 18, 30, 0, 15 } };
+// (1.1: the waits and closes four fifths of 1.0's, for Fog City Fury 3.6's automatic AK, grenades and quicker feet: fights end sooner, so the fog moves sooner)
+static const Phase PHASES[] = { { 80, 48, 560, 2 }, { 44, 36, 330, 3 }, { 36, 32, 190, 4 }, { 28, 26, 105, 6 }, { 22, 21, 50, 8 }, { 18, 19, 18, 11 }, { 15, 24, 0, 15 } };
 static const int NPHASE = sizeof(PHASES) / sizeof(PHASES[0]);
 
 static int stage = S_OFF, phase = 0, track = 0, winner = -1, supplies = 0, cratesOpened = 0, fogDeaths = 0, landedN = 0, waterSaves = 0;
@@ -54,12 +55,13 @@ static bool planeOverMap() { return overMap(planePos()); }
 
 static bool hidden(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph == P_PLANE; }
 static bool air(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph != P_GROUND; }
+static bool over() { return on && stage == S_OVER; }   // the match is decided: nobody is hurt any more (a shell still in the air cannot take the win away)
 static int alive() { int n = 0; for (int i = 0; i < players; i++) if (fighters[i].on && fighters[i].alive) n++; return n; }
 static bool land(V3 p) { return W.H(p.x, p.z) > 0.6f && !W.dry(p.x, p.z) && overMap(p); }   // dry ground a person can stand on, in the map
 
 static void addFeed(const char* t, bool mine) { if (feed.size() >= 6) feed.erase(feed.begin()); Feed f; snprintf(f.text, sizeof f.text, "%s", t); f.t = T; f.mine = mine; feed.push_back(f); }
 static void killed(int v, int by) {
-    if (!on) return; const Fighter& t = fighters[v]; char b[64]; static const char* GN[NGUNS] = { "FISTS", "PISTOL", "AK", "SMG", "SHOTGUN", "GRENADE" };
+    if (!on) return; const Fighter& t = fighters[v]; char b[64]; static const char* GN[NGUNS] = { "FISTS", "PISTOL", "AK", "SMG", "SHOTGUN", "GRENADE", "SNIPER" };
     if (by >= 0 && by != v) snprintf(b, sizeof b, "%s  (%s)  %s", fighters[by].name, GN[fighters[by].gun % NGUNS], t.name);
     else { snprintf(b, sizeof b, "%s WAS TAKEN BY THE FOG", t.name); fogDeaths++; }
     addFeed(b, v == 0 || by == 0);
@@ -72,8 +74,9 @@ static void killed(int v, int by) {
 static void openCrate(Crate& c) {
     c.openT = T; cratesOpened++; sfx(c.p, 330, 0.12f, 0.5f, 2); sfx(c.p, 660, 0.18f, 0.4f, 2, 0, 0.07f);
     std::vector<int> kinds; int r = (int)(grng.f() * 100);
-    int gun = c.supply ? (grng.f() < 0.5f ? G_RIFLE : grng.f() < 0.5f ? G_SMG : G_LAUNCHER)
-                       : r < 24 ? G_PISTOL : r < 48 ? G_SMG : r < 68 ? G_SHOTGUN : r < 92 ? G_RIFLE : G_LAUNCHER;
+    float s = grng.f();   // (the sniper rifle, from Fog City Fury 2.9.9.29: rare in a crate, likelier in a supply drop)
+    int gun = c.supply ? (s < 0.40f ? G_RIFLE : s < 0.65f ? G_SNIPER : s < 0.85f ? G_SMG : G_LAUNCHER)
+                       : r < 24 ? G_PISTOL : r < 46 ? G_SMG : r < 66 ? G_SHOTGUN : r < 88 ? G_RIFLE : r < 95 ? G_SNIPER : G_LAUNCHER;
     kinds.push_back(gun); kinds.push_back(D_AMMO);
     if (c.supply) { kinds.push_back(D_ARMOUR); kinds.push_back(D_MED); kinds.push_back(D_AMMO); }
     else { float u = grng.f(); if (u < 0.40f) kinds.push_back(D_MED); else if (u < 0.70f) kinds.push_back(D_ARMOUR); }

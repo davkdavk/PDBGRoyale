@@ -117,6 +117,966 @@ Every release's "What's new", newest first. The latest is also at the top of the
   right shoulder, as it was) or RIGHT OF SCREEN (over your left). You still hold the gun right-handed; aiming down the
   sights follows the side you pick.
 
+## What's new in 2.9.9.27
+
+- **The AK has a scope.** Raise it (aim down the sights) and you look through it from your own eye, close in. The
+  glass bends the picture toward its edge, the colours part there, light catches in a thin bright ring at the rim, the
+  coatings tint it and throw faint ghosts, and the tube's shadow creeps in on one side as you turn, move and breathe.
+  Round it sits the eyepiece in 3D (a machined lip, the black body, a ridged rubber cup), and past that the world is
+  out of focus. A fine crosshair with thick posts, a red dot that brightens on something you'd hit, and the range.
+  Raising it is one smooth move: the camera glides from over your shoulder up into your eye as the zoom comes in
+  and the scope arrives at your eye; lowering it glides back.
+  The pistol, SMG and shotgun still aim over your shoulder.
+  On the 360 the scope is plainer (the bent glass, its rim light, the eye's shadow and a lit eyepiece; no colour
+  fringes, ghosts or blurred world round it), as the full one is too much for its pixel shaders.
+
+## What's new in 2.9.9.28
+
+- **Snipers on the roofs in free roam.** Now and then (the first after about half a minute, then a minute or so
+  apart) one or two mini Wardens turn up on a roof near you, mostly the way you're looking: "SNIPER ON A ROOF".
+  On foot, a red laser finds you before each shot. Break their line of sight or run across it and the round
+  misses. Shoot them off the roof, or leave: they jet away after a couple of minutes, after a minute if you stay in
+  the car, or once you're 200 m off. Three at most at once. Offline, on the town tracks, and not where a track turns its roaming minis off.
+- **Look up.** On foot you can look up to about 83 degrees, nearly straight up (a controller could only look a
+  few degrees up before, a mouse 60). The camera moves out over your shoulder as you look up, so it stays above
+  the ground and you see the sky, not your arm. On a touch screen, hold your aiming finger near the top or bottom
+  of the screen to tilt the view.
+- **360 shaders are checked before they reach the 360.** The tests now run the 360's own shader compiler (xsdk's
+  xsc) on every 360 shader and print each one's registers out of 64. The AK's scope on the 360 now bends the
+  picture without an extra texture read, so its post shader is back to 58 registers, the same as 2.9.9.25. New
+  models need no shader work. `xenon/PORT.md` has the rules.
+
+## What's new in 2.9.9.29
+
+- **A sniper rifle.** Weapon 6, from the CC0 guns pack: a bolt-action rifle with its own scope, twice the AK's power.
+  It hits hard (a body shot nearly kills, the head does), slowly, with a big kick, at full damage out to 240 m: take
+  a rooftop sniper off its roof from the street. It unlocks at seven keys; it's in a rampage's ring too; bots that
+  pick it up keep their distance. Key 6 picks it.
+- **Hand grenades.** G on a keyboard, the D-pad's up on a controller, NADE on a touch screen: a grenade (the pack's
+  frag grenade) thrown where you're looking. It bounces off the ground and walls and goes off 2.4 s later with the
+  grenade launcher's blast. Carry three at most; free roam gives you two once you've a gun, a box of rounds adds one,
+  and a showdown starts you with two. The count is on the weapon panel.
+- **A proper polar bear.** The ice tracks' bears are one smooth body now, not boxes: thick fur, a snout and black nose,
+  round ears, legs that bend. It walks on its diagonals and rears up on its hind legs to throw its ice cubes.
+- **Skinning on the graphics card.** People on foot, the Sand Elemental and the polar bear are each sent to the
+  graphics card once; each frame only their bones go, and the vertex shader bends them. So the 360 has the smooth
+  bodies now too, at any distance, and a crowd costs no more than rigid figures did. (`--cpuskin` is the old way.)
+- **Touch: AIM and NADE buttons.** AIM (beside JUMP) toggles aiming down the sights, so the AK and the sniper scope up
+  on a phone too; while aiming, your finger turns the view and FIRE fires. NADE throws a grenade.
+- **Switch shoulders as you play.** H on a keyboard, the D-pad's right on a controller: you to the other side of the
+  screen (saved, as the controls page's setting). On foot, the D-pad's up is now a grenade; RB still changes guns.
+
+## What's new in 2.9.9.30
+
+- **Harbour Deep has left the track screen.** Dust Bowl, the desert, races its roads now. Your keys and best laps on
+  every other track stay where they were. (The Harbour Deep remix sample is gone from `tracks/` too.)
+- **The AK is automatic.** Hold the trigger: about 600 rounds a minute from a 30-round magazine (60 carried), each
+  round lighter than before. It kicks like an AK: every round climbs the view a little and wanders side to side, so a
+  long burst walks up off the target; short bursts, crouched or down the sights, stay on it.
+- **The scopes zoom less.** The AK's is 2.5 times, the sniper's 5 times (they were about 6.7 and 13).
+- **Proper gun sounds: real recordings.** Every gun fires its own recorded round, from Snake's Authentic Gun Sounds
+  packs (free, credited in `sounds/README.md`): the AK a 7.62x39, the sniper a 7.62x54R with the Mosin's bolt worked
+  after it, the pistol a 9mm, the SMG the same round dry, the shotgun a 20 gauge and its pump. Each gun's reload is its
+  own (the magazine out, and in), it racks as you bring it up, and an empty one clicks dry. They come from where the
+  shot was: louder and on that side, duller far off. Built into the game (all platforms, the 360 too); `--gunsounds dir`
+  writes them out as WAVs.
+
+## What's new in 2.9.9.31
+
+- **No stray rockets in free roam.** The AI cars carry no rockets in free roam (they aren't racing you: bunched up at
+  the start, they fired at each other and the rockets flew on into empty buildings). In a race they still get theirs,
+  and now only fire with a clear line to the car they're after, not through a building.
+
+## What's new in 3.2
+
+The first two stages on the road to 4.0 (the plan is in `docs/ROADMAP.md`). Nothing looks different; tracks load
+faster, and the machinery for a streamed city is in.
+
+- **3.1: a job system.** The game can spread work over all the machine's cores (`src/jobs.h`): one worker a hardware
+  thread, on the Xbox 360 five workers each pinned to its own. First use: building the world when a track loads (the
+  island's shape, the road stamped into it, the ground's mesh, the ground texture) runs in bands on every core. The
+  world comes out the same bytes on one thread or eight; a test checks that on three kinds of track, and that a race
+  on it runs the same. `--threads N` sets how many (1: none).
+- **3.2: wide maths.** `src/simd.h`: four floats at a time from one source, which the compiler turns into SSE on a PC,
+  NEON on a phone and VMX on the 360. First use: the terrain's noise, four octaves in one go. The same bytes as the
+  plain maths (`--nosimd`); the same test checks it. Particles' drag is worked out once a frame, not once a particle.
+  On the 360 the noise's whole-number multiplies stay one at a time (VMX has no 32-bit multiply; what the compiler
+  built in its place stops the Xenia emulator).
+- On the two-core test machine a track's world builds roughly a quarter faster (about 145 ms, from about 190).
+  Machines with more cores should gain more; the 360's gain is not measured yet. A frame's own CPU work was already tiny, so frame rates don't change: on the 360 that is the pixel shaders'
+  job, next on the plan.
+
+## What's new in 3.3
+
+- **The 360's sky costs a quarter of what it did.** The sky is drawn over the whole screen every frame. The space
+  track's stars and nebula were a branch inside its pixel shader, and the 360 runs both sides of a branch on every
+  pixel, so every track paid for them: 215 instructions and 5 texture reads a pixel. The space sky is now a program of
+  its own (`skyspace`), and the plain sky is 56 instructions and 1 texture read. Nothing looks different. (The frame
+  rate this buys on a console is not measured yet; your earlier test had the sky alone at about 20 frames a second.)
+  The tests keep the plain sky short from now on.
+
+## What's new in 3.4
+
+- **A DETAIL setting: HIGH or LEAN.** On the VIDEO page (the tenth row), kept in your settings. HIGH is where the
+  new graphics go from here on; LEAN is the game as it was, and is what the Xbox 360, phones and the web version
+  always use (they show "LEAN (THIS MACHINE)"). A desktop starts on HIGH.
+- **Real textures on the AK, the sniper rifle and the grenade (HIGH).** They were one flat colour a corner. Now each
+  wears its own maps from the CC0 guns pack: the colour (the AK's wood grain, worn metal, the grenade's lettering), a
+  normal map (the magazine's ribs catch the light) and how rough and how metal each part is, so the steel shines and
+  the wood doesn't. A 512 by 512 colour map and 256 by 256 for the others, packed (DXT) inside the program; no new files. Changing the
+  setting swaps the models at once.
+- The other guns, the cars, the people and the tracks are not textured yet; this is the pipeline's first use
+  (`docs/TEXTURES.md`). The 360 build leaves the texture data out altogether, so its size and speed don't change.
+
+## What's new in 3.5
+
+- **Fog that lies in the streets (HIGH).** The fog is thickest at ground level where you are and thins as it rises
+  (half as thick every 17 m), so in fog weather the streets fill up and roofs and hills stand out of it.
+- **Light in the air (HIGH).** Along every pixel's line of sight the game checks, in 14 steps, whether the sun reaches
+  the air there (the same shadow map that shadows the ground). Sunlit air glows towards you, mostly when you look
+  towards the sun; air in a building's or a tree's shadow stays dark. On a clear day this is a soft glow round the
+  sun. In fog and rain it is much stronger: a low sun burns through the fog in a warm haze. At night your headlights'
+  beams show in the air ahead of the car.
+- LEAN (the Xbox 360, phones, the web, or DETAIL set to LEAN) draws the fog exactly as before. Fog in the 360's own
+  way (slices blended in its fast eDRAM) is still to come.
+
+## What's new in 3.6
+
+Everything here is on HIGH (DETAIL on the VIDEO page); LEAN, the Xbox 360, phones and the web look as before.
+
+- **The town lights up at night.** The street lamps on the city's corners now really light what is near them: the
+  street, the pavement, the walls and your car, with a soft cone of light in the air under each. The four nearest
+  other cars' headlights light the road ahead of them, and their beams show in fog and rain like yours. (The old
+  painted-on pools of lamp light on the pavement are gone on HIGH; they appeared even where no lamp stood.)
+- **Wet roads at night.** In the rain, the lamps and oncoming headlights leave long streaks of reflected light down
+  the wet tarmac. Wet pavements in town now reflect the buildings and their windows, not only the sky.
+- **Ambient occlusion.** The sky's light no longer reaches every corner equally. The feet of the walls and the
+  pavement along them are darker, and corners darkest, so buildings sit on the ground instead of floating on it.
+  Worked out once when a track loads, from a map of where the buildings stand.
+
+## What's new in 3.6.1 (3.3 finished)
+
+- **The 360's world shaders cost half what they did.** Every world shader on the 360 (ground, road, walls, the rest)
+  carried the player's headlights inside an `if`. The 360's shader compiler runs both sides of an `if` on every pixel,
+  so by day every pixel of the world paid for headlights that were off: about as much again as everything else in the
+  shader. Now each has a day program without them and a night program with them, picked by the track, and the night
+  ones work out the headlights without the `if`. Instructions a pixel, from xsc itself:
+
+  | | ground | road | walls | the rest | wet road | space planet |
+  |---|---|---|---|---|---|---|
+  | 3.6 | 113 | 117 | 99 | 88 | 219 | 163 |
+  | by day now | **49** | **53** | **40** | **36** | **109** | |
+  | by night now | 64 | 67 | 55 | 50 | 123 | **86** |
+
+  With 3.3's sky (215 to 56), every full-screen surface the 360 draws is now well under half its 3.2 cost. Nothing
+  looks different. The tests hold these numbers from now on.
+- **The real console's own breakdown.** The 360's perf log (dbgprint.txt) gets a second line each second,
+  `perf-top:`, naming the game thread's six slowest parts of a frame in ms. On a PC, `--prof N` prints the whole table.
+
+## What's new in 3.6.2 (3.1 and 3.2 finished: a track load on every core)
+
+- **A track loads on all of the machine's threads, not just its ground.** 3.1 put the ground on the worker threads;
+  now the rest of a load is there too: every building (its random numbers drawn in order first, then all the
+  buildings made at once and joined back in order), the trees, the street lamps, the sea, the 360's grass, the 360's
+  sorting of the town into cells for culling, the Wardens' routes, and joining it all together. The 360 has five
+  workers besides the game's own thread; your console's log showed a track taking 4.7 seconds to load.
+- **The showdown's walking map builds on all threads.** It was built in one go as the showdown began (about 70 to 90 ms
+  on a PC, far more on the 360: a stall mid-game). It is now built as 16 tiles at once. On two threads it takes about
+  half as long.
+- **Wide maths where loading does its heaviest sums.** Stamping the road into the ground now tests four squares at a
+  time (no square roots), only working a square out exactly when the road might be nearer to it: a third faster on its
+  own, on top of the threads.
+- **The same world, byte for byte.** Every track's buildings, props, collision boxes, sea and (in the 360's cell
+  layout) terrain cells were checked against the previous build on 1, 2, 6 and 8 threads, and whole races play the
+  same. The walking map is the one thing that changed shape (16 tiles instead of one piece); it covers the same ground
+  and is the same on any number of threads.
+- Measured on the two-core test machine, the biggest city track's world (fastest of seven): 224 to 194 ms on one
+  thread, 155 to 128 ms on two. About 70% of the build now spreads over the threads (it was 60%). How much the 360 gains
+  with its six hardware threads, its log will show: the load is the `update` spike in a `perf:` line.
+
+## What's new in 3.6.3
+
+- **The 360's frame, measured properly.** 3.6.1's `perf-top:` lines (in dbgprint.txt) named the HUD as 5 to 8 ms a
+  frame and particles as 3 to 4.5. Both were wrong: the HUD is drawn last, and its timer only stopped when the next
+  frame's first part began, so it took in the wait for the screen; and the particles' moving and drawing shared one
+  name. Every part now stops in the function that started it, the two particle parts have their own names, and on the
+  360 the parts are timed on the CPU's time base (about 50 MHz) instead of a clock that moves once a millisecond
+  (the log says the rate it measured: `prof: time base ... Hz`). The `perf:` line's totals were right and are
+  unchanged: in a race the game thread spends 11 to 13 ms a frame building the drawing, which is what to cut next.
+  A console log from this version says where those milliseconds really go.
+
+## What's new in 3.6.4
+
+- **The track select doesn't freeze any more.** Each track used to be built in full the moment you rested on it,
+  with the menu stopped until it was done (the console's log: 4 to 5 seconds a track). Now it is built in the
+  background on the worker threads while the menu keeps running, and you can flick through the tracks as fast as you
+  like: moving on stops the build in progress and starts the next.
+- **Only what the menu shows, first.** Resting on a track builds a preview: the whole map's plan (the ground, the
+  road, where every building and tree will go) but buildings, trees, lamps and ground only within about 300 m of the
+  start line. Because the plan is the whole map's, what the preview shows is exactly what the full map has there.
+  On a PC a preview takes a little over half the time of the full map.
+- **The rest during the fly-in.** Picking the track starts the race on the preview straight away; the full map is
+  built in the background during the fly-in and the countdown (seven seconds together) and swapped in when it is
+  ready. If it isn't ready by the end of the fly-in, the countdown waits for it. Distant buildings (and, at sunset,
+  their long shadows) appear when it comes in.
+- **Proof for the console.** dbgprint.txt gets a line from each worker thread as it starts (which hardware thread it
+  asked for and which it is on), and a `load:` line for every build: each part's time, the work each thread did
+  (`chunks main 519 w1 258 ...`: workers at 0 aren't working), and the 360's memory: what is free and what the game
+  holds. Free roam, the championship, the career and online races still build the full map before they start.
+
+Older releases: [docs/RELEASES.md](docs/RELEASES.md).
+
+## What's new in 3.6.5
+
+- **The 360's track select stalls less.** 3.6.4's console log showed the previews building in the background as planned,
+  but each one then took 1 to 2 seconds on the game thread to hand over, and the full map 2.8 seconds: nearly all of
+  it putting the meshes into graphics memory. Two things made that slow, and both are fixed:
+  - **The log.** Every piece of graphics memory taken or given back wrote a line to the hard drive, and each line is
+    a write that waits for the drive. A mesh is cut into dozens of pieces, so that was about 115 lines a preview.
+    Those lines are gone; running out of memory and overlaps are still logged. Each mesh still gets its one line.
+  - **Cutting meshes into pieces the 360 can draw.** The 360 draws at most 5,461 points per piece, so every mesh is
+    cut up first. That used a hash table per index (about 2 million of them for a track's ground). It is now a flat
+    table, which gives exactly the same pieces (checked on 40 random meshes), and it runs on the background
+    thread as part of the build. Only copying into graphics memory is left for the game thread.
+- What to look for in the next console log: the "load: the preview ... on the game thread" figure should drop well
+  below a second. That's not proven yet: this machine can't time the 360's CPU.
+
+## What's new in 3.6.6
+
+- **No hitch in the fly-in.** 3.6.5 made handing a built track to the game cheaper, but still did it all in one
+  frame: on the 360 the full map's upload landed mid-swoop as a pause of about 300 ms. Now the upload is spread
+  over many frames, about 3 ms each, while the menu or the fly-in carries on, and the track is swapped in only when
+  all of it is there.
+- **Flicking through tracks no longer piles up work.** A build stopped because you moved on kept its uploads queued,
+  and the next track's handover did them too. They are dropped now.
+- The console log's "load: ... built in the background" line now says how many frames the uploads were spread over,
+  the worst single frame, and the last frame (the swap). The worst frame is the number that shows whether
+  the hitch is gone.
+- On the 360 the copy into graphics memory writes whole words four at a time (it was a small copy of variable length
+  per word), and the log has a second line for each handover: how many MB were uploaded, and how long went on asking
+  the kernel for memory, copying, and flushing it for the GPU. The next log shows which of these is worth cutting.
+
+## What's new in 3.6.7
+
+- **All six guns textured on HIGH.** The Makarov, the Suomi and the shotgun join the AK, the sniper and the grenade:
+  their own colour, normal and metal/roughness maps from the same CC0 pack, through the same converter. The three
+  already in the game came out byte for byte the same. LEAN (the 360, phones, the web) is unchanged.
+
+## What's new in 3.6.8
+
+- **The first step of the track cache: the drive probe.** The plan (docs/ROADMAP.md): the seven tracks built once per
+  install or update and kept on the drive compressed, in the 360's own chunk format; every track's preview in memory
+  from boot, so the track select never waits; the full map read from the drive when you pick it; and tracks from a
+  server built, stored and kept as remix tracks. All of that needs the 360 to write files and read them back, which
+  the 360 build had never done (only xsdk's log writes). So at boot, on its own thread, the 360 now checks where it
+  can keep them (where the XEX runs from, then the hard disk), writes 16 MB, reads it back checking every byte, and
+  checks that a file can safely replace another. The log gets three lines starting "probe:" with the speeds and the
+  free space, and the probe deletes what it wrote. A PC does the same with `--driveprobe`.
+- The cache's packing is in too, not yet used by the game: `--viacache` sends a track load through it (built, packed,
+  unpacked, packed again) for the tests. On a PC a full track is 50-59 MB of data with its meshes, packed to about
+  18 MB, and a loaded world packs back to exactly the same bytes.
+
+## What's new in 3.6.9
+
+- **The track cache.** A built track is now kept on the drive and read back instead of built again:
+  - **What's kept:** everything the build made (the ground, the roads, everything a car can hit, the world's cells)
+    and its meshes in the form they are uploaded in. On the 360 that means already cut into its 5,461-point chunks, in
+    its own byte order, so reading one never cuts or converts anything. Compressed (LZ4's block format, our own
+    coder) in 1 MB blocks that all the cores pack and unpack at once.
+  - **Where:** a folder `fcfcache` where the XEX runs (else the 360's hard disk), with `stock` (the seven tracks:
+    `trackN-preview.trk` and `trackN-full.trk`) and `remix` (tracks a server sent, by their contents).
+  - **When:** in the menus, once for each build of the game, a background thread builds and keeps each track's
+    preview, then its full map, and any server track you've been sent. A new XEX builds them again (each file names
+    the build that wrote it). Never during a race.
+  - **Then:** flicking through the track select reads previews from the drive instead of building them; the race's
+    full map and the boot track are read too, and a server's track when the server names it.
+  - **Safe:** each file is written beside its place and renamed over it, carries its length and a checksum; a stale,
+    half-written or damaged file is simply built again.
+- On a PC (`--trackcache` to try it) the seven tracks keep 6-10 MB a preview and 16-21 MB a full map, about 230 MB
+  in all; a full map reads in 34 ms and unpacks in about 100 ms. A race on a track read from the cache goes exactly
+  as on one built (checked on 20 races, both layouts). The 360's figures come with its first log: lines starting
+  "cache:".
+- Not yet: all seven previews kept in graphics memory from boot (the track select instant). It waits for the 360's
+  MB figures, so the memory it takes is known first.
+
+## What's new in 3.6.9.1
+
+- **The track cache on every platform but the web, with a size limit.** The 360: 800 MB where the XEX runs, 4 GB if
+  it has to use the hard disk; Android 2 GB; a PC 4 GB. The seven tracks always stay; a server's tracks go least
+  recently used first when it's over, and a new build of the game drops the old build's server tracks (they'd never
+  be read again). `fcfcache/remix/index.txt` keeps the list. A test run that saves nothing (`--nosave`, `--sim`)
+  leaves the cache off unless it asks (`--trackcache`).
+
+## What's new in 3.6.9.2
+
+- **The track cache uses less of the 360's memory.** Reading a track used to hold the whole decompressed data (about
+  50 MB) beside the file and the world it fills. Now a few blocks are decompressed at a time, on all the cores, and
+  go straight into the world. Packing frees each part as soon as it's done with it. The 360's log gives the free
+  memory before each cache read or write and the lowest it went: "memory free N MB before, M MB at the lowest".
+- The plan for the next step, tracks laid out by distance in cells (the preview and the rest of the map as one list,
+  the first half of streaming), is in docs/ROADMAP.md.
+
+## What's new in 3.6.10
+
+- **Eyeball Nate is the Wardens' eye.** In free roam, once he's up out of the sand, he stares at you while he can see
+  you (within 130 m, nothing in the way): a deep red beam builds from his pupil to you, a lock-on tone climbs, and
+  "THE EYE IS WATCHING YOU" comes up. Get behind something or out of range and the stare fades. If it fills (three
+  and a half seconds), **he has marked you**: he shrieks and the mini Wardens are sent where he saw you, snipers onto
+  the roofs round you, or minis jetting down beside you with machine guns out on the sand where there are no roofs.
+- **Shoot him first.** The eye takes bullets, the pupil three times as hard, and every hit sets his stare back. Put
+  enough in and **he's blinded**: he screams, sinks, and leaves you something (on foot two grenades and a magazine,
+  in the car a rocket). A rocket still pops him outright.
+- The first step of making free roam a place where things happen to you, not just a road between races. Next, as
+  agreed: heat (your mayhem draws the Wardens out) and a reason to win races. Plan in docs/ROADMAP.md.
+
+## What's new in 3.6.10.1
+
+- **The Windows build works again.** The releases from 3.6.9.1 to 3.6.10 failed on GitHub: its Windows compiler (MinGW
+  from Ubuntu 22.04) has no `std::mutex`, which the track cache's list of server tracks used. It now uses the job
+  system's lock (SDL's on Windows), as the rest of the game does. Nothing else changes; the Eye is as in 3.6.10.
+
+## What's new in 3.6.10.2
+
+- **The PC runs on OpenGL 4.6.** It asks the graphics driver for 4.6, then 4.5, and only then the 3.3 it used before,
+  so an old card still runs the game as it was. The shaders are compiled for the version it got. Nothing looks
+  different yet: this is the ground for what HIGH gets next (the sea simulated and tessellated, building surfaces,
+  smoother cars). `--gl33` starts the game on the old path. Android, the web and the 360 are unchanged.
+
+## What's new in 3.6.10.3
+
+- **The sea's ripples are simulated (HIGH, on OpenGL 4.x).** The first thing built on 4.x, from the author's Quake 3
+  water mod (github.com/davkdavk/Quake3-Watermod), made for an open sea:
+  - **Real ripples.** A compute shader runs the wave equation on a 256 m square of water round the camera, in
+    half-metre cells, 60 times a second. Anything that lands in the water (a car, a rocket, a dolphin, a UFO) pushes
+    it, and so does a car or a person moving through it: a wake. The ripples spread, cross each other and turn back
+    at the shore. They replace the eight drawn rings.
+  - **A sea with shape.** Near the camera the water is cut finer (tessellation, finer the nearer it is), so the swell
+    and the ripples are real geometry, with foam on the sharp crests.
+  - **The rolling waves and the physics are unchanged.** The swell is the same sum as before, and it is what the
+    game's physics reads. The ripples are looks only.
+- LEAN, a card without OpenGL 4.x, Android, the web and the 360 draw the sea as before. `--nowsim` does too, to compare.
+- Tested here only on a software renderer (OpenGL 4.5): not yet seen on a real graphics card.
+
+## What's new in 3.6.10.5
+
+- **The cars on HIGH, finer and with glass lamps.**
+  - **Tyres** with a real section: sidewalls that bulge, rounded shoulders, tread blocks cut across and two grooves
+    round them, and three times as many sides.
+  - **Headlights and tail lights of glass.** A domed lens in a thin bezel instead of a block. Behind the glass, drawn by
+    the shader with depth so it shifts as you move: a headlight's two chrome reflector bowls with their rings and a
+    hot bulb in each (bright with the lights on), a tail light's grid of red reflector cells (brighter at night, much
+    brighter braking). On the glass: the sky, as glass reflects it, and a sharp glint of the sun.
+  - **The body three times finer** from its own curves, so the arches, the nose and the reflections run smooth.
+- Changing DETAIL rebuilds the cars. LEAN (the 360, phones, the web) is unchanged.
+- Not yet: GPU tessellation of the body (the next step, for its outline up close), the bumpers, grille and mirrors
+  still as blocks, and the Blender cars (Banana Racer, Cubano, Ronin) as they were.
+
+## What's new in 3.6.10.6
+
+- **The 360's crash, the 6 seconds to change track and the 5 second hang in the fly-down, fixed.** All three were the
+  track cache of 3.6.9, and the console's log showed each:
+  - **The crash was the 360 running out of memory.** Keeping a full map took far more memory than reckoned (the log:
+    free memory down to 114 MB, 29, 6, then a 99 MB request refused), and it was done on the results screen too. Now:
+    the packing sizes its buffer once (it was briefly held twice over) and gives each mesh back as it is written;
+    keeping only happens on the quiet screens (title, car select, options, garage) with 220 MB free; and the 360 keeps
+    previews only. Its drive reads at 7 to 13 MB a second, so a full map from it would be no faster than building one.
+  - **A track you are waiting for is handed over at once.** It was packed and written to the drive first: about
+    3 of the 6 seconds for a full map, 1.5 for a preview.
+  - **A build made only for the cache can never become the game's world.** With its file already there such a
+    "build" builds nothing, and the empty world could be swapped in when its track was the one last looked at.
+- **A 90 ms stutter at every handover gone on the 360:** the ground's heights went to the graphics card in one frame;
+  now a few rows a frame, like the meshes.
+- What the log showed working: the 360 writes and reads its own files (every byte right), a preview from the cache
+  arrives in about 1.0 to 1.5 s against 1.4 to 1.9 s built, and all six threads take part.
+
+## What's new in 3.6.10.6.1
+
+- **The track cache reads and writes its files in large requests.** They went through the C library's default
+  buffer, about 1 KB at a time on the 360: thousands of small requests, 7 to 13 MB a second from a SATA drive that
+  does 100. A file is now read in one request and written through a 1 MB buffer. 3.6.10.6's notes blamed the drive:
+  that was wrong, it was this code. The drive probe times the read alone now (the check was inside the timing).
+- Everything in 3.6.10.6 (below in docs/RELEASES.md): the 360's out-of-memory crash, the slow track change and the
+  hang in the fly-down fixed.
+- Not changed yet: the 360 still keeps previews only. Whether full maps from the drive are worth it there is decided
+  by the next console log, now that the read time means something.
+
+## What's new in 3.6.10.13
+
+- **You can see into the sea (HIGH, on OpenGL 4.x).** Refraction, the next part of the author's Quake 3 water mod:
+  the sea's shader looks through the surface at what is behind it, bent a little by the waves and the ripples. The
+  water between takes the red first, then the green, so the sea bed shows turquoise in the shallows and fades to
+  deep blue as it drops away. Anything in the water is seen through it: a car's wheels, the rocks, the fish.
+- **Fish in the shallows.** Shoals like the ones outside the tunnels' glass, in water 1.5 to 9 m deep near you:
+  each circles its own patch, always the same shoal in the same place, in four colours.
+- `--norefr` draws the simulated sea without either, to compare. LEAN, cards without OpenGL 4.x, Android, the web and
+  the 360 are unchanged.
+- Not yet from the mod: the view from under the water.
+- **Online: a player who gets out of the car is seen by the others.** People on foot were only passed on by a roam
+  server; in an ordinary online race, and on its results, the others saw the car standing there with nobody beside
+  it. The server now passes them on in races and results too. It needs the new server as well as the new game.
+
+## What's new in 3.6.10.21
+
+- **The view from under the sea (HIGH, on OpenGL 4.x).** The last part of the author's Quake 3 water mod. With the
+  camera below the surface the world fades into the water's blue-green within some tens of metres; the surface
+  overhead is a window straight up (the world above, bent by the waves, and the sun through it) and a dim mirror
+  everywhere else; the sea bed and the fish are there to see.
+- **Wardens and UFOs move the water.** A Warden's foot coming down in the sea is a great push on the simulated water,
+  with spray, and its legs stir the water between steps. A UFO shot down into the sea hits it hard and stirs it as it
+  settles and sinks. Mini Wardens, and anyone else on foot, leave a wake when they wade.
+- **Walls made of something (HIGH).** A building's walls are now brick, cut stone, cast concrete or steel cladding,
+  picked by the building's colour: brick in courses with mortar, stone blocks with bevelled edges, concrete panels with
+  seams, tie holes and rain streaks under the sills, ribbed steel sheets with riveted joints that shine and show the
+  sky. Each bends the light by its own relief. It is drawn as near as it can be seen and fades to the plain wall
+  beyond, so nothing shimmers far off. `--nowalls` shows the plain walls, to compare.
+- **Fixed while doing it:** a slip in the first draft of this release left every picture without its brightness and
+  shadows; a test now reads the sources for that kind of slip.
+- LEAN, Android, the web and the 360 are unchanged; the sea's part needs OpenGL 4.x.
+
+## What's new in 3.6.10.22
+
+- **Reflections that show the world (HIGH, on OpenGL 4.x).** The sea and the wet road were mirrors of the sky (the road
+  also of a blurred picture taken round your car). Now the mirrored ray is walked through the picture already drawn:
+  the sea shows the town on its shore, the trees, the cars and the Wardens standing over it; a wet road shows the
+  finish gantry, the buildings and the cars where they really stand, sharpest in the puddles. Where the ray finds
+  nothing (off the screen, or the sky) the old reflection stays. `--nossr` shows the sea and road as they were.
+- The road uses last frame's picture and the view it was taken with, so it costs one copy of the picture a frame in
+  the wet and nothing in the dry; the sea uses the copy its refraction already takes.
+- LEAN, cards without OpenGL 4.x, Android, the web and the 360 are unchanged.
+
+## What's new in 3.6.10.23
+
+- **Islets in the track editor.** A seventh tool, ISLETS: click the sea within 300 m of a shore and a small flat
+  island rises there, with a sandbar of shallow turquoise water from the nearest land that cars and people can cross.
+  Drag it, + and - for its size, R for a lighthouse, up to six a track. Hide a key on it with the KEYS tool: the key is
+  reached along the bar. In the file: `islet x z  radius R  lighthouse`.
+- **A car floats.** Deep water no longer swallows a car at once. It plunges, bobs up and rides the real surface (the
+  swell and the tide) for about three seconds, the water slowing it, with a little paddle from the throttle and a
+  little steering: enough to get back to the shallows if they are close. Then it takes water, settles and sinks.
+- **Water drags by its depth.** A car in the shallows is slowed more the deeper it is; on foot, ankle deep hardly
+  slows you and waist deep is a slog. A sandbar at mid tide is as it was.
+- The computer's cars are as they were (deep water is the end of them).
+
+## What's new in 3.6.10.24
+
+- **Reloads you can watch.** The left hand leaves the gun, pulls the magazine, lets it drop, takes a full one from the
+  pouches on the belt and pushes it home. The AK's, the Suomi's and the sniper rifle's magazines are their own pieces
+  of the models now, so the one in the gun really comes out; the Makarov's magazine is seen out of the grip; the
+  shotgun is fed shell by shell from the belt. Everyone does it: you, bots, other players online. The belt carries
+  magazine pouches.
+- **Car bodies tessellated (HIGH, OpenGL 4.x).** Cars near the camera go through the graphics card's tessellator:
+  curved panels are cut finer the more they bend and pushed out onto the curve, so a wing, roof or bonnet loses its
+  last facets. On HIGH the bodies were already built three times finer (3.6.10.5), so the change is small: it shows
+  in the outline and the highlights up close. `--nocartess` turns it off to compare.
+- LEAN, Android, the web and the 360 get the reloads; the tessellation is HIGH on OpenGL 4.x only.
+
+## What's new in 3.6.10.25
+
+- **Build ramps with your flowers.** In free roam, in the car, BUILD RAMP (V; on a gamepad, click the right stick) puts
+  a ramp on the ground ahead of you, pointing the way you are going, for 12 flowers. Hold it for half a second for a
+  big jump, for 30. It needs room: on land, on fairly level ground, clear of buildings, walls, other ramps and the
+  water. If there isn't room, or you haven't the flowers, nothing is spent and you are told why. Up to eight stand
+  at once; they go when the track changes or free roam ends. Offline free roam only for now.
+- **Levels count every flower you have ever picked up,** so spending them on ramps never costs a level. Running a
+  mini Warden down still takes away the flowers towards your next level.
+- **A jetski on Bayside Breaker.** In free roam a jetski is moored at the edge of the lake between the town and the
+  causeway. Get out of the car, walk to it and press GET OUT / IN (G; the D-pad's down) to ride it: accelerate, brake
+  and steer as in the car, NITRO for a boost. It handles like a jetski: it steers with its thrust (off the throttle it
+  barely turns), gets up on the plane above about 25 km/h, slides out in a hard turn, banks into it, lifts its nose
+  under power and rides the swell and its own wake. It leaves a wake in the water (simulated on HIGH), has its own
+  engine note, and runs aground at the shore. You sit astride it, feet planted in the footwells and hands on the
+  bars. Ride to the shore and press G to step off onto dry land.
+- **A buoy course appears when you get on it.** It's a loop round the lake about 900 m long, 24 m wide, edged with
+  red buoys on your left and yellow on your right, with a start gate. Cross the line to start: three laps against
+  the clock. Each second outside the buoys adds a second to your time and slows you down. A lap counts only if you
+  went all the way round. Your best time is saved.
+- **Faster track select.** A track's preview, once read, is kept in memory packed, so flicking back to it reads
+  nothing from the drive. Flicking past a track gives up its unpack at once, so the wait before one starts is
+  0.2 s, down from 0.45 s. On the track screen a preview's uploads take up to 10 ms a frame, up from 3. On the 360 a
+  preview is kept in memory only while at least 230 MB stays free, and all are let go below 200 MB.
+- **Your own licensed models (home builds).** `tools/private_model.py` bakes a model you hold a licence for into
+  `src/private/`, which git ignores. A build on a machine that has it uses it; GitHub's builds keep the game's own.
+  The first is the jetski: `python3 tools/private_model.py jetski <your jetski zip>`.
+
+## What's new in 3.6.10.26
+
+- **The jetski floats properly.** Four points of its hull are each held up by the water over them, so it sits about
+  20 cm deep, bobs and rocks with its own momentum, dips and rocks as you climb on, rises on the plane (bow first),
+  leans into a turn against the water's push, lifts its nose under power, and leaves the water off a crest to come
+  down nose first with a splash.
+- **Waves on the lake, new each lap.** Like Wave Race, each lap brings a new set: random directions, lengths of 12 to
+  30 m, bigger every lap (a light chop while you wait, up to about 0.8 m on the final lap). The jetski rides exactly
+  the waves that are drawn.
+- **A 3, 2, 1 start.** Stop behind the start gate, in the lane and facing it, and the countdown begins. Moving off
+  before GO, or out of the box, is a false start, and you line up again.
+- **The rider moves with it.** They lean with the jetski and further into the turn, turn their shoulders and push
+  and pull the bars as you steer, take the bumps in their knees, and keep their head level.
+- **Cleaner reflections.** The jetski's own hull no longer smears into the water's reflection right beside it.
+
+## What's new in 3.6.10.27
+
+- **Your own licensed jetski: put the zip in a `models` folder.** No script and no building. Put the jetski zip you
+  bought, as downloaded (or the files out of it), in a folder called `models` beside the game, or in your game folder
+  (`~/.fogcityfury/models` on Linux, `%APPDATA%\fogcityfury\models` on Windows, beside the XEX on the 360). The game
+  reads the .obj and its colour texture itself when it starts, whichever build you run, GitHub's downloads included.
+  The model is never in the repository or in any download, and the web version never reads it. A broken or missing
+  one means the game's own jetski.
+- **The jetski rides like a heavy boat, not a cork.** It floats on 15 patches of its hull instead of 4, with the mass
+  and inertia of a 420 kg ski and its rider. The water steadies it as it moves, so chop shorter than the ski
+  averages out, it settles straight after a bump, and it rocks about a third as much under way. It still leaves the
+  water off a crest, because the water lets go of a hull lifting out of it. The lean into turns is unchanged.
+
+## What's new in 3.6.10.28
+
+- **The jetski rides the waves you see.** At racing speed it barely followed them before: measured, its pitch
+  matched the water's slope under it at only 0.16 (1 is exact), because it answered the water at about the same
+  rate the waves passed under it, so it rocked to its own beat. It now holds the water about twice as quickly,
+  with just enough damping to stop it overshooting: 0.99 cruising, about 0.55 racing over the big lap-three waves,
+  where at full speed it leaves the water off the crests as a real ski does. It sits as deep as before. The waves
+  while you roam or wait at the line are a little bigger (15 to 22 cm), so there is something to ride.
+
+## What's new in 3.6.10.29
+
+- **Your jetski zip on the 360.** Put `jetski.zip` in a `models` folder beside the XEX (or right beside the XEX). The
+  console has no working folder, so the game now looks in the XEX's own folder (`game:`) the way it finds the
+  events folder. The first tries are written to the log.
+
+## What's new in 3.6.10.30
+
+- **The jetski leans with your turn, not the waves.** On the plane the rider holds the lean the turn asks for, and
+  the waves' side slope tips it far less; in the air the rider levels it so it lands flat. Racing, its roll now
+  matches your speed and turning at 0.94 (0.83 before), about 3 degrees off on average instead of 6, and it rocks
+  half as much.
+
+## What's new in 3.6.10.31
+
+- **Tidier code, same game.** The test report (618 readings the tests check) is written one reading per line, each
+  with its own value, instead of one 3,121-character format line whose values had to line up by position (one
+  slipped the day before). The jetski's floating is set by one named, commented block of settings, and measuring it
+  is apart from the physics. Nothing plays differently: the report is byte-for-byte the same, a full jetski race
+  included.
+
+## What's new in 3.6.10.32
+
+- **Lean on the jetski.** Left stick up and down (I and K on a keyboard) moves your weight. Forward, the nose digs
+  in: it turns about a third tighter and grips. Back, the nose lifts: a wider turn but more speed, and more air off
+  a crest. In the air, it is how you set up the landing.
+- **Landings count.** Come down flat and you keep your speed and gain a little. Nose in and it digs and loses
+  speed. Very crooked, nose deep or rolled hard, and you wipe out: thrown, the ski stopped, a moment to get going
+  again. Setting up its landings, the autopilot lands 83% of them clean; leaning forward in the air, it wipes out
+  and doesn't finish.
+- **Tune it yourself.** Every setting of the jetski is in `docs/jetski.cfg`, each with a note on what it does.
+  Copy it into your models folder as `jetski.cfg`, change a number, get off the jetski and back on, and ride it:
+  no restart and no rebuild, on the 360 too. A line the game doesn't understand is skipped and logged.
+- **Spray that doesn't blind you.** Landings threw up the splash meant for an explosion: a 15 m column and mist
+  that hung for seconds, which the ski then drove through with the camera. It now throws two low sheets of spray to
+  the sides that are gone in under a second (found in the first video of a ride: 0.7 s of white screen in 18 s).
+- **Videos of a ride.** `tools/jetvideo.sh out.mp4` records the jetski round the course without a display.
+
+## What's new in 3.6.10.33
+
+- **The jetski is just a ride for now.** Getting on no longer brings up the buoy course and its countdown; the lake
+  has its gentle waves and it's yours to ride. (The course is still there for later.)
+- **Guns on the jetski.** Y on a pad (Q on a keyboard) draws whatever gun you have, or puts it away. Out, you hold
+  it in your right hand and keep your left on the bars: it points where you look, out to either side (not behind
+  you), and RB (the mouse, or F) fires it, with the same lock-on as on foot and a wider spread, one-handed from a
+  moving ski. Hold LB (the right mouse button) to aim down the sights with both hands: your shoulders turn to it, a
+  sniper's scope comes up, and with nothing on the bars the ski coasts straight. X reloads, D-pad right picks the
+  next gun. On a pad, boost moves to A while you ride, since RB is the trigger.
+
+## What's new in 3.6.10.34
+
+- **A wake that cuts through the water.** The jetski's wake now starts right at its stern: a white trail of churned
+  water from the back, and a V of waves spreading off it at the classic angle, curving with your turns and lasting
+  about six seconds. It used to be round ripples pushed in a little way behind it, only on a PC at HIGH, so it
+  seemed to start late; the 360, phones and the web had none.
+- **The jetski rides over wakes.** The wake is real water to it: come round and cross your own, or cut through a
+  wake in your path, and it bumps and rocks (about a third more rocking through a fresh wake). It also feels the rings
+  from splashes. What it feels is exactly what is drawn, on every machine.
+- How: one description of the wake, which the game and the graphics both work out. A PC works it out for every
+  pixel of water and moves the surface itself at HIGH; the 360, phones and the web lay the trail and the V on the
+  water as soft strips of foam, so the 360's water shader costs no more than before.
+
+## What's new in 3.6.10.35
+
+- **Rolling waves on Bayside Breaker's lake.** Since the buoy course was switched off, the lake only had its gentle
+  waves, too small to ride. Now it has rolling sets as big as the course's last lap had (about half a metre to 85 cm),
+  there whenever you roam, on the jetski or not. Every 25 to 50 s one of its two wave trains dies away and comes back
+  from a new direction, length and size, so the lake keeps changing; one at a time, so the water never jumps.
+- Under the bonnet, for what comes next: the jetski's physics is its own function, and a track file can say a track
+  is raced on the water (`water`) and have up to six islands centred off the map.
+
+## What's new in 3.6.10.36
+
+- **Marine Mayhem: a jetski race.** A new track that comes with the game: half out in a bay between two headlands,
+  half round an island and back through the narrow strait between two islands, buoys marking the course. Ten racers
+  on jetskis, a race like any other: the grid, the countdown, three laps, places, rockets and shields, the results.
+  About a minute a lap, the same as a lap in a car.
+- **The other riders ride real jetskis.** Every ski in the race runs the same physics as yours: the computer riders
+  steer, throttle, lean and set up their landings, and their skis do the rest. They jump the swell, carve, sometimes
+  wipe out, bump you as hulls, and each leaves its own wake that you ride over (and they ride over yours). Four skis
+  with their own top speed, thrust, turn and grip; your car choice picks yours.
+- **Big rolling sets over the course**, a new one every half minute or so, as on Bayside Breaker's lake.
+- Your licensed jetski model is used for every racer if it is in your `models` folder; `models/jetski.cfg` tunes
+  every ski, read again at each start.
+- **New bundled tracks now reach players who had the old ones.** Before, the game put its bundled tracks in your
+  tracks folder only on its very first run. Now it remembers them one by one: a new one goes in, and one you deleted
+  stays deleted.
+
+## What's new in 3.6.10.37
+
+- **The licensed jetski is built into the official downloads.** The Linux, Windows and Android builds (and the 360's,
+  built on the owner's machine) carry the jetski model compiled in, so it's there with no `models` folder: on
+  Bayside Breaker's lake and for all ten racers in Marine Mayhem. Its licence allows it only inside the compiled
+  game, in a form ordinary software can't open, so the model never appears as a file: the build turns it into the
+  game's own triangles, scrambled, and the original stays in a private repository. The source here and the web
+  version keep the game's own jetski. A `models` folder still wins if you have one.
+- For builders: `python3 tools/bake_models.py <your jetski zip>` bakes a model you own into your own build
+  (`src/private/`, which git ignores).
+
+## What's new in 3.6.10.38
+
+- **Calmer, livelier water for the jetski.** The rolling sets on Bayside Breaker's lake and Marine Mayhem are half the
+  height they were (0.15 to 0.4 m), and each set now surges and lulls every few seconds, so no two passes over it are
+  the same. Marine Mayhem's open-sea swell is halved too.
+- **Get off your jetski in a water race.** Slow down at a shore and press the exit key to step onto the beach; press
+  it again by the water's edge to get back on. Out on open water you're told to ride to the shore.
+- **Your car is parked by the water.** On the car and track screens, a water track shows your car on the shore beside
+  the start, not on the seabed under the grid; in the race it stays parked there while you ride.
+- **Fixes:** after a water race, roaming on no longer leaves the other riders sitting in mid-air where their jetskis
+  were; pausing a water race keeps the jetskis as jetskis (they turned into cars behind the pause menu).
+
+## What's new in 3.6.10.39
+
+- **Your parked car sits properly by the water.** On Marine Mayhem it stood level over the sloping promenade with its
+  wheels in the air; now each wheel rests on the ground under it, on the flattest bit of paving near the start, and no
+  tree grows through it (the camera on the car and track screens no longer circles into one).
+
+## What's new in 3.6.10.40
+
+- **A campaign: take back Fog City.** Press ENTER on the title and you get the district map. Fog City has six
+  districts, each held by the Wardens: Hilltop Heights, Bayside Breaker, Midnight Mile, Dust Bowl, Frostbite and Marine
+  Mayhem. Each has three events, each opened by the one before:
+  1. **Race:** finish in the top three.
+  2. **Roam:** take down six mini Wardens in free roam. Once they're down you're taken back to the map.
+  3. **Rampage:** the race with guns, then win the showdown on foot. On the water, where there's no showdown, win
+     the race.
+
+  Taking a district opens the next. Take all six and the finale opens: a race on the Space Ring to win. Your progress
+  is saved (on a PC; the 360 keeps no files yet).
+- **Free play** is the map's last row: the car screen, any track, any mode, as before.
+- This is the campaign's first pass, the skeleton that runs start to finish. Bosses, story moments and rewards for each
+  district come next.
+
+## What's new in 3.6.10.41
+
+- **Tracking down the 360 locking up on Marine Mayhem and Bayside Breaker.** The 360 build now logs, once each, every step a water race and the jetski
+  takes the first time it takes it (the licensed jetski loading, its mesh, the first ski and rider drawn, the buoys,
+  the wake), so its log shows where it stops. And because the 360 takes no command line, an `fcf-args.txt` beside the
+  XEX now gives it one: `--campdone 7,7,7,7,7,0 --camp 5 0` starts it straight into Marine Mayhem, in Xenia too.
+- Building a water track is quicker: the check that keeps buildings off your parking spot worked the spot out again
+  for every building it tried (68 ms to 10 ms on a PC; the same world).
+
+## What's new in 3.6.10.42
+
+- **No stutter going into the countdown.** The camera's pan down over the grid now waits at its end until the whole
+  track has finished loading *and* the game is running smoothly again (eight smooth frames in a row), then the
+  3, 2, 1 starts. Before, the last of the loading landed on the countdown and it stuttered. On a slow machine it waits
+  5 seconds at most.
+- **Marine Mayhem runs much faster** (on the 360 it fell to 2 to 5 frames a second while the others raced):
+  - feeling the wakes cost most of the riders' physics: each hull now picks out the wake rings that can reach it once
+    a step, and the wakes are worked out once a moment, not for every patch of every hull (3.5 times less work);
+  - a rider more than 70 m from you rides the swell and the lake's sets without the wakes' ripples, which can't be
+    seen from there;
+  - a jetski more than 45 m from the camera is drawn as the game's own simple model rather than the 25,000-triangle
+    licensed one: a few pixels tall at that distance, it looks the same.
+
+## What's new in 3.6.10.43
+
+- **Marine Mayhem on the 360, again.** Its log showed the race starting at about 33 frames a second and sinking to 13
+  over the first few seconds, as the ten boats' wakes built up behind them: the CPU, not the graphics chip. Three
+  things fed on the wakes, and each is far cheaper now:
+  - the wake's shape is read from a table rather than worked out with `expf`, which the 360's cores do slowly, for
+    every wake ring near every patch of every hull;
+  - a splash ripple too faint to matter is passed over before any `expf` or `sinf`;
+  - the foam strips take the sea's height once a point along the wake, not once for every corner of every strip.
+
+## What's new in 3.6.10.44
+
+- **Drive your car on Marine Mayhem.** Roaming the track (after the race, or in free roam): ride to the shore, get off,
+  walk to your car parked by the start and press the exit key to drive it. Your jetski stays floating where you left
+  it; walk back to it and press the exit key to ride again. In the race itself, the car stays parked.
+- **No more dents in the water after a water race.** Once the race ended the other riders were hidden, but each kept
+  pushing the water down where it had stopped, and their wakes' foam stayed. Both go with them now.
+- **The computer riders' jetskis vary again.** Since 3.6.10.42 they had all been on the same kind of ski.
+
+## What's new in 3.6.10.45
+
+- **A portal out of free roam.** On every track, a portal stands beside the road near the start line, facing it: a
+  dark frame round a turning pink vortex, on level ground clear of buildings (on Marine Mayhem, out on the water).
+  Turn off the road and drive, ride or walk through it and you're back
+  on the track screen to pick where to go next (in a campaign district's roam event, back on the district map). It's
+  only there while you roam, never in a race.
+- **Marine Mayhem faster again on the 360.** The computer riders now step at 60 times a second (30 when they're more
+  than 70 m from you) rather than 120: on the 360 their physics was most of the frame, and a slower frame made the game
+  take more steps a frame, slower still. Yours still steps at 120.
+
+## What's new in 3.6.10.46
+
+- **Free roam has objectives, and they open the portal.** Each track has three, shown top right with your progress;
+  until they're done the portal stands dim and closed. Finish them and it lights up: drive through to pick your next
+  track. Each track's are made from what it has:
+  - Hilltop Heights: find the keys, take down six Wardens, a 1.5-second jump;
+  - Bayside Breaker: find the keys, take down six Wardens, 60 km/h on the lake's jetski;
+  - Midnight Mile: find the keys, take down six Wardens, 190 km/h on its straights;
+  - Dust Bowl: bring down the Sand Elemental, six Wardens, a 1.5-second jump;
+  - Frostbite: three polar bears, six Wardens, 200 km/h;
+  - Marine Mayhem: 75 km/h on the jetski, a half-second jetski jump, drive your car 150 m;
+  - other tracks: their keys if they have them, six Wardens, a jump.
+
+  A campaign district's roam event is its own objective (six Wardens): done, the portal opens and takes you back to
+  the map, rather than the game whisking you there.
+- **Fix:** starting free roam on Marine Mayhem put your jetski on the beach by your car, stuck. It starts on the water.
+
+## What's new in 3.6.10.47
+
+- **The portal's rim is clean.** Its frame was 64 flat pieces, with the glowing lip's faces lying exactly on the ring's,
+  so the inner rim flickered and every joint was jagged. It's now one smooth ring: a glowing band round the opening and
+  a glowing inside, dark metal outside, and the vortex's sparks kept inside the opening rather than cutting into it.
+
+## What's new in 3.6.10.48
+
+- **Every Warden counts.** Free roam's "take down Wardens" objective (and a campaign district's roam event) counted only
+  the roaming mini Wardens; the rooftop snipers and the Wardens that jet in from a track's triggers didn't count. Now
+  every one you take down does.
+- **Wardens come sooner when you need them.** Once a group is down and your objectives still want Wardens, the next
+  group lands within 20 seconds instead of 45 to 80. With the objectives done, they keep their usual pace.
+
+## What's new in 3.6.10.49
+
+- **Each district builds its own way.** Fog City's buildings had all been the same boxes with the same window grid.
+  Now each part of the city has its own architecture:
+  - **Hilltop Heights:** rows of painted Victorian houses on the steep streets, gables to the road, white cornices,
+    bay windows and front steps (the tall towers downtown stay);
+  - **Midnight Mile:** art deco towers that step back as they rise, with fins up their faces, a stepped gold crown and
+    spire, neon round every step and neon signs over the pavement;
+  - **Bayside Breaker, Harbour Deep and Marine Mayhem's shore:** warehouses with sawtooth or curved roofs and roller
+    doors, stacked container yards and gantry cranes by the water;
+  - **the desert:** whole adobe pueblos among the ruins, beams poking out under their roofs;
+  - **the ice:** log cabins under snow with warm windows, and orange research huts with masts and dishes;
+  - **everywhere:** Warden propaganda billboards on the town's roofs.
+- **Rocks, plants and wreckage by the roads.** Rock clusters in each land's own stone (grey, red desert rock, ice rock
+  with snow on top) and now and then a big outcrop you can hit; bushes on the grass, dry shrubs in the desert and on the
+  ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
+- On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
+
+## What's new in 3.6.10.67
+
+- **W makes a water race in the track editor.** In 3.6.10.66 it only panned the map, because outside a race the game
+  reads W as the up arrow. In the track editor W is W again; the arrow keys still pan.
+
+## What's new in 3.6.10.66
+
+- **Cars with weight.** The body is on springs: it dives under braking and rocks back as the brakes come off, squats
+  under power, and rolls into corners and over through a flick. Braking shifts a little more weight forward, so the
+  nose bites on the way into a corner. The handbrake eases on and lets go over a third of a second, so you can hold a
+  drift and catch it instead of snapping straight.
+- **Tyres with a voice.** The wheels roll: a low roar on the road that rises with speed, gravel crackling in town
+  lots, a swish on grass, a crunch in sand and snow, a slosh in water, fading from one to the next. A skid on the road
+  squeals, a tone that climbs the further you slide. Smaller landings thump the suspension.
+- **Volumetric fog (PC, HIGH).** Fog now lies in banks that drift down the streets on the wind, thickest at street
+  level and gone 30 m up. The sun throws shafts through it between buildings, and at night the street lamps, the other
+  cars' beams and your headlights glow in it. In foggy weather the streets close in. It's worked out once a frame at
+  half size, so it's cheaper than the old light in the air, which every surface worked out for itself.
+  `--novolfog` turns it off.
+- **Fog by height everywhere.** On phones, the web and the 360 the fog now thins with height as on the PC, so
+  hilltops and rooftops stand out of it and streets sit in it.
+- **Water races in the editor.** **W** makes any track a water race. On one, the ROAD tool's 9 and 0 set how wide
+  the course's channel is at each point, from a 16 m canal to an 80 m strait.
+- **Shoals.** The new **SHOALS** tool (F9) lays sandbars, reefs and rocks in the sea at a depth you choose. The swell
+  dies and foams over them, cars can wade across, and a jetski scrapes and slows over shallows and grounds on anything
+  under 35 cm. A shoal across a race course is kept skimmable. The SEA, ISLETS and SHOALS tools are now on the touch
+  toolbar too.
+- **360: façades.** The building façades (shop signs, shutters at night, posters, air conditioners) now appear on the
+  360. They're drawn at start-up as on the PC and packed into one texture, since the 360 has no texture arrays.
+- **Two old slips fixed.** Since 3.6.10.52 a landing no longer rumbled the controller, and a jump placed in the
+  editor no longer kept buildings and props off its run-up: in each case a note in the code had swallowed the line
+  after it. Both are back, and the test that guards against it now catches these forms too.
+- **360: better water.** A finer ripple up close, light glowing through the wave crests, a broad path of sunlight
+  under the glint, and foam in streaks at the shore, over shoals and on whitecaps.
+
+## What's new in 3.6.10.65
+
+- **Jetski controls on a phone.** Riding a jetski on Android used to leave the on-foot buttons on screen (RUN, JUMP,
+  ROLL and a walking stick), none of which ride it. Now it has its own: the steering stick on the left (push it up to
+  lean forward, down to lean back), GAS, BRAKE and BOOST on the right, GUN to draw your gun (then FIRE), and OFF to
+  get off.
+- **No more square bands across the water on Android and the web.** There, wakes are drawn as strips of foam, and at
+  racing speed each rider's trail lay as a straight pale slab up to 40 m long and 4 m wide, cutting through the swell.
+  Wakes now follow the waves, fade out 14 m behind the boat, are narrower and fainter, and break up into patches of
+  foam. Other riders' wakes on the PC look better too.
+- The water shader no longer reads the PC's ripple simulation where there isn't one (phones and the web), which on
+  some phone GPUs could put blocks of height on the sea.
+- On the jetski the camera follows it directly again; this afternoon's trailing on-foot camera lagged behind at
+  jetski speeds.
+
+## What's new in 3.6.10.64
+
+- **On foot, you move like a person.** You build up to speed instead of being at a full run in a seventh of a second,
+  and a stop takes a step or two. Changing direction arcs round (tight when walking, wider flat out), and turning
+  right round at a run plants a foot and pushes back. The body turns smoothly and leans into turns. Kerbs and steps are
+  taken over a few frames, and the camera rides over them instead of jumping.
+- **Walk, run and sprint each have their own gait.** A walk has short steps, loose arms and the hips rising over each
+  step. A sprint has long strides, high knees and pumping arms. The step length matches the speed, so feet don't skate
+  any more. The pelvis turns with each stride and drops a little on the swinging side, and you lean into a start and
+  back on a stop. Feet are set on the ground under them on slopes and steps. Stand still a while and you shift your
+  weight from foot to foot and look about.
+- **Footsteps that sound like the ground:** hard road and pavement, grass, sand or snow, splashing water, or the
+  metal of a car's roof. They're made in the game, and other players' steps can be heard close by. A sprint across
+  sand, snow or open grass kicks up a little dust.
+
+## What's new in 3.6.10.63
+
+- **No more flickering roofs on the 360.** 3.6.10.62's cornices were drawn as whole slabs, so their tops lay over each
+  roof only a few centimetres above it, and the 360's depth buffer couldn't tell the two apart. Cornices and bands are
+  now just a ring around the wall, so the real roof (its colour, its tank, its shadows) shows on every platform.
+  Crowns, crown steps, lantern caps and glass fins now sink slightly into what they stand on instead of resting level
+  with it, and dormer windows stand clear of the dormer.
+
+## What's new in 3.6.10.62
+
+- **Architecture.** The city's buildings have real shape now, on the PC and the 360. Older blocks stand on a stone
+  base, with a band over the shop fronts, bands every few floors, corner pilasters and a cornice that throws a shadow
+  line. Mid-rise flats get mansard roofs with dormers, and some are L-shaped, with a lower back wing. Towers can end
+  in a green copper pyramid, a lit lantern under a spire, or a stepped top. Glass towers have fins up every bay and a
+  spandrel band at every floor. The 360 gets the same shapes, a little sparser.
+
+## What's new in 3.6.10.61
+
+- **New lettering.** Every word the game shows (the HUD, the menus, the messages, the title) is in Rajdhani Bold, a
+  squared-off, slightly technical typeface, instead of the old 5 by 7 pixel font. Letters have their own widths, are
+  sharp at any size and any resolution, and carry a thin dark outline and a soft drop shadow so they read over
+  anything. The same on the PC, phones, the web and the 360. Lower case works now too.
+
+## What's new in 3.6.10.60
+
+- **A camera with moments.** Wreck a car near you, or wreck your own, and the camera cuts low to the side of it for a
+  beat while the slow motion plays, then swings back to the chase. Off a long jump it eases back and up and looks
+  down at where you'll land, so the jump is a moment and not a bump. In a slide it moves out to the slide's outside
+  and widens a little, so you see the car's flank sweep round instead of the world turning. And when a building gets
+  between it and your car it comes in in front of it at once, then eases back out as the way clears.
+
+## What's new in 3.6.10.59
+
+- **Rooms with walls.** 3.6.10.58's offices and lofts ran a room across the whole floor, past the end of the building,
+  so their floors and ceilings went on with no side wall. An office room is now three or four windows wide and a loft
+  four, each with its walls, and rooms are a little shallower and darker towards the back.
+
+## What's new in 3.6.10.58
+
+- **Floors behind the windows, not a box per window.** A room now runs across as many windows as the building's kind
+  gives it, and each building has its own insides: OFFICES are open floors 12 m deep with columns, rows of desks and
+  a grid of ceiling light panels, some windows behind blinds, and at night a whole floor is lit or dark together;
+  FLATS have rooms two windows wide with painted walls, furniture, pictures and curtains; HOTELS a room a window,
+  each with a bed and a warm lamp; LOFTS are open and two storeys high, with a brick back wall, beams overhead and a
+  concrete floor; and at street level SHOPS run deep, with shelves of goods, a counter and a tiled floor.
+
+## What's new in 3.6.10.57
+
+- **Streets with character.** The buildings' walls now carry the things that make one street unlike the next, picked
+  bay by bay and building by building: grime running down from the sills, shops with a sign board and a striped
+  awning in their own colour (some shut behind roller shutters, more of them at night), posters pasted up and torn,
+  graffiti tags, rising damp at the foot of the wall, air conditioners and window boxes of flowers under the windows,
+  cracked plaster with the brick showing through, drainpipes and sagging cables, ivy climbing some buildings (over
+  their windows too), and old painted adverts faded high on others. All drawn by the game when it starts, a texture
+  array of twelve layers, on the PC, phones and the web (the 360's walls have their own lighter shader).
+
+## What's new in 3.6.10.56
+
+- **Motion blur.** The world smears as the camera swings and rushes past (the near road and its lines most), while
+  your car, or you on foot, stays sharp. MOTION BLUR on the video page: OFF, LOW (the default) or HIGH. It lasts a
+  60th of a second however fast the game runs, and it is on every platform: on a PC with OpenGL 4 it knows how far
+  away everything is; on the 360, phones and the web it blurs from the camera's turning alone, on top of the speed
+  blur that was already there.
+- **Depth of field.** When the camera lingers (the pause menu, the results, the race's fly-in, aiming down the sights
+  on foot) the background goes soft and what you're looking at stays sharp. DEPTH OF FIELD on the video page, ON by
+  default; it needs OpenGL 4 (a PC).
+
+## What's new in 3.6.10.55
+
+- **Every city has its Eye.** The Eye (the Wardens' eye: it stares you down, marks you and sends the Wardens) only ever
+  came up through sand, so only Dust Bowl really had one. Now it heaves itself up through any open ground on every
+  track while you roam: grass, dirt, snow, a park or an empty lot in town, with a burst of whatever it broke through.
+  Never on the road, in the water, or in or on a building. Shoot its pupil to blind it, or pop it with a blast.
+
+## What's new in 3.6.10.54
+
+- **The browser version builds again.** Since 3.6.10.5 the cars' meshes were made only outside the browser build, so
+  the web version stopped linking. Fixed, and the web build is 3.6.10.53's game. Nothing else changes.
+
+## What's new in 3.6.10.53
+
+- **The Giant Cactus.** Dust Bowl's last challenge before the portal. Once its other objectives are done, a saguaro 24 m
+  tall bursts up out of the sand ahead of you: arms up, red eyes under heavy brows, a jagged mouth and a crown of pink
+  flowers. It fires fans of spines at you and slams the ground when you get close (the shockwave bounces your car).
+  At half its health it is furious: faster volleys, sooner slams, its flowers gone red. Gunfire anywhere on it,
+  rockets, a launcher's rounds, grenades and your bumper all hurt it; a health bar shows how it's going. Down, it
+  topples over and the portal opens.
+- **Weapons in free roam.** Every track's pick-ups now include guns (an SMG, a shotgun, a rifle, a launcher and a
+  sniper rifle among the ammunition and medkits), there after a race too, and the rocket crates work while roaming
+  (they were for races only, so from the car nothing could bring down the Sand Elemental). Your own launcher's rounds
+  and grenades now hurt the Sand Elemental, the polar bears and the eyeball, as a car's rockets do.
+- **Wardens you can find.** While your objectives want Wardens, each landing is announced and each Warden has a tall
+  red light over it, seen from across the town.
+- **Marine Mayhem: your car stays on land.** Driven into the sea, it sinks once and comes back on the beach where it
+  was parked. It used to come back on the racing line, which is the sea, and sank and blew up again and again.
+- **Every objective can be done.** A track's jump objective now fits its ramps (Dust Bowl, with none, asks for top speed
+  instead), and Marine Mayhem's sea rolls while you roam too, so its jetski jump is within reach.
+
+## What's new in 3.6.10.52
+
+- **The sea has kinds, and you lay them out.** The track editor has a new SEA tool (key 8). Click the water to make a
+  stretch of sea, drag it, + and - for its size, R for its kind: calm, swell (the demo's rolling sets), slow rolls,
+  fast rolls, or mixed rolls (slow and fast, one crest or two). With nothing chosen, R sets the rest of the sea; left
+  on AUTO, a water race gets mixed rolls and roaming gets the swell. A stretch is full strength in its middle and blends
+  into the sea round it at its edge. Up to four a track. Rolls aim across the racing line where they are wanted.
+  The physics and every platform's water shader (the 360's too) work out the same waves, so you ride what you see.
+- **Jumps under the sea.** On a water track a jump placed in the sea stands with its lip at a depth you set (, and .
+  in the JUMPS tool, from 1 m out of the water to 3 m under). When the water over it drops (a trough of the swell, the
+  flat water between rolls) the deck is bared, your jetski rides up it and flies off the lip; under a crest you skim
+  straight over. At 0 m a jetski on calm water always meets it; at 0.3 m (the default) the swell decides; deeper, only
+  rough water bares it. A yellow buoy each side of the lip shows where to aim. The computer riders ride them too.
+- **A thud when you land.** The chase camera gives a small, quick knock when your car or jetski comes down (a few cm,
+  a fraction of a degree of roll, gone in a third of a second), bigger the harder you land. Fixing it found an older
+  bug: a car coming down off a jump counted as landed a frame early, so the landing's suspension squash, camera dip
+  and BIG AIR message never happened. They do now. Another car landing near you no longer dips your camera.
+- **Buildings sit on the ground.** A building's base was set from the ground at its corners and middle only, so a dip
+  under a wall left it standing on air. Now the whole footprint is checked every 2.5 m. Its steps and containers reach
+  down to the slope under them, and Frostbite's research huts have a footing.
+- **Fixes.** On a custom track, the town and the rocks are kept clear of the editor's jumps (a dumpster once stood
+  at a jump's foot). A crash with a fresh save folder, from the track cache, is fixed.
+
+## What's new in 3.6.10.51
+
+- **Rolls across the racing line.** In Marine Mayhem's races the sea now sends rolls across your path: a sharp crest
+  with flat water behind it, slow (28 m apart) or fast (70 m apart, quicker and higher), one crest or two close
+  together. Each set lasts 14 to 20 seconds, then the water calms for a few seconds before the next. They are aimed
+  across the line about 50 m ahead of you, from one side or the other, so you meet them head on. The 360 draws the same
+  rolls, and the physics floats every ski on exactly what you see.
+- **Flowers for air.** Land a jetski after half a second or more in the air and you earn a flower, plus one more for
+  every 0.4 s beyond that, up to five. They count towards your levels like any other flowers.
+
+## What's new in 3.6.10.50
+
+- **Rooms behind the windows.** Every window had been the same stretched reflection of the sky. Now each one looks
+  into a room (the trick is called interior mapping): as you drive past you see its back wall, floor, ceiling and side
+  walls shift with your view, each room its own (the paint, a wood or carpet floor, furniture against the back wall, a
+  picture, curtains half drawn in some), dim by day and lit warm or cool at night when its lights are on. The sky is
+  only a faint reflection on the glass now, stronger at a glancing angle. On the 360, a lighter version: each window its
+  own room colour and brightness, darker in from the frame, its shader no longer than before.
+- **Marine Mayhem's races roll again.** Races there ride the bigger rolling sets from the jetski demo (0.3 to 0.8 m,
+  surging), which turned out just right to race on; roaming and Bayside's lake keep the calmer ones.
+
 ## What's new in 2.9.9.12
 
 - **The editor stands on its own.** All the editing (tracks, events, test drives) is in **fcfedit** alone, which

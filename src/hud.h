@@ -121,10 +121,11 @@ static void voteSpline(const TrackDef& d, std::vector<V3>& out, int per) {
 }
 
 static bool roamAfterOk();
-static const char* resultsPrompt() { if (career::on && roamAfterOk()) return P("ENTER: ROAM ON     ESC: THE GARAGE", "{A} ROAM ON     {B} THE GARAGE"); return !champOn && roamAfterOk() ? P("ENTER: ROAM ON     ESC: MENU", "{A} ROAM ON     {B} MENU") : P("PRESS ENTER", "PRESS {A}"); }   // (2.9.3)
+static const char* resultsPrompt() { if (camp::on && camp::curD >= 0) return P("ENTER: THE MAP", "{A} THE MAP"); if (career::on && roamAfterOk()) return P("ENTER: ROAM ON     ESC: THE GARAGE", "{A} ROAM ON     {B} THE GARAGE"); return !champOn && roamAfterOk() ? P("ENTER: ROAM ON     ESC: MENU", "{A} ROAM ON     {B} MENU") : P("PRESS ENTER", "PRESS {A}"); }   // (2.9.3)
 static void drawHUD() {
     float Wd = ui.W, Hd = ui.H; char b[160]; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), org(1, 0.5f, 0.1f);
     if (state == GARAGE) { career::drawGarage(Wd, Hd); return; }   // 2.9.8.3
+    if (state == CAMPMAP) { camp::draw(Wd, Hd); return; }   // 3.6.10.40
     if (state == OPTS) {
         ui.rect(0, 0, Wd, Hd, V3(0, 0, 0), 0.62f); ui.text(Wd / 2, 30, 6, yel, "OPTIONS", 1, 1, 0.12f); V3 dim(0.55f, 0.58f, 0.65f), hi(0.10f, 0.32f, 0.55f);
         { static const char* tabs[4] = { "CONTROLS", "VIDEO", "STICKS", "AUDIO" }; for (int q = 0; q < 4; q++) ui.text(Wd / 2 + (q - 1.5f) * 260.0f, 100, 3.5f, optPage == q ? yel : dim, tabs[q], 1); ui.rect(Wd / 2 + (optPage - 1.5f) * 260.0f - 90, 130, 180, 3, org, 1); }
@@ -138,11 +139,11 @@ static void drawHUD() {
                     if (cur && optCapture) { if (fmodf(T, 0.6f) < 0.4f) ui.text(x, y + 4, 2.1f, yel, "PRESS A KEY", 1); } else ui.text(x, y + 4, 2.1f, cur ? white : V3(0.75f, 0.85f, 1), keyName(binds[i][c]), 1);
                 }
             }
-            ui.text(Wd / 2 - 490, 528, 2, yel, "GAMEPAD (FIXED)");
-            ui.text(Wd / 2 - 490, 549, 2, dim, "{LS} STEER   {RT} / {A} ACCELERATE   {LT} / {B} BRAKE   {X} HANDBRAKE");
-            ui.text(Wd / 2 - 490, 569, 2, dim, "{RB} NITRO   {LB} ROCKET   {Y} CAMERA   {DPAD} UP: SHIELD / GHOST   LEFT / RIGHT: SWITCH   {BACK} RESET");
-            ui.text(Wd / 2 - 490, 589, 2, dim, "IN THE MENUS:  {DPAD} MOVE   {A} OK   {B} BACK   {X} OPTIONS");
-            if (!padOnly) ui.text(Wd / 2 + 490, 528, 2, dim, "KEYBOARD, ALWAYS: ESC PAUSE  M MUSIC  F1 OPTIONS  F11 FULL SCREEN", 2);
+            ui.text(Wd / 2 - 490, 538, 2, yel, "GAMEPAD (FIXED)");
+            ui.text(Wd / 2 - 490, 557, 2, dim, "{LS} STEER   {RT} / {A} ACCELERATE   {LT} / {B} BRAKE   {X} HANDBRAKE");
+            ui.text(Wd / 2 - 490, 576, 2, dim, "{RB} NITRO   {LB} ROCKET   {Y} CAMERA   {DPAD} UP: SHIELD / GHOST   LEFT / RIGHT: SWITCH   {BACK} RESET   {RS} RAMP");
+            ui.text(Wd / 2 - 490, 595, 2, dim, "IN THE MENUS:  {DPAD} MOVE   {A} OK   {B} BACK   {X} OPTIONS");
+            if (!padOnly) ui.text(Wd / 2 + 490, 538, 2, dim, "KEYBOARD, ALWAYS: ESC PAUSE  M MUSIC  F1 OPTIONS  F11 FULL SCREEN", 2);
             if (optCapture) ui.text(Wd / 2, 646, 2.2f, white, "PRESS THE KEY TO USE     ESC: CANCEL", 1);
             else { if (!touchOn && !padUI) ui.text(Wd / 2, 634, 2.2f, white, "UP/DOWN: ACTION   LEFT/RIGHT: SLOT   ENTER: CHANGE   DEL: CLEAR   F5: DEFAULTS", 1); if (!touchOn) ui.text(Wd / 2, 664, 2.2f, white, P("TAB: VIDEO AND STICKS     ESC: BACK", "{LB} {RB} VIDEO AND STICKS     {B} BACK"), 1); }
         } else if (optPage == 3) {   // 2.9.9.9 the sound
@@ -185,23 +186,28 @@ static void drawHUD() {
             }
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE    TAB: AUDIO    ESC: BACK", "{DPAD} PICK AND CHANGE    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         } else {
-            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS" };
+            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD" };
             static const char* help[NVIDROWS] = {"F11 SWITCHES THIS AT ANY TIME", "", "MSAA: SMOOTHS THE EDGES OF CARS AND BUILDINGS",
                     "KEEPS THE ROAD AND GROUND SHARP INTO THE DISTANCE", "OFF: NO FRAME-RATE CAP, MAY TEAR",
                     "LOWER IT IF THE PICTURE LOOKS WASHED OUT (100%: THE OLD LOOK)",
                     "THE SIZE OF THE RINGS THAT CARS AND SPLASHES LEAVE ON THE WATER", "HOW MUCH SPRAY GOES UP WHEN SOMETHING LANDS IN THE WATER",
-                    "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)"};
+                    "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)",
+                    "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)",
+                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)"};
+            snprintf(v[9], 48, "%s", !detailCanHigh ? "LEAN (THIS MACHINE)" : optDetail ? "HIGH" : "LEAN");
+            snprintf(v[10], 48, "%s", optMB == 2 ? "HIGH" : optMB ? "LOW" : "OFF"); snprintf(v[11], 48, "%s", !depthCopyOK() ? "NOT ON THIS MACHINE" : optDof ? "ON" : "OFF");
             snprintf(v[0], 48, "%s", vidFull ? "FULL SCREEN" : "WINDOW"); snprintf(v[1], 48, "%d X %d", vidW, vidH);
             if (vidAA > 0) snprintf(v[2], 48, "%dX MSAA", vidAA); else snprintf(v[2], 48, "OFF");
             if (maxAF <= 1) snprintf(v[3], 48, "NOT SUPPORTED"); else if (vidAF > 1) snprintf(v[3], 48, "%dX", vidAF); else snprintf(v[3], 48, "OFF");
             snprintf(v[4], 48, "%s", vidVsync ? "ON" : "OFF"); snprintf(v[5], 48, "%d%%", vidBright);
             int fx[3] = { optRings, optMist, optGrass }; for (int q = 0; q < 3; q++) { if (fx[q] > 0) snprintf(v[6 + q], 48, "%d%%", fx[q]); else snprintf(v[6 + q], 48, "OFF"); }
             for (int i = 0; i < NVIDROWS; i++) {
-                float y = 150 + i * 41.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 6, 1000, 38, sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.9f : 0.5f);
+                float y = 140 + i * 32.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 5, 1000, 30,   // (3.4: ten rows; 3.6.10.56 twelve)
+                     sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.9f : 0.5f);
                 ui.text(Wd / 2 - 470, y + 4, 3, sel ? white : V3(0.8f, 0.82f, 0.86f), nm[i]); snprintf(b, sizeof b, "%s %.47s %s", sel ? "<" : " ", v[i], sel ? ">" : " "); ui.text(Wd / 2 + 250, y + 4, 3, sel ? yel : V3(0.75f, 0.85f, 1), b, 1);
-                const char* h = i == 1 ? (vidFull ? "FULL SCREEN: THE GAME IS DRAWN AT THIS SIZE AND SCALED TO THE SCREEN" : "THE SIZE OF THE WINDOW") : help[i]; if (sel) ui.text(Wd / 2, 530, 2.2f, dim, h, 1);
+                const char* h = i == 1 ? (vidFull ? "FULL SCREEN: THE GAME IS DRAWN AT THIS SIZE AND SCALED TO THE SCREEN" : "THE SIZE OF THE WINDOW") : help[i]; if (sel) ui.text(Wd / 2, 538, 2.2f, dim, h, 1);
             }
-            snprintf(b, sizeof b, "DRAWING AT %d X %d", lastRW, lastRH); ui.text(Wd / 2, 570, 2, dim, b, 1);
+            snprintf(b, sizeof b, "DRAWING AT %d X %d", lastRW, lastRH); ui.text(Wd / 2, 574, 2, dim, b, 1);
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE (APPLIED AT ONCE)    TAB: STICKS    ESC: BACK", "{DPAD} PICK AND CHANGE (APPLIED AT ONCE)    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         }
     } else if (state == NETLOBBY) {
@@ -372,7 +378,7 @@ static void drawHUD() {
         if (!trialMode && !exploreMode && !showdownOn && (!netRace || player.hp < 100)) {   // (2.9.9.15 online too, once a rocket has hurt you) 2.6.3 the car's health: green, then amber, then red and blinking; white for a moment when it is mended
             float nx = Wd - 300, ny = Hb - 326, nw = 280, nh = 38, h = clampf(player.hp / 100, 0, 1); V3 hc = h > 0.55f ? V3(0.45f, 1, 0.5f) : h > 0.25f ? V3(1, 0.75f, 0.2f) : V3(1, 0.25f, 0.15f);
             if (carFix > 0 && fmodf(T, 0.16f) < 0.08f) hc = V3(1, 1, 1); bool blink = h <= 0.25f && !player.dead && fmodf(T, 0.5f) < 0.2f;
-            ui.rect(nx, ny, nw, nh, V3(0.02f, 0.03f, 0.06f), 0.55f); ui.text(nx + 10, ny + 13, 2.0f, blink ? V3(1, 1, 1) : h > 0.55f ? V3(0.75f, 0.8f, 0.9f) : hc, "CAR");
+            ui.rect(nx, ny, nw, nh, V3(0.02f, 0.03f, 0.06f), 0.55f); ui.text(nx + 10, ny + 13, 2.0f, blink ? V3(1, 1, 1) : h > 0.55f ? V3(0.75f, 0.8f, 0.9f) : hc, marine::onSki() ? "JETSKI" : "CAR");   // (3.6.10.36 a water race)
             ui.rect(nx + 98, ny + 13, 170, 12, V3(0.18f, 0.2f, 0.24f), 0.8f); if (!blink) ui.rect(nx + 98, ny + 13, 170 * h, 12, hc, 1);
             if (player.shield > 0) ui.rect(nx + 98, ny + 11, 170, 2, V3(0.4f, 0.85f, 1), 0.9f);   // (the shield keeps knocks off it)
         }
@@ -421,7 +427,7 @@ static void drawHUD() {
             ui.rect(nx, ny, nw, 3, burn ? V3(0.6f, 0.9f, 1) : V3(1, 0.55f, 0.1f), 0.9f);
         }
         panel(Wd - 300, Hb - 150, 280, 130); snprintf(b, sizeof b, "%3d", (int)kmh); ui.text(Wd - 110, Hb - 130, 10, white, b, 2, 1, 0.12f); ui.text(Wd - 100, Hb - 92, 3, yel, "KM/H");
-        snprintf(b, sizeof b, "%d", player.vf < -0.5f ? 0 : gear); ui.text(Wd - 62, Hb - 134, 5, player.vf < -0.5f ? V3(1, 0.3f, 0.3f) : white, player.vf < -0.5f ? "R" : b, 1);
+        snprintf(b, sizeof b, "%d", player.vf < -0.5f ? 0 : gear); if (!marine::onSki()) ui.text(Wd - 62, Hb - 134, 5, player.vf < -0.5f ? V3(1, 0.3f, 0.3f) : white, player.vf < -0.5f ? "R" : b, 1);   // (3.6.10.36 a jetski has no gears)
         for (int k = 0; k < 20; k++) { bool on = k < rpm * 20; ui.rect(Wd - 286 + k * 13, Hb - 48, 10, 16 + k * 0.5f, on ? (k > 15 ? V3(1, 0.15f, 0.1f) : k > 11 ? yel : V3(0.3f, 1, 0.4f)) : V3(0.2f, 0.2f, 0.25f), on ? 1 : 0.6f); }
         }
         if (!arena) {
@@ -460,7 +466,7 @@ static void drawHUD() {
                 ui.text(Wd / 2, 22, 10, tc, b, 1, 1, 0.12f);
                 ui.text(Wd / 2, 100, 2, white, "TIME", 1);
             }
-        } else { panel(20, 20, 230, 50); ui.text(36, 36, 3, V3(0.4f, 1, 0.6f), "FREE ROAM"); if (!netRace || nc.phase == net::ROAM) mini::hud(20, 80); secret::hud(Wd, Hd); }
+        } else { panel(20, 20, 230, 50); ui.text(36, 36, 3, V3(0.4f, 1, 0.6f), "FREE ROAM"); obj::hud(Wd); cactus::hud(Wd); if (!netRace || nc.phase == net::ROAM) { mini::hud(20, 80); craft::hud(20, 80 + (mini::level() < mini::NPERK ? 104 : 74) + 8); jet::hud(Wd, Hd); } secret::hud(Wd, Hd); }
         panel(Wd - 300, 20, 280, 86); fmtTime(t, player.lap > 0 ? raceT - lapStart : 0); snprintf(b, sizeof b, "LAP  %s", t); ui.text(Wd - 284, 34, 3, white, b);
         if (bestLap[W.id] > 0) fmtTime(t, bestLap[W.id]); else snprintf(t, 32, "-:--.--"); snprintf(b, sizeof b, "BEST %s", t); ui.text(Wd - 284, 58, 3, yel, b);
         for (int k = 0; k < (int)W.keys.size(); k++) keyIcon(Wd - 284 + k * 44, 84, 3.6f, (keysGot[W.id] >> k & 1) ? yel : V3(0.35f, 0.35f, 0.4f), (keysGot[W.id] >> k & 1) ? 1 : 0.7f);
@@ -552,6 +558,7 @@ static void drawHUD() {
 
 static Rng camRng;   // the camera's shake: its own dice, so drawing a frame never changes the race's (fcfedit's preview tape replays it exactly)
 static void render(int fbw, int fbh) {
+    PROF("render (all)"); struct EndMarks { ~EndMarks() { prof::mark(nullptr); } } endMarks;   // (3.6.3 a section started here ends here)
 #ifdef FCF_GFX_XSDK
     static int traceFrames = 0; traceDrawGroups = traceFrames++ == 0;
 #endif
@@ -565,7 +572,7 @@ static void render(int fbw, int fbh) {
     // ---- camera ----
     if (fixedCam) { /* set from the command line */ }
     else if (debugTop) { camPos = V3(camTgt.x, topH, camTgt.z + 0.01f); }
-    else if (state == CARSEL || state == TRACKSEL || state == NETJOIN || state == NETLOBBY || state == GARAGE) {
+    else if (state == CARSEL || state == TRACKSEL || state == NETJOIN || state == NETLOBBY || state == GARAGE || state == CAMPMAP) {
         float a = T * 0.35f + 0.6f, r = state == CARSEL || state == GARAGE ? 7.2f : 11.0f; camTgt = player.pos + V3(0, 0.7f, 0); camPos = player.pos + V3(sinf(a) * r, state == CARSEL ? 1.9f : 3.6f, cosf(a) * r); fov = 48;
     } else {
         float dt = frameDt; const CarSpec& S = SPECS[player.type];
@@ -574,17 +581,35 @@ static void render(int fbw, int fbh) {
         followYaw(camYaw, dt);
         camLag += (clampf(player.accS, -40, 25) * 0.045f - camLag) * (1 - expf(-3.5f * dt));      // pulled back under power, shoved in on the brakes
         camRoll += ((player.grounded ? clampf(player.yawRate * clampf(sp / 40, 0, 1) * 0.07f, -0.09f, 0.09f) : 0) - camRoll) * (1 - expf(-5 * dt));
-        V3 cf(sinf(camYaw), 0, cosf(camYaw)), cs(cosf(camYaw), 0, -sinf(camYaw)); float dist = (camMode == 1 ? 10.5f : 6.4f) + sp * 0.02f + camLag, hgt = camMode == 1 ? 4.2f : 2.2f;
+        // 3.6.10.60 a slide shown from its outside: how far the car's going from where it points (the nose follows less of it)
+        float slip = sp > 8 && player.grounded && !player.dead ? wrapPi(atan2f(player.vel.x, player.vel.z) - player.yaw) : 0.0f;
+        camSlide += (clampf(slip, -0.8f, 0.8f) - camSlide) * (1 - expf(-4 * dt));
+        // a long jump: back and up, looking down at where it lands
+        camAir += ((!player.grounded && !player.dead && player.airT > 0.3f ? smooth(0.3f, 0.9f, player.airT) : 0.0f) - camAir) * (1 - expf(-(player.grounded ? 6.0f : 2.5f) * dt));
+        V3 cf(sinf(camYaw), 0, cosf(camYaw)), cs(cosf(camYaw), 0, -sinf(camYaw)); float dist = (camMode == 1 ? 10.5f : 6.4f) + sp * 0.02f + camLag + camAir * 3.5f, hgt = (camMode == 1 ? 4.2f : 2.2f) + camAir * 2.2f;
         if (camMode == 2 && state != TITLE) { camPos = player.pos + V3(0, 1.25f + (player.type == 2 ? 0.7f : 0) + player.heave, 0) + f * 0.4f; camTgt = camPos + f * 10 + V3(0, sinf(player.pitch) * 10 - 0.6f, 0); }
         else {
-            V3 w2 = player.pos - cf * dist + V3(0, hgt, 0); camPos.x = w2.x; camPos.z = w2.z; camPos.y += (w2.y - camPos.y) * (1 - expf(-9 * dt)); if (fabsf(camPos.y - w2.y) > 10) camPos.y = w2.y;
+            V3 w2 = player.pos - cf * dist + cs * (camSlide * 2.2f) + V3(0, hgt, 0); camPos.x = w2.x; camPos.z = w2.z; camPos.y += (w2.y - camPos.y) * (1 - expf(-9 * dt)); if (fabsf(camPos.y - w2.y) > 10) camPos.y = w2.y;   // (3.6.10.60 out to the slide's outside)
             camPos.y = std::max(camPos.y, W.H(camPos.x, camPos.z) + 0.8f); camTgt = player.pos + V3(0, 1.25f, 0) + f * (3.0f + sp * 0.05f);
+            if (camAir > 0.01f) { V3 land = player.pos + V3(player.vel.x, 0, player.vel.z) * 0.7f; land.y = W.ground(land.x, land.z, player.pos.y) + 0.5f; camTgt = camTgt + (land - camTgt) * (camAir * 0.45f); }   // (3.6.10.60 the landing in view)
+            {   // 3.6.10.60 a wall between: the camera comes in in front of it (fast), and goes back out as it clears (slowly)
+                V3 o = player.pos + V3(0, 1.25f, 0), dv = camPos - o; float L = len(dv), want = 0;
+                if (L > 1.5f && !W.dry(player.pos.x, player.pos.z)) { dv = dv * (1 / L); float t = rayWorld(o, dv, L, false); if (t < L) { want = L - std::max(1.2f, t - 0.5f); if (camPull < 0.5f) camPulls++; } }
+                camPull += (want - camPull) * (1 - expf(-(want > camPull ? 20.0f : 2.5f) * dt)); if (camPull > 0.01f && L > 0.01f) camPos = camPos - dv * std::min(camPull, L - 1.2f);
+            }
             if (W.dry(player.pos.x, player.pos.z)) keepInTube(camPos);   // in the tunnel: the camera stays inside it (or it sees the world from outside the glass)
         }
-        fov = 64 + clampf(sp / 75, 0, 1) * 22 + fovKick;
+        fov = 64 + clampf(sp / 75, 0, 1) * 22 + fovKick + fabsf(camSlide) * 5 + camAir * 6;
         float amp = shake * 0.25f + smooth(0.8f, 1.0f, sp / S.top) * 0.018f + (player.offroad && player.grounded ? clampf(sp / 40, 0, 1) * 0.03f : 0);
         eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * amp + V3(0, camDip, 0); upv = norm(V3(0, 1, 0) + cs * camRoll); chase = true;
         if (footView()) { footCamera(camPos, camTgt, upv, fov, dt); eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * (shake * 0.25f); }   // on foot: over the shoulder
+        { eye.y += camThud; camTgt.y += camThud * 0.6f; upv = norm(upv + cs * camThudR); }
+        if (crashCam > 0 && !footView()) {   // 3.6.10.60 a wreck near you: a beat from its side, low, then back to the chase
+            crashCam -= dt; float k = smooth(0.0f, 0.25f, crashCam) * smooth(1.0f, 0.8f, crashCam);   // (in fast, held, out over the last quarter second)
+            V3 sd = norm(V3(cs.x, 0, cs.z)) * crashSide, ce = crashAt + sd * 9 + cf * 3 + V3(0, 2.4f, 0), ct = crashAt + V3(0, 0.9f, 0);
+            { V3 o = ct, dv = ce - o; float L = len(dv); if (L > 0.1f) { dv = dv * (1 / L); float t = rayWorld(o, dv, L, false); if (t < L) ce = o + dv * std::max(2.5f, t - 0.5f); } }
+            eye = eye + (ce - eye) * k; camTgt = camTgt + (ct - camTgt) * k; upv = norm(upv + (V3(0, 1, 0) - upv) * k); fov += (52 - fov) * k;
+        }   // (3.6.10.52 the landing thud: the look point moves a little less, so it nods)
         if (state == TITLE) { br::titleCam(camPos, camTgt, fov); eye = camPos; upv = V3(0, 1, 0); }   // (Pub Dick's BG: the title's view over the island)
         if (introT > 0 && state == RACE) {   // fly-in: hold the view from straight above the grid, then sweep down to the usual camera
             float t = 1 - introT / INTRO_LEN, e = clampf((t - 0.22f) / 0.78f, 0, 1); e = e * e * (3 - 2 * e);
@@ -605,7 +630,7 @@ static void render(int fbw, int fbh) {
 #endif
     {
     // ---- shadow map ----
-    if (xsdkPasses >= 2) {
+    if (xsdkPasses >= 2) { PROF("shadow map");
         V3 focus = debugTop ? camTgt : footView() ? fighters[shdSpectate ? shdWatch : 0].pos + yawDir(footYaw) * 14 : player.pos + f * 25; float R = debugTop ? 520 : footView() ? 46 : 105;   // on foot the shadow map is drawn tighter: a person needs finer shadows than a car
         lightVP = mul(ortho(-R, R, -R, R, 1, 900), lookAt(focus + W.def->sun * 400, focus, V3(0, 1, 0)));
         gfx::use(shadowFBO, SHADOW, SHADOW); gfx::clear(false, true);
@@ -624,7 +649,7 @@ static void render(int fbw, int fbh) {
     // ---- dynamic environment cubemap around the player's car (2 faces per frame) ----
     static const V3 dirs[6] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} }, ups[6] = { {0,-1,0},{0,-1,0},{0,0,1},{0,0,-1},{0,-1,0},{0,-1,0} };
     V3 cc = player.pos + V3(0, 1.0f, 0); M4 CP = perspective(M_PI / 2, 1, 0.3f, 3000);
-    if (xsdkPasses >= 3) {
+    if (xsdkPasses >= 3) { PROF("cube map");
         gfx::use(cubeFBO, CUBE, CUBE);
         int nf = frameNo < 4 || fixedCam || debugTop ? 6 : CUBE_FACES;
         for (int k = 0; k < nf; k++) { int face = cubeFace++ % 6; gfx::target(cubeFBO, cubeTex, face, cubeDepth); gfx::clear(true, true); envPass = true; drawScene(lookAt(cc, cc + dirs[face], ups[face]), CP, cc, false); envPass = false; }
@@ -641,6 +666,10 @@ static void render(int fbw, int fbh) {
         gfx::renderbuffer(sceneCol, cf, rw, rh, aa); gfx::renderbuffer(sceneDep, gfx::DEPTH24, rw, rh, aa); gfx::target(sceneFBO, sceneCol, -1, sceneDep);
         gfx::Tex* tx[3] = { &resTex, &blTex[0], &blTex[1] }; gfx::Target* fb[3] = { &resFBO, &blFBO[0], &blFBO[1] };
         for (int i = 0; i < 3; i++) { gfx::tex2D(*tx[i], cf, i ? std::max(1, rw / 4) : rw, i ? std::max(1, rh / 4) : rh, nullptr, gfx::Sampler()); gfx::target(*fb[i], *tx[i], -1, 0); }
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (gl4on) { gfx::Sampler cd; cd.linear = false; gfx::tex2D(camDep, gfx::DEPTH24, rw, rh, nullptr, cd); gfx::target(camDepFBO, 0, -1, camDep); }   // (3.6.10.56)
+        if (gl4on) { gfx::tex2D(refrTex, cf, rw, rh, nullptr, gfx::Sampler()); gfx::Sampler ds; ds.linear = false; gfx::tex2D(refrDep, gfx::DEPTH24, rw, rh, nullptr, ds); gfx::target(refrFBO, refrTex, -1, refrDep); }   // (3.6.10.13 the sea's refraction)
+#endif
     }
     // 2.9.9.27 through the AK's scope, the world round the scope as your eye sees it past the eyepiece: drawn again small
     // at your eye's own width of view, then blurred (it's out of focus while you look down the scope)
@@ -656,9 +685,30 @@ static void render(int fbw, int fbh) {
         gfx::depthTest(true); wideTex = wTex[0]; wideOn = true;
     }
 #endif
+    // 3.6.10.66 the volumetric fog (FS_VOLFOG): on HIGH where the GPU can copy the depth (GL 4) and the sun's shadow map is drawn
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    const bool volOn = gl4on && camDepFBO && pVol.id && pVolC.id && detailHigh() && xsdkPasses >= 2 && !debugTop && !volPassOff;
+#else
+    const bool volOn = false;
+#endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
-    drawScene(V, P, eye, true);
+    volPass = volOn; drawScene(V, P, eye, true); volPass = false;
     gfx::resolve(sceneFBO, resFBO, rw, rh);
+    bool haveDep = false;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (gl4on && camDepFBO && (optMB || optDof || volOn)) { copyDepth(sceneFBO, camDepFBO, rw, rh); haveDep = true; }   // (3.6.10.56)
+#endif
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    if (volOn && haveDep) { PROF("volumetric fog");   // half the screen's size: the air, then laid over the scene (light added, the banks dimming what's behind)
+        static gfx::Target vFBO; static gfx::Tex vTex = 0; static int vw0 = 0, vh0 = 0; int vw = std::max(1, rw / 2), vh = std::max(1, rh / 2);
+        if (vw != vw0 || vh != vh0) { vw0 = vw; vh0 = vh; gfx::tex2D(vTex, hdrOK ? gfx::RGBA16F : gfx::RGBA8, vw, vh, nullptr, gfx::Sampler()); gfx::target(vFBO, vTex, -1, 0); }
+        M4 VPm = mul(P, V); gfx::depthTest(false); gfx::blend(gfx::B_OFF); gfx::use(vFBO, vw, vh); pVol.use(); setCommon(pVol, VPm, eye, 1.0f);
+        gfx::bind(13, camDep); pVol.i1("uVDep", 13); pVol.m4("uVInv", inverse(VPm));
+        { const WxDef& w = wx(); float a = 0.7f + T * 0.004f, k = W.space || underSea ? 0.0f : clampf(W.def->fogDen * w.fog * 9.0f + (weather == W_FOG ? 0.014f : 0.0f), 0.0f, 0.045f); pVol.f1("uBankK", k); pVol.f2("uWind", cosf(a) * (1 + 3 * w.wind), sinf(a) * (1 + 3 * w.wind)); }   // (the banks: thicker where the track is foggier, thickest in fog)
+        gfx::drawFull();
+        gfx::use(resFBO, rw, rh); pVolC.use(); gfx::bind(4, vTex); pVolC.i1("uVolT", 4); gfx::blend(gfx::B_FOG); gfx::drawFull(); gfx::blend(gfx::B_OFF); gfx::depthTest(true); volFrames++;
+    }
+#endif
     // ---- post: bloom, radial speed blur, chromatic aberration, vignette, tonemap ----
     gfx::depthTest(false); pPost.use(); pPost.i1("uTex", 4); pPost.i1("uBloom", 5);
     int bw = std::max(1, rw / 4), bh = std::max(1, rh / 4);
@@ -673,6 +723,20 @@ static void render(int fbw, int fbh) {
     pPost.f1("uRain", chase && !debugTop && state != CARSEL && state != TRACKSEL ? wx().rain : 0.0f); pPost.f1("uTime", T);
     pPost.f1("uFxaa", vidAA > 0 && !fxaaOff ? 1.0f : 0.0f); pPost.f2("uPx", 1.0f / rw, 1.0f / rh);   // (edge smoothing goes with the anti-aliasing setting)
     { float sk = scopeK(); V3 se = scopeEyeOff(); pPost.f1("uScope", sk); pPost.f1("uAsp", (float)fbw / std::max(1, fbh)); pPost.f2("uScopeEye", se.x, se.y); if (wideOn) gfx::bind(10, wideTex); pPost.i1("uWide", 10); pPost.f1("uWideOn", wideOn ? 1.0f : 0.0f); scopeByPost = sk > 0.55f; }   // (2.9.9.27 the scope's optics)
+    {   // 3.6.10.56 motion blur (everywhere: without a depth copy, from the camera's turning alone) and depth of field
+        static M4 prevVP = ident(); static V3 prevEye; static bool have = false; M4 VP = mul(P, V);
+        if (!have || len(eye - prevEye) > 25 || state == TITLE && !chase) { prevVP = VP; have = true; }   // (a cut: nothing to smear from)
+        float mb = optMB == 2 ? 1.0f : optMB ? 0.55f : 0.0f; if (frameDt > 0.0001f) mb *= clampf((1 / 60.0f) / frameDt, 0.0f, 1.5f);   // (as much as a 60th of a second's shutter, however long the frame)
+        bool linger = state == PAUSED || state == RESULTS || (state == RACE && introT > 0) || (me.on && footAdsNow && scopeK() < 0.5f);
+        static float dofK = 0; dofK += ((linger && optDof && haveDep ? 1.0f : 0.0f) - dofK) * std::min(1.0f, frameDt * 4);
+        V3 fo = me.on ? me.pos : player.pos; if (me.on && footAdsNow) fo = eye + norm(camTgt - eye) * 25;
+        if (haveDep) { gfx::bind(13, camDep); } pPost.i1("uDep", 13); pPost.f1("uHasDep", haveDep ? 1.0f : 0.0f);
+        pPost.m4("uInvVP", inverse(VP)); pPost.m4("uPrevVP", prevVP); pPost.v3("uEye", eye); pPost.f1("uMB", (state == RACE && countdown <= 0) || state == TITLE ? mb : 0.0f);
+        V3 you = me.on ? me.pos + V3(0, 0.9f, 0) : player.pos; pPost.v3("uCarPos", you); pPost.f1("uCarR", me.on ? 1.4f : 3.2f);
+        { const float* m = VP.m; float x = m[0]*you.x + m[4]*you.y + m[8]*you.z + m[12], y = m[1]*you.x + m[5]*you.y + m[9]*you.z + m[13], w = m[3]*you.x + m[7]*you.y + m[11]*you.z + m[15];
+          pPost.f2("uCarUV", w > 0.01f ? x / w * 0.5f + 0.5f : -9.0f, w > 0.01f ? y / w * 0.5f + 0.5f : -9.0f); }
+        pPost.f1("uDof", dofK * 0.12f); pPost.f1("uFocus", len(fo - eye)); prevVP = VP; prevEye = eye;
+    }
     pPost.f1("uVig", 0.45f + blur * 5); pPost.f1("uSat", chase && player.dead && state != TITLE ? 0.5f : 1.0f); gfx::drawFull(); gfx::depthTest(true);
     }
     if (!hideUI && (DRAW_MASK & DM_UI)) { traceDraw("UI"); gfx::depthWrite(false); gfx::depthTest(false); gfx::blend(gfx::B_ALPHA); ui.H = 720; ui.W = 720 * asp; uiW = ui.W; drawHUD(); drawTouch(); ui.flush(pUI); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true); }

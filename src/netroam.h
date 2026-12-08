@@ -92,7 +92,7 @@ static void netTrackPieces() {
         bool all = true; for (uint8_t g : tbuf.got) if (!g) all = false; if (!all) continue;
         if (net::crc32(tbuf.data.data(), tbuf.total) != tbuf.crc) { tbuf.id = -1; continue; }   // garbled: start again
         TrackDef d; int t = netKeptTrack(tbuf.crc);   // one of ours already (a track we kept before, or our own): no copy
-        if (t < 0 && trackParse(tbuf.data, d, TRACKS[0])) { d.file = netKeepTrack(tbuf.data, d); t = trackAdd(d); if (t >= 0) weatherOf[t] = d.wx; }
+        if (t < 0 && trackParse(tbuf.data, d, TRACKS[0])) { d.file = netKeepTrack(tbuf.data, d); d.fromServer = true; t = trackAdd(d); if (t >= 0) weatherOf[t] = d.wx; }
         if (t < 0) t = 0;   // no room, or not a track: race the first built-in rather than wait for ever
         srvTrack[m.track] = t; trackByCrc.push_back({ m.crc, t }); tbuf.id = -1;
         char s[96]; snprintf(s, sizeof s, "net: got custom track %d (%d bytes) as track %d", m.track, m.total, t); plat::logLine(s);
@@ -138,10 +138,13 @@ static int killedByRemote[NSLOT]; static bool rammedRemote[NSLOT];
 // parked under the golden UFO on a roam server: ask for the space race (sent a few times; the server takes the first)
 static void netSpaceRequest() { if (!nc.on) return; net::Header h = net::header(net::C_SPACE, (uint8_t)nc.id); net::sendTo(nc.sock, nc.addr, &h, sizeof h); }
 static bool roamOnline() { return netRace && nc.on && nc.phase == net::ROAM; }
+// 3.6.10.13 people on foot are passed on in a race and on its results too, not only on a roam server: out of your car
+// in an online race, the others saw the car standing there and nobody beside it
+static bool feetOnline() { return netRace && nc.on && (nc.phase == net::ROAM || nc.phase == net::RACE || nc.phase == net::RESULTS); }
 static void netStartRoam() {
     footReset(); miniReset(); for (auto& f : roamPeople) f = Fighter(); for (auto& r : rmini) r = RoamMini(); lastHitSeq = 0;
     for (int i = 0; i < NSLOT; i++) { killedByRemote[i] = -1; rammedRemote[i] = false; }
-    exploreMode = true; rampage = false; raceLaps = 99; if (stockOnline(true) || W.id != nc.track) W.build(nc.track);
+    exploreMode = true; rampage = false; raceLaps = 99; if (stockOnline(true) || W.id != nc.track) buildOrLoad(nc.track);
     setupCars(true); int k = nc.id >= 0 ? nc.id : 0; placeOnGrid(player, gridS(k * 5), gridLat(k));   // spread out along the road, so nobody starts on top of anybody
     raceT = 0; countdown = 0.01f; timeLeft = 999; introT = 0; aiFinished = 0; finalPlace = 0; timeUp = false; wrongT = 0; sayClear(); state = RACE; netRace = true; nc.finished = false;
     say("ONLINE ROAM", SAY_COOL, 3.0f);
@@ -232,7 +235,7 @@ static void roamRemoteMinis(float dt) {
         Fighter& f = fighters[j]; if (!f.on || !f.mini || !f.remote) continue; RoamMini& m = rmini[j];
         if (!f.alive) { f.deadT += dt; f.run = 0; continue; }
         float k = 1 - expf(-12 * dt); V3 tgt = m.pos + m.vel * 0.05f; if (len(tgt - f.pos) > 15) f.pos = tgt; else f.pos = f.pos + (tgt - f.pos) * k;
-        f.vel = m.vel; f.yaw = wrapPi(f.yaw + wrapPi(m.yaw - f.yaw) * k); float sp = sqrtf(m.vel.x * m.vel.x + m.vel.z * m.vel.z); f.run += (sp - f.run) * k; f.stride += sp * dt * 2.3f; f.kick = std::max(0.0f, f.kick - dt * 7);
+        f.vel = m.vel; f.yaw = wrapPi(f.yaw + wrapPi(m.yaw - f.yaw) * k); float sp = sqrtf(m.vel.x * m.vel.x + m.vel.z * m.vel.z); f.run += (sp - f.run) * k; f.stride += strideAdv(sp, dt); f.kick = std::max(0.0f, f.kick - dt * 7);
     }
 }
 static void roamPeopleStep(float dt) {
@@ -242,18 +245,19 @@ static void roamPeopleStep(float dt) {
         if (!rf.on) { f.on = false; continue; }
         V3 p(rf.s.x, rf.s.y, rf.s.z); if (!f.on) { footSpawn(f, 0, p, rf.s.yaw); f.paint = nc.r[rf.id].car.paint; f.name = nc.r[rf.id].name; }
         float kk = 1 - expf(-14 * dt); V3 v(rf.s.vx, 0, rf.s.vz); if (len(p - f.pos) > 12) f.pos = p; else f.pos = f.pos + (p - f.pos) * kk;
-        f.vel = v; f.yaw = wrapPi(f.yaw + wrapPi(rf.s.yaw - f.yaw) * kk); float sp = len(v); f.run += (sp - f.run) * kk; f.stride += sp * dt * 2.3f;
+        f.vel = v; f.yaw = wrapPi(f.yaw + wrapPi(rf.s.yaw - f.yaw) * kk); float sp = len(v); f.run += (sp - f.run) * kk; f.stride += strideAdv(sp, dt);
         f.alive = rf.s.flags & net::FF_ALIVE; f.gun = rf.s.gun % NGUNS; f.aim += (((rf.s.flags & net::FF_AIM) ? 1.0f : 0.0f) - f.aim) * kk; if (!f.alive) f.deadT += dt; else f.deadT = 0;
         footRemoteMove(f, rf.s.move, dt);
     }
     for (int i = 0; i < net::MAXP; i++) if (!seen[i]) roamPeople[i].on = false;
 }
 static void netRoamFrame(float dt) {
-    if (!roamOnline()) { roamCarTarget = false; return; }
-    if (state != RACE && state != PAUSED) return;
-    if (!nc.hosts) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !fighters[i].remote) { fighters[i] = Fighter(); fighters[i].id = i; }   // no longer the host: our minis are someone else's to run
-    if (nc.roamGot) { roamPeopleStep(dt); if (nc.hosts) roamTakeHits(); else roamRemoteMinis(dt); }
+    bool roam = roamOnline(); if (!roam) roamCarTarget = false;
+    if (!feetOnline()) { for (Fighter& f : roamPeople) f.on = false; return; }
+    if (state != RACE && state != PAUSED && state != RESULTS) return;
+    if (roam && !nc.hosts) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !fighters[i].remote) { fighters[i] = Fighter(); fighters[i].id = i; }   // no longer the host: our minis are someone else's to run
+    if (nc.roamGot) { roamPeopleStep(dt); if (roam) { if (nc.hosts) roamTakeHits(); else roamRemoteMinis(dt); } }
     roamSendT += dt;
-    if (roamSendT >= 1 / 15.f) { roamSendT = 0; roamFootSend(); if (nc.hosts) roamMinisSend(); }
+    if (roamSendT >= 1 / 15.f) { roamSendT = 0; roamFootSend(); if (roam && nc.hosts) roamMinisSend(); }
 }
-static void netRoamDraw(Prog& p, bool lit) { if (!roamOnline()) return; for (const Fighter& f : roamPeople) if (f.on) drawFighter(p, f, lit); }
+static void netRoamDraw(Prog& p, bool lit) { if (!feetOnline()) return; for (const Fighter& f : roamPeople) if (f.on) drawFighter(p, f, lit); }

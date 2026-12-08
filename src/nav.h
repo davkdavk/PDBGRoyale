@@ -16,38 +16,63 @@ static void clear() { if (query) dtFreeNavMeshQuery(query); if (mesh) dtFreeNavM
 static bool build(V3 c, bool cars = false) {   // cars: parked cars are in the way too (once everyone has parked)
     clear(); site = c; builds++; double t0 = plat::nowSec();
     const int N = (int)(2 * HALF_SIZE / CS); std::vector<float> gy((size_t)N * N); std::vector<uint8_t> walk((size_t)N * N); float lo = 1e9f, hi = -1e9f;
-    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+    std::vector<float> rlo(N, 1e9f), rhi(N, -1e9f);   // (3.1 a band of rows a job, each cell its own slot; the lowest and highest ground a row, then over all)
+    jobs::parallelFor(N, 8, [&](int ja, int jb) { for (int j = ja; j < jb; j++) for (int i = 0; i < N; i++) {
         float x = c.x - HALF_SIZE + (i + 0.5f) * CS, z = c.z - HALF_SIZE + (j + 0.5f) * CS, h = W.H(x, z), y = W.ground(x, z, std::max(h, 0.0f) + 0.6f); size_t k = (size_t)j * N + i;
         gy[k] = y; walk[k] = fabsf(x) < HALF - 8 && fabsf(z) < HALF - 8 && h >= -1.0f && !solidAt(V3(x, y + 1.0f, z), cars) && !solidAt(V3(x, y + 0.5f, z), cars);
-        lo = std::min(lo, y); hi = std::max(hi, y);
-    }
-    rcContext ctx(false); rcHeightfield* hf = rcAllocHeightfield(); rcCompactHeightfield* chf = rcAllocCompactHeightfield(); rcContourSet* cs = rcAllocContourSet(); rcPolyMesh* pm = rcAllocPolyMesh();
-    unsigned char* data = nullptr; int dataSize = 0; bool good = false;
+        rlo[j] = std::min(rlo[j], y); rhi[j] = std::max(rhi[j], y);
+    } });
+    for (int j = 0; j < N; j++) { lo = std::min(lo, rlo[j]); hi = std::max(hi, rhi[j]); }
+    // 3.1 Recast on the workers: the square in 4 x 4 tiles, each built on its own (with a border of its neighbours'
+    // cells, so they meet), then joined into one Detour mesh in order
     float bmin[3] = { c.x - HALF_SIZE, lo - 3.0f, c.z - HALF_SIZE }, bmax[3] = { c.x + HALF_SIZE, hi + 6.0f, c.z + HALF_SIZE };
     const int wh = (int)ceilf(AGENT_H / CH), wc = (int)floorf(CLIMB / CH), wr = (int)ceilf(AGENT_R / CS);
-    do {
-        if (!hf || !chf || !cs || !pm || !rcCreateHeightfield(&ctx, *hf, N, N, bmin, bmax, CS, CH)) break;
-        bool spans = true;
-        for (int j = 0; j < N && spans; j++) for (int i = 0; i < N; i++) {   // ground you can stand on: a walkable span up to it; anything else: a wall standing on it
-            size_t k = (size_t)j * N + i; int top = (int)((gy[k] - bmin[1]) / CH); if (top < 1) top = 1;
-            if (walk[k]) spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)top, RC_WALKABLE_AREA, wc);
-            else spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)(top + 15), RC_NULL_AREA, wc);
+    const int TL = 4, T = N / TL, B = wr + 3, TW = T + 2 * B;
+    struct TileOut { unsigned char* data = nullptr; int size = 0, polys = 0; bool fail = false; };
+    std::vector<TileOut> tiles(TL * TL);
+    jobs::parallelFor(TL * TL, 1, [&](int ta, int tb) { for (int ti = ta; ti < tb; ti++) {
+        const int tx = ti % TL, tz = ti / TL; TileOut& out = tiles[ti];
+        float tmin[3] = { bmin[0] + (tx * T - B) * CS, bmin[1], bmin[2] + (tz * T - B) * CS }, tmax[3] = { bmin[0] + (tx * T + T + B) * CS, bmax[1], bmin[2] + (tz * T + T + B) * CS };
+        rcContext ctx(false); rcHeightfield* hf = rcAllocHeightfield(); rcCompactHeightfield* chf = rcAllocCompactHeightfield(); rcContourSet* cs = rcAllocContourSet(); rcPolyMesh* pm = rcAllocPolyMesh();
+        out.fail = true;
+        do {
+            if (!hf || !chf || !cs || !pm || !rcCreateHeightfield(&ctx, *hf, TW, TW, tmin, tmax, CS, CH)) break;
+            bool spans = true;
+            for (int j = 0; j < TW && spans; j++) for (int i = 0; i < TW; i++) {   // ground you can stand on: a walkable span up to it; anything else: a wall standing on it
+                int gi = tx * T - B + i, gj = tz * T - B + j; if (gi < 0 || gj < 0 || gi >= N || gj >= N) continue;
+                size_t k = (size_t)gj * N + gi; int top = (int)((gy[k] - bmin[1]) / CH); if (top < 1) top = 1;
+                if (walk[k]) spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)top, RC_WALKABLE_AREA, wc);
+                else spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)(top + 15), RC_NULL_AREA, wc);
+                if (!spans) break;
+            }
             if (!spans) break;
-        }
-        if (!spans) break;
-        rcFilterLedgeSpans(&ctx, wh, wc, *hf); rcFilterWalkableLowHeightSpans(&ctx, wh, *hf);
-        if (!rcBuildCompactHeightfield(&ctx, wh, wc, *hf, *chf) || !rcErodeWalkableArea(&ctx, wr, *chf) || !rcBuildDistanceField(&ctx, *chf)) break;
-        if (!rcBuildRegions(&ctx, *chf, 0, 12, 40) || !rcBuildContours(&ctx, *chf, 1.3f, (int)(14.0f / CS), *cs) || !rcBuildPolyMesh(&ctx, *cs, 6, *pm) || pm->npolys == 0) break;
-        for (int i = 0; i < pm->npolys; i++) pm->flags[i] = 1;
-        dtNavMeshCreateParams p; memset(&p, 0, sizeof p);
-        p.verts = pm->verts; p.vertCount = pm->nverts; p.polys = pm->polys; p.polyAreas = pm->areas; p.polyFlags = pm->flags; p.polyCount = pm->npolys; p.nvp = pm->nvp;
-        p.walkableHeight = AGENT_H; p.walkableRadius = AGENT_R; p.walkableClimb = CLIMB; rcVcopy(p.bmin, pm->bmin); rcVcopy(p.bmax, pm->bmax); p.cs = CS; p.ch = CH; p.buildBvTree = true;
-        if (!dtCreateNavMeshData(&p, &data, &dataSize)) break;
-        mesh = dtAllocNavMesh(); if (!mesh || dtStatusFailed(mesh->init(data, dataSize, DT_TILE_FREE_DATA))) { if (mesh) { dtFreeNavMesh(mesh); mesh = nullptr; } else dtFree(data); break; }
+            rcFilterLedgeSpans(&ctx, wh, wc, *hf); rcFilterWalkableLowHeightSpans(&ctx, wh, *hf);
+            if (!rcBuildCompactHeightfield(&ctx, wh, wc, *hf, *chf) || !rcErodeWalkableArea(&ctx, wr, *chf) || !rcBuildDistanceField(&ctx, *chf)) break;
+            if (!rcBuildRegions(&ctx, *chf, B, 12, 40) || !rcBuildContours(&ctx, *chf, 1.3f, (int)(14.0f / CS), *cs) || !rcBuildPolyMesh(&ctx, *cs, 6, *pm)) break;
+            out.fail = false; if (pm->npolys == 0) break;   // (nothing to stand on in this tile: fine)
+            for (int i = 0; i < pm->npolys; i++) pm->flags[i] = 1;
+            dtNavMeshCreateParams p; memset(&p, 0, sizeof p);
+            p.verts = pm->verts; p.vertCount = pm->nverts; p.polys = pm->polys; p.polyAreas = pm->areas; p.polyFlags = pm->flags; p.polyCount = pm->npolys; p.nvp = pm->nvp;
+            p.walkableHeight = AGENT_H; p.walkableRadius = AGENT_R; p.walkableClimb = CLIMB; rcVcopy(p.bmin, pm->bmin); rcVcopy(p.bmax, pm->bmax); p.cs = CS; p.ch = CH; p.buildBvTree = true;
+            p.tileX = tx; p.tileY = tz; p.tileLayer = 0;
+            if (!dtCreateNavMeshData(&p, &out.data, &out.size)) { out.fail = true; break; }
+            out.polys = pm->npolys;
+        } while (false);
+        rcFreeHeightField(hf); rcFreeCompactHeightfield(chf); rcFreeContourSet(cs); rcFreePolyMesh(pm);
+    } });
+    bool good = false;
+    do {
+        int total = 0; bool failed = false; for (const TileOut& t : tiles) { failed |= t.fail; total += t.polys; }
+        if (failed || total == 0) break;
+        dtNavMeshParams np; rcVcopy(np.orig, bmin); np.tileWidth = T * CS; np.tileHeight = T * CS; np.maxTiles = TL * TL; np.maxPolys = 16384;
+        mesh = dtAllocNavMesh(); if (!mesh || dtStatusFailed(mesh->init(&np))) break;
+        bool added = true;
+        for (TileOut& t : tiles) if (t.data) { if (dtStatusFailed(mesh->addTile(t.data, t.size, DT_TILE_FREE_DATA, 0, nullptr))) { added = false; break; } t.data = nullptr; }   // (the mesh owns it now)
+        if (!added) break;
         query = dtAllocNavMeshQuery(); if (!query || dtStatusFailed(query->init(mesh, 2048))) break;
-        polys = pm->npolys; good = true;
+        polys = total; good = true;
     } while (false);
-    rcFreeHeightField(hf); rcFreeCompactHeightfield(chf); rcFreeContourSet(cs); rcFreePolyMesh(pm);
+    for (TileOut& t : tiles) if (t.data) dtFree(t.data);
     if (!good) { clear(); site = c; } ok = good; buildMs = (float)((plat::nowSec() - t0) * 1000.0); return good;
 }
 static void ensure(V3 c) { if (flatDist(site, c) > 0.5f) build(c); }

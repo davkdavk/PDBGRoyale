@@ -22,6 +22,7 @@ struct M { V3 roof, land, p; float yaw = 0, t = 0, wait = 0, stride = 0, aim = 0
     // 2.9 lz: where the sniper's laser rests (it trails you); cov, peek: the cover and the step out of it; charge: the glow before a burst
     V3 lz, cov, peek; float laserT = 0, tacT = 0, charge = 0, run = 0, seenT = 0, fireT = 0; int tac = T_NONE, peeks = 0, burst = 0, grp = 0, seq = 0;
     bool flank = false, laserOn = false, toned = false, inCover = false;
+    bool roam = false;   // 2.9.9.28 free roam put it there (not a track event): it leaves after a while, or once you're far off
     bool mg = false; float mgCD = 1.5f, mgT = 0, mgCharge = 0; int mgLeft = 0, mgSeq = 0; };   // 2.9.6 a machine gun: bursts at the car
 static std::vector<M> ms;
 static const int MAXM = 8;
@@ -199,6 +200,8 @@ static void step(float dt) {
     if (state == RACE) runDown();
     for (size_t i = 0; i < ms.size();) {
         M& m = ms[i]; m.t += dt; m.hurtT = std::max(0.0f, m.hurtT - dt);
+        if (m.st == ROOF && m.stay && m.roam) { V3 you = me.on ? me.pos : player.pos;   // (free roam's: gone after two and a half minutes, a minute if you stay in the car, or once you're 200 m off)
+            if (m.t > 150 || (!me.on && m.t > 60) || flatDist(m.p, you) > 200) { m.st = AWAY; m.t = 0; m.laserOn = false; tone(180, 0.9f, 0.35f * nearK(m.p), 1, 260); } }
         if (m.st == ROOF && m.stay) { if (m.mg && !me.on) mgFire(m, dt); else snipe(m, dt); i++; continue; }   // a sniper: it keeps the roof (2.9.6 with a machine gun: at the car)
         if (m.st == ROOF) { if (m.t >= m.wait) { m.st = JET; m.t = 0; tone(180, 0.9f, 0.35f * nearK(m.p), 1, 260); } }
         else if (m.st == JET) {   // out and down: an arc from the roof to the ground, a little up first
@@ -235,6 +238,26 @@ static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx) {
     return any;
 }
 static int downedCount() { return downed; }
+
+// 2.9.9.28 free roam: a roof near you for a sniper (30 to 85 m off, mostly the way you're looking, a building 8 to
+// 60 m tall). Points round you are tried against the town's buildings; false if none (the desert and ice have none).
+static int roamSpawned = 0;
+static int roamCount() { int n = 0; for (const M& m : ms) if (m.roam && m.st != AWAY) n++; return n; }
+static bool roamRoof(V3 at, float look, V3& roof) {
+    for (int k = 0; k < 48; k++) {
+        float a = look + (hf(roamSpawned * 97 + k, 11) - 0.5f) * (k < 24 ? 2.0f : 6.2832f), r = 30 + hf(roamSpawned * 97 + k, 23) * 55;
+        float x = at.x + sinf(a) * r, z = at.z + cosf(a) * r; int bi = director::boxAt(x, z); if (bi < 0) continue;
+        const Box& b = W.boxes[bi]; float h = b.top - W.H(b.cx, b.cz); if (h < 8 || h > 60) continue;
+        roof = V3(b.cx, b.top, b.cz); return true;
+    }
+    return false;
+}
+static int spawnRoam(V3 at, float look) {   // one or two snipers (a red laser before each shot) on a roof near you: how many
+    V3 roof; if (!roamRoof(at, look, roof)) return 0;
+    int n = hf(roamSpawned, 41) < 0.35f ? 2 : 1; size_t before = ms.size(); spawn(roof, at, n, true, 0); roamSpawned++;
+    for (size_t i = before; i < ms.size(); i++) ms[i].roam = true;
+    return (int)(ms.size() - before);
+}
 static int count() { return (int)ms.size(); }
 static V3 posOf(int idx) { return idx >= 0 && idx < (int)ms.size() ? ms[idx].p : V3(); }
 static bool firstAt(V3& p) { if (ms.empty()) return false; p = ms[0].p; return true; }

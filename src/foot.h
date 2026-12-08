@@ -20,6 +20,7 @@ static void dmgNum(V3 at, float v, int kind, int who) {
     dmgNums.push_back({ at + V3(0, 0.3f, 0), v, 0, kind, who }); dmgNumCount++; if (dmgNums.size() > 24) dmgNums.erase(dmgNums.begin());
 }
 static int footPickups = 0, forceGun = -1;                                    // forceGun: --gun N (tests): you step out holding it
+static void nadeDraw(Prog& p);   // (grenade.h, 2.9.9.29)
 struct Shell { V3 p, v; float life, age; int by; bool fake = false; };     // a launcher round in flight (fake: somebody else's online, drawn but harmless here)
 static std::vector<Shell> shells;
 // blood: a spray where a shot lands, splats on the ground that fade, and (after a grenade) the pieces
@@ -34,12 +35,22 @@ static V3 yawRight(float yaw) { return V3(-cosf(yaw), 0, sinf(yaw)); }      // t
 static int shdAlive() { int n = 0; for (auto& f : fighters) if (f.on && f.alive) n++; return n; }
 static V3 earPos() { return me.on ? me.pos : player.pos; }                   // where sounds are heard from
 static void sfx(V3 at, float f, float dur, float vol, int type = 0, float slide = 0, float delay = 0) { float k = clampf(1.15f - len(at - earPos()) / 70, 0, 1); if (k > 0.03f) tone(f, dur, vol * k, type, slide, delay); }
+// 2.9.9.30 a sample from gunsfx.h, placed: by your ear, louder and on its side, duller further off (heard out to 180 m)
+static void placedSfx(int s, V3 at, float vol = 1) {
+    if (s < 0) return; V3 d = at - earPos(); float dist = len(d); if (dist > 180) return;
+    float g = vol / (1 + dist / 16), pan = dist > 0.8f ? dot(d * (1 / dist), yawRight(me.on ? footYaw : player.yaw)) : 0;
+    float lpK = clampf(1.05f - dist / 150, 0.10f, 1), rate = 0.96f + 0.08f * (float)(rand() % 1000) / 1000;
+    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate);
+}
 static void gunSound(int g, V3 at) {
+    static const int S[NGUNS] = { gsfx::S_FISTS, gsfx::S_PISTOL, gsfx::S_RIFLE, gsfx::S_SMG, gsfx::S_SHOTGUN, gsfx::S_LAUNCHER, gsfx::S_SNIPER };
+    if (!gsfx::smp[S[g]].empty()) { placedSfx(S[g], at); return; }   // (2.9.9.30 the guns' own sounds; below, the old tones, before they're made)
     if (g == G_FISTS) { sfx(at, 700, 0.09f, 0.30f, 1, -500); }
     else if (g == G_PISTOL) { sfx(at, 2600, 0.10f, 0.50f, 1, -1800); sfx(at, 160, 0.08f, 0.45f, 0, -60); }
     else if (g == G_RIFLE) { sfx(at, 3000, 0.16f, 0.60f, 1, -2300); sfx(at, 130, 0.12f, 0.55f, 0, -50); }
     else if (g == G_SMG) { sfx(at, 3400, 0.06f, 0.32f, 1, -1500); sfx(at, 210, 0.05f, 0.25f, 0, -80); }
     else if (g == G_SHOTGUN) { sfx(at, 1500, 0.28f, 0.75f, 1, -900); sfx(at, 90, 0.20f, 0.6f, 0, -30); }
+    else if (g == G_SNIPER) { sfx(at, 2400, 0.22f, 0.8f, 1, -2000); sfx(at, 95, 0.30f, 0.7f, 0, -25); sfx(at, 600, 0.6f, 0.12f, 1, -500); }   // (2.9.9.29 a crack, a boom, a long tail)
     else { sfx(at, 700, 0.5f, 0.5f, 1, 1500); sfx(at, 120, 0.25f, 0.5f, 0, -50); }
 }
 static int fakeKeys = -1;                                                    // --keys N (tests): as if that many keys had been found
@@ -202,6 +213,7 @@ static float reloadTime(const Fighter& f, int g) { return MAG[g].reload * RAR[f.
 static bool usesMag(const Fighter& f) { return MAG[f.gun].size > 0 && !f.mini; }   // (a mini Warden's little gun is belt-fed)
 static bool startReload(Fighter& f) {
     int g = f.gun; if (!usesMag(f) || !f.alive || f.reloadT > 0 || f.swapT > 0 || f.mag[g] >= MAG[g].size || reserveOf(f, g) <= 0) return false;
+    placedSfx(gsfx::reloadOut(g), f.pos + V3(0, 1.3f, 0), 0.75f);   // (2.9.9.30 the magazine out; a shotgun's shell)
     f.reloadLen = f.reloadT = reloadTime(f, g) + (MAG[g].shells ? 0.15f : 0.0f); f.reloads++; if (f.bot) botReloads++; if (&f == &me) reloadClock = 0;
     sfx(f.pos, 520, 0.05f, 0.30f, 2, -260); if (!MAG[g].shells) sfx(f.pos, 300, 0.07f, 0.22f, 1, -120, 0.05f);   // the magazine comes out
     return true;
@@ -214,12 +226,13 @@ static void stepReload(Fighter& f, float dt) {
         if (f.mag[g] < MAG[g].size && reserveOf(f, g) > 0) { f.reloadLen = reloadTime(f, g); f.reloadT += f.reloadLen; return; }
         sfx(f.pos, 420, 0.06f, 0.35f, 1, -150, 0.04f); sfx(f.pos, 700, 0.05f, 0.30f, 1, 200, 0.12f);   // full: rack the pump
     } else { fillMag(f, g); sfx(f.pos, 900, 0.04f, 0.35f, 2, -300); sfx(f.pos, 1500, 0.035f, 0.30f, 2, -600, 0.07f); }   // in, and the slide goes home
-    f.reloadT = 0; if (&f == &me) { reloadTook = reloadClock; reloadsDone++; magFlash = 0.35f; rumble(0.2f, 50); }
+    f.reloadT = 0; placedSfx(gsfx::reloadIn(f.gun), f.pos + V3(0, 1.3f, 0), 0.8f); if (&f == &me) { reloadTook = reloadClock; reloadsDone++; magFlash = 0.35f; rumble(0.2f, 50); }   // (2.9.9.30 the magazine home)
 }
 // change to gun g: the one in hand goes down and g comes up (SWAP_LEN). A reload under way is dropped; each gun keeps its own wait between shots
 static void selectGun(Fighter& f, int g) {
     if (g == f.gun || g < 0 || g >= NGUNS) return;
     f.gunCd[f.gun] = f.cd; f.cd = f.gunCd[g]; f.lastGun = f.prevGun = f.gun; f.gun = g; f.swapT = SWAP_LEN; f.reloadT = 0;
+    if (&f == &me) placedSfx(gsfx::raiseOf(g), f.pos + V3(0, 1.3f, 0), 0.6f);   // (2.9.9.30 racked as it comes up)
     sfx(f.pos, 380, 0.05f, 0.22f, 1, 400); sfx(f.pos, 1100, 0.03f, 0.22f, 2, 0, SWAP_DOWN);   // away, and the new one clicks up
     if (&f == &me) { swapsDone++; swapClock = 0; }
 }
@@ -241,6 +254,26 @@ static float handDipWant(const Fighter& f) {
 }
 static float swapDip(const Fighter& f) { if (f.swapT <= 0) return 0; return f.swapT > SWAP_UP ? clampf(1 - (f.swapT - SWAP_UP) / SWAP_DOWN, 0, 1) : f.swapT / SWAP_UP; }   // 0 up .. 1 at the hip
 static int gunInHand(const Fighter& f) { return f.swapT > SWAP_UP && f.prevGun >= 0 ? f.prevGun : f.gun; }   // (the old one, on its way down)
+// 3.6.10.24 a reload you can watch. The left hand leaves the fore-end, takes the magazine at the well and draws it out;
+// lets it fall; goes to the pouches on the belt, comes back with a full one, pushes it home and returns to the fore-end.
+// A shotgun: the hand brings each shell from the belt to the port under the receiver. reloadU: how far through (0..1),
+// or -1 (no reload, a gun without one of its own, or the gun in hand is the one going away)
+static bool reloadShown(int g) { return g == G_PISTOL || g == G_RIFLE || g == G_SMG || g == G_SNIPER || g == G_SHOTGUN; }
+static float reloadU(const Fighter& f) { return f.alive && f.reloadT > 0 && f.reloadLen > 0 && f.swapT <= 0 && reloadShown(f.gun) ? clampf(1 - f.reloadT / f.reloadLen, 0, 1) : -1.0f; }
+static const float RL_GRAB = 0.14f, RL_OUT = 0.26f, RL_BELT = 0.50f, RL_TAKE = 0.56f, RL_BACK = 0.78f, RL_IN = 0.88f;   // (the moments of a magazine's reload)
+static const V3 RL_BELTP(0.20f, 0.035f, 0.075f);   // the pouches on the left hip (the hips' frame)
+// where the hand takes hold of each gun's magazine (a shotgun: its loading port), in the gun's frame
+static V3 gunWell(int g) {
+    static const V3 Wl[NGUNS] = { V3(), V3(0, -0.075f, 0.004f), V3(-0.003f, -0.085f, 0.18f), V3(-0.005f, -0.06f, 0.208f), V3(0, -0.03f, 0.10f), V3(), V3(-0.004f, -0.045f, 0.19f) };
+    return Wl[g]; }
+static const float RL_DRAW = 0.17f;   // how far down the magazine is drawn out before it is clear
+// 0 in the gun, 1 in the left hand, 2 falling (*fall: for how many seconds), 3 none to be seen
+static int magState(const Fighter& f, float u, float* fall) {
+    if (u < 0 || MAG[f.gun].shells) return 0;
+    if (u < RL_GRAB) return 0; if (u < RL_OUT) return 1;
+    if (u < RL_TAKE) { float t = (u - RL_OUT) * f.reloadLen; if (fall) *fall = t; return t < 0.75f ? 2 : 3; }
+    return u < RL_IN ? 1 : 0;
+}
 static void stepHandling(Fighter& f, float dt) {   // the clocks, and the dip eased so nothing pops
     f.swapT = std::max(0.0f, f.swapT - dt); for (float& c : f.gunCd) c = std::max(0.0f, c - dt);
     if (&f == &me && swapClock >= 0) { swapClock += dt; if (f.swapT <= 0) { swapTook = swapClock; swapClock = -1; } }
@@ -270,6 +303,7 @@ static void damageFighter(Fighter& t, float dmg, int by, V3 dir, bool pierce = f
         return;
     }
     // (2.6.3: every weapon hurts a mini Warden: fists, every gun, grenades, rockets and a bumper. Before, rifle rounds and grenades sparked off)
+    if (br::over()) return;   // (Pub Dick's BG: the match is decided)
     if (headHit) dmg *= 2;   // a headshot: double
     float a = pierce || headHit ? 0.0f : std::min(t.armour, dmg * 0.7f); t.armour -= a; t.hp -= dmg - a; t.hurtT = 0.25f;   // (2.9: a vest does not cover the head)
     if (by == 0 && &t != &me) { if (a > 0.5f) dmgNum(t.pos + V3(0, 1.9f, 0), a, 2, t.id); if (dmg - a > 0.05f) dmgNum(t.pos + V3(0, 1.9f, 0), dmg - a, headHit ? 1 : 0, t.id); }
@@ -315,11 +349,15 @@ static void shootLine(Fighter& f, V3 o, V3 d, const GunSpec& g) {
     }
     if (racers) for (int k = 0; k < NAI; k++) { if (ai[k].dead) continue; V3 q = ai[k].pos + V3(0, 0.7f, 0) - o; float tt = dot(q, d); if (tt < 0 || tt > bt) continue; if (len(q - d * tt) < 1.5f) { bt = std::max(tt - 1.2f, 0.5f); tg = FT_AI + k; } }
     { float t2; int k2; if (jetdrop::hitLine(o, d, bt, t2, k2)) { bt = t2; tg = 100 + k2; } if (dolphin::hitLine(o, d, bt, t2, k2)) { bt = t2; tg = 200 + k2; } }   // (2.4: a rooftop mini Warden, a dolphin)
+    bool eyePup = false; { float t2; int k2; if (eyes::hitLine(o, d, bt, t2, k2, eyePup)) { bt = t2; tg = 300 + k2; } }
+    if (&f == &me) { float t2; if (cactus::hitLine(o, d, bt, t2)) { bt = t2; tg = 400; } }   // (3.6.10.52 the Giant Cactus: yours hit it)   // (3.6.10 Eyeball Nate: the eye, its pupil)
     if (roamCarTarget && f.mini && !me.on && !player.dead) { V3 q = player.pos + V3(0, 0.7f, 0) - o; float tt = dot(q, d); if (tt > 0 && tt < bt + 2.6f && len(q - d * tt) < 1.5f) { bt = std::max(tt - 1.2f, 0.5f); tg = FT_CAR; } }   // a mini Warden shooting at your car (+2.6: the round that stopped on its body is the hit)
     V3 end = o + d * bt;
     if (o.y > 0 && end.y < 0.05f && d.y < -0.001f) { V3 w = o + d * (o.y / -d.y); ripple::add(w.x, w.z, 0.5f); }   // into the water: a ring where it went in
     spawn(o + d * std::min(2.0f, bt * 0.5f), d * 150, clampf(bt / 150, 0.035f, 0.13f), 0.55f, 0, V3(3.2f, 2.5f, 1.2f), 0.9f, 1, 0, 3.2f);   // tracer
-    if (tg >= 200) dolphin::laugh(tg - 200, end);
+    if (tg == 400) { float dm = g.dmg * rarDmg * footDmgMul; cactus::shot(dm, o + d * bt); dmgNum(o + d * bt, dm, 0, tg); }
+    else if (tg >= 300) { float dm = g.dmg * rarDmg * (&f == &me && !f.bot ? footDmgMul : 1.0f); eyes::hurt(tg - 300, dm, eyePup, &f == &me); if (&f == &me) dmgNum(end, dm * (eyePup ? 3 : 1), eyePup ? 1 : 0, tg); }
+    else if (tg >= 200) dolphin::laugh(tg - 200, end);
     else if (tg >= 100) {   // a rooftop mini Warden: its head too (2.6), and the numbers
         V3 hq = jetdrop::posOf(tg - 100) + V3(0, 1.75f, 0) - o; float ht = dot(hq, d); bool hh = ht > 0 && len(hq - d * ht) < 0.2f;
         float full = g.dmg * rarDmg * (&f == &me && !f.bot ? footDmgMul : 1.0f) * (hh ? 2.0f : 1.0f), dm = full * plateK((int)(&g - GUNS), bt, hh);   // (2.9: its plating)
@@ -362,7 +400,7 @@ static void fireGun(Fighter& f, float aimYaw) {
         shells.push_back({ o, h * (26.0f / dist) + V3(0, (aimAt.y + 0.2f - o.y) / t + 0.5f * 14.0f * t, 0), 4.0f, 0, f.id });
     }
     else for (int k = 0; k < g.pellets; k++) shootLine(f, o, norm(d + rt * grng.r(-s, s) + V3(0, grng.r(-s, s) * 0.7f, 0)), g);
-    if (usesMag(f) && --f.mag[gi] <= 0) { f.mag[gi] = 0; sfx(o, 2100, 0.025f, 0.30f, 2, -700, 0.06f); if (&f == &me) dryClicks++; }   // the last round: a dry click (the reload follows by itself)
+    if (usesMag(f) && --f.mag[gi] <= 0) { f.mag[gi] = 0; if (!gsfx::smp[gsfx::S_DRY].empty()) placedSfx(gsfx::S_DRY, o, 0.8f); else sfx(o, 2100, 0.025f, 0.30f, 2, -700, 0.06f); if (&f == &me) dryClicks++; }   // the last round: a dry click (the reload follows by itself)
     if (g.clip && --f.ammo[gi] <= 0) { f.ammo[gi] = 0; f.mag[gi] = 0; selectGun(f, bestGun(f)); }
     gunSound(gi, o);
     spawn(o + fw * 0.25f, fw * 2.0f, 0.06f, 0.30f + 0.2f * g.kick, 0, V3(5, 3.6f, 1.4f), 1, 1, 0);                                            // muzzle flash
@@ -379,6 +417,7 @@ static void explodeShell(V3 p, int by, bool fake) {
     }
     if (racersAreTargets()) for (auto& a : ai) { float L = len(a.pos - p); if (L < 7) hurtCar(a, GUNS[G_LAUNCHER].carDmg * (1 - L / 7), a.pos + V3(0, 0.8f, 0)); }
     jetdrop::blastAt(p, BLAST_R, GUNS[G_LAUNCHER].dmg); dolphin::blastAt(p, BLAST_R);
+    if (by == 0) { polar::blastAt(p, BLAST_R); sandel::blastAt(p, BLAST_R); eyes::blastAt(p, BLAST_R); cactus::blastAt(p, BLAST_R); }   // (3.6.10.52 yours, a launcher's round or a grenade: the bears, the Sand Elemental and the eyeball too, as a car's rocket does. On foot you had no way to bring the Elemental down)
 }
 static void stepShells(float dt) {
     for (size_t i = 0; i < shells.size();) {
@@ -393,6 +432,50 @@ static void stepShells(float dt) {
 
 // ---- one step of one fighter ----
 static const float FOOT_CROUCH = 2.6f, JUMP_V = 6.8f, G_UP = 22, G_DOWN = 30;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (a snappy arc: about 1 m, 0.57 s)
+// ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
+// Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
+// speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
+// at every speed, feet skating at a walk. Now: a push-off and a run-up to speed, a stop that takes a step or two, a change
+// of way that arcs round (tighter slow, wider fast), a hard reversal that plants and pushes back; the body turns on a
+// spring and leans into the turn; kerbs and steps are taken over a few frames; each speed its own step length.
+static float stepLenAt(float sp) { return 0.55f + 0.17f * sp; }   // one step's length (m) at a speed: short at a walk, long flat out
+static float strideAdv(float sp, float dt) { return sp * dt * (float)M_PI / stepLenAt(sp); }   // the stride's phase (a footfall each half turn), so the feet keep pace with the ground
+static struct FootFeel { float startT = -1, t90 = -1, relT = -1, tStop = -1, bank = 0, stepOff = 0, arc = 0; int plants = 0, steps[5] = {}, dust = 0; } ffeel;   // (tests: yours)
+static V3 footSteer(Fighter& f, V3 hv, V3 want, bool precise, float dt) {   // precise: aiming, or sidestepping with the mouse: crisper
+    float sp = len(hv), ws = len(want);
+    if (ws < 0.05f) { float dec = (precise ? 34.0f : 21.0f) * dt; return sp <= dec ? V3() : hv * ((sp - dec) / sp); }   // a stop: a step or two
+    if (sp < 0.6f) { V3 dv = want - hv; float dl = len(dv), a = (precise ? 34.0f : 22.0f) * dt; return dl <= a ? want : hv + dv * (a / dl); }   // the push-off
+    V3 d = hv * (1 / sp), wd = want * (1 / ws); float ang = wrapPi(atan2f(wd.x, wd.z) - atan2f(d.x, d.z));
+    if (!precise && fabsf(ang) > 2.3f && sp > 3.0f) {   // turned right round at speed: plant and push back
+        if (f.plantT <= 0 && &f == &me) ffeel.plants++; f.plantT = 0.2f; float dec = 38 * dt; return sp <= dec ? V3() : hv * ((sp - dec) / sp); }
+    float tr = (precise ? 16.0f : clampf(13.5f - 1.15f * sp, 4.5f, 12.0f)) * dt, r = clampf(ang, -tr, tr), c = cosf(r), s = sinf(r);   // (the velocity swings round: an arc)
+    d = V3(d.x * c + d.z * s, 0, -d.x * s + d.z * c);
+    float tgt = ws * (1 - 0.3f * clampf((fabsf(ang) - 0.7f) / 1.5f, 0, 1));   // (a sharp turn sheds a little speed into it)
+    float up = std::max(9.0f, (precise ? 32.0f : 25.0f) - 2.1f * sp), nsp = sp < tgt ? std::min(tgt, sp + up * dt) : std::max(tgt, sp - 22 * dt);   // (quick off the mark, building more slowly to a sprint)
+    if (&f == &me && fabsf(ang) > 0.3f) ffeel.arc = std::max(ffeel.arc, fabsf(ang) - fabsf(r));
+    return d * nsp;
+}
+// what's underfoot: 0 hard (road, pavement, a roof), 1 grass and earth, 2 sand (or snow), 3 water, 4 a car's metal
+static int footSurface(const Fighter& f, bool wading) {
+    if (wading) return 3; float x = f.pos.x, z = f.pos.z;
+    if (f.pos.y > W.H(x, z) + 0.4f) return carTopAt(f.pos, f.pos.y + 0.3f) > f.pos.y - 0.25f ? 4 : 0;
+    if (W.RD(x, z) < ROADW + 0.6f) return 0;
+    if (W.desert() || W.icy() || W.beach(x, z)) return 2;   // (the desert's town is sand underfoot off the road; so is snow, and a beach)
+    return W.city(x, z) ? 0 : 1;
+}
+static void footstep(Fighter& f, bool wading, int foot) {
+    int k = footSurface(f, wading); bool you = &f == &me && !f.bot; float d = len(f.pos - earPos());
+    if (you) ffeel.steps[k]++;
+    float v = (you ? 0.55f : 0.40f) * (f.crouch ? 0.45f : 1.0f) * (f.sprinting ? 1.25f : 1.0f) * clampf(f.run / FOOT_RUN, 0.45f, 1.3f);
+    if (you || d < 24) { if (!gsfx::smp[gsfx::S_STEP].empty()) placedSfx(gsfx::S_STEP + k * 2 + (foot & 1), f.pos, v); else if (you) tone(wading ? 500.0f : 900.0f, 0.03f, f.crouch ? 0.05f : 0.10f, 1); }
+    if (wading) for (int i = 0; i < 3; i++) spawn(V3(f.pos.x, 0.05f, f.pos.z), V3(grng.r(-1, 1), grng.r(1, 2.5f), grng.r(-1, 1)), 0.4f, 0.12f, 0.4f, V3(0.75f, 0.85f, 0.95f), 0.6f, 0, -6);
+    else if ((k == 2 || (k == 1 && f.sprinting)) && d < 60) {   // loose ground: a little dust kicked back off the heel
+        V3 col = W.icy() ? V3(0.90f, 0.93f, 0.97f) : k == 2 ? V3(0.72f, 0.60f, 0.43f) : V3(0.45f, 0.38f, 0.27f), back = yawDir(f.yaw) * -1.0f, side = yawRight(f.yaw) * (foot & 1 ? -0.12f : 0.12f);
+        for (int i = 0; i < (k == 2 ? 3 : 2); i++) spawn(f.pos + side + V3(0, 0.06f, 0), back * grng.r(0.4f, 1.2f) + V3(grng.r(-0.4f, 0.4f), grng.r(0.3f, 0.9f), grng.r(-0.4f, 0.4f)), grng.r(0.45f, 0.8f), 0.14f, 0.7f, col, 0.30f, 0, 0.25f);
+        if (you) ffeel.dust++;
+    }
+}
+static void plantForTests(const Fighter& f);   // (3.6.10.64, with the poses below)
 static bool footLookMouse = false, footStrafeOnly = false;   // the mouse has been used to look (game.cpp); sideways is a pure strafe (test metric)
 static float botWallT = 0, botCarT = 0;   // (tests) bot-seconds spent walking into a wall, and into a car
 static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canMove) {
@@ -441,7 +524,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.stamina <= 0.02f) f.winded = true; else if (f.stamina > 0.3f) f.winded = false;
     f.sprinting = in.sprint && !aiming && !rolling && !f.crouch && !mantling && ml > 0.5f && !f.winded;
     f.stamina = clampf(f.stamina + (f.sprinting ? -dt / (&f == &me ? footLungs : 4.5f) : dt / 5.0f), 0, 1);
-    float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= 0.55f;
+    float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= clampf(0.85f - 0.9f * (seaY(f.pos.x, f.pos.z, T, W.seaAmp(f.pos.x, f.pos.z)) - f.pos.y), 0.3f, 0.85f);   // (3.6.10.23 by its depth: ankle deep hardly slows you, waist deep is a slog; 32 cm as it was)
     if (f.crouch && !f.air && !sliding) top = std::min(top, aiming ? FOOT_CROUCH * 0.8f : FOOT_CROUCH);
     bool vyJet = false; V3 want = rolling ? yawDir(f.rollYaw) * top : mv * top, hv(f.vel.x, 0, f.vel.z), dv = want - hv; float dl = len(dv), acc = (rolling ? 70.0f : ml > 0.05f ? 38.0f : 30.0f) * dt;
     if (f.air && !rolling) acc = (ml > 0.05f ? 10.0f : 2.0f) * dt;   // (in the air: a little control, and the run carries on)
@@ -450,11 +533,17 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
         if (ml > 0.2f) { float a = wrapPi(atan2f(mv.x, mv.z) - atan2f(f.slideDir.x, f.slideDir.z)), r = clampf(a, -1.5f * dt, 1.5f * dt), c = cosf(r), s = sinf(r); f.slideDir = V3(f.slideDir.x * c + f.slideDir.z * s, 0, -f.slideDir.x * s + f.slideDir.z * c); }
         f.slideV = std::max(3.5f, f.slideV - dt * 7.8f); hv = f.slideDir * f.slideV; f.slideT -= dt;
         fmv.slideT += dt;
-    } else hv = dl <= acc ? want : hv + dv * (acc / dl);
+    } else if (f.air || rolling || f.mini) hv = dl <= acc ? want : hv + dv * (acc / dl);
+    else hv = footSteer(f, hv, want, aiming || (you && footStrafeOnly && !f.sprinting), dt);   // 3.6.10.64 a run-up, a stop, an arc
     // facing: the target while aiming, otherwise the way you run (or slide)
     bool faceView = you && footStrafeOnly && !f.sprinting && ml > 0.1f;   // (2.8 with the mouse or right stick to look: he faces where you look and sidesteps, he does not turn side-on)
     float tgtYaw = rolling ? f.rollYaw : aiming || faceView ? aimYaw : sliding ? atan2f(f.slideDir.x, f.slideDir.z) : ml > 0.1f ? atan2f(mv.x, mv.z) : f.yaw, turn = (aiming ? (&f == &me && !f.bot ? 26.0f : 16.0f) : 11.0f) * dt;   // (you snap round to aim)
-    f.yaw = wrapPi(f.yaw + clampf(wrapPi(tgtYaw - f.yaw), -turn, turn));
+    float yaw0 = f.yaw;
+    if ((you && aiming) || rolling) { f.yaw = wrapPi(f.yaw + clampf(wrapPi(tgtYaw - f.yaw), -turn, turn)); f.yawV = 0; }   // (you, aiming: straight round to it, as before)
+    else {   // 3.6.10.64 the body turns on a spring (critically damped, exact at any frame rate): it eases into a turn and settles, no snap
+        float w = aiming ? 22.0f : 15.0f, ex = expf(-w * dt), e = -wrapPi(tgtYaw - f.yaw), t = (f.yawV + w * e) * dt;
+        f.yawV = clampf((f.yawV - w * t) * ex, -14, 14); e = (e + t) * ex; f.yaw = wrapPi(tgtYaw + e);
+    }
     // a jump, or (a ledge or a car in front, low enough) a mantle up onto it. In the air, pushing at a ledge in reach climbs it too
     if (!mantling && !rolling && !f.mini) {
         V3 dir = ml > 0.2f ? mv * (1 / ml) : yawDir(f.yaw), to; bool want2 = f.jumpBuf > 0 && (!f.air || f.coyote > 0);
@@ -479,9 +568,10 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
         if ((!vyJet && W.HW(np.x, np.z) < -1.0f) || g > f.pos.y + 0.8f) { np.x = f.pos.x; np.z = f.pos.z; hv = V3(); g = g0; }
         if (sliding && len(hv) < 2.0f) f.slideT = 0;   // (slid into something)
         float y = f.pos.y, vy = f.vel.y; bool wasAir = f.air; if (vyJet) vy += 19 * dt;   // the jet nearly holds it up
-        if (!wasAir && !vyJet && vy <= 0 && y > g + 0.02f && y - g < 0.35f) y = g;   // (running down a slope or off a kerb: stay on your feet)
+        float moved = flatDist(np, f.pos), slopeOK = 0.05f + 0.75f * moved;   // (3.6.10.64 a kerb or a step, not a slope: the body drawn takes it over a few frames, stepOff)
+        if (!wasAir && !vyJet && vy <= 0 && y > g + 0.02f && y - g < 0.35f) { if (y - g > slopeOK) f.stepOff += y - g; y = g; }   // (running down a slope or off a kerb: stay on your feet)
         if (y > g + 0.02f || vy > 0) { vy -= (f.mini || vy > 0 ? G_UP : G_DOWN) * dt; y += vy * dt; if (y <= g) { if (wasAir && f.airT > 0.12f && !f.mini) { f.landK = clampf(-vy / 10, 0.35f, 1.0f); fmv.lands++; sfx(f.pos, 160, 0.06f, 0.25f * f.landK, 1); } y = g; vy = 0; } }
-        else { y = g; vy = 0; }
+        else { if (!wasAir && g - y > slopeOK) f.stepOff -= g - y; y = g; vy = 0; }
         f.pos = V3(np.x, y, np.z); f.vel = V3(hv.x, vy, hv.z); f.air = y > g + 0.02f;
         sp = sqrtf(hv.x * hv.x + hv.z * hv.z);
     }
@@ -491,14 +581,24 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (&f == &me) fmv.minHead = std::min(fmv.minHead, headY(f));
     // animation state
     f.crouchK += ((f.crouch && !f.air ? 1.0f : 0.0f) - f.crouchK) * (1 - expf(-16 * dt)); f.slideK += ((f.slideT > 0 ? 1.0f : 0.0f) - f.slideK) * (1 - expf(-14 * dt));
-    f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += (f.air || f.slideT > 0 ? 0.0f : sp) * dt * 2.3f;
+    f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += strideAdv(f.air || f.slideT > 0 ? 0.0f : sp, dt);
     f.moveAng = sp > 0.5f ? wrapPi(atan2f(f.vel.x, f.vel.z) - f.yaw) : f.moveAng * expf(-8 * dt);
     f.aim += ((aiming ? 1.0f : 0.0f) - f.aim) * (1 - expf(-(you ? 24.0f : 14.0f) * dt));   // (yours comes up quicker: no wait before the first shot)
-    float ph = fmodf(f.stride, (float)M_PI);   // a footfall each half cycle
-    if (ph < f.stepPh && sp > 1.5f && !rolling && !f.air && f.slideT <= 0) {
-        if (&f == &me) tone(wading ? 500.0f : 900.0f, 0.03f, f.crouch ? 0.05f : 0.10f, 1);
-        if (wading) for (int i = 0; i < 3; i++) spawn(V3(f.pos.x, 0.05f, f.pos.z), V3(grng.r(-1, 1), grng.r(1, 2.5f), grng.r(-1, 1)), 0.4f, 0.12f, 0.4f, V3(0.75f, 0.85f, 0.95f), 0.6f, 0, -6);
+    // 3.6.10.64 the feel's state: the drawn body catching up a step; the lean into the turn (by how fast it turns, and how fast
+    // it's going); the forward push or brake (leaning into a start, back from a stop); the plant; standing still
+    f.stepOff = clampf(f.stepOff * expf(-11 * dt), -0.6f, 0.4f);
+    { float yr = wrapPi(f.yaw - yaw0) / std::max(dt, 1e-4f), bt = f.air || sliding || rolling || mantling || aiming || f.mini ? 0.0f : clampf(-yr * sp * 0.012f, -0.2f, 0.2f);
+      f.bank += (bt - f.bank) * (1 - expf(-9 * dt)); }
+    { V3 a = (V3(f.vel.x, 0, f.vel.z) - hv0) * (1 / std::max(dt, 1e-4f)); float af = f.air || rolling || sliding || mantling ? 0.0f : clampf(dot(a, yawDir(f.yaw)), -30, 30); f.accF += (af - f.accF) * (1 - expf(-9 * dt)); }
+    f.plantT = std::max(0.0f, f.plantT - dt); f.idleT = sp < 0.3f && !aiming && !f.air ? f.idleT + dt : 0;
+    if (&f == &me && !f.bot) {
+        if (ml > 0.05f && sp0 < 0.05f && ffeel.startT < 0) ffeel.startT = T - dt; if (ffeel.startT >= 0 && ffeel.t90 < 0 && sp >= 0.9f * top) ffeel.t90 = T - ffeel.startT;
+        if (ml < 0.05f && sp > 3 && ffeel.relT < 0 && ffeel.t90 >= 0) ffeel.relT = T; if (ffeel.relT >= 0 && ffeel.tStop < 0 && sp < 0.3f) ffeel.tStop = T - ffeel.relT;
+        ffeel.bank = std::max(ffeel.bank, fabsf(f.bank)); ffeel.stepOff = std::max(ffeel.stepOff, fabsf(f.stepOff));
     }
+    if (simMode && &f == &me) plantForTests(f);   // (tests: with nothing drawn, the feet are still set, so they can be counted)
+    float ph = fmodf(f.stride, (float)M_PI);   // a footfall each half cycle
+    if (ph < f.stepPh && sp > 1.0f && !rolling && !f.air && f.slideT <= 0) footstep(f, wading, (int)(f.stride / (float)M_PI));
     f.stepPh = ph;
     // the trigger: only once the gun is up and pointing the right way
     // 2.7: not while a magazine goes in or the gun is still coming up; a shot stops a shotgun's reload once a shell is in; empty, it reloads itself
@@ -529,15 +629,20 @@ static FootIn readFootInput(float& turn, float dt) {
     in.crouch = dn(B_CAM) || key(SDL_SCANCODE_LCTRL) || key(SDL_SCANCODE_RCTRL);
     { bool d = touchHolds(H_DUCK); if (d && !prevDuck) duckTog = !duckTog; prevDuck = d; }
     if (tstick.on) { fwd = clampf((tstick.oy - tstick.y) / 70, -1, 1); str = clampf((tstick.x - tstick.ox) / 70, -1, 1); }
-    footTouchAim = taim.on && !in.ads; if (taim.on) in.fire = true;   // 2.9.1 a finger on the screen: the trigger, and where the shot goes
+    if (!me.on || !me.alive) touchAds = false; in.ads = in.ads || touchAds;   // (2.9.9.29 the AIM button, a toggle)
+    footTouchAim = taim.on && !in.ads; if (taim.on && !touchAds) in.fire = true;   // 2.9.1 a finger on the screen: the trigger, and where the shot goes (2.9.9.29 not while aiming: then it looks round, and FIRE fires)
     if (pad) {
         auto ax = [&](plat::PadAxis a) { float v = plat::padAxisRaw(pad, a) / 32767.f; return fabsf(v) > 0.16f ? v : 0.0f; };
         float lx = ax(plat::AX_LX), ly = ax(plat::AX_LY); if (lx != 0 || ly != 0) { str = lx; fwd = -ly; }
-        float as = optAimSens / 100.0f; footYaw -= ax(plat::AX_RX) * 2.8f * as * dt; footPitch = clampf(footPitch + ax(plat::AX_RY) * 1.6f * as * dt, -0.15f, 0.9f);   // (2.9.5 AIM STICK)
+        float as = optAimSens / 100.0f; footYaw -= ax(plat::AX_RX) * 2.8f * as * dt; footPitch = clampf(footPitch + ax(plat::AX_RY) * 1.6f * as * dt, FOOT_PITCH_UP, 0.9f);   // (2.9.5 AIM STICK; 2.9.9.28 up to near straight up)
         if (plat::padAxisRaw(pad, plat::AX_TRIG_R) > 9000) in.fire = true;   // (2.7.1: RB next gun, Y the last one, X reloads)
         if (plat::padAxisRaw(pad, plat::AX_TRIG_L) > 9000 || plat::padButton(pad, plat::BT_LB)) in.ads = true;   // (the left trigger, or LB held: down the sights)
         if (plat::padButton(pad, plat::BT_LSTICK)) in.sprint = true;   // (2.7/2.8 on foot: A jumps, B crouches (slide out of a sprint), the right stick rolls; X reloads, the bumpers and Y change guns)
         if (plat::padButton(pad, plat::BT_A)) in.jump = true; if (plat::padButton(pad, plat::BT_B)) in.crouch = true; if (plat::padButton(pad, plat::BT_RSTICK)) in.roll = true;
+    }
+    if (jet::isRiding()) {   // 3.6.10.33 on the jetski the triggers are its throttle and brake: RB fires, LB held is down the sights (both hands)
+        in.fire = dn(B_FIRE) || footMouseFire || (pad && plat::padButton(pad, plat::BT_RB)); in.ads = footMouseAds || cliAds || touchAds || (pad && plat::padButton(pad, plat::BT_LB));
+        in.jump = in.crouch = in.roll = in.sprint = false; if (!jet::gunOut()) in.fire = in.ads = false;
     }
     if ((in.sprint && !prevSprint) || in.jump || !me.alive) duckTog = false; prevSprint = in.sprint; if (duckTog) in.crouch = true;
     // 2.8 sideways is a pure strafe whenever something else turns the view (the mouse, a pad's right stick), so you can circle
@@ -551,6 +656,8 @@ static FootIn readFootInput(float& turn, float dt) {
 // ------------------------------------------------------------------ the driver's body
 // Six parts, each a smooth loft with its origin at the joint it turns about: torso (pelvis), helmet (neck), upper arm
 // (shoulder), forearm and glove (elbow), thigh (hip), shin and boot (knee). The race suit takes the car's paint.
+static bool fGearOn = true;   // (the belt's pouches; --nogear: without, to compare)
+static Mesh gunMag[NGUNS], fGear; static bool gunMagApart[NGUNS] = {};   // 3.6.10.24 each gun's magazine (a shotgun's shell), apart from the gun where the model has it as its own piece; the pouches on the belt
 static Mesh fTorso, fHead, fUpperArm, fForeArm, fThigh, fShin, gunMesh[NGUNS];   // (2.8: built by bodyMB below)
 struct LoftSec { float y, rx, rz, oz; };                                    // one cross-section: height, half-width, half-depth, how far forward its centre is
 static void loft(MB& m, const std::vector<LoftSec>& s, int seg, const std::function<void(int, float, V3&, float&)>& paint) {   // paint(section, angle round the body: 0 = +x, pi/2 = front)
@@ -610,10 +717,63 @@ static void bodyMB(int part, MB& m) {
 }
 static int fighterNumber(const Fighter& f) { static const int N[7] = { 7, 13, 21, 42, 88, 5, 99 }; return f.id < 7 ? N[(f.id + 7) % 7] : (f.id * 37 + 11) % 100; }   // the race number on his back
 #include "model_guns.h"   // 2.9.9.25 the guns from the CC0 pack
+#include "model_guns_tex.h"   // 3.4 the AK, the sniper and the grenade with their real textures; 3.6.7 all six (tools/blender/fcf_textured.py)
+// 3.4 HIGH detail: a gun's own textures. They are kept as DXT in the header (what the 360 reads natively, for later);
+// here each is unpacked to plain RGBA once and sent with mipmaps, so no card needs to know DXT. Three maps a gun: base
+// colour, normal (x in alpha, y in green) and roughness (green) with metal (blue). In the car program (FS_CAR) a
+// vertex of material 6 is shaded from them; they sit on texture units 11, 12 and 13.
+namespace gtex {
+struct Set { gfx::Tex base = 0, nrm = 0, mr = 0; bool on = false; };
+static Set gun[NGUNS], nade; static gfx::Tex flatN = 0, flatMR = 0; static int made = 0;   // (made: tests)
+static void colourBlock(const uint8_t* s, uint8_t out[16][4], bool dxt1) {
+    unsigned c0 = s[0] | (s[1] << 8), c1 = s[2] | (s[3] << 8); int pal[4][4];
+    auto ex = [](unsigned c, int* o) { int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31; o[0] = (r << 3) | (r >> 2); o[1] = (g << 2) | (g >> 4); o[2] = (b << 3) | (b >> 2); o[3] = 255; };
+    ex(c0, pal[0]); ex(c1, pal[1]);
+    for (int k = 0; k < 3; k++) {
+        if (c0 > c1 || !dxt1) { pal[2][k] = (2 * pal[0][k] + pal[1][k] + 1) / 3; pal[3][k] = (pal[0][k] + 2 * pal[1][k] + 1) / 3; }
+        else { pal[2][k] = (pal[0][k] + pal[1][k]) / 2; pal[3][k] = 0; }
+    }
+    pal[2][3] = 255; pal[3][3] = (c0 > c1 || !dxt1) ? 255 : 0;
+    uint32_t bits = s[4] | (s[5] << 8) | (s[6] << 16) | ((uint32_t)s[7] << 24);
+    for (int i = 0; i < 16; i++) { const int* p = pal[(bits >> (2 * i)) & 3]; for (int k = 0; k < 4; k++) out[i][k] = (uint8_t)p[k]; }
+}
+static void alphaBlock(const uint8_t* s, uint8_t out[16][4]) {
+    int a[8]; a[0] = s[0]; a[1] = s[1];
+    if (a[0] > a[1]) for (int k = 1; k < 7; k++) a[1 + k] = ((7 - k) * a[0] + k * a[1] + 3) / 7;
+    else { for (int k = 1; k < 5; k++) a[1 + k] = ((5 - k) * a[0] + k * a[1] + 2) / 5; a[6] = 0; a[7] = 255; }
+    uint64_t bits = 0; for (int i = 0; i < 6; i++) bits |= (uint64_t)s[2 + i] << (8 * i);
+    for (int i = 0; i < 16; i++) out[i][3] = (uint8_t)a[(bits >> (3 * i)) & 7];
+}
+static gfx::Tex make(const texmodel::Tex& t) {   // the top mip to RGBA, then the card makes the smaller ones
+    if (!t.w || g_noGL) return 0;
+    std::vector<uint8_t> all((size_t)t.bytes); if (texmodel::unpack(t, all.data()) != t.bytes) return 0;
+    int w = t.w, h = t.h, bw = (w + 3) / 4, bh = (h + 3) / 4, bs = t.fmt == texmodel::DXT5 ? 16 : 8; std::vector<uint8_t> px((size_t)w * h * 4); const uint8_t* s = all.data();
+    for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++, s += bs) {
+        uint8_t q[16][4];
+        if (t.fmt == texmodel::DXT5) { colourBlock(s + 8, q, false); alphaBlock(s, q); } else colourBlock(s, q, true);
+        for (int i = 0; i < 16; i++) { int x = bx * 4 + (i & 3), y = by * 4 + (i >> 2); if (x < w && y < h) memcpy(&px[((size_t)y * w + x) * 4], q[i], 4); }
+    }
+    gfx::Tex id = 0; gfx::Sampler sm; sm.mips = true; gfx::tex2D(id, gfx::RGBA8, w, h, px.data(), sm); made++; return id;
+}
+static void flats() {   // for a model without a map: a normal straight out, rough and not metal
+    if (flatN || g_noGL) return; const uint8_t n[4] = { 0, 128, 0, 128 }, m[4] = { 0, 200, 0, 255 };
+    gfx::tex2D(flatN, gfx::RGBA8, 1, 1, n, gfx::Sampler()); gfx::tex2D(flatMR, gfx::RGBA8, 1, 1, m, gfx::Sampler());
+}
+static void load(Set& s, const texmodel::Model& m) { flats(); if (!s.base) { s.base = make(m.base); s.nrm = make(m.normal); s.mr = make(m.mr); } s.on = s.base != 0; }
+static void bind(const Set& s) { if (g_noGL || !s.on) return; gfx::bind(11, s.base); gfx::bind(12, s.nrm ? s.nrm : flatN); gfx::bind(13, s.mr ? s.mr : flatMR); }
+}  // namespace gtex
+// a textured model's mesh: its UVs, and material 6 (FS_CAR shades it from the gun's textures)
+static void gunTexMB(const texmodel::Model& g, MB& m) {
+    for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), g.uv[i * 2] / 65535.0f, g.uv[i * 2 + 1] / 65535.0f, 6); }
+    unsigned base = (unsigned)m.v.size() - g.nv; for (int i = 0; i < g.ni; i++) m.idx.push_back(base + (uint32_t)g.idx[i]);
+}
 // 2.9.9.27 where each gun's sight line runs (its height above the grip, in the gun's frame): the top of its front sight;
 // the AK's, its scope's axis. Down the sights, your eye is on this line
-static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f };
-static bool gunScoped(int g) { return g == G_RIFLE; }   // (the AK wears a scope)
+static float gunSightY[NGUNS] = { 0.05f, 0.05f, 0.05f, 0.05f, 0.05f, 0.2f, 0.12f };
+static bool gunScoped(int g) { return g == G_RIFLE || g == G_SNIPER; }   // (the AK wears a scope; 2.9.9.29 the sniper has its own)
+static float scopeFovOf(int g) { return g == G_SNIPER ? 12.0f : 24.0f; }  // (degrees through it, of the usual 60: 2.9.9.30 the AK 2.5 times, the sniper 5)
+// 2.9.9.29 a model's own scope (the sniper's): its axis, a little under the scope's top over the stretch z0..z1
+static void noteScope(int g, const MB& m, float z0, float z1, float r) { float top = -9; for (const Vtx& v : m.v) if (v.pz > z0 && v.pz < z1) top = std::max(top, v.py); if (top > -9) gunSightY[g] = top - r; }
 static void noteSight(int g, const MB& m) {
     float zmax = -9, zmin = 9; for (const Vtx& v : m.v) { zmax = std::max(zmax, v.pz); zmin = std::min(zmin, v.pz); }
     float win = 0.1f * (zmax - zmin) + 0.02f, y = -9; for (const Vtx& v : m.v) if (v.pz > zmax - win) y = std::max(y, v.py);
@@ -636,6 +796,24 @@ static void gunModelMB(const gun_models::GunModel& g, MB& m) {
     for (int i = 0; i < g.nv; i++) { V3 n = norm(V3(g.n[i * 3], g.n[i * 3 + 1], g.n[i * 3 + 2])); m.add(V3(g.p[i * 3], g.p[i * 3 + 1], g.p[i * 3 + 2]) * (1 / 4000.0f), n, V3(g.c[i * 3], g.c[i * 3 + 1], g.c[i * 3 + 2]) * (1 / 255.0f), 0, 0, 0); }
     for (int i = 0; i < g.ni; i++) m.idx.push_back((uint32_t)g.idx[i]);
 }
+// 3.6.10.24 the magazine out of a gun's model: the models are made of separate pieces, and the magazine is the piece whose
+// box is (y0..y1, z0..z1) in the gun's frame. Its triangles leave m and become gunMag[g], drawn in the gun, in the hand or
+// falling. No such piece (a model changed): the gun stays whole and the reload shows the hand alone
+static void splitMag(int g, MB& m, float y0, float y1, float z0, float z1) {
+    size_t nv = m.v.size(); std::vector<int> par(nv); for (size_t i = 0; i < nv; i++) par[i] = (int)i;
+    auto root = [&](int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; };
+    std::unordered_map<long long, int> at;
+    for (size_t i = 0; i < nv; i++) { const Vtx& v = m.v[i]; long long k = ((long long)lroundf(v.px * 4000) + 20000) * 100000LL * 100000LL + ((long long)lroundf(v.py * 4000) + 20000) * 100000LL + ((long long)lroundf(v.pz * 4000) + 20000);
+        auto it = at.find(k); if (it == at.end()) at[k] = (int)i; else par[root((int)i)] = root(it->second); }
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { par[root((int)m.idx[t])] = root((int)m.idx[t + 1]); par[root((int)m.idx[t + 1])] = root((int)m.idx[t + 2]); }
+    struct Bx { float y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f; }; std::unordered_map<int, Bx> bx;
+    for (unsigned i : m.idx) { Bx& b = bx[root((int)i)]; const Vtx& v = m.v[i]; b.y0 = std::min(b.y0, v.py); b.y1 = std::max(b.y1, v.py); b.z0 = std::min(b.z0, v.pz); b.z1 = std::max(b.z1, v.pz); }
+    int pick = -1; const float e = 0.008f; for (auto& kv : bx) { const Bx& b = kv.second; if (fabsf(b.y0 - y0) < e && fabsf(b.y1 - y1) < e && fabsf(b.z0 - z0) < e && fabsf(b.z1 - z1) < e) pick = kv.first; }
+    gunMagApart[g] = pick >= 0; if (pick < 0) return;
+    MB mg; mg.v = m.v; std::vector<unsigned> keep;
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { std::vector<unsigned>& to = root((int)m.idx[t]) == pick ? mg.idx : keep; to.push_back(m.idx[t]); to.push_back(m.idx[t + 1]); to.push_back(m.idx[t + 2]); }
+    m.idx.swap(keep); gunMag[g].upload(mg);
+}
 static void buildFighter() {
     const V3 dark(0.035f, 0.035f, 0.04f);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
@@ -657,10 +835,24 @@ static void buildFighter() {
       m.abox(V3(0, -0.02f, 0.0f), V3(0.014f, 0.05f, 0.022f), dark, 5); m.abox(V3(0, 0.17f, 0.12f), V3(0.012f, 0.025f, 0.05f), brass, 0); gunMesh[G_LAUNCHER].upload(m); }
     // 2.9.9.25 the pistol, rifle, SMG and shotgun: real models (a Makarov, an AK-47, a Suomi KP, a shotgun) from the CC0 pack,
     // in place of the boxes above (the launcher stays as it is)
-    { MB m; gunModelMB(gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
-    { MB m; gunModelMB(gun_models::rifle, m); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
-    { MB m; gunModelMB(gun_models::smg, m); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
-    { MB m; gunModelMB(gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
+    for (auto& s : gtex::gun) s.on = false;
+    // 3.6.7 HIGH: the Makarov, the Suomi and the shotgun in their real textures too (the same converter, the same pack)
+    auto real = [](int g, const texmodel::Model& t, const gun_models::GunModel& lean, MB& m) { if (detailHigh()) { gunTexMB(t, m); gtex::load(gtex::gun[g], t); } else gunModelMB(lean, m); };
+    { MB m; real(G_PISTOL, gun_models_tex::pistol, gun_models::pistol, m); noteSight(G_PISTOL, m); gunMesh[G_PISTOL].upload(m); }
+    // 3.6.10.24 what the left hand carries in a reload: the Makarov's magazine (in the grip, so only seen out of it), a shell
+    // for the shotgun; the AK's, the Suomi's and the sniper rifle's magazines are cut from their models below. The pouches
+    // on the belt (two for magazines on the left hip, one behind the right)
+    { const V3 steel(0.16f, 0.16f, 0.17f), brass(0.72f, 0.55f, 0.20f), red(0.62f, 0.08f, 0.06f), web(0.10f, 0.10f, 0.09f);
+      { MB m; m.abox(V3(0, -0.032f, 0.004f), V3(0.0065f, 0.043f, 0.011f), steel, 5); m.abox(V3(0, -0.077f, 0.006f), V3(0.008f, 0.004f, 0.014f), steel, 0); m.abox(V3(0, 0.012f, 0.004f), V3(0.004f, 0.003f, 0.008f), brass, 0); gunMag[G_PISTOL].upload(m); }
+      { MB m; m.abox(V3(0, -0.03f, 0.10f), V3(0.009f, 0.009f, 0.022f), red, 5); m.abox(V3(0, -0.03f, 0.076f), V3(0.0095f, 0.0095f, 0.005f), brass, 0); gunMag[G_SHOTGUN].upload(m); }
+      { MB m; for (float z : { 0.035f, 0.105f }) { m.abox(V3(0.168f, 0.035f, z), V3(0.016f, 0.05f, 0.028f), web, 5); m.abox(V3(0.170f, 0.078f, z), V3(0.019f, 0.012f, 0.030f), web * 0.7f, 5); }
+        m.abox(V3(-0.150f, 0.03f, -0.095f), V3(0.045f, 0.04f, 0.022f), web, 5); fGear.upload(m); } }
+    { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::rifle, m); gtex::load(gtex::gun[G_RIFLE], gun_models_tex::rifle); } else gunModelMB(gun_models::rifle, m);   // (3.4 HIGH: its real textures)
+      splitMag(G_RIFLE, m, -0.147f, 0.037f, 0.106f, 0.259f); noteSight(G_RIFLE, m); addScope(m); gunMesh[G_RIFLE].upload(m); }   // (2.9.9.27 with its scope)
+    { MB m; real(G_SMG, gun_models_tex::smg, gun_models::smg, m); splitMag(G_SMG, m, -0.105f, 0.037f, 0.189f, 0.227f); noteSight(G_SMG, m); gunMesh[G_SMG].upload(m); }
+    { MB m; real(G_SHOTGUN, gun_models_tex::shotgun, gun_models::shotgun, m); noteSight(G_SHOTGUN, m); gunMesh[G_SHOTGUN].upload(m); }
+    { MB m; if (detailHigh()) { gunTexMB(gun_models_tex::sniper, m); gtex::load(gtex::gun[G_SNIPER], gun_models_tex::sniper); } else gunModelMB(gun_models::sniper, m);
+      splitMag(G_SNIPER, m, -0.072f, 0.023f, 0.149f, 0.236f); noteScope(G_SNIPER, m, 0.06f, 0.26f, 0.028f); gunMesh[G_SNIPER].upload(m); }   // (2.9.9.29 the sniper, its scope its own)
 }
 
 // every joint angle of a fighter at this instant (radians; a limb hangs along -y, negative x-rotation swings it forward).
@@ -669,7 +861,8 @@ static void buildFighter() {
 // crouch, kick out into a slide, tuck in the air, give on landing; the hands go to the ledge in a mantle.
 // [0] the left limb, [1] the right. twist turns the chest over the hips. gun: where the gun is, from the hips' frame
 // (base, then up hipY), when held in both hands (gunFree false: it rides in the right hand, as it did)
-struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree; M4 gun; float handErr; };
+static const float RIDE_HIP = 0.46f;   // (3.6.10.25 sat on the jetski: the hips this far above the feet's level, which is the seat's top less this)
+struct Pose { float hipY, lean, twist, bodyX, pivotY, sink, legYaw, splay, pelvis, hipRoll, headY, bank, thigh[2], knee[2], shX[2], shY[2], elbow[2], headX; bool gunFree, oneHand; M4 gun; float handErr; };   // (3.6.10.33 oneHand: the right hand alone on the gun, the left on the jetski's bars)
 static const float ARM_L1 = 0.29f; static const V3 ARM_HAND(0, -0.335f, 0.02f);   // the upper arm's length; the palm, from the elbow
 static const float LEG_L1 = 0.45f; static const V3 LEG_SOLE(0, -0.48f, 0.02f);    // the thigh; the sole under the ankle, from the knee
 static V3 xfP(const M4& m, V3 p) { return V3(m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12], m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13], m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]); }
@@ -689,18 +882,32 @@ static float ikArm(V3 v, float& shY, float& shX, float& el) {
 // where each hand holds each gun, in the gun's own frame (grip at the origin, barrel along +z)
 static V3 gunGrip(int) { return V3(0, -0.025f, -0.005f); }
 static V3 gunFore(int g) {   // (2.9.9.25 the rifle, SMG and shotgun: their models' fore-ends; the pistol: the other hand on the grip, as it was)
-    static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f) };
+    static const V3 F[NGUNS] = { V3(), V3(0.035f, -0.05f, 0.005f), V3(0, -0.012f, 0.25f), V3(0, -0.03f, 0.19f), V3(0, -0.02f, 0.24f), V3(0, 0.025f, 0.22f), V3() };
+    if (g == G_SNIPER) return V3(gun_models::sniper.fx, gun_models::sniper.fy, gun_models::sniper.fz);
     if (g == G_RIFLE) return V3(gun_models::rifle.fx, gun_models::rifle.fy, gun_models::rifle.fz); if (g == G_SMG) return V3(gun_models::smg.fx, gun_models::smg.fy, gun_models::smg.fz);
     if (g == G_SHOTGUN) return V3(gun_models::shotgun.fx, gun_models::shotgun.fy, gun_models::shotgun.fz); return F[g]; }
 static Pose poseOf(const Fighter& f, float adsK = -1) {
     if (adsK < 0) adsK = &f == &me && !f.bot && !shdSpectate ? footAdsK : 0.0f;
-    Pose P = {}; P.gun = ident(); float s = clampf(f.run / FOOT_RUN, 0, 1.5f), A = 0.85f * std::min(s, 1.25f), ph = f.stride;
+    // 3.6.10.64 three gaits, blended by speed: a walk (short steps, the hips highest as a leg passes under, arms loose), a run,
+    // and a sprint (long strides, knees high, arms pumping, the hips lowest on landing). The leg's swing is set by the step's
+    // length at that speed (stepLenAt, the same the stride advances by), so a foot on the ground moves with the ground
+    Pose P = {}; P.gun = ident(); float s = clampf(f.run / FOOT_RUN, 0, 1.5f), ph = f.stride, A = asinf(std::min(0.92f, stepLenAt(f.run) / 1.86f)) * clampf(f.run / 0.8f, 0, 1);
+    const float walkK = 1 - smooth(0.42f, 0.80f, s), sprK = smooth(1.08f, 1.42f, s);
     P.legYaw = clampf(f.moveAng, -1.2f, 1.2f) * std::min(s, 1.0f); if (fabsf(f.moveAng) > 1.7f) { P.legYaw = clampf(wrapPi(f.moveAng + (float)M_PI), -1.2f, 1.2f) * std::min(s, 1.0f); A = -A * 0.7f; }   // backing away
-    P.hipY = 0.94f - 0.035f * std::min(s, 1.0f) * (0.5f + 0.5f * cosf(2 * ph)) + 0.006f * sinf(T * 2.1f + f.id); P.lean = 0.10f * s + (f.sprinting ? 0.14f : 0.0f);
+    { float c2 = cosf(2 * ph), run = -0.035f * std::min(s, 1.0f) * (0.5f + 0.5f * c2), spr = -0.052f * (0.5f + 0.5f * c2), walk = -0.024f * std::min(s * 2.5f, 1.0f) * (0.5f - 0.5f * c2);
+      P.hipY = 0.94f + (run + (spr - run) * sprK) * (1 - walkK) + walk * walkK + 0.006f * sinf(T * 2.1f + f.id); }
+    P.lean = 0.10f * s + (f.sprinting ? 0.14f : 0.0f) + clampf(f.accF * 0.02f, -0.22f, 0.17f) - 0.16f * (f.plantT / 0.2f);   // (into a start, back from a stop, back on a plant)
     for (int k = 0; k < 2; k++) {
-        float th = ph + k * (float)M_PI; P.thigh[k] = -A * sinf(th); P.knee[k] = 0.12f + fabsf(A) * 1.25f * std::max(0.0f, cosf(th));
-        P.shX[k] = A * 0.65f * sinf(th); P.elbow[k] = -(0.30f + 0.55f * std::min(s, 1.0f));
+        float th = ph + k * (float)M_PI, sw = std::max(0.0f, cosf(th)), kn = 0.12f + fabsf(A) * 1.25f * sw; kn += (0.16f + fabsf(A) * 1.65f * sw - kn) * sprK; kn += (0.05f + fabsf(A) * 0.85f * sw - kn) * walkK;
+        P.thigh[k] = -A * sinf(th); P.knee[k] = kn + 0.35f * (f.plantT / 0.2f);
+        float arm = 0.65f + 0.4f * sprK - 0.25f * walkK, el = 0.30f + 0.55f * std::min(s, 1.0f); el += (1.45f - el) * sprK; el += (0.18f + 0.15f * s - el) * walkK;
+        P.shX[k] = A * arm * sinf(th); P.elbow[k] = -el;
     }
+    // the pelvis turns with the leading leg (the shoulders stay square: they carry the gun), and drops a little on the side of the
+    // swinging leg; standing a while, the weight goes from foot to foot and the head looks about
+    P.pelvis = 0.16f * 0.5f * (P.thigh[0] - P.thigh[1]) * (1 - 0.5f * sprK); P.hipRoll = 0.045f * std::min(s, 1.0f) * cosf(ph) * (0.6f + 0.4f * walkK);
+    if (f.idleT > 0.6f && f.alive && f.on) { float k = smooth(0.6f, 1.8f, f.idleT), w = sinf(T * 0.55f + f.id * 1.3f), look = sinf(T * 0.23f + f.id * 1.7f) * smooth(0.2f, 0.7f, fabsf(sinf(T * 0.17f + f.id)));
+        P.hipRoll += 0.035f * w * k; P.knee[w > 0 ? 1 : 0] += 0.14f * fabsf(w) * k; P.thigh[w > 0 ? 1 : 0] -= 0.05f * fabsf(w) * k; P.headY = 0.55f * look * k * (1 - f.aim); }
     // the legs: down into a crouch (feet on the ground: they are reached for), out into a slide, tucked in the air, giving on landing
     float ck = clampf(f.crouchK, 0, 1), sk = clampf(f.slideK, 0, 1), airK = f.air && f.mantleT < 0 ? clampf(f.airT * 9, 0, 1) : 0.0f, lk = f.landK;
     if (ck > 0.001f) {
@@ -754,38 +961,99 @@ static Pose poseOf(const Fighter& f, float adsK = -1) {
         for (int k = 0; k < 2; k++) { P.thigh[k] += (-1.7f - P.thigh[k]) * tuck; P.knee[k] += (2.2f - P.knee[k]) * tuck; P.shX[k] += (-1.0f - P.shX[k]) * tuck; P.elbow[k] += (-1.6f - P.elbow[k]) * tuck; }
     }
     if (f.cheer > 0) { float c = clampf(f.cheer, 0, 1), b = sinf(T * 9); P.gunFree = true; P.twist *= 1 - c; for (int k = 0; k < 2; k++) { P.shX[k] += (-2.9f + 0.15f * b - P.shX[k]) * c; P.elbow[k] += (-0.25f - P.elbow[k]) * c; P.shY[k] = 0; } P.hipY += 0.03f * b * c; }
+    if (f.riding && f.alive) {   // 3.6.10.25 astride the jetski: sat low, knees forward and bent, feet back on the footwells, leaning to the bars
+        // (the thighs forward and out round the seat, the shins straight down to the footwells either side: planted)
+        // (3.6.10.26 alive on it: the shoulders turn with the bars and each arm pushes or pulls; the knees take the bumps; the
+        // head stays level and looks into the turn)
+        float st = clampf(f.rideSteer, -1, 1), bump = clampf(f.rideBump, -1, 1);
+        P.gunFree = true; P.twist = 0.32f * st; P.bodyX = 0; P.sink = 0; P.hipY = RIDE_HIP - 0.07f * std::max(0.0f, bump); P.lean = 0.30f + 0.10f * f.crouchK + 0.08f * std::max(0.0f, bump); P.legYaw = 0; P.splay = 0.42f;
+        P.headX = -0.12f + 0.25f * f.ridePitch - 0.10f * bump;
+        for (int k = 0; k < 2; k++) { float pull = (k ? -1.0f : 1.0f) * st;   // (left: the left hand comes back, the right goes forward)
+            P.thigh[k] = -1.30f - 0.10f * std::max(0.0f, bump); P.knee[k] = 1.22f + 0.22f * std::max(0.0f, bump); P.shX[k] = -1.05f + 0.20f * pull; P.shY[k] = k ? -0.10f : 0.10f; P.elbow[k] = -0.55f - 0.30f * pull; }
+        // 3.6.10.33 a gun out on it. One-handed: the left stays on the bars, the right arm points the gun where you aim (to
+        // about 110 degrees either side, the shoulders turning with it). Down the sights: both hands on it, shouldered as on
+        // foot, the shoulders turned to it (the bars let go)
+        if (f.rideGun && hg != G_FISTS) {
+            float rel = clampf(f.rideAimRel, -1.9f, 1.9f), pit = clampf(f.aimPitch, -0.8f, 0.8f);
+            if (adsK > 0.5f) {
+                P.twist = clampf(0.85f * rel, -1.1f, 1.1f); P.lean = 0.12f; P.headX = -0.05f;
+                V3 piv(0, 0.455f, 0); P.gun = mul(translate(piv), mul(rotY(rel), mul(translate(V3() - piv), P.gun))); P.gunFree = false;   // (turned about the chest to where you aim)
+            } else {
+                P.twist = clampf(0.32f * st + 0.45f * rel, -0.9f, 0.9f);
+                float dip = clampf(f.dip + swapDip(f), 0, 1);   // (a reload or the draw: the arm comes down to the hip)
+                V3 db(sinf(rel) * cosf(pit), -sinf(pit), cosf(rel) * cosf(pit));
+                M4 chest = mul(rotX(P.lean), rotY(P.twist)), chestInv = mul(rotY(-P.twist), rotX(-P.lean));
+                V3 sh(-0.26f, 0.455f, 0), dc = xfP(chestInv, db), tc = sh + dc * 0.52f;
+                tc = tc + (V3(-0.20f, 0.12f, 0.18f) - tc) * dip;   // (down by the right hip while it reloads or comes out)
+                V3 hand = xfP(chest, tc);
+                P.gun = mul(translate(hand), mul(rotY(rel), mul(rotX(pit + 0.9f * dip), translate(V3() - gunGrip(hg)))));
+                P.gunFree = false; P.oneHand = true;
+            }
+        }
+    }
     if (!f.alive) {      // falls backwards, limbs loose, and stays down
         float u = clampf(f.deadT / 0.55f, 0, 1), e = u * u * (3 - 2 * u); P.bodyX = -1.52f * e; P.pivotY = 0.05f; P.sink = 0.13f * e; P.lean = -0.15f * e; P.headX = -0.3f * e; P.gunFree = true; P.twist = 0;
         for (int k = 0; k < 2; k++) { P.thigh[k] = (k ? -0.25f : 0.1f) * e; P.knee[k] = (k ? 0.5f : 0.15f) * e; P.shX[k] = (k ? -0.5f : -1.0f) * e; P.shY[k] = (k ? -1.0f : 1.0f) * e; P.elbow[k] = -0.4f * e; }
     }
     if (!P.gunFree) {   // the hands to the gun: the gun is placed in the hips' frame; the arms hang from the chest, which leans and turns
-        P.gun = mul(translate(V3(0, 0.455f * (cosf(P.lean) - 1), 0.455f * sinf(P.lean))), P.gun);   // (it goes where the shoulders go when he leans; it still points the same way)
+        if (!P.oneHand) P.gun = mul(translate(V3(0, 0.455f * (cosf(P.lean) - 1), 0.455f * sinf(P.lean))), P.gun);   // (it goes where the shoulders go when he leans; it still points the same way)
         M4 chestInv = mul(rotY(-P.twist), rotX(-P.lean)); P.handErr = 0;
-        for (int k = 0; k < 2; k++) { V3 t = xfP(chestInv, xfP(P.gun, k ? gunGrip(hg) : gunFore(hg))), sh(k ? -0.26f : 0.26f, 0.455f, 0);
+        float ru = hg == f.gun ? reloadU(f) : -1.0f; V3 lh = xfP(P.gun, gunFore(hg));
+        if (ru >= 0) {   // (3.6.10.24 the left hand's way through a reload, in the hips' frame)
+            auto ease = [](float a, float b, float u) { float q = clampf((u - a) / (b - a), 0, 1); return q * q * (3 - 2 * q); };
+            V3 F = lh, Wp = xfP(P.gun, gunWell(hg)), O = xfP(P.gun, gunWell(hg) + V3(0, -RL_DRAW, 0)), Bt = RL_BELTP;
+            if (MAG[hg].shells) lh = ru < 0.45f ? Bt + (Wp - Bt) * ease(0.0f, 0.45f, ru) : ru < 0.65f ? Wp + (xfP(P.gun, gunWell(hg) + V3(0, 0.012f, 0.03f)) - Wp) * ease(0.45f, 0.65f, ru) : Wp + (Bt - Wp) * ease(0.65f, 1.0f, ru);
+            else lh = ru < RL_GRAB ? F + (Wp - F) * ease(0, RL_GRAB, ru) : ru < RL_OUT ? Wp + (O - Wp) * ease(RL_GRAB, RL_OUT, ru) : ru < RL_BELT ? O + (Bt - O) * ease(RL_OUT + 0.02f, RL_BELT, ru) : ru < RL_TAKE ? Bt
+                : ru < RL_BACK ? Bt + (O - Bt) * ease(RL_TAKE, RL_BACK, ru) : ru < RL_IN ? O + (Wp - O) * ease(RL_BACK, RL_IN, ru) : Wp + (F - Wp) * ease(RL_IN, 1.0f, ru);
+        }
+        for (int k = P.oneHand ? 1 : 0; k < 2; k++) { V3 t = xfP(chestInv, k ? xfP(P.gun, gunGrip(hg)) : lh), sh(k ? -0.26f : 0.26f, 0.455f, 0);
             P.handErr = std::max(P.handErr, ikArm(t - sh, P.shY[k], P.shX[k], P.elbow[k])); }
     }
     return P;
 }
+// 3.6.10.64 where a leg hangs from, in the body's frame: the hip joint turned with the pelvis and dropped with its roll; the leg
+// itself still points the way it did (legYaw), so the pelvis turns it no further
+static M4 legRoot(const Pose& P, int k) { float lx = k ? -0.10f : 0.10f, c = cosf(P.pelvis), s = sinf(P.pelvis);
+    return mul(translate(V3(lx * c, P.hipY + lx * sinf(P.hipRoll), -lx * s)), rotY(P.legYaw + (k ? -P.splay : P.splay))); }
 // the matrix of every part of the body (FB_ order, then both arms and legs: upper arm, forearm, thigh, shin for the left, then the right), the gun's
 struct BodyMats { M4 m[FB_PARTS + 6]; int mesh[FB_PARTS + 6]; int n = 0; M4 gun, number; V3 hand[2]; };
 static void bodyMats(const Fighter& f, const Pose& P, BodyMats& B) {
-    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), rotY(f.yaw));
+    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), mul(rotY(f.yaw), rotZ(P.bank)));   // (3.6.10.64 bank: leaning into a turn, the whole body about the feet)
+    if (f.riding) base = mul(base, mul(translate(V3(0, P.hipY, 0)), mul(mul(rotX(-f.ridePitch), rotZ(f.rideRoll)), translate(V3(0, -P.hipY, 0)))));   // (3.6.10.26 tilted with the jetski about the seat, and further into the turn)
     if (P.bodyX != 0) base = mul(base, mul(translate(V3(0, P.pivotY, 0)), mul(rotX(P.bodyX), translate(V3(0, -P.pivotY, 0)))));
     M4 hips = mul(base, translate(V3(0, P.hipY, 0))), torso = mul(hips, mul(rotX(P.lean), rotY(P.twist)));
     B.n = 0; auto put = [&](const M4& m, int mesh) { B.m[B.n] = m; B.mesh[B.n++] = mesh; };
-    put(torso, FB_TORSO); put(mul(torso, mul(translate(V3(0, 0.60f, 0)), rotX(P.headX - P.lean * 0.6f))), FB_HEAD); B.number = mul(torso, translate(V3(0, 0.335f, -0.143f)));
+    put(torso, FB_TORSO); put(mul(torso, mul(translate(V3(0, 0.60f, 0)), mul(rotY(P.headY), rotX(P.headX - P.lean * 0.6f)))), FB_HEAD); B.number = mul(torso, translate(V3(0, 0.335f, -0.143f)));
     M4 elR = ident();
     for (int k = 0; k < 2; k++) {
-        float sx = k ? -0.26f : 0.26f, lx = k ? -0.10f : 0.10f;   // someone facing +z has their right hand at -x
+        float sx = k ? -0.26f : 0.26f;   // someone facing +z has their right hand at -x (the legs: legRoot)
         M4 sh = mul(torso, mul(translate(V3(sx, 0.455f, 0)), mul(rotY(P.shY[k]), rotX(P.shX[k])))); put(sh, FB_UPPER);
         M4 el = mul(sh, mul(translate(V3(0, -ARM_L1, 0)), rotX(P.elbow[k]))); put(el, FB_FORE); B.hand[k] = xfP(el, ARM_HAND); if (k) elR = el;
-        M4 hip = mul(base, mul(translate(V3(lx, P.hipY, 0)), mul(rotY(P.legYaw), rotX(P.thigh[k])))); put(hip, FB_THIGH);
+        M4 hip = mul(base, mul(legRoot(P, k), rotX(P.thigh[k]))); put(hip, FB_THIGH);   // (3.6.10.25 splay: the knees out, each to its own side)
         put(mul(hip, mul(translate(V3(0, -LEG_L1, 0)), rotX(P.knee[k]))), FB_SHIN);
     }
     B.gun = P.gunFree ? mul(elR, mul(translate(V3(0, -0.335f, 0.035f)), rotX((float)M_PI / 2))) : mul(hips, P.gun);
 }
+// 3.6.10.64 the pose as drawn in the world: the body still catching up a kerb (stepOff), leaning into the turn, and each foot on
+// the ground under it (a slope, a step, a kerb: the lower foot's side sinks the hips, the higher foot's knee bends to it)
+static int footPlants = 0; static float footPlantMax = 0;   // (tests)
+static Pose drawPose(const Fighter& f) {
+    Pose P = poseOf(f); if (!f.on) return P;
+    P.sink += f.stepOff; P.bank = f.bank;
+    if (!f.alive || f.air || f.riding || f.mini || f.rollT > 0 || f.mantleT >= 0 || f.slideK > 0.3f || f.remote) return P;
+    M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), rotY(f.yaw)); float dh[2]; V3 cur[2];
+    for (int k = 0; k < 2; k++) {
+        cur[k] = rotXv(V3(0, -LEG_L1, 0) + rotXv(LEG_SOLE, P.knee[k]), P.thigh[k]);
+        V3 sole = xfP(mul(base, legRoot(P, k)), cur[k]); dh[k] = clampf(footGround(sole, f.pos.y + 0.6f) - (f.pos.y + P.sink), -0.4f, 0.45f);
+    }
+    float low = std::min(0.0f, std::min(dh[0], dh[1])); P.sink += low;
+    for (int k = 0; k < 2; k++) { float up = dh[k] - low; if (up < 0.01f) continue; float a1, a2;
+        ik2(cur[k].y + up, cur[k].z, LEG_L1, LEG_SOLE, 0.0f, 2.6f, a1, a2); P.thigh[k] = a1; P.knee[k] = a2; footPlants++; footPlantMax = std::max(footPlantMax, up); }
+    return P;
+}
+static void plantForTests(const Fighter& f) { (void)drawPose(f); }
 // 2.9.9.22 --shotpose N U (screenshots): you, held in one of the poses the pose check uses, U (0..1) through it
-static int shotPose = -1; static float shotPoseU = 0.5f;
+static int shotPose = -1; static float shotPoseU = 0.5f, shotReload = -1;   // (--shotreload U: you, held U of the way through a reload)
 static void holdPose(Fighter& q, int st, float u) {
     q.stride = u * 6.3f;
     switch (st) {
@@ -806,23 +1074,35 @@ static int skinAuditN = -2; static float skinAuditS = 0;
 static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinAuditS); }
 static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
 static float skinAuditStray() { skinAuditRun(); return skinAuditS; }
-static void drawFighter(Prog& p, const Fighter& f0, bool lit) {
-    Fighter held; const Fighter* fp = &f0; if (shotPose >= 0 && &f0 == &fighters[0]) { held = f0; holdPose(held, shotPose, shotPoseU); fp = &held; }
+static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {   // (slot: its place for the smooth body; -1: its place in fighters. 3.6.10.36 a water race's riders have their own)
+    Fighter held; const Fighter* fp = &f0; if ((shotPose >= 0 || shotReload >= 0) && &f0 == &fighters[0]) { held = f0; if (shotPose >= 0) holdPose(held, shotPose, shotPoseU);
+        if (shotReload >= 0) { held.reloadLen = MAG[held.gun].reload > 0 ? MAG[held.gun].reload : 1; held.reloadT = held.reloadLen * (1 - shotReload); held.swapT = 0; held.dip = handDipWant(held); } fp = &held; }
     if (lit && &f0 == &fighters[0] && scopeSeen()) return;   // (2.9.9.27 looking through the AK's scope: you aren't in your own view; your shadow still is)
     const Fighter& f = *fp;
     if (!f.on || f.gibbed || br::hidden(f.id) || (br::on && len(f.pos - camPos) > 320)) return; float gone = f.alive ? 0.0f : clampf((f.deadT - 8) / 2.5f, 0, 1); if (gone >= 1 || (!lit && gone > 0.5f)) return;   // (Pub Dick's BG: nobody drawn in the plane, nor far off)
     if (lit) { p.v3("uPaint", PAINTS[f.paint]); p.f1("uChrome", f.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", 0); p.f1("uGone", gone); }   // (a mini Warden: the Wardens' oxide red or deep teal)
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
-    Pose P = poseOf(f); BodyMats B; bodyMats(f, P, B);
+    Pose P = drawPose(f); BodyMats B; bodyMats(f, P, B);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
-    if (!skin::draw(p, (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
+    if (!skin::draw(p, slot >= 0 ? slot : (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
-    if (gunInHand(f) != G_FISTS) { p.m4("uModel", B.gun); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun)) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
+        int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
+        V3 well = xfP(B.gun, gunWell(g)); auto carried = [&](V3 at) { M4 m = B.gun; m.m[12] += at.x - well.x; m.m[13] += at.y - well.y; m.m[14] += at.z - well.z; p.m4("uModel", m); gunMag[g].draw(); };
+        if (g == G_SHOTGUN) { if (ru > 0.08f && ru < 0.62f) carried(B.hand[0]); }
+        else if (gunMagApart[g] || g == G_PISTOL) {
+            if (st == 0) { if (gunMagApart[g]) { p.m4("uModel", B.gun); gunMag[g].draw(); } }
+            else if (st == 1) carried(B.hand[0]);
+            else if (st == 2) { V3 o = xfP(B.gun, gunWell(g) + V3(0, -RL_DRAW, 0)) + V3(0, -4.9f * fall * fall, 0); if (o.y > f.pos.y + 0.03f) carried(o); }
+        }
+        if (fGearOn) { p.m4("uModel", B.m[0]); fGear.draw(); }
+    }
     if (lit) p.f1("uGone", 0);
 }
 // 2.8 tests: every pose the body can take (each gun, standing to sprinting, crouched, in the air, landing, sliding, mantling,
 // rolling, cheering, down, down the sights), checked for broken numbers, and how far each hand is from where it holds the gun
-static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0; float handErr = 0, legTurn = 0; } poseAudit;   // (legTurn: the most a thigh or knee is turned, radians)
+static struct PoseAudit { int parts = 0, tris = 0, bad = 0, checked = 0, mags = 0, reloads = 0; float handErr = 0, legTurn = 0, reloadReach = 0, reloadBelt = 9, reloadWell = 9; } poseAudit;   // (3.6.10.24 mags: guns whose magazine is its own piece; reloadReach: the most the left hand falls short in a reload; reloadBelt, reloadWell: how near it comes to the pouches and to the magazine, the worst gun)   // (legTurn: the most a thigh or knee is turned, radians)
 static void runPoseAudit() {
     PoseAudit& R = poseAudit; R = PoseAudit(); R.parts = FB_PARTS;
     for (int k = 0; k < FB_PARTS; k++) { MB m; bodyMB(k, m); R.tris += (int)m.idx.size() / 3; }
@@ -853,8 +1133,31 @@ static void runPoseAudit() {
         }
     }
 }
+// 3.6.10.24 every shown gun's reload, standing, crouched and running, 24 moments through: sound numbers, the left hand
+// never out of reach of where it is going, at the pouches when it takes the new magazine and at the well when it seats it
+static void runReloadAudit() {
+    PoseAudit& R = poseAudit; R.mags = 0; for (int g = 0; g < NGUNS; g++) R.mags += gunMagApart[g] ? 1 : 0;
+    R.reloads = 0; R.reloadReach = 0; R.reloadBelt = 0; R.reloadWell = 0;
+    Fighter f; f.on = true; f.id = 1; f.pos = V3(3, 2, -4); f.yaw = 0.7f;
+    for (int g = 0; g < NGUNS; g++) if (reloadShown(g)) for (int st = 0; st < 3; st++) {
+        float belt = 9, wl = 9;
+        for (int i = 0; i <= 24; i++) {
+            Fighter q = f; q.gun = g; q.stride = i * 0.4f; if (st == 1) { q.crouch = true; q.crouchK = 1; } if (st == 2) q.run = FOOT_RUN;
+            float u = i / 24.0f * 0.999f; q.reloadLen = 1; q.reloadT = 1 - u; q.dip = handDipWant(q);
+            Pose P = poseOf(q, 0); BodyMats B; bodyMats(q, P, B); R.reloads++; bool bad = !std::isfinite(P.handErr) || P.gunFree;
+            for (int k = 0; k < B.n; k++) for (int e = 0; e < 16; e++) if (!std::isfinite(B.m[k].m[e])) bad = true;
+            if (bad) { R.bad++; continue; }
+            R.reloadReach = std::max(R.reloadReach, P.handErr);
+            M4 hips = mul(mul(translate(q.pos + V3(0, P.sink, 0)), rotY(q.yaw)), translate(V3(0, P.hipY, 0)));
+            belt = std::min(belt, len(B.hand[0] - xfP(hips, RL_BELTP))); wl = std::min(wl, len(B.hand[0] - xfP(B.gun, gunWell(g))));
+        }
+        R.reloadBelt = std::max(R.reloadBelt, belt); R.reloadWell = std::max(R.reloadWell, wl);
+    }
+}
+namespace marine { static void drawRiders(Prog& p, bool lit); }
 static void drawFighters(Prog& p, bool lit) {
     for (auto& f : fighters) drawFighter(p, f, lit);
+    marine::drawRiders(p, lit);   // (3.6.10.36 a water race: the racers on their jetskis)
     for (auto& g : gibs) {   // what a grenade leaves
         float gone = clampf((g.age - 11) / 3, 0, 1); if (!lit && gone > 0.5f) continue;
         if (lit) { p.v3("uPaint", PAINTS[g.paint]); p.f1("uChrome", 0); p.f1("uBrake", 0); p.f1("uGone", gone); }
@@ -863,6 +1166,7 @@ static void drawFighters(Prog& p, bool lit) {
     }
     if (lit) p.f1("uGone", 0);
     if (lit) { p.f1("uChrome", 0); p.f1("uBrake", 0); }
+    nadeDraw(p);   // (2.9.9.29 grenades in flight)
     for (auto& s : shells) { float hl = sqrtf(s.v.x * s.v.x + s.v.z * s.v.z); p.m4("uModel", mul(translate(s.p), mul(rotY(atan2f(s.v.x, s.v.z)), mul(rotX(-atan2f(s.v.y, hl)), scale(1.2f, 1.2f, 1.2f))))); rocketMesh.draw(); }
 }
 // the soft dark patch where each fighter stands (same batch as the cars' contact shadows)
@@ -882,20 +1186,45 @@ static void footShadows(std::vector<float>& ao) {
 static void footSpawn(Fighter& f, int id, V3 pos, float yaw) {
     f = Fighter(); f.id = id; f.on = true; f.gun = baseGun(); f.pos = pos; f.pos.y = W.ground(pos.x, pos.z, pos.y + 1.0f); f.yaw = yaw; f.lastPos = f.pos;
 }
-static int roamAmmo[NGUNS] = {}, roamRar[NGUNS] = {}; static float roamHp = 100;   // what you carry on foot in a race or free roam: handed out once per race (see footReset)
+static int roamAmmo[NGUNS] = {}, roamRar[NGUNS] = {}, roamNades = 0; static float roamHp = 100;   // what you carry on foot in a race or free roam: handed out once per race (see footReset)
 static void footLeaveCar() {
     footSpawn(me, 0, player.pos - yawRight(player.yaw) * 2.2f, player.yaw); me.name = "YOU"; me.paint = player.paint; me.hp = std::min(roamHp, footMaxHp); me.armour = footStartArmour; me.bot = footAuto;
-    for (int g = 0; g < NGUNS; g++) { me.ammo[g] = roamAmmo[g]; me.rar[g] = roamRar[g]; } me.gun = bestGun(me);
+    for (int g = 0; g < NGUNS; g++) { me.ammo[g] = roamAmmo[g]; me.rar[g] = roamRar[g]; } me.gun = bestGun(me); me.nades = roamNades;   // (2.9.9.29 grenades too)
     if (forceGun >= 0) { me.ammo[forceGun] = GUNS[forceGun].clip * 20; me.gun = forceGun; }
     fillMags(me);
     footYaw = player.yaw; footPitch = 0.20f; player.vel = V3(); player.vf = 0; player.yawRate = 0; player.steer = 0;
     if (faceAi) { float best = 1e9f; for (auto& a : ai) { float d = flatDist(a.pos, me.pos); if (d < best) { best = d; footYaw = me.yaw = atan2f(a.pos.x - me.pos.x, a.pos.z - me.pos.z); } } }
 }
-static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
+static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();
+namespace marine { static bool on(); static bool carIn(); static V3 skiAt(); static bool carSpot(V3& p, float& yaw); static void takeCar(); static void takeSki(); }   // (3.6.10.38 marine.h; 3.6.10.44 your car)
+namespace jet { static bool shoreBy(V3 p, V3& best); static bool toggle(); static bool isRiding(); static void step(float dt); static bool gunOut(); static void holster(); static void stepGun(FootIn in, float dt, bool canFire); }   // (3.6.10.25 jetski.h)
 static void footToggle() {
     if (state != RACE || W.space) return;   // (no getting out in space)
     if (showdownOn) { shdToggle(); return; }
+    if (marine::on()) {   // 3.6.10.38 a water race (or roaming its track after): off at a shore, as on the lake; back on from the water's edge
+        if (me.on) {
+            if (!me.alive) return;
+            // 3.6.10.44 roaming: your car too (by its spot, or where you left it); the nearer of the two if both are close
+            V3 cp; float cy; float carD = marine::carIn() ? (player.dead ? 1e9f : flatDist(me.pos, player.pos)) : (exploreMode && marine::carSpot(cp, cy) ? flatDist(me.pos, cp) : 1e9f);
+            float skiD = marine::carIn() ? flatDist(me.pos, marine::skiAt()) : (player.dead ? 1e9f : flatDist(me.pos, player.pos));
+            if (carD < 3.4f && (skiD >= 10 || carD < skiD)) { marine::takeCar(); tone(640, 0.1f, 0.35f, 2); say("IN YOUR CAR", SAY_COOL, 1.2f); }
+            else if (skiD < 10) { marine::takeSki(); tone(640, 0.1f, 0.35f, 2); say("BACK ON THE JETSKI", SAY_COOL, 1.2f); }
+            else say(exploreMode ? "GET CLOSER TO THE JETSKI OR YOUR CAR" : "GET CLOSER TO THE JETSKI", SAY_INFO, 1.2f);
+            return;
+        }
+        if (marine::carIn()) {   // (3.6.10.44 out of your car, as anywhere)
+            if (!player.dead && player.grounded && fabsf(player.vf) < 4) { footLeaveCar(); tone(420, 0.1f, 0.35f, 2); say("ON FOOT", SAY_INFO, 1.2f); }
+            else say("SLOW DOWN TO GET OUT", SAY_INFO, 1.2f);
+            return;
+        }
+        if (player.dead || fabsf(player.vf) > 4 || countdown > 0) { say(countdown > 0 ? "WAIT FOR THE START" : "SLOW DOWN TO GET OFF", SAY_INFO, 1.2f); return; }
+        V3 at; if (!jet::shoreBy(player.pos, at)) { say("RIDE TO THE SHORE TO GET OFF", SAY_INFO, 1.4f); return; }
+        footLeaveCar(); at = at + norm(V3(at.x - player.pos.x, 0, at.z - player.pos.z)) * 0.8f; me.pos = V3(at.x, W.ground(at.x, at.z, player.pos.y + 4), at.z); me.vel = V3();
+        tone(420, 0.1f, 0.35f, 2); char b[80]; snprintf(b, sizeof b, "OFF THE JETSKI  -  %s GETS BACK ON", keyName(binds[B_EXIT][0] ? binds[B_EXIT][0] : binds[B_EXIT][1])); say(b, SAY_INFO, 2);
+        return;
+    }
+    if (jet::toggle()) return;   // (3.6.10.25 on or off the jetski, when it is the nearer)
     if (me.on) {
         if (!me.alive) return;
         if (flatDist(me.pos, player.pos) < 3.4f && !player.dead) { footEnterCar(); tone(640, 0.1f, 0.35f, 2); say("BACK IN THE CAR", SAY_COOL, 1.2f); }

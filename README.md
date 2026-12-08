@@ -18,6 +18,25 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new (not released yet)
+
+The engine is brought up to **Fog City Fury 3.6.10.68** (it was on 2.9.9.27), so the islands look and sound as they
+do there:
+
+- **Graphics.** Lit towns at night and light on wet roads, fog that lies in the streets with shafts of light in it,
+  ambient occlusion, reflections and refraction in the sea (with fish in the shallows), motion blur, depth of field
+  (OpenGL 4), building façades with rooms and floors behind the windows, walls of brick, stone, concrete and steel,
+  finer models, textured guns, and Rajdhani for every word on screen. The PC uses OpenGL 4.6 where it can (down to
+  3.3 as before). The **DETAIL** setting (HIGH / LEAN) picks between the full look and the 360's and phones' one.
+- **Guns and feel.** Real gun sounds, an automatic AK, scopes at 2.5x and 5x, a **sniper rifle** (rare in crates,
+  likelier in supply drops), **hand grenades** (a box of rounds brings one), and Fog City Fury's new on-foot movement.
+- **The battle royale, kept in step.** From the plane and under the canopy the fog lies on the island below, not at
+  your height, so you can see where you are landing. The fog moves a fifth sooner, as fights end sooner with the
+  automatic AK. Once the match is decided nothing can hurt the winner (a shell still in the air used to take the
+  win away).
+- **Under the hood.** A job system and wide maths, built tracks cached on the drive, track loads off the game thread,
+  and the 360's out-of-memory crash, slow track change and fly-down hang fixed.
+
 ## Download
 
 Every push to `main` builds Linux, Windows and Xbox 360 versions: open the newest run under
@@ -53,7 +72,9 @@ Its own title ID (`0x50444247`, "PDBG") and dashboard name, so its saves stay ap
 | Sprint | Shift | Left stick click |
 | Crouch (slide when sprinting) | C / Ctrl | B |
 | Reload | R | X |
-| Guns | 1-5, wheel, Q | RB, Y, D-pad up |
+| Guns | 1-6, wheel, Q | RB, Y |
+| Throw a grenade | G | D-pad up |
+| Other shoulder | H | D-pad right |
 | Pause | Esc | Start |
 
 ## Tests

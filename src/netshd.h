@@ -130,7 +130,7 @@ static void netStepRemote(Fighter& f, float dt) {
     V3 tgt = n.pos + n.vel * std::min(n.age, 0.3f); float k = 1 - expf(-14 * dt);
     if (len(tgt - f.pos) > 12) f.pos = tgt; else f.pos = f.pos + (tgt - f.pos) * k;
     f.vel = n.vel; f.yaw = wrapPi(f.yaw + wrapPi(n.yaw - f.yaw) * k);
-    float sp = len(n.vel); f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += sp * dt * 2.3f;
+    float sp = len(n.vel); f.run += (sp - f.run) * (1 - expf(-12 * dt)); f.stride += strideAdv(sp, dt);
     f.moveAng = sp > 0.5f ? wrapPi(atan2f(n.vel.x, n.vel.z) - f.yaw) : f.moveAng * expf(-8 * dt);
     f.aim += ((n.aim ? 1.0f : 0.0f) - f.aim) * (1 - expf(-14 * dt));
     footRemoteMove(f, n.move, dt);

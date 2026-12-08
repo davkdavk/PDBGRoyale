@@ -348,7 +348,7 @@ static float stepCost(float x, float z, float lat, float prefer) {
 static void planRoute(int r, float prefer) {
     std::vector<float>& out = plan[r]; out.assign(planN, prefer);
     std::vector<float> cost((size_t)planN * NC); std::vector<signed char> from((size_t)planN * NC, 0);
-    for (int i = 0; i < planN; i++) for (int j = 0; j < NC; j++) { V3 q; float y; W.at(i * DS, candLat(j), q, y); cost[(size_t)i * NC + j] = stepCost(q.x, q.z, candLat(j), prefer); }
+    jobs::parallelFor(planN, 16, [&](int a, int b) { for (int i = a; i < b; i++) for (int j = 0; j < NC; j++) { V3 q; float y; W.at(i * DS, candLat(j), q, y); cost[(size_t)i * NC + j] = stepCost(q.x, q.z, candLat(j), prefer); } });   // (3.1 every step's cost on the workers: each its own slot)
     // where the loop closes: somewhere open on its preferred line (not just the start line, which can be in the middle
     // of town), so the route is never forced through a block to get back to it
     int jp = (int)roundf((prefer + 92.0f) / 4.0f), i0 = 0; float bestStart = 1e30f;
@@ -376,8 +376,9 @@ static V3 pathAt(int r, float s) {   // a point on its route, averaged a little 
 // every 2 m of s, so a Warden keeps its pace however the route winds
 static std::vector<float> arcTab[2]; static float arcLen[2] = {};
 static void buildArc(int r) {
-    int n = (int)ceilf(W.n / 2.0f); arcTab[r].assign(n + 1, 0); V3 last = pathAt(r, 0);
-    for (int k = 1; k <= n; k++) { V3 p = pathAt(r, k * 2.0f); arcTab[r][k] = arcTab[r][k - 1] + sqrtf((p.x - last.x) * (p.x - last.x) + (p.z - last.z) * (p.z - last.z)); last = p; }
+    int n = (int)ceilf(W.n / 2.0f); arcTab[r].assign(n + 1, 0); std::vector<V3> pts(n + 1);
+    jobs::parallelFor(n + 1, 64, [&](int a, int b) { for (int k = a; k < b; k++) pts[k] = pathAt(r, k * 2.0f); });   // (3.1 the points on the workers; the sum in order)
+    for (int k = 1; k <= n; k++) { const V3& p = pts[k], & last = pts[k - 1]; arcTab[r][k] = arcTab[r][k - 1] + sqrtf((p.x - last.x) * (p.x - last.x) + (p.z - last.z) * (p.z - last.z)); }
     arcLen[r] = arcTab[r][n];
 }
 static float sOfArc(int r, float A) {   // the loop position at walking distance A (wrapping)

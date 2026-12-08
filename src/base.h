@@ -16,6 +16,10 @@
 #define FCF_MOBILE 1
 #endif
 #include "platform.h"
+#include "jobs.h"   // 3.1 the job system
+#include "simd.h"   // 3.2 wide maths
+#include "prof.h"   // 3.7 named timers round the parts of a frame (--prof; the 360's perf log)
+static bool cliBuildMs = false;   // (--buildms: the report gives how long the world took to build)
 #ifndef FCF_GFX_XSDK
 #include "glload.h"
 #endif
@@ -69,6 +73,26 @@ static M4 scale(float x, float y, float z) { M4 r = ident(); r.m[0] = x; r.m[5] 
 static M4 rotY(float a) { M4 r = ident(); float c = cosf(a), s = sinf(a); r.m[0] = c; r.m[8] = s; r.m[2] = -s; r.m[10] = c; return r; }
 static M4 rotX(float a) { M4 r = ident(); float c = cosf(a), s = sinf(a); r.m[5] = c; r.m[9] = -s; r.m[6] = s; r.m[10] = c; return r; }
 static M4 rotZ(float a) { M4 r = ident(); float c = cosf(a), s = sinf(a); r.m[0] = c; r.m[4] = -s; r.m[1] = s; r.m[5] = c; return r; }
+static M4 inverse(const M4& M) {   // 3.6.10.56 (motion blur: the screen back to the world); the cofactor method
+    const float* m = M.m; M4 r; float* v = r.m;
+    v[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+    v[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+    v[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+    v[12] = -m[4]*m[9]*m[14] + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+    v[1] = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+    v[5] = m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+    v[9] = -m[0]*m[9]*m[15] + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+    v[13] = m[0]*m[9]*m[14] - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+    v[2] = m[1]*m[6]*m[15] - m[1]*m[7]*m[14] - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7] - m[13]*m[3]*m[6];
+    v[6] = -m[0]*m[6]*m[15] + m[0]*m[7]*m[14] + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7] + m[12]*m[3]*m[6];
+    v[10] = m[0]*m[5]*m[15] - m[0]*m[7]*m[13] - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7] - m[12]*m[3]*m[5];
+    v[14] = -m[0]*m[5]*m[14] + m[0]*m[6]*m[13] + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6] + m[12]*m[2]*m[5];
+    v[3] = -m[1]*m[6]*m[11] + m[1]*m[7]*m[10] + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7] + m[9]*m[3]*m[6];
+    v[7] = m[0]*m[6]*m[11] - m[0]*m[7]*m[10] - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7] - m[8]*m[3]*m[6];
+    v[11] = -m[0]*m[5]*m[11] + m[0]*m[7]*m[9] + m[4]*m[1]*m[11] - m[4]*m[3]*m[9] - m[8]*m[1]*m[7] + m[8]*m[3]*m[5];
+    v[15] = m[0]*m[5]*m[10] - m[0]*m[6]*m[9] - m[4]*m[1]*m[10] + m[4]*m[2]*m[9] + m[8]*m[1]*m[6] - m[8]*m[2]*m[5];
+    float det = m[0]*v[0] + m[1]*v[4] + m[2]*v[8] + m[3]*v[12]; if (fabsf(det) < 1e-20f) return ident(); det = 1.0f / det; for (int i = 0; i < 16; i++) v[i] *= det; return r;
+}
 static M4 perspective(float fovy, float asp, float n, float f) {
     M4 r; memset(r.m, 0, sizeof r.m); float t = 1 / tanf(fovy / 2);
     r.m[0] = t / asp; r.m[5] = t; r.m[10] = (f + n) / (n - f); r.m[11] = -1; r.m[14] = 2 * f * n / (n - f); return r;
@@ -91,7 +115,15 @@ static float vnoise(float x, float y) {
     fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
     return lerpf(lerpf(hash2(xi, yi), hash2(xi + 1, yi), fx), lerpf(hash2(xi, yi + 1), hash2(xi + 1, yi + 1), fx), fy);
 }
-static float fbm(float x, float y, int oct) { float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * vnoise(x, y); x *= 2.03f; y *= 2.03f; a *= .5f; } return s; }
+static float fbmPlain(float x, float y, int oct) { float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * vnoise(x, y); x *= 2.03f; y *= 2.03f; a *= .5f; } return s; }
+// 3.2 the octaves side by side (simd.h): up to four in one vnoise4, each lane the point the plain loop would reach,
+// summed in the plain loop's order, so the same bits
+static float fbm(float x, float y, int oct) {
+    if (!simdOn || oct < 2 || oct > 4) return fbmPlain(x, y, oct);
+    float xs[4], ys[4]; for (int i = 0; i < 4; i++) { xs[i] = x; ys[i] = y; x *= 2.03f; y *= 2.03f; }
+    F4 v = vnoise4(F4{ xs[0], xs[1], xs[2], xs[3] }, F4{ ys[0], ys[1], ys[2], ys[3] });
+    float a = .5f, s = 0; for (int i = 0; i < oct; i++) { s += a * v[i]; a *= .5f; } return s;
+}
 
 // A problem the game cannot continue from. On a phone there is no console, so say it in a dialog (and in the system log).
 static void fatal(const char* what, const char* detail) {
@@ -117,6 +149,13 @@ struct MB {
 #ifdef FCF_XENOS_CULL
     int cellTag = -1; std::vector<int> triTags;
 #endif
+    void append(const MB& o) {   // (3.1 a mesh built apart, on a worker, joined on in order)
+        unsigned base = (unsigned)v.size(); v.insert(v.end(), o.v.begin(), o.v.end());
+        idx.reserve(idx.size() + o.idx.size()); for (unsigned i : o.idx) idx.push_back(base + i);
+#ifdef FCF_XENOS_CULL
+        triTags.insert(triTags.end(), o.triTags.begin(), o.triTags.end());
+#endif
+    }
     unsigned add(V3 p, V3 n, V3 c, float u, float vv, float mat) { v.push_back({ p.x, p.y, p.z, n.x, n.y, n.z, c.x, c.y, c.z, u, vv, mat }); return (unsigned)v.size() - 1; }
     void tri(V3 a, V3 b, V3 c, V3 col, float mat) {
         V3 n = norm(cross(b - a, c - a)); unsigned i = add(a, n, col, 0, 0, mat); add(b, n, col, 0, 0, mat); add(c, n, col, 0, 0, mat);
@@ -188,31 +227,13 @@ static const unsigned char FONT[59][7] = {
     {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,27,17},
     {17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31} };
 
+#include "font_sdf.h"   // 3.6.10.61 the UI's typeface (Rajdhani Bold, SIL OFL), baked by tools/bake_font.py
 struct UI {
     std::vector<float> v; gfx::Buf buf = 0; gfx::Tex tex = 0; float W = 1280, H = 720;
     void init() {
-        unsigned char px[128 * 32]; memset(px, 0, sizeof px);
-        for (int c = 0; c < 59; c++) for (int y = 0; y < 7; y++) for (int x = 0; x < 5; x++)
-            if (FONT[c][y] & (16 >> x)) px[((c / 16) * 8 + y) * 128 + (c % 16) * 8 + x] = 255;
-#ifdef FCF_XENOS_LEAN
-        // The 360's text shader (xenon/lean_shaders.py, UI) draws from distances: at 8 texels a font pixel, each texel
-        // holds how far it lies inside (above 128) or outside (below) the glyph, in font pixels, clamped to one.
-        { const int K = 8, TW = 128 * K, TH = 32 * K; std::vector<unsigned char> sd((size_t)TW * TH);
-          auto on = [&](int x, int y) { return x >= 0 && y >= 0 && x < 128 && y < 32 && px[y * 128 + x] == 255; };
-          for (int Y = 0; Y < TH; Y++) for (int X = 0; X < TW; X++) {
-              float fx = (X + 0.5f) / K, fy = (Y + 0.5f) / K; int cx = (int)fx, cy = (int)fy; bool inside = on(cx, cy);
-              float best = 1;   // distance to the nearest cell of the other kind, in font pixels, at most 1
-              for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-                  if (!i && !j) continue; if (on(cx + i, cy + j) == inside) continue;
-                  float dx = std::max(std::max((float)(cx + i) - fx, fx - (float)(cx + i + 1)), 0.0f), dy = std::max(std::max((float)(cy + j) - fy, fy - (float)(cy + j + 1)), 0.0f);
-                  best = std::min(best, sqrtf(dx * dx + dy * dy));
-              }
-              float d = inside ? best : -best; sd[(size_t)Y * TW + X] = (unsigned char)std::lround((0.5f + 0.5f * d) * 255.0f);
-          }
-          gfx::Sampler s; s.linear = true; s.repeat = false; gfx::tex2D(tex, gfx::R8, TW, TH, sd.data(), s); }
-#else
-        gfx::Sampler s; s.linear = false; s.repeat = true; gfx::tex2D(tex, gfx::R8, 128, 32, px, s);
-#endif
+        // 3.6.10.61 the UI's text is Rajdhani Bold (font_sdf.h, tools/bake_font.py), a signed-distance-field atlas: every
+        // platform draws it sharp at any size, with an outline and a soft shadow (FS_UI_FULL; the 360's own UI shader)
+        gfx::Sampler s; s.linear = true; s.repeat = false; gfx::tex2D(tex, gfx::R8, FNT_W, FNT_H, FNT_SDF, s);
         gfx::buffer(buf, gfx::L_UI);
     }
     void vert(float x, float y, float u, float w, V3 c, float a) { float d[8] = { x, y, u, w, c.x, c.y, c.z, a }; v.insert(v.end(), d, d + 8); }
@@ -226,15 +247,21 @@ struct UI {
     }
     void tri(float x0, float y0, float x1, float y1, float x2, float y2, V3 c, float a) { vert(x0, y0, -1, 0, c, a); vert(x1, y1, -1, 0, c, a); vert(x2, y2, -1, 0, c, a); }
     void disc(float cx, float cy, float r, V3 c, float a) { const int N = 20; for (int i = 0; i < N; i++) { float a0 = i * 6.2831853f / N, a1 = (i + 1) * 6.2831853f / N; tri(cx, cy, cx + r * cosf(a0), cy + r * sinf(a0), cx + r * cosf(a1), cy + r * sinf(a1), c, a); } }
-    void glyph(int ch, float x, float y, float sc, V3 c, float a, float skew = 0) {
-        ch = toupper(ch); if (ch < 32 || ch > 90) ch = '?'; ch -= 32; if (!ch) return;
-        float u0 = (ch % 16) * 8 / 128.f, v0 = (ch / 16) * 8 / 32.f, u1 = u0 + 5 / 128.f, v1 = v0 + 7 / 32.f;
+    static const FntGlyph& fg(int ch) { if (ch < 32 || ch > 126) ch = '?'; return FNT_G[ch - 32]; }
+    static constexpr float TRACK = 0.35f;   // (3.6.10.61 a little air between letters, in font units: capitals read better spaced)
+    static float advance(int ch) { return fg(ch).adv + TRACK; }
+    // one glyph, its capital's top at y (as the pixel font's was), in the font's units times sc (a capital 7 sc high).
+    // shadow: the soft drop shadow's quad (its u shifted by 2: the shader draws it blurred and wider)
+    void glyph(int ch, float x, float y, float sc, V3 c, float a, float skew = 0, bool shadow = false) {
+        if (ch <= 32 || ch > 126) { if (ch != 32 && ch > 0) ch = '?'; else return; }
+        const FntGlyph& g = fg(ch); float u0 = g.u0, v0 = g.v0, u1 = g.u1, v1 = g.v1;
+        if (shadow) { u0 += 2; u1 += 2; }
 #ifdef FCF_XENOS_LEAN
-        // The 360's text shader needs the size, in eighths of a screen pixel per font pixel: carried in v's whole part
+        // The 360's text shader needs the size, in eighths of a screen pixel per atlas pixel: carried in v's whole part
         // (v is halved so its fraction stays clear of the next whole number), read back as floor(v + 0.25).
-        { float k = std::max(1.0f, std::round(sc * 8)); v0 = v0 * 0.5f + k; v1 = v1 * 0.5f + k; }
+        { float k = std::max(1.0f, std::round(sc * FNT_SCALE * 8)); v0 = v0 * 0.5f + k; v1 = v1 * 0.5f + k; }
 #endif
-        float X0 = x, Y0 = y, X1 = X0 + 5 * sc, Y1 = Y0 + 7 * sc, sk = skew * 7 * sc;
+        float X0 = x + g.x0 * sc, Y0 = y + g.y0 * sc, X1 = x + g.x1 * sc, Y1 = y + g.y1 * sc, sk = skew * (Y1 - Y0);
         vert(X0 + sk, Y0, u0, v0, c, a); vert(X1 + sk, Y0, u1, v0, c, a); vert(X1, Y1, u1, v1, c, a);
         vert(X0 + sk, Y0, u0, v0, c, a); vert(X1, Y1, u1, v1, c, a); vert(X0, Y1, u0, v1, c, a);
     }
@@ -249,7 +276,7 @@ struct UI {
             V3 c = *n == 'A' ? V3(0.36f, 0.72f, 0.14f) : *n == 'B' ? V3(0.86f, 0.18f, 0.14f) : *n == 'X' ? V3(0.12f, 0.42f, 0.88f) : V3(0.96f, 0.72f, 0.06f);
             if (shade) { disc(x + r, cy, r, k, a * .7f); return; }
             disc(x + r, cy, r, c, a); disc(x + r, cy - .4f * sc, r * .78f, V3(c.x * 1.15f + .08f, c.y * 1.15f + .08f, c.z * 1.15f + .08f), a * .35f);
-            float g = sc * .85f; glyph(*n, x + r - 2.5f * g, cy - 3.5f * g, g, V3(1, 1, 1), a);
+            float g = sc * .85f; glyph(*n, x + r - fg(*n).adv * 0.5f * g, cy - 3.5f * g, g, V3(1, 1, 1), a);
         } else if (len == 4 && !strncmp(n, "DPAD", 4)) {
             V3 c = shade ? k : V3(0.30f, 0.32f, 0.36f); float al = shade ? a * .7f : a;
             rect(x + 3 * sc, y - sc, 3 * sc, 9 * sc, c, al); rect(x, cy - 1.5f * sc, 9 * sc, 3 * sc, c, al);
@@ -257,24 +284,24 @@ struct UI {
         } else {
             V3 c = shade ? k : V3(0.20f, 0.22f, 0.26f); float al = shade ? a * .7f : a;
             rect(x + r, y - sc, w - 2 * r, 9 * sc, c, al); disc(x + r, cy, r, c, al); disc(x + w - r, cy, r, c, al);
-            if (!shade) { float g = sc * .8f, cx = x + 3 * sc; for (int i = 0; i < len; i++, cx += 6 * g) glyph(n[i], cx, cy - 3.5f * g, g, V3(0.92f, 0.94f, 1), a); }
+            if (!shade) { float g = sc * .8f, cx = x + 3 * sc; for (int i = 0; i < len; i++) { glyph(n[i], cx, cy - 3.5f * g, g, V3(0.92f, 0.94f, 1), a); cx += advance(n[i]) * g; } }
         }
     }
     float textW(const char* s, float sc) {
         float w = 0; const char* n; int len;
-        for (const char* p = s; *p; p++) { if (padTok(p, n, len)) { w += padW(n, len, sc) + sc; p += len + 1; } else w += 6 * sc; }
-        return w - sc;
+        for (const char* p = s; *p; p++) { if (padTok(p, n, len)) { w += padW(n, len, sc) + sc; p += len + 1; } else w += advance((unsigned char)*p) * sc; }
+        return w - TRACK * sc;
     }
     // align: 0 left, 1 center, 2 right. skew slants the glyphs (arcade italic)
     void text(float x, float y, float sc, V3 c, const char* s, int align = 0, float a = 1, float skew = 0, bool shadow = true) {
         float w = textW(s, sc); if (align == 1) x -= w / 2; if (align == 2) x -= w;
         for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
-            float ox = pass == 0 ? sc * .8f : 0, oy = ox; V3 col = pass == 0 ? V3(0, 0, 0) : c; float al = pass == 0 ? a * .7f : a; float cx = x;
+            float ox = pass == 0 ? sc * .6f : 0, oy = pass == 0 ? sc * .8f : 0; V3 col = pass == 0 ? V3(0, 0, 0) : c; float al = pass == 0 ? a * .75f : a; float cx = x;
             for (const char* p = s; *p; p++) {
                 const char* n; int len;
                 if (padTok(p, n, len)) { padButton(n, len, cx + ox, y + oy, sc, a, pass == 0); cx += padW(n, len, sc) + sc; p += len + 1; continue; }
-                glyph((unsigned char)*p, cx + ox, y + oy, sc, col, al, skew);
-                cx += 6 * sc;
+                glyph((unsigned char)*p, cx + ox, y + oy, sc, col, al, skew, pass == 0);
+                cx += advance((unsigned char)*p) * sc;
             }
         }
     }

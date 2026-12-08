@@ -12,8 +12,10 @@ struct Tone { float f, slide, dur, t, vol; int type; int grp; };   // (grp: 0 an
 #include "engine_snd.h"   // (2.9.9.14 the engines)
 // 2.9.9.9 the sound's own volumes (Options, AUDIO): vEng the engines (and nitro), vFx the effects (tyres, hits, rockets,
 // the menus), vWx the weather (rain, wind, thunder); master over all, music over the music
-static struct Snd { float engF = 60, engV = 0, skid = 0, wind = 0, nitro = 0, rain = 0, master = 0.5f, music = 0.6f, musicDuck = 1; bool musicOn = true; Tone tones[12] = {};
+static struct Snd { float engF = 60, engV = 0, skid = 0, wind = 0, nitro = 0, rain = 0, master = 0.5f, music = 0.6f, musicDuck = 1; bool musicOn = true;
+    float tyreV = 0, squeal = 0, squealF = 700; int tyreS = 0; Tone tones[12] = {};   // 3.6.10.66 tyreV how loud the tyres roll, tyreS on what (0 road, 1 gravel, 2 grass, 3 sand or snow, 4 water), squeal how hard and squealF its pitch
     float vEng = 1, vFx = 1, vWx = 1; } snd;
+static float tyreSnd[3] = {};   // (3.6.10.66 tests: the last surface, the loudest roll, the hardest squeal)
 static uint32_t adev = 0;   // the platform's audio device (0: none)
 // type 0 sine, 1 filtered noise (f = cutoff), 2 square
 static void tone(float f, float dur, float vol, int type = 0, float slide = 0, float delay = 0, int grp = 0) {
@@ -248,6 +250,32 @@ static void render(float& L, float& Rr) {
 }
 }
 
+#include "gunsfx.h"   // 2.9.9.30 the guns' own sounds
+
+// 3.6.10.66 the tyres (the user: make the car's sound and feel stand out). Before, a skid was a hiss and anywhere off the road
+// a flat hiss too. Now the wheels roll: on the road a low roar that rises with speed; on gravel a crackle of stones; on grass a
+// soft swish; in sand or snow a dense crunch; in water a slosh and spray. The ground under you fades from one to the next.
+// A skid on the road squeals: a tone that climbs as the tyres slide further, shaking a little, over the old hiss
+static float tyres(float nz) {
+    static float v = 0, sq = 0, wS[5] = { 1, 0, 0, 0, 0 }, a1 = 0, a2 = 0, b1 = 0, b2 = 0, grit = 0, gl = 0, sl = 0, sw = 0, w1 = 0, w2 = 0, f = 700; static double ph = 0, ph2 = 0, slo = 0; static uint32_t r2 = 0x9e3779b9u;
+    v += (snd.tyreV - v) * 0.0015f; sq += (snd.squeal - sq) * (snd.squeal > sq ? 0.004f : 0.0015f); f += (snd.squealF - f) * 0.0008f;
+    for (int k = 0; k < 5; k++) wS[k] += ((snd.tyreS == k ? 1.0f : 0.0f) - wS[k]) * 0.0006f;
+    if (v < 0.002f && sq < 0.002f) return 0;
+    r2 = r2 * 1664525u + 1013904223u; float u = (r2 >> 8) / 16777216.0f, n2 = ((r2 >> 9) / 4194304.f) - 1;
+    a1 += (nz - a1) * (0.010f + 0.030f * v); a2 += (a1 - a2) * 0.010f; float roar = (a1 - a2 * 0.7f) * 2.2f;                      // road: a low roar
+    b1 += (n2 - b1) * 0.35f; b2 += (b1 - b2) * 0.08f; float band = b1 - b2;                                                     // a mid band of noise
+    if (u < 0.0005f + 0.004f * v) grit = n2 * (0.6f + 0.6f * u * 400); grit *= 0.93f; gl += (grit - gl) * 0.5f;                // gravel: stones cracking under the tread
+    if (u > 1 - (0.004f + 0.02f * v)) sl = n2; sl *= 0.80f;                                                                        // sand: a dense crunch
+    sw += (band - sw) * 0.25f;                                                                                                     // grass: a soft swish
+    slo += (0.7 + 1.6 * v) / SR; if (slo > 1) slo -= 1; w1 += (n2 - w1) * 0.12f; w2 += (w1 - w2) * 0.02f;                       // water: slosh and spray
+    float water = (w1 - w2) * (0.6f + 0.4f * sinf((float)slo * 6.2832f)) * 1.6f + roar * 0.4f;
+    float roll = roar * (wS[0] * 1.0f + wS[1] * 0.6f + wS[2] * 0.35f + wS[3] * 0.4f) + gl * wS[1] * 2.4f + sw * wS[2] * 0.9f + (sl * 1.3f + band * 0.35f) * wS[3] + water * wS[4];
+    float out = roll * v * 0.30f;
+    if (sq > 0.002f) { ph2 += 5.3 / SR; if (ph2 > 1) ph2 -= 1; float fr = f * (1 + 0.025f * sinf((float)ph2 * 6.2832f) + 0.012f * n2);   // the squeal
+        ph += fr / SR; if (ph > 1) ph -= 1; float p = (float)ph * 6.2832f; out += (sinf(p) * 0.7f + sinf(2 * p + 0.6f) * 0.25f + sinf(3 * p) * 0.08f) * sq * 0.11f; }
+    return out;
+}
+
 static void audioCB(void*, uint8_t* stream, int bytes) {
     float* o = (float*)stream; int n = bytes / 8; static double ph1 = 0, ph2 = 0, ph3 = 0, tp[12] = {}; static float lp = 0, s1 = 0, s2 = 0, wl = 0, f = 60, v = 0, sk = 0, wn = 0, nl = 0, mv = 0, nt = 0, j1 = 0, j2 = 0, rn = 0, r1 = 0, r2 = 0; static uint32_t rs = 1;
     for (int i = 0; i < n; i++) {
@@ -258,9 +286,10 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
         lp += (e - lp) * (0.05f + 0.22f * v);
         rs = rs * 1664525u + 1013904223u; float nz = ((rs >> 9) / 4194304.f) - 1;
         s1 += (nz - s1) * 0.42f; s2 += (s1 - s2) * 0.12f; wl += (nz - wl) * 0.015f;
-        float out = (s1 - s2) * sk * 0.45f * snd.vFx + wl * wn * 1.4f * snd.vWx;   // (2.9.9.14 the engines: eng::render, below)
+        float out = (s1 - s2) * sk * 0.32f * snd.vFx + wl * wn * 1.4f * snd.vWx;   // (3.6.10.66 the skid's hiss a little under the squeal now)   // (2.9.9.14 the engines: eng::render, below)
         float eL, eR; eng::render((float)SR, eL, eR); eL *= snd.vEng; eR *= snd.vEng;
         if (rn > 0.001f) { r1 += (nz - r1) * 0.55f; r2 += (r1 - r2) * 0.20f; out += (r1 - r2) * rn * 1.1f * snd.vWx; }   // rain hiss
+        out += tyres(nz) * snd.vFx;   // (3.6.10.66)
         if (nt > 0.001f) {   // nitro: a band-passed hiss over a low roar
             j1 += (nz - j1) * 0.30f; j2 += (j1 - j2) * 0.06f; ph3 += (38 + 26 * nt) / SR; if (ph3 > 1) ph3 -= 1;
             out += ((j1 - j2) * 1.5f + sinf((float)ph3 * 6.2832f) * 0.35f) * nt * snd.vEng;
@@ -269,6 +298,7 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             float env = expf(-t.t / t.dur * 4) * (t.grp ? snd.vWx : snd.vFx); float fr = std::max(20.0f, t.f + t.slide * t.t);
             if (t.type == 1) { nl += (nz - nl) * clampf(fr / 8000, 0.01f, 1); out += nl * env * t.vol * 3; }
             else { tp[k] += fr / SR; if (tp[k] > 1) tp[k] -= 1; out += (t.type == 2 ? (tp[k] < 0.5 ? 0.5f : -0.5f) : sinf((float)tp[k] * 6.2832f)) * env * t.vol; } }
+        float gL = 0, gR = 0; gsfx::render(gL, gR); gL *= snd.vFx; gR *= snd.vFx;   // (2.9.9.30 the guns)
         float mL = 0, mR = 0;
         if (mv > 0.001f) {   // 2.9.9.5 the track's mp3 if it has one, cross-faded with the built-in song
             float aL, aR; mp3::render(aL, aR, SR);
@@ -276,7 +306,7 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             mL += aL; mR += aR;
             float rL, rR; radio::render(rL, rR, SR); mL = mL * (1 - radio::g) + rL; mR = mR * (1 - radio::g) + rR;   // (2.9.9.6 the radio over it)
         }
-        o[i * 2] = tanhf((out + eL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + mR * mv) * snd.master * 1.6f);
+        o[i * 2] = tanhf((out + eL + gL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + gR + mR * mv) * snd.master * 1.6f);
     }
 }
 
@@ -289,6 +319,8 @@ static void renderWav(const char* path, float secs) {
     if (const char* p = getenv("FCF_MP3")) { std::vector<uint8_t> b; if (mp3::readAll(p, b)) if (mp3::Song* s = mp3::make(p, std::move(b))) mp3::pending.store(s); }   // (2.9.9.5 the tests: an mp3 over the song)
     int n = (int)(secs * SR); std::vector<float> buf(n * 2); snd.engV = 0; snd.master = 0.5f;
     bool engOn = getenv("FCF_ENG") != nullptr;
+    if (const char* e = getenv("FCF_TYRE")) { snd.tyreS = atoi(e); snd.tyreV = 0.8f; mus::want = 0; snd.musicOn = false; }   // (3.6.10.66 the tests: a surface rolling at speed)
+    if (getenv("FCF_SQUEAL")) { snd.squeal = 0.8f; snd.squealF = 820; mus::want = 0; snd.musicOn = false; }
     for (int i = 0; i < n; i += 1024) { int c = std::min(1024, n - i);
         if (engOn) { float t = (float)i / n; eng::in[0].rpm = t < 0.75f ? 0.15f + 0.85f * t / 0.75f : 0.95f - (t - 0.75f) * 2; eng::in[0].load = t < 0.75f ? 1 : 0; }   // (rev up, then lift off)
         audioCB(nullptr, (Uint8*)&buf[i * 2], c * 8); }

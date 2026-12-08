@@ -60,16 +60,16 @@ static bool puHere(const ShieldPU& u) { return u.holder == -2 || carDist(u.holde
 #include "mech.h"
 static float mechT = 0;   // the mech's clock: the race clock in a race (the same on every machine), else the game's
 static bool startShield = false; static int startBotAmmo = 0; static bool botGuns = true;   // --nobotguns: bots never fire (driving tests)   // --botrockets N: every bot starts with N (for tests)   // --shield: start every race with one up (for tests)
-static float introT = 0; static const float INTRO_LEN = 3.4f;   // race intro: the camera starts high above the grid and comes down behind the car; the countdown waits for it
+static float introT = 0, introHeld = 0; static const float INTRO_LEN = 3.4f;   // race intro: the camera starts high above the grid and comes down behind the car; the countdown waits for it
 static V3 aiGrid[NAI]; static bool fullCountdown = false;   // where each opponent was put on the grid; --countdown keeps the real countdown with --state 3
 static void placeOnGrid(Car& c, float s, float lat) {
     V3 p; float yaw; W.at(s, lat, p, yaw); c.pos = V3(p.x, W.ground(p.x, p.z, p.y + 1), p.z); c.yaw = yaw; c.vel = V3(); c.pitch = c.roll = c.lean = c.steer = c.vf = c.slip = 0;
     c.dead = false;
     c.hp = 100;
     c.grounded = true;
-    c.latV = c.wob = c.wobV = c.pitchV = c.deadT = c.airT = c.landT = c.slipF = c.slipR = c.wheelRot = c.ride = 0; for (float& w : c.wy) w = 0;   // nothing left over from the last race (a bot knocked sideways
-    c.sunk = c.braking = c.wheelspin = c.offroad = c.wet = c.hardKnock = false; c.aiLatV = c.aiHead = c.aiPassT = c.offT = c.hurtShow = 0; c.aiPassing = -1; c.aiPassSide = 0;   // went on drifting on the new grid)
-    c.heave = c.heaveV = c.squat = c.accS = c.prevVf = c.droop = c.yawRate = c.brakeS = c.boost = 0;
+    c.latV = c.wob = c.wobV = c.pitchV = c.floatT = c.deadT = c.airT = c.landT = c.slipF = c.slipR = c.wheelRot = c.ride = 0; for (float& w : c.wy) w = 0;   // nothing left over from the last race (a bot knocked sideways
+    c.afloat = c.sunk = c.braking = c.wheelspin = c.offroad = c.wet = c.hardKnock = false; c.aiLatV = c.aiHead = c.aiPassT = c.offT = c.hurtShow = 0; c.aiPassing = -1; c.aiPassSide = 0;   // went on drifting on the new grid)
+    c.heave = c.heaveV = c.squat = c.accS = c.prevVf = c.droop = c.yawRate = c.brakeS = c.boost = c.squatV = c.leanV = c.hbK = 0;
     c.nitro = 1;
     c.nitroLock = false;
     c.stot = s;
@@ -83,14 +83,22 @@ static void placeOnGrid(Car& c, float s, float lat) {
     c.bu = 0;
 }
 static void footReset();
+static void setupWorldSide();
+namespace marine { static bool parkCar(Car& c); static void resetCar(); static bool drivingCar(); }   // (3.6.10.38 marine.h)
 static void setupCars(bool race) {
-    footReset();
+    footReset(); marine::resetCar();   // (3.6.10.44 back on your ski)
     for (int k = 0; k < NAI; k++) { ai[k].type = (selCar + 1 + k) % NBASECARS; ai[k].paint = (selPaint + 1 + k) % 7; placeOnGrid(ai[k], gridS(k), gridLat(k)); aiGrid[k] = ai[k].pos; ai[k].aiTop = SPECS[selCar].top * (0.995f - 0.014f * k); }
     player.type = selCar; player.paint = selPaint; placeOnGrid(player, race ? (trialMode ? -3.0f : gridS(NAI)) : -6.0f, race && !trialMode ? gridLat(NAI) : 0);   // (manic: alone, the middle of the start line)
+    if (!race && !exploreMode) marine::parkCar(player);   // (3.6.10.46 not when starting free roam: your jetski started on the beach, stuck)   // (3.6.10.38 a water track's menus: your car on the shore by the start, not on the seabed)
     camInit = false; parts.clear(); marks.clear(); marksDirty = true; markOn[0] = markOn[1] = false;
     heldShields = heldGhosts = cliHeld > 0 ? std::min(MAXHELD, cliHeld) : 0; itemSel = 0; ghostT = 0; ghostsUsed = shieldsUsed = 0;   // (2.9.8.3 nothing held at the start)
     wrecks.clear(); debris.clear(); rockets.clear(); crates.clear(); ammo = std::min(startAmmo, rocketCap()); lockTgt = -1; resetHint = 0; rocketLap = -1;
     player.shield = startShield ? SHIELD_TIME : 0; shieldPopT = 0; for (auto& a : ai) { a.shield = 0; a.botAmmo = startBotAmmo; a.botRLap = -99; a.botSLap = -99; a.botShields = 0; a.botFireCD = 3; }
+    setupWorldSide();
+}
+// 3.6.4 the parts of a race's setup that need the whole map (the Wardens' routes, the pick-ups round the lap, the track's
+// events): done again when the full world takes over from a preview during the intro, without touching the cars
+static void setupWorldSide() {
     nShieldPU = W.hasBranch() && !trialMode ? 2 : 0;   // (time trial: no shields on the track)
     if (trialMode) { ammo = 0; for (auto& a : ai) a.botAmmo = 0; }
     for (int k = 0; k < nShieldPU; k++) {
@@ -109,14 +117,270 @@ static void setupCars(bool race) {
 }
 static void netLoadingNotice();   // (netclient.h) online: tell the server we are about to go quiet while the track builds
 static float loadStall = 0;   // --loadstall S (tests): online, each track build takes S seconds longer, as on a slow machine
-static void loadTrack(int t) { if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ if (W.id != t) { netLoadingNotice(); W.build(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } setupCars(false); }
+// 3.6.4 one line a track load: the total, each part of the world's build, the cars, and how many chunks of work each
+// thread did (main, w1..w5): workers at 0 are not working. On the 360 in dbgprint.txt; on a PC with --loadlog
+static bool cliLoadLog = false;
+static void logLoad(int track, uint64_t t0, uint64_t tWorld, uint64_t tEnd, bool built) {
+    if (!cliLoadLog
+#ifdef FCF_GFX_XSDK
+        && false
+#endif
+        ) { char ck[160]; jobs::chunkReport(ck, sizeof ck); return; }
+    const double ms = 1000.0 / prof::freq(); char line[1024]; size_t p = 0;
+    p += snprintf(line + p, sizeof line - p, "load: track %d %.0f ms: world %.0f", track, (tEnd - t0) * ms, (tWorld - t0) * ms);
+    if (built) {
+        p += snprintf(line + p, sizeof line - p, " (");
+        const auto& L = W.loadMarks;
+        for (size_t i = 1; i < L.size() && p + 40 < sizeof line; i++) { uint64_t next = i + 1 < L.size() ? L[i + 1].t : tWorld; p += snprintf(line + p, sizeof line - p, "%s%s %.0f", i > 1 ? ", " : "", L[i].name, (next - L[i].t) * ms); }
+        p += snprintf(line + p, sizeof line - p, ")");
+    }
+    char ck[160]; jobs::chunkReport(ck, sizeof ck);
+    p += snprintf(line + p, sizeof line - p, ", cars %.0f; threads %d, chunks %s", (tEnd - tWorld) * ms, jobs::threads(), ck);
+#ifdef FCF_GFX_XSDK
+    {   // the 360's memory (512 MB in all): what is free, and what the game holds (pages of 4 KB)
+        MM_QUERY_STATISTICS_RESULT st; memset(&st, 0, sizeof st); st.size = sizeof st;
+        if (MmQueryStatistics(&st) == 0) { const MM_QUERY_STATISTICS_SECTION& g = st.title; const double mb = 4096.0 / (1024 * 1024);
+            snprintf(line + p, sizeof line - p, "; memory free %.0f MB, game %.0f MB (code %.0f, heap %.0f, allocated %.0f, stacks %.0f)", g.available_pages * mb,
+                     (g.image_pages + g.heap_pages + g.virtual_pages + g.stack_pages + g.pool_pages) * mb, g.image_pages * mb, g.heap_pages * mb, g.virtual_pages * mb, g.stack_pages * mb); }
+    }
+#endif
+#ifdef FCF_GFX_XSDK
+    xsdk_log_write("%s", line);
+#else
+    fprintf(stderr, "%s\n", line);
+#endif
+}
+namespace bgbuild { static void settle(int t); }
+// 3.6.9 a track wanted now, at once: read from the cache if it's kept there, else built (the cache is filled in the
+// background, in the menus)
+static void buildOrLoad(int t) {
+    if (tcache::keeps(t) && tcache::fulls()) {
+        uint64_t k = tcache::key(t, TRACKS[t], false, W.flat); std::string p = tcache::path(t, k, false); std::vector<uint8_t> f;
+        if (tcache::fresh(p, k)) {
+            if (worldBuildGuard) worldBuildGuard();
+            uint64_t a = prof::now(); tcache::lowFree = -1; double fb = tcache::freeMB(); tcache::noteFree();
+            size_t sz = 0;
+            if (tcache::readFile(p, f) && (sz = f.size(), tcache::unpack(W, t, k, f))) {
+                if (t >= NTRACKS) tcache::used(k, 0);
+                W.preview = false; W.stopFlag = nullptr; uint64_t b = prof::now(); W.finishGPU();
+                char m[320]; snprintf(m, sizeof m, "cache: track %d read from the drive at once: %.1f MB in %.0f ms, unpacked in %.0f ms, uploaded in %.0f ms", t, sz / 1048576.0,
+                    tcache::lastReadMs, tcache::lastUnpackMs, (prof::now() - b) * 1000.0 / prof::freq()); (void)a;
+                if (fb >= 0) { size_t n = strlen(m); snprintf(m + n, sizeof m - n, "; memory free %.0f MB before, %.0f MB at the lowest", fb, tcache::lowFree); }
+                plat::logLine(m);
+                return;
+            }
+            plat::logLine("cache: a kept track could not be read back: built instead");
+        }
+    }
+    W.build(t);
+}
+// 3.6.9 --viacache (tests): every track load goes through the cache's packing: built (meshes prepared, not uploaded),
+// packed, unpacked into the game's world, packed again (it must come out byte for byte the same), then uploaded. A race
+// on it must go exactly as on the track built the usual way
+static bool cliViaCache = false;
+static void buildViaCache(int t) {
+    World* b = new World(); b->flat = W.flat; b->deferGPU = true; b->build(t);
+    uint64_t k = tcache::key(t, TRACKS[t], false, b->flat); std::vector<uint8_t> f, f2; tcache::pack(*b, k, f); delete b;
+    double packMs = tcache::lastPackMs; size_t packed = f.size(); std::vector<uint8_t> keep = f;
+    bool ok = tcache::unpack(W, t, k, f); double unMs = tcache::lastUnpackMs; if (ok) tcache::pack(W, k, f2);
+    fprintf(stderr, "cache: track %d: %.2f MB of data packed to %.2f MB (%.0f ms), unpacked in %.0f ms; loaded %s; packed again the same: %s\n", t,
+        tcache::lastRaw / 1048576.0, packed / 1048576.0, packMs, unMs, ok ? "yes" : "NO", ok && keep == f2 ? "yes" : "NO");
+    if (!ok) { W.deferGPU = false; W.build(t); return; }
+    W.finishGPU();
+}
+static void loadTrack(int t) { bgbuild::settle(t); if (stockOnline(nc.on) && W.id >= 0 && W.id < NTRACKS) W.id = -1;   /* (2.9.8.4 the list changed under a built track) */ uint64_t t0 = prof::now(); bool built = W.id != t || W.preview; if (built) { netLoadingNotice(); if (cliViaCache) buildViaCache(t); else buildOrLoad(t); if (loadStall > 0 && nc.on) net::sleepMs((int)(loadStall * 1000)); } uint64_t t1 = prof::now(); setupCars(false); if (built) logLoad(t, t0, t1, prof::now(), built); }
 // Track select builds the track you stop on, not every one you scroll past: building a city takes a moment (seconds on
 // the 360), so each left/right only marks it, and it is built once the choice has rested a moment, or at once on start.
 static const int TRACK_SONG[NTRACKS] = { 1, 2, 3, 4, 6, 7, 8 };
 static int trackSong(int t) { t = ((t % (int)TRACKS.size()) + (int)TRACKS.size()) % (int)TRACKS.size(); return TRACKS[t].song > 0 ? TRACKS[t].song : TRACK_SONG[t % NTRACKS]; }   // (a custom track can name its own)
 static const int TRACK_SONG_KEEP_ = 0;   // which song goes with each track (mus::SONGS)
 static int pendingTrack = -1; static float pendingT = 0;
-static void flushPendingTrack() { if (pendingTrack >= 0) { int t = pendingTrack; pendingTrack = -1; loadTrack(t); } }
+// 3.6.4 tracks built in the background, so the track select never freezes. Resting on a track starts a preview: the
+// whole map's plan (ground, road, where every building and tree goes) but meshes only round the start line, about half
+// the work. Moving on stops it at its next step and starts the next. Picking the track starts the race on the preview
+// and builds the full map during the fly-in and countdown; the fly-in waits for it if it has to. A second world object
+// is built on a thread of its own (with the workers), its uploads left for the main thread, then swapped in.
+namespace bgbuild {
+static World* spare = nullptr; static std::atomic<int> st{ 0 };   // 0 idle, 1 building, 2 built (or stopped)
+static std::atomic<bool> stop{ false };
+static int bTrack = -1; static bool bPreview = false;   // what the thread is building
+static int wTrack = -1; static bool wPreview = false;   // what is wanted
+static bool fullPending = false;   // a race started on a preview: the full map comes in when it is built
+static uint64_t t0 = 0, t1 = 0;
+static double spreadMs = 0, spreadMax = 0; static int spreadN = 0;   // (the uploads of the handover in progress: in all, the worst frame, frames)
+static const double HANDOVER_MS = 3, HANDOVER_MENU_MS = 10;   // the uploads' share of a frame while a built track is handed over
+// 3.6.9 the track cache: what the thread did last, for the log
+static int bFrom = 0;   // 0 built, 1 read from the cache, 2 built and stored
+static std::atomic<bool> bFill{ false };   // a build only for the cache (nobody waiting for it)
+static std::vector<uint8_t> filled;   // per track: bit 0 its preview is kept (or known kept), bit 1 its full map
+static void fillDone(int t, bool preview) { if ((int)filled.size() <= t) filled.resize(t + 1, 0); filled[t] |= preview ? 1 : 2; }
+static void fill();
+static bool bRam = false;   // (3.6.10.25 the preview came from memory)
+static double bReadMs = 0, bUnpackMs = 0, bPackMs = 0, bWriteMs = 0, bFreeBefore = -1; static size_t bBytes = 0;
+static void body() {
+#ifdef FCF_GFX_XSDK
+    xsdk_thread_move(2);   // (off the game's hardware thread)
+#endif
+    bFrom = 0; bRam = false; bReadMs = bUnpackMs = bPackMs = bWriteMs = 0; bBytes = 0; tcache::lowFree = -1; tcache::noteFree(); bFreeBefore = tcache::freeMB();
+    if (tcache::keeps(bTrack) && (bPreview || tcache::fulls())) {
+        uint64_t k = tcache::key(bTrack, TRACKS[bTrack], bPreview, spare->flat); std::string p = tcache::path(bTrack, k, bPreview);
+        std::vector<uint8_t> f;
+        if (bFill && tcache::fresh(p, k)) { bFrom = 1; t1 = prof::now(); st = 2; return; }   // (already kept: nothing to do)
+        size_t sz = 0;
+        bool inRam = false;
+        if (!bFill && bPreview) inRam = tcache::ramGet(p, f);   // (3.6.10.25 a preview already in memory: nothing read)
+        if (!bFill && (inRam || tcache::readFile(p, f))) {
+            sz = f.size(); if (bPreview && !inRam) tcache::ramPut(p, f);
+            bool got = tcache::unpack(*spare, bTrack, k, f, &stop);
+            if (!got && tcache::lastStopped) { bFrom = 3; t1 = prof::now(); st = 2; return; }   // (another track wanted: given up, and nothing built)
+            if (!got) goto build;
+            bRam = inRam;
+            if (bTrack >= NTRACKS) tcache::used(k, 0);
+            spare->preview = bPreview; spare->stopFlag = &stop; bFrom = 1; bReadMs = tcache::lastReadMs; bUnpackMs = tcache::lastUnpackMs; bBytes = sz; t1 = prof::now(); st = 2; return; }
+    build:
+        spare->build(bTrack);
+        // 3.6.10.6 only a build nobody is waiting for is packed and written: a wanted one is handed over at once (it was
+        // packed and written first: seconds more before a picked track or the race's map arrived on the 360)
+        if (!stop && bFill) {   // (a stopped build is half a world: never kept)
+            tcache::pack(*spare, k, f, true); uint64_t w0 = prof::now();
+            if (bPreview) tcache::ramPut(p, f);
+            if (tcache::writeFile(p, f)) { bFrom = 2; bPackMs = tcache::lastPackMs; bWriteMs = (prof::now() - w0) * 1000.0 / prof::freq(); bBytes = f.size(); if (bTrack >= NTRACKS) tcache::used(k, f.size()); }
+        }
+        t1 = prof::now(); st = 2; return;
+    }
+    spare->build(bTrack); t1 = prof::now(); st = 2;
+}
+static void logCache(const char* what) {
+    char m[420];
+    if (bFrom == 1 && bBytes && bRam) snprintf(m, sizeof m, "cache: %s of track %d from memory: %.1f MB, unpacked in %.0f ms (%.0f MB kept)", what, bTrack, bBytes / 1048576.0, bUnpackMs, tcache::ramBytes / 1048576.0);
+    else if (bFrom == 1 && bBytes) snprintf(m, sizeof m, "cache: %s of track %d read from the drive: %.1f MB in %.0f ms, unpacked in %.0f ms", what, bTrack, bBytes / 1048576.0, bReadMs, bUnpackMs);
+    else if (bFrom == 2) snprintf(m, sizeof m, "cache: %s of track %d built and kept: %.1f MB packed in %.0f ms, written in %.0f ms (built in %.0f ms)", what, bTrack, bBytes / 1048576.0, bPackMs, bWriteMs, (t1 - t0) * 1000.0 / prof::freq() - bPackMs - bWriteMs);
+    else return;
+    if (bFreeBefore >= 0) { size_t n = strlen(m); snprintf(m + n, sizeof m - n, "; memory free %.0f MB before, %.0f MB at the lowest", bFreeBefore, tcache::lowFree); }
+    plat::logLine(m);
+}
+#if defined(FCF_GFX_XSDK)
+static std::thread th;
+#elif !defined(__EMSCRIPTEN__)
+static SDL_Thread* th = nullptr;
+static int run(void*) { body(); return 0; }
+#endif
+static bool usable() {
+#ifdef __EMSCRIPTEN__
+    return false;   // (no threads on the web)
+#else
+    return !simMode && !g_noGL && jobs::threads() > 1;
+#endif
+}
+static void join() {
+#if defined(FCF_GFX_XSDK)
+    if (th.joinable()) th.join();
+#elif !defined(__EMSCRIPTEN__)
+    if (th) { SDL_WaitThread(th, nullptr); th = nullptr; }
+#endif
+}
+static bool have(int t, bool preview) { return W.id == t && (!W.preview || preview); }   // (a full world will do for a preview)
+static void launch(int t, bool preview) {
+    if (!spare) spare = new World();
+#ifdef FCF_GFX_XSDK
+    gfx::upStats = gfx::UpStats();   // (counted from here to the handover)
+#endif
+    bFill = false;
+    bTrack = t; bPreview = preview; spare->preview = preview; spare->stopFlag = &stop; stop = false; spare->deferGPU = true; st = 1; t0 = prof::now();
+#if defined(FCF_GFX_XSDK)
+    th = std::thread(body);
+#elif !defined(__EMSCRIPTEN__)
+    th = SDL_CreateThread(run, "fcf-build", nullptr); if (!th) body();
+#endif
+}
+static void want(int t, bool preview) {   // what the player wants now; a build of anything else is stopped
+    wTrack = t; wPreview = preview;
+    if (st == 1) { if (bFill || bTrack != t || bPreview != preview) stop = true; return; }   // (a build for the cache, even of this one, is stopped: the wanted one starts when it has)
+    if (st == 0 && !have(t, preview)) launch(t, preview);
+}
+// (3.6.10.6 never a build made only for the cache: when its file is already there nothing was built at all, and the
+// spare world, empty or an old one, was swapped into the game as the wanted track: the crash on the 360)
+static bool builtWanted() { return st == 2 && !stop && !bFill && bTrack == wTrack && bPreview == wPreview; }
+// the built world in: its uploads, then the swap (the old one becomes the spare for next time)
+static void adopt() {
+    join(); logCache(spare->preview ? "the preview" : "the full map"); if (bFrom) fillDone(bTrack, bPreview); bFill = false;
+    uint64_t a = prof::now(); spare->finishGPU(); std::swap(W, *spare); st = 0;
+    uint64_t b = prof::now();
+    if (!W.preview && fullPending && state == RACE) setupWorldSide(); else setupCars(false);
+    if (!W.preview) fullPending = false;
+    logLoad(W.id, t0, t1, t1 + (prof::now() - b), true);
+    double last = (prof::now() - a) * 1000.0 / prof::freq();   // (3.6.6 the handover's last frame: the rest of the uploads, the swap, the cars)
+    char msg[256]; snprintf(msg, sizeof msg, "load: %s of track %d built in the background; uploads over %d frames before (%.0f ms in all, at most %.0f a frame), then one frame of %.0f ms (uploads %.0f)",
+        W.preview ? "the preview" : "the full map", W.id, spreadN, spreadMs, spreadMax, last, (b - a) * 1000.0 / prof::freq());
+    spreadMs = spreadMax = 0; spreadN = 0;
+#ifdef FCF_GFX_XSDK
+    { const double f = 1000.0 / prof::freq(); auto& u = gfx::upStats;
+      xsdk_log_write("load: the uploads: %.1f MB in %u allocations; asking for memory %.0f ms, copying %.0f ms, flushing %.0f ms", u.bytes / 1048576.0, (unsigned)u.allocs, u.alloc * f, u.copy * f, u.inval * f); u = gfx::UpStats(); }
+#endif
+#ifdef FCF_GFX_XSDK
+    xsdk_log_write("%s", msg);
+#else
+    if (cliLoadLog) fprintf(stderr, "%s\n", msg);
+#endif
+}
+static void poll() {   // each frame: take a finished build in, or start the one wanted since (or fill the cache)
+    tcache::ramCheck();
+    if (st == 0) { fill(); return; }
+    if (st != 2) return;
+    if (builtWanted()) {   // (3.6.6 its uploads a few ms a frame first, so the handover never stops the game: the menu or the fly-in carries on)
+        // (3.6.10.25 on the track screen a frame can give more: a menu that runs at 40 fps for a moment is not a race)
+        uint64_t s = prof::now(); bool done = !spare->deferGPU || spare->finishGPUStep((state == RACE ? HANDOVER_MS : HANDOVER_MENU_MS) / 1000.0);
+        double ms = (prof::now() - s) * 1000.0 / prof::freq(); spreadMs += ms; spreadMax = std::max(spreadMax, ms); spreadN++;
+        if (!done) return;
+        adopt(); return; }
+    join(); st = 0; spreadMs = spreadMax = 0; spreadN = 0;
+    if (bFrom == 3) spare->dropBuild();   // (3.6.10.25 an unpack given up: half a world, let go)
+    if (bFill) {   // (3.6.10.6 a build only for the cache leaves nothing behind in memory: its meshes and its data were held until the next build, 100 MB and more of the 360's 512 after a full map)
+        if (!stop) { logCache(bPreview ? "the preview" : "the full map"); fillDone(bTrack, bPreview); }
+        spare->dropBuild(); }
+    if (wTrack >= 0 && !have(wTrack, wPreview)) launch(wTrack, wPreview);
+}
+// --cachefill (tests): every track the cache keeps, built and kept now, on this thread
+static void fillNow() {
+    if (!tcache::on()) return; if (!spare) spare = new World();
+    for (int t = 0; t < (int)TRACKS.size(); t++) if (tcache::keeps(t)) for (int p = 1; p >= (tcache::fulls() ? 0 : 1); p--) {
+        bTrack = t; bPreview = p == 1; spare->preview = bPreview; spare->stopFlag = &stop; stop = false; spare->deferGPU = true; bFill = true; t0 = prof::now();
+        body(); st = 0; logCache(bPreview ? "the preview" : "the full map"); fillDone(t, bPreview); spare->dropBuild();
+    }
+    bFill = false;
+}
+// 3.6.9 the cache filled while nobody needs the thread: each built-in track's preview and full map (and a server's
+// tracks) built and kept once for this build of the game, in the menus (not in a race: the workers are the game's then)
+static void fill() {
+    // (3.6.10.6 only on the quiet screens: not the track select, where it held up the track you flicked to; not a race)
+    if (st != 0 || !tcache::on() || !usable() || !(state == TITLE || state == CARSEL || state == OPTS || state == GARAGE) || fullPending || (wTrack >= 0 && !have(wTrack, wPreview))) return;
+    { double f = tcache::freeMB(); if (f >= 0 && f < 220) return; }   // (the 360: only with memory to spare. Its first run with the cache ran out during one)
+    for (int t = 0; t < (int)TRACKS.size(); t++) {
+        if (!tcache::keeps(t)) continue;
+        for (int p = 1; p >= (tcache::fulls() ? 0 : 1); p--) {   // (previews first: they make the track select instant)
+            if (t < (int)filled.size() && (filled[t] & (p ? 1 : 2))) continue;
+            launch(t, p == 1); bFill = true; return;
+        }
+    }
+}
+static void settle(int t) {   // before track t is needed in full now: take its full build in, or stop what is building
+    if (st == 0) return;
+    if (st == 1 && (bFill || !(bTrack == t && !bPreview))) stop = true;
+    join();
+    if (st == 2 && !stop && !bFill && bTrack == t && !bPreview) { wTrack = t; wPreview = false; adopt(); } else { st = 0; if (bFill) { spare->dropBuild(); bFill = false; } }
+}
+// the race start from the track select: on the preview, with the full map built meanwhile
+static bool raceOnPreview(int t) {
+    if (!usable()) return false;
+    if (st != 0 && bFill) { stop = true; join(); st = 0; spare->dropBuild(); bFill = false; }   // (3.6.10.6 a build for the cache is never the race's world)
+    if (st != 0 && bTrack == t && bPreview) { join(); if (builtWanted() || (st == 2 && !stop)) { wTrack = t; wPreview = true; adopt(); } else st = 0; }
+    else if (st != 0) { stop = true; join(); st = 0; }
+    if (W.id != t) { launch(t, true); join(); wTrack = t; wPreview = true; adopt(); }   // (no preview yet: one now, the short way)
+    if (W.preview) { fullPending = true; want(t, false); }
+    return true;
+}
+}  // namespace bgbuild
+static void flushPendingTrack() { int t = pendingTrack >= 0 ? pendingTrack : bgbuild::st != 0 ? bgbuild::wTrack : W.preview ? W.id : -1; pendingTrack = -1; if (t >= 0) loadTrack(t); }
 static void startRace() {
     netRace = false;
     raceLaps = champOn ? CHAMP_LAPS[champRound] : selLaps * std::max(1, W.def->lapMul);
@@ -146,13 +410,13 @@ static void startRace() {
 static void footReset(); static void netShdEnter(); static int netBotOf(int id); static void netStartRoam();
 static void netStartRace() {
     if (nc.track < 0) return;   // (a custom track still on its way)
-    footReset(); exploreMode = false; trialMode = false; raceLaps = nc.laps; if (stockOnline(true) || W.id != nc.track) W.build(nc.track);
+    footReset(); exploreMode = false; trialMode = false; raceLaps = nc.laps; if (stockOnline(true) || W.id != nc.track) buildOrLoad(nc.track);
     setupCars(true); int slot = 0; for (int i = 0; i < nc.id && i < net::MAXP; i++) if (nc.r[i].present && nc.r[i].racing) slot++;
     placeOnGrid(player, gridS(slot), gridLat(slot));
     raceT = 0; countdown = nc.phase == net::COUNTDOWN ? std::max(0.05f, nc.phaseT) : 0.01f; timeLeft = 999; lapStart = 0; bestLapRace = 0; lastLap = 0; introT = clampf(countdown - 0.6f, 0, INTRO_LEN);   // online: fly in while the server counts down
     aiFinished = 0; finalPlace = 0; timeUp = false; wrongT = 0; sayClear(); state = RACE; netRace = true; nc.finished = false; nc.finishT = 0;
 }
-static void netLeave(const char* why) { footReset(); netClose(why); netRace = false; raceLaps = LAPS; state = TITLE; if (stockOnline(false) || W.id != 0) W.build(0); selTrack = 0; setupCars(true); }
+static void netLeave(const char* why) { footReset(); netClose(why); netRace = false; raceLaps = LAPS; state = TITLE; if (stockOnline(false) || W.id != 0) buildOrLoad(0); selTrack = 0; setupCars(true); }
 static void netReact() {
     if (!nc.on) { if (state == NETLOBBY || (netRace && (state == RACE || state == PAUSED || state == RESULTS))) netLeave(nc.error); return; }
     if (!nc.connected) return;
@@ -181,7 +445,17 @@ static void fireball(V3 p, V3 vel) {
 // its surface by them). The newest eight are kept. amp: about 0.4 for a wading car, 1.5 for a blast
 namespace ripple {
 struct R { float x = 0, z = 0, t0 = -99, amp = 0; }; static R rs[8]; static int next = 0, made = 0; static const float LIFE = 2.6f;
-static void add(float x, float z, float amp) { if (W.HW(x, z) > -0.03f) return; rs[next] = { x, z, T, amp }; next = (next + 1) % 8; made++; }
+static void add(float x, float z, float amp) { if (W.HW(x, z) > -0.03f) return; rs[next] = { x, z, T, amp }; next = (next + 1) % 8; made++;
+    wsim::splash(x, z, 1.0f + 0.6f * amp, 0.30f * amp); }   // (3.6.10.3 and a push on the simulated water)
+// 3.6.10.34 the rings' height there, as FS_WATER's rip() draws them (the options' WATER RINGS at their usual 100): what the jetski feels
+static float h(float x, float z) {
+    float s = 0;
+    for (const R& r : rs) { float age = T - r.t0; if (age < 0 || age >= LIFE || r.amp <= 0) continue;
+        float dx = x - r.x, dz = z - r.z, d = sqrtf(dx * dx + dz * dz) + 0.001f, rad = age * (3.0f + 1.6f * r.amp), life = clampf(1 - age / 2.6f, 0, 1);
+        if ((d - rad) * (d - rad) > 9 * (1 + age * 1.4f)) continue;   // (3.6.10.43 well off its ring: under a ten-thousandth of it, no expf or sinf)
+        float w = expf(-(d - rad) * (d - rad) / (1 + age * 1.4f)) * life * life * r.amp * RINGS_GAIN * 0.05f; s += sinf((d - rad) * 4.2f) * w; }
+    return s;
+}
 }
 // Something lands in the water: a column of mist thrown up (white, hanging a moment before it drifts down), a low
 // skirt of spray thrown outward, and a ring on the water. k: about 0.4 for a car rolling in, 1.2 from a height, 2.5 for
@@ -244,6 +518,8 @@ static void shieldPop(Car& c) {   // the shield breaks, taking the hit
             spawn(c.pos + V3(0, 0.8f, 0) + d * 2.4f, c.vel + d * 9, 0.5f, 0.24f, 0, V3(0.6f, 2.4f, 4), 1, 1, 0); } }
 }
 static void explode(Car& c) {
+    if ((&c == &player || (c.pos.x - player.pos.x) * (c.pos.x - player.pos.x) + (c.pos.z - player.pos.z) * (c.pos.z - player.pos.z) < 3600) && !me.on && crashCam <= 0) { crashCam = 1.0f; crashAt = c.pos; crashCams++;   // (3.6.10.60 seen from the side for a beat)
+        V3 v = len(c.vel) > 1 ? norm(V3(c.vel.x, 0, c.vel.z)) : V3(sinf(c.yaw), 0, cosf(c.yaw)); V3 sd(v.z, 0, -v.x); crashSide = dot(sd, player.pos - c.pos) > 0 ? 1.0f : -1.0f; }
     tm.wrecks++; c.dead = true; c.sunk = false; c.deadT = 1.7f; blast(c.pos + V3(0, 0.8f, 0), c.vel, 1); leaveWreck(c); c.vel = V3(); c.vf = 0; slowT = 0.5f;
 }
 static void remoteWreck(const Car& c) { if (len(c.pos - player.pos) < 400) { blast(c.pos + V3(0, 0.8f, 0), c.vel, nearK(c.pos)); leaveWreck(c); } }
@@ -431,13 +707,15 @@ static void incoming() { incomingT = 1.6f; incomingSaid++; tone(1180, 0.09f, 0.4
 static int incomingNow() { int n = 0; for (const Rocket& r : rockets) if (r.target == TGT_ME) n++; return n; }
 static void incomingStep(float dt) { incomingT = std::max(0.0f, incomingT - dt); int n = state == RACE && !player.dead ? incomingNow() : 0; incomingMax = std::max(incomingMax, n); if (n) incomingFlight += dt; }
 // bots: one rocket each lap (2.9.9.3: given, not picked up; they take no crates, shields or ghosts), fired at a car
-// close ahead of them, us included
+// close ahead of them, us included. 2.9.9.31 none in free roam (they aren't racing anyone: bunched at the start they
+// fired at each other and the rockets flew on into buildings), and only with a clear line to the target, no wall between.
+static float rayWorld(V3 o, V3 d, float maxT, bool cars, int* what);   // (foot.h)
 static void botWeapons(float dt) {
     static float sparkAcc[NAI] = {};
     for (int k = 0; k < NAI; k++) {
         Car& c = ai[k]; if (c.dead || c.finishT >= 0) continue;
         int lap = carLap(k);
-        if (c.botRLap != lap) { c.botRLap = lap; c.botAmmo = 1; tm.aiCrates++; }   // a new lap: its one rocket (one unfired is not kept for later)
+        if (c.botRLap != lap) { c.botRLap = lap; c.botAmmo = exploreMode ? 0 : 1; if (!exploreMode) tm.aiCrates++; }   // a new lap: its one rocket (one unfired is not kept for later)
         if (c.botSLap != lap) { c.botSLap = lap; c.botShields = 1; }   // 2.9.9.15 and its one shield
         for (Rocket& r : rockets) if (r.target == k && r.owner != k && !r.shieldRoll && len(r.p - c.pos) < 30) {   // a rocket coming for it: about half the time it gets its shield up in time
             r.shieldRoll = true; if (c.botShields > 0 && c.shield <= 0 && grng.f() < 0.55f) { c.botShields--; c.shield = SHIELD_TIME; tm.aiShieldsUp++; float nk = clampf(1 - len(c.pos - player.pos) / 150, 0, 1); if (nk > 0) tone(523, 0.12f, 0.4f * nk, 2); }
@@ -450,6 +728,7 @@ static void botWeapons(float dt) {
         else for (int t = 0; t <= NAI; t++) {   // t == NAI: us
             Car* o = t == NAI ? (exploreMode || player.dead || me.on ? nullptr : &player) : t == k ? nullptr : &ai[t];
             if (!o || o->dead) continue; V3 d = o->pos - c.pos; float l = len(d); if (l < 4 || l > bd || dot(d, f) < 0.85f * l) continue;
+            if (rayWorld(c.pos + V3(0, 1.2f, 0), d * (1 / l), l, false, nullptr) < l - 3) continue;   // (2.9.9.31 a wall between: not this one)
             best = t == NAI ? TGT_ME : t; bd = l;
         }
         int wu = -1; V3 wa;   // 2.9.9.15 nothing else ahead: a Warden close by and ahead gets one (it bursts on it: nothing brings a Warden down)

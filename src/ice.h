@@ -120,7 +120,80 @@ static void build() {
         MB q; V3 g1(0.46f, 0.45f, 0.43f), g2(0.36f, 0.35f, 0.34f); q.box(0, 0, 0.55f, 0.45f, 0.3f, -0.45f, 0.5f, g1, 0, g2, 0); q.box(0.1f, -0.1f, 0.4f, 0.5f, 1.1f, -0.35f, 0.4f, g2, 0, g1, 0); rockMesh.upload(q);
     }
 }
+// 2.9.9.29 the polar bear, one skinned body (skin.h, bent on the graphics card): a thick furry body, a head with a
+// snout and a black nose, round ears and four legs that bend at the knee. Ten bones: the body (its root at the hind
+// hips, so it rears up about them), the head, and each leg's upper and lower part. It walks on the diagonals, and
+// rears up on its hind legs to throw, front paws up, head back. The 360 too; with --cpuskin or --noskin, the boxes.
+enum { PB_BODY, PB_HEAD, PB_UFL, PB_UFR, PB_UBL, PB_UBR, PB_LFL, PB_LFR, PB_LBL, PB_LBR, PB_N };
+static const V3 PJ[PB_N] = { V3(0, 1.25f, -0.85f), V3(0, 1.62f, 1.12f),                                   // bind joints: the hind hips' middle, the neck
+    V3(-0.46f, 1.22f, 0.82f), V3(0.46f, 1.22f, 0.82f), V3(-0.46f, 1.2f, -0.85f), V3(0.46f, 1.2f, -0.85f),        // hips and shoulders
+    V3(-0.46f, 0.58f, 0.85f), V3(0.46f, 0.58f, 0.85f), V3(-0.46f, 0.56f, -0.9f), V3(0.46f, 0.56f, -0.9f) };      // knees and elbows
+static skin::Body bearBody; static int bearVerts = 0, bearDrawn = 0; static float forceThrow = -1;   // (tests; forceThrow: --bearpose u, held that far into a throw)
+static void buildBear() {
+    skin::Body& B = bearBody; B.bind.clear(); B.idx.clear();
+    std::vector<M4> bm(PB_N); for (int i = 0; i < PB_N; i++) bm[i] = translate(PJ[i]); B.bones(bm);
+    const V3 fur(0.93f, 0.93f, 0.89f), shade(0.82f, 0.82f, 0.78f), blk(0.04f, 0.04f, 0.05f);
+    const int C = 14;
+    {   // the body: rings along z, rear to chest, a hump over the shoulders; the neck's rings lean on the head
+        struct Rg { float z, y, rx, ry; }; const Rg R[] = { { -1.34f, 1.32f, 0.05f, 0.05f }, { -1.28f, 1.34f, 0.42f, 0.40f }, { -1.12f, 1.36f, 0.64f, 0.56f },
+            { -0.7f, 1.38f, 0.74f, 0.62f }, { -0.1f, 1.38f, 0.72f, 0.60f }, { 0.5f, 1.42f, 0.74f, 0.64f }, { 0.92f, 1.46f, 0.66f, 0.60f }, { 1.14f, 1.58f, 0.46f, 0.46f }, { 1.24f, 1.66f, 0.40f, 0.42f } };
+        int n = (int)(sizeof(R) / sizeof(R[0])); std::vector<V3> Pt(n * C);
+        for (int i = 0; i < n; i++) for (int j = 0; j < C; j++) { float a = 2 * (float)M_PI * j / C; Pt[i * C + j] = V3(R[i].rx * cosf(a), R[i].y + R[i].ry * sinf(a), R[i].z); }
+        B.tube(Pt, n, C, [&](int i, int j, V3& c, float& mat) { (void)i; c = sinf(2 * (float)M_PI * (j + 0.5f) / C) < -0.5f ? shade : fur; mat = 0; },
+            [&](int i, int& b0, int& b1, float& w) { b0 = PB_BODY; b1 = PB_HEAD; w = i >= 7 ? 0.25f * (i - 6) : 0; });
+    }
+    {   // the head: neck to nose, the snout narrowing, the nose black
+        struct Rg { float z, y, rx, ry; }; const Rg R[] = { { 1.04f, 1.66f, 0.40f, 0.43f }, { 1.3f, 1.80f, 0.42f, 0.40f }, { 1.55f, 1.84f, 0.38f, 0.34f }, { 1.72f, 1.76f, 0.24f, 0.21f },
+            { 1.95f, 1.72f, 0.20f, 0.17f }, { 2.04f, 1.73f, 0.12f, 0.10f }, { 2.08f, 1.73f, 0.02f, 0.02f } };
+        int n = (int)(sizeof(R) / sizeof(R[0])); std::vector<V3> Pt(n * C);
+        for (int i = 0; i < n; i++) for (int j = 0; j < C; j++) { float a = 2 * (float)M_PI * j / C; Pt[i * C + j] = V3(R[i].rx * cosf(a), R[i].y + R[i].ry * sinf(a), R[i].z); }
+        B.tube(Pt, n, C, [&](int i, int j, V3& c, float& mat) { (void)j; c = i >= 5 ? blk : i >= 3 ? shade : fur; mat = 0; },
+            [&](int i, int& b0, int& b1, float& w) { b0 = PB_HEAD; b1 = PB_BODY; w = i == 0 ? 0.35f : 0; });
+        MB m; for (int e = -1; e <= 1; e += 2) { m.abox(V3(e * 0.2f, 1.93f, 1.66f), V3(0.045f, 0.035f, 0.03f), blk, 0);   // eyes, and round ears
+            m.abox(V3(e * 0.31f, 2.15f, 1.32f), V3(0.11f, 0.1f, 0.06f), fur, 0); m.abox(V3(e * 0.31f, 2.15f, 1.36f), V3(0.07f, 0.065f, 0.03f), shade, 0); }
+        B.piece(m, ident(), PB_HEAD, nullptr);
+    }
+    for (int L = 0; L < 4; L++) {   // the legs: a tube from inside the body down to the paw, bending at the knee
+        int up = PB_UFL + L, lo = PB_LFL + L; V3 h = PJ[up], k = PJ[lo]; bool front = L < 2;
+        struct Rg { float y, rx, rz, dz; }; const Rg R[] = { { 1.42f, 0.30f, 0.36f, 0 }, { 1.05f, 0.28f, 0.33f, 0 }, { 0.78f, 0.24f, 0.28f, 0 }, { 0.58f, 0.21f, 0.25f, 0 },
+            { 0.34f, 0.20f, 0.23f, 0.02f }, { 0.14f, 0.24f, 0.30f, 0.08f }, { 0.02f, 0.25f, 0.32f, 0.10f }, { 0.0f, 0.05f, 0.05f, 0.10f } };
+        int n = (int)(sizeof(R) / sizeof(R[0])); std::vector<V3> Pt(n * C);
+        for (int i = 0; i < n; i++) for (int j = 0; j < C; j++) { float a = 2 * (float)M_PI * j / C; V3 c0 = R[i].y > k.y ? h : k;
+            Pt[i * C + j] = V3(c0.x + R[i].rx * cosf(a), R[i].y, c0.z + R[i].dz + R[i].rz * sinf(a)); }
+        B.tube(Pt, n, C, [&](int i, int j, V3& c, float& mat) { (void)j; c = i >= 6 ? shade : fur; mat = 0; },
+            [&](int i, int& b0, int& b1, float& w) {
+                if (i == 0) { b0 = up; b1 = PB_BODY; w = 0.5f; } else if (i <= 2) { b0 = up; b1 = lo; w = i == 2 ? 0.2f : 0; } else if (i == 3) { b0 = lo; b1 = up; w = 0.5f; } else { b0 = lo; b1 = up; w = i == 4 ? 0.15f : 0; } });
+        (void)front;
+    }
+    bearVerts = (int)B.bind.size();
+}
+// a bear's bones now: its place and heading, its walk, and how far into a throw it is (rearing up)
+static void bearBones(const Bear& b, std::vector<M4>& out) {
+    out.resize(PB_N);
+    float hit = forceThrow >= 0 ? 0.5f * (1 - forceThrow) + 1e-4f : b.hit;
+    float ph = b.walk * 5, bob = sinf(ph * 2) * 0.04f, u = hit > 0 ? 1 - hit / 0.5f : 0, rear = hit > 0 ? 0.62f * sinf(u * (float)M_PI) : 0;
+    M4 M = mul(translate(b.p + V3(0, bob, 0)), rotY(b.yaw));
+    M4 body = mul(M, mul(translate(PJ[PB_BODY]), rotX(-rear)));
+    auto rel = [&](int i, int par) { return PJ[i] - PJ[par]; };
+    out[PB_BODY] = body;
+    out[PB_HEAD] = mul(body, mul(translate(rel(PB_HEAD, PB_BODY)), rotX(0.25f * sinf(ph) * 0.3f + rear * 0.55f)));
+    for (int L = 0; L < 4; L++) {
+        int up = PB_UFL + L, lo = PB_LFL + L; bool front = L < 2; float side = (L == 0 || L == 3) ? 1.0f : -1.0f;   // (the diagonals step together)
+        float sw = 0.38f * sinf(ph + (side > 0 ? 0 : (float)M_PI)), knee = std::max(0.0f, -sinf(ph + (side > 0 ? 0 : (float)M_PI) + 0.9f)) * 0.55f;
+        if (b.walk <= 0 || hit > 0) { sw *= 0.2f; knee *= 0.2f; }
+        if (front) { sw = sw * (1 - rear / 0.62f) - rear * 1.6f; knee = knee + rear * 1.1f; }   // (reared up: the front paws come up and forward)
+        else { sw = sw * (1 - rear / 0.62f) + rear; }                                       // (the hind legs stay planted as the body tips back)
+        M4 U = mul(body, mul(translate(rel(up, PB_BODY)), rotX(sw)));
+        out[up] = U; out[lo] = mul(U, mul(translate(rel(lo, up)), rotX(front ? -knee : knee)));
+    }
+}
 static void draw(Prog& p) {
+    if (!W.desert() && skin::on && skin::gpu && !g_noGL) {   // 2.9.9.29 the skinned bear
+        if (bearBody.bind.empty()) buildBear();
+        std::vector<M4> Bn; for (const Bear& b : bears) { bearBones(b, Bn); if (bearBody.draw(p, Bn, T)) bearDrawn++; }
+        for (const Cube& q : cubes) { p.m4("uModel", mul(translate(q.p), mul(rotY(q.spin), rotX(q.spin * 0.7f)))); cubeMesh.draw(); }
+        return;
+    }
     for (const Bear& b : bears) {
         float bob = sinf(b.walk * 5) * 0.06f, lean = b.hit > 0 ? -0.35f * sinf(b.hit * 6.28f) : 0;   // (a lumbering bob; up on its back legs to throw)
         p.m4("uModel", mul(translate(b.p + V3(0, bob, 0)), mul(rotY(b.yaw), rotX(lean)))); (W.desert() ? sandMesh : bearMesh).draw();
