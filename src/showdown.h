@@ -748,7 +748,7 @@ static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
       pivot.y += s->stepOff * 0.8f - 0.022f * std::min(run, 1.0f) * (0.5f + 0.5f * cosf(2 * s->stride)) * (1 - aimK);
       if (pvT < 0 || T - pvT > 0.25f || len(pivot - pv) > 3) pv = pivot; pvT = T;
       float kh = 16 + 26 * aimK, kv = 10 + 20 * aimK; pv.x += (pivot.x - pv.x) * (1 - expf(-kh * dt)); pv.z += (pivot.z - pv.z) * (1 - expf(-kh * dt)); pv.y += (pivot.y - pv.y) * (1 - expf(-kv * dt));
-      if (s->alive && !s->riding && !(showdownOn && shdPhase == SH_OVER)) pivot = pv; }   // (3.6.10.65 not on the jetski: at its speeds it lagged two metres and jumped back)
+      if (s->alive && !s->riding && !br::air(s->id) && !(showdownOn && shdPhase == SH_OVER)) pivot = pv; }   // (Pub Dick's BG: nor falling: at 50 m/s it lagged past its 3 m reset and snapped back every few frames)   // (3.6.10.65 not on the jetski: at its speeds it lagged two metres and jumped back)
     dist = clampf(rayWorld(pivot, D * -1.0f, dist + 0.4f, false) - 0.4f, 0.7f, dist);
     V3 want = pivot - D * dist; want.y = std::max(want.y, W.H(want.x, want.z) + 0.35f);
     if (!init || T - lastT > 0.25f || len(want - eyeS) > 8) { eyeS = want; init = true; } lastT = T;

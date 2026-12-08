@@ -394,14 +394,37 @@ static void build() {
       for (int i = 0; i < 6; i++) m.abox(V3(2.12f, 0.6f, 9.0f - i * 3.2f), V3(0.02f, 0.3f, 0.35f), dark, 5), m.abox(V3(-2.12f, 0.6f, 9.0f - i * 3.2f), V3(0.02f, 0.3f, 0.35f), dark, 5);
       planeMesh.upload(m); }
     { MB m; V3 c(0.12f, 0.12f, 0.13f); m.abox(V3(0, 0, 0), V3(1.9f, 0.14f, 0.05f), c, 5); m.abox(V3(0, 0, 0), V3(0.14f, 1.9f, 0.05f), c, 5); propMesh.upload(m); }
-    { MB m; V3 a(0.95f, 0.45f, 0.08f), b(0.92f, 0.92f, 0.90f), line(0.15f, 0.15f, 0.15f);   // the canopy: seven panels in an arc, its lines down to the shoulders
-      const int N = 7; for (int i = 0; i < N; i++) { float u = (i - (N - 1) * 0.5f) / ((N - 1) * 0.5f), x = u * 2.7f, y = 4.6f - u * u * 0.9f; float tilt = -u * 0.45f;
-          V3 c = i % 2 ? b : a; V3 ax(cosf(tilt), sinf(tilt), 0), up(-sinf(tilt), cosf(tilt), 0), fw(0, 0, 1); V3 hx = ax * 0.42f, hy = up * 0.06f, hz = fw * 1.1f, o(x, y, 0.1f);
-          V3 p[8]; for (int k = 0; k < 8; k++) p[k] = o + hx * ((k & 1) ? 1.0f : -1.0f) + hy * ((k & 2) ? 1.0f : -1.0f) + hz * ((k & 4) ? 1.0f : -1.0f);
-          m.quad(p[2], p[3], p[7], p[6], c, 0); m.quad(p[4], p[5], p[1], p[0], c * 0.8f, 0); m.quad(p[0], p[1], p[3], p[2], c * 0.9f, 0); m.quad(p[6], p[7], p[5], p[4], c * 0.9f, 0);
-          if (i == 0 || i == N - 1 || i == N / 2) for (float z : { -0.9f, 0.9f }) { V3 top(x, y - 0.1f, z), bot(x * 0.08f, 1.5f, 0.0f); V3 mid = (top + bot) * 0.5f, d = top - bot; float L = len(d);
-              m.abox(mid, V3(0.012f, L * 0.5f, 0.012f), line, 5); (void)mid; } }
-      chuteMesh.upload(m); }
+    {   // 0.6 the canopy: a ram-air wing of nine cells on an arc, an airfoil in section (open mouths at the front, a thin
+        // trailing edge), alternate cells orange and cream; three rows of lines from its underside to the risers over each
+        // shoulder, and the brakes from the outer trailing edge. Local: feet at 0, facing +z
+        MB m; const int NR = 10, NS = 10; const float S[NS] = { 0, 0.04f, 0.1f, 0.2f, 0.35f, 0.5f, 0.65f, 0.8f, 0.92f, 1 };
+        const float R = 5.2f, HC = 6.3f, SPAN = 0.62f; V3 org(0.95f, 0.42f, 0.06f), crm(0.93f, 0.90f, 0.82f), mouth(0.06f, 0.05f, 0.05f), lineC(0.80f, 0.80f, 0.78f), web(0.10f, 0.10f, 0.12f);
+        V3 T[NR][NS], Bt[NR][NS];
+        for (int k = 0; k < NR; k++) {
+            float th = (-1 + 2.0f * k / (NR - 1)) * SPAN; V3 n(sinf(th), cosf(th), 0), base = V3(0, HC - R, 0) + n * R;
+            for (int j = 0; j < NS; j++) {
+                float s = S[j], t = 0.36f * 2.6f * sqrtf(s) * powf(1 - s, 1.2f) + 0.10f * powf(1 - s, 4), camber = 0.05f * sinf((float)M_PI * s);
+                V3 p = base + V3(0, 0, 1.25f - 2.5f * s); T[k][j] = p + n * (0.55f * t + camber); Bt[k][j] = p - n * (0.45f * t - camber * 0.5f);
+            }
+        }
+        for (int k = 0; k + 1 < NR; k++) {
+            V3 c = k % 2 ? crm : org, cb = c * 0.72f;
+            for (int j = 0; j + 1 < NS; j++) { m.quad(T[k][j], T[k + 1][j], T[k + 1][j + 1], T[k][j + 1], c, 0); m.quad(Bt[k][j], Bt[k][j + 1], Bt[k + 1][j + 1], Bt[k + 1][j], cb, 0); }
+            m.quad(Bt[k][0], Bt[k + 1][0], T[k + 1][0], T[k][0], mouth, 5);   // the cell's open mouth
+        }
+        for (int j = 0; j + 1 < NS; j++) { m.quad(T[0][j], T[0][j + 1], Bt[0][j + 1], Bt[0][j], org * 0.85f, 0); m.quad(T[NR - 1][j], Bt[NR - 1][j], Bt[NR - 1][j + 1], T[NR - 1][j + 1], org * 0.85f, 0); }   // the tips
+        auto strand = [&](V3 a, V3 b, float r, V3 col) {   // a line from a to b: a thin box along it
+            V3 d = b - a; float L = len(d); if (L < 1e-3f) return; V3 ay = d * (1 / L), ref = fabsf(ay.y) < 0.9f ? V3(0, 1, 0) : V3(1, 0, 0), ax = norm(cross(ref, ay)), az = cross(ax, ay);
+            mech::obox(m, (a + b) * 0.5f, ax, ay, az, V3(r, L * 0.5f, r), col, 0);
+        };
+        V3 conf[2] = { V3(-0.30f, 2.45f, 0.05f), V3(0.30f, 2.45f, 0.05f) }, shoulder[2] = { V3(-0.19f, 1.42f, 0.02f), V3(0.19f, 1.42f, 0.02f) };
+        for (int k = 0; k < NR; k++) {
+            int side = k < NR / 2 ? 0 : 1;
+            for (int j : { 2, 5, 7 }) strand(Bt[k][j], conf[side], 0.010f, lineC);   // the A, B and C lines
+            if (k <= 1 || k >= NR - 2) strand(Bt[k][NS - 1], conf[side] + V3(0, -0.05f, -0.12f), 0.008f, lineC);   // the brakes
+        }
+        for (int i = 0; i < 2; i++) { strand(conf[i], shoulder[i], 0.022f, web); strand(conf[i] + V3(0, 0, 0.06f), shoulder[i] + V3(0, 0, 0.06f), 0.018f, web); }   // the risers, front and back
+        chuteMesh.upload(m); }
     { MB m; V3 wood(0.36f, 0.28f, 0.14f), band(0.16f, 0.18f, 0.20f);   // a crate: timber, steel bands, a glowing strip that says it is still shut
       m.abox(V3(0, 0.34f, 0), V3(0.55f, 0.34f, 0.40f), wood, 0); for (float x : { -0.42f, 0.42f }) m.abox(V3(x, 0.34f, 0), V3(0.05f, 0.35f, 0.41f), band, 5);
       m.abox(V3(0, 0.34f, 0.405f), V3(0.30f, 0.05f, 0.01f), V3(1.0f, 0.75f, 0.2f), 3); crateMesh.upload(m); }
