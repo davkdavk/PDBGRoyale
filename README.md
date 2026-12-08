@@ -18,6 +18,15 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.61
+
+- **Medkits and body armour lying about:** a hundred on each island, by the buildings and out in the open.
+- **The downed drop what they carried:** every gun, a box of rounds, and their armour, round where they fell.
+- **A new parachute:** a ram-air canopy of nine cells, its lines gathered to the risers over your shoulders. And no
+  more stutter as you fall (the camera kept snapping back to you).
+- **No more surprise restarts:** going down no longer jumps to the results after 20 seconds (where the next A or ENTER
+  started a new match): you watch on until ENTER, and the results wait a moment before taking a key.
+
 ## What's new in 0.6
 
 **Online: 25 a match.** Press **O** on the title (pad: **Y**) for the server list, and join one of the four lobbies at

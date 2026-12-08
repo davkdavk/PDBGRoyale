@@ -57,16 +57,30 @@ static bool planeOverMap() { return overMap(planePos()); }
 // seed (grng seeded afresh before each, by what it is for), and the match's clock is the server's
 static uint32_t netSeed = 0;   // (net: fighter.h)
 static void reseed(uint32_t salt) { if (net) grng.s = (netSeed ^ (salt * 0x9E3779B9u)) * 2654435761u + salt * 7919u + 1u; }
-static float netClock(float dt); static void netClaim(int i, int crate); static void netJSON(FILE* o); static void netHud();   // (netbr.h)
+static float netClock(float dt); static void netClaim(int i, int crate); static void netJSON(FILE* o); static void netHud(); static int netSlotOf(int i);   // (netbr.h)
+static int lootLaid = 0, bodyDrops = 0;   // test metrics
 static bool hidden(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph == P_PLANE; }
 static bool air(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph != P_GROUND; }
 static bool over() { return on && stage == S_OVER; }   // the match is decided: nobody is hurt any more (a shell still in the air cannot take the win away)
 static int alive() { int n = 0; for (int i = 0; i < players; i++) if (fighters[i].on && fighters[i].alive) n++; return n; }
 static bool land(V3 p) { return W.H(p.x, p.z) > 0.6f && !W.dry(p.x, p.z) && overMap(p); }   // dry ground a person can stand on, in the map
 
+// what a downed fighter drops, round where they fell: each gun they carried, a box of rounds, their armour. Online each
+// has its number (net::BR_BODY + their place * 8 + k), the same in every game, so the server can give it to one
+static void dropBody(Fighter& f) {
+    std::vector<int> kinds; for (int g = G_PISTOL; g < NGUNS && kinds.size() < 6; g++) if (f.ammo[g] > 0) kinds.push_back(g);
+    if (!kinds.empty()) kinds.push_back(D_AMMO); if (f.armour > 10) kinds.push_back(D_ARMOUR);
+    int slot = net ? netSlotOf(f.id) : -1;
+    for (size_t k = 0; k < kinds.size() && k < 8; k++) {
+        float a = f.yaw + 0.4f + k * (2 * (float)M_PI / kinds.size()); V3 p = f.pos + V3(sinf(a), 0, cosf(a)) * 1.4f; p.y = W.ground(p.x, p.z, f.pos.y + 1.0f);
+        if (fabsf(p.y - f.pos.y) > 1.5f || solidAt(p + V3(0, 0.8f, 0), false)) p = f.pos;
+        Drop d = { p, kinds[k] }; d.rar = kinds[k] < NGUNS && !f.remote ? f.rar[kinds[k]] : dropRar(d); d.idx = slot >= 0 ? net::BR_BODY + slot * 8 + (int)k : -1; drops.push_back(d); bodyDrops++;
+    }
+    for (int g = 0; g < NGUNS; g++) f.ammo[g] = 0; f.armour = 0;
+}
 static void addFeed(const char* t, bool mine) { if (feed.size() >= 6) feed.erase(feed.begin()); Feed f; snprintf(f.text, sizeof f.text, "%s", t); f.t = T; f.mine = mine; feed.push_back(f); }
 static void killed(int v, int by) {
-    if (!on) return; const Fighter& t = fighters[v]; char b[64]; static const char* GN[NGUNS] = { "FISTS", "PISTOL", "AK", "SMG", "SHOTGUN", "GRENADE", "SNIPER" };
+    if (!on) return; dropBody(fighters[v]); const Fighter& t = fighters[v]; char b[64]; static const char* GN[NGUNS] = { "FISTS", "PISTOL", "AK", "SMG", "SHOTGUN", "GRENADE", "SNIPER" };
     if (by >= 0 && by != v) snprintf(b, sizeof b, "%s  (%s)  %s", fighters[by].name, GN[fighters[by].gun % NGUNS], t.name);
     else { snprintf(b, sizeof b, "%s WAS TAKEN BY THE FOG", t.name); fogDeaths++; }
     addFeed(b, v == 0 || by == 0);
@@ -119,6 +133,19 @@ static void layCrates() {
         if (!crateFree(p, 45)) continue;
         Crate c; c.p = p; c.yaw = grng.r(0, 6.28f); c.tier = grng.f() < 0.25f ? 1 : 0; crates.push_back(c);
     }
+}
+// medkits and body armour lying about: by the buildings and out in the open (online, numbered from net::BR_LOOT)
+static void layLoot() {
+    reseed(3); int n = 0, nb = (int)W.boxes.size();
+    auto clear = [&](V3 p) { if (!crateFree(p, 6)) return false; for (const Drop& d : drops) if (flatDist(d.p, p) < 20) return false; return true; };
+    for (int tries = 0; tries < 6000 && n < 100; tries++) {
+        V3 p;
+        if (nb && tries % 2 == 0) { const Box& b = W.boxes[(int)(grng.f() * nb) % nb]; if (b.top - b.y0 < 3.0f) continue; float a = grng.r(0, 6.2832f); p = V3(b.cx + cosf(a) * (std::max(b.hx, b.hz) + 2.5f), 0, b.cz + sinf(a) * (std::max(b.hx, b.hz) + 2.5f)); }
+        else p = V3(grng.r(-HALF + 70, HALF - 70), 0, grng.r(-HALF + 70, HALF - 70));
+        p.y = W.ground(p.x, p.z, W.H(p.x, p.z) + 1.0f); if (!clear(p)) continue;
+        Drop d = { p, n % 5 < 3 ? (int)D_MED : (int)D_ARMOUR }; d.rar = R_COMMON; d.idx = net ? net::BR_LOOT + n : -1; drops.push_back(d); n++;
+    }
+    lootLaid = n;
 }
 // a supply drop: somewhere on land inside the next circle, coming down from the sky on its own canopy
 static void supplyDrop() {
@@ -327,7 +354,7 @@ static void start(int t = -1, int wx = -1, uint32_t seed = 0) {
     showdownOn = true; shdCut = true; shdPhase = SH_FIGHT; shdResult = false; shdSpectate = false; drops.clear(); rockets.clear(); shells.clear();
     q3Reset(); for (auto& b : brain) b = Brain(); feed.clear(); nav::clear();
     on = true; stage = S_PLANE; phase = 0; winner = -1; supplies = cratesOpened = fogDeaths = landedN = waterSaves = 0; finished = false; matchT = 0; overT = 0; fogTick = 0; myPlaceT = -1;
-    layCrates();
+    layCrates(); layLoot(); bodyDrops = 0;
     for (int i = 0; i < NSLOT; i++) {
         Fighter& f = fighters[i]; f = Fighter(); f.id = i; f.name = NAMES[i]; f.paint = i == 0 ? player.paint : (i * 3 + 1) % NPAINT; f.strafe = (i % 2) ? 1.0f : -1.0f;
         f.on = i < players; f.alive = i < players; f.bot = i > 0 || footAuto; f.gun = G_FISTS; fillMags(f);
@@ -365,7 +392,8 @@ static void step(float dt) {
         else if (winner > 0) { char b[64]; snprintf(b, sizeof b, "%s SHOUTS THE BAR", fighters[winner].name); say(b, SAY_WARN, 5); }
     }
     if (stage == S_OVER) { overT += dt; if (winner >= 0) fighters[winner].cheer = std::min(1.0f, overT * 3); if (overT > 7) finish(); }
-    else if (!me.alive && me.deadT > 20 && !simMode && !net) finish();   // (online you watch on, until the server calls it)   // you are out: the results, if you have not asked for them (tests watch on to the end)
+    // (0.61 no longer: 20 s after you went down it went to the results by itself, and the next A or ENTER, still being
+    // pressed to jump or to watch, dropped you straight into a new match. You watch on; ENTER takes you to the results)   // you are out: the results, if you have not asked for them (tests watch on to the end)
 }
 
 // ---- the camera: in the plane, out behind it and a little above, turned with the stick or the mouse ----
@@ -546,9 +574,9 @@ static void printJSON(FILE* o, bool open = false) {   // (open: without its clos
     int armed = 0; for (int i = 0; i < players; i++) if (bestGun(fighters[i]) != G_FISTS) armed++;
     fprintf(o, "{\"br\":%d,\"stage\":%d,\"state\":%d,\"players\":%d,\"alive\":%d,\"jumped\":%d,\"landed\":%d,\"armed\":%d,\"crates\":%d,\"cratesOpened\":%d,\"drops\":%d,"
                "\"phase\":%d,\"zoneR\":%.1f,\"nextR\":%.1f,\"fogDeaths\":%d,\"supplies\":%d,\"winner\":%d,\"myPlace\":%d,\"myKills\":%d,\"myHp\":%.1f,\"matchT\":%.1f,\"waterSaves\":%d,"
-               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d",
+               "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d,\"lootLaid\":%d,\"bodyDrops\":%d,\"myArmour\":%.0f",
             (int)on, stage, (int)state, players, alive(), jumped, landedN, armed, (int)crates.size(), cratesOpened, (int)drops.size(), phase, zoneR, nextR, fogDeaths, supplies, winner, me.place, me.kills, me.hp, matchT, waterSaves,
-            me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok);
+            me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok, lootLaid, bodyDrops, me.armour);
     if (!open) fputs("}\n", o);
 }
 static void printJSONNet(FILE* o) {   // (--sim online: the match's report and netbr's, one line)

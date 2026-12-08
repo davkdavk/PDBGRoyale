@@ -638,6 +638,7 @@ static void footFrame(float dt) {
                 continue;
             }
             if (netShd) { if (d.idx >= 0) f.claim |= (uint16_t)(1u << d.idx); continue; }   // online: ask the server for it
+            if (br::net) { if (d.idx >= 0) br::netClaim(f.id, d.idx); continue; }   // (Pub Dick's BG online: the same)
             takeDrop(f, d); d.back = br::on ? 1e9f : showdownOn ? SH_RESPAWN * (d.kind == G_LAUNCHER ? 3 : 1) : 40.0f;   // the grenade launcher is slow to come back
         }
     }

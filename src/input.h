@@ -163,10 +163,10 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         break;
     case RESULTS:
         if (br::on && br::net) {   // (online: back to the lobby for the next drop, or off the server)
-            if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::stop(); footReset(); shdSpectate = false; for (auto& f : fighters) f.remote = false; state = brn::on ? NETLOBBY : TITLE; if (!brn::on) setupCars(false); }
-            else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); brn::leave(""); }
+            if (resultsT > 2.5f && k == SDLK_RETURN) { ok(); br::stop(); footReset(); shdSpectate = false; for (auto& f : fighters) f.remote = false; state = brn::on ? NETLOBBY : TITLE; if (!brn::on) setupCars(false); }
+            else if (resultsT > 2.5f && k == SDLK_ESCAPE) { ok(); brn::leave(""); }
             break; }
-        if (br::on) { if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::start(); } else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); br::stop(); footReset(); state = TITLE; setupCars(false); } break; }
+        if (br::on) { if (resultsT > 2.5f && k == SDLK_RETURN) { ok(); br::start(); } else if (resultsT > 2.5f && k == SDLK_ESCAPE) { ok(); br::stop(); footReset(); state = TITLE; setupCars(false); } break; }
         if (netRace) {
             if (k == SDLK_ESCAPE) netLeave("");
         } else if ((k == SDLK_RETURN || k == SDLK_ESCAPE) && resultsT > 1) {

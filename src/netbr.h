@@ -57,6 +57,7 @@ static net::BrFoot footOf(const Fighter& f) {
     s.hp = (uint8_t)clampf(ceilf(f.hp), 0, 255); s.armour = (uint8_t)clampf(ceilf(f.armour), 0, 255); s.gun = (uint8_t)f.gun; s.fireSeq = (uint8_t)(f.shots & 255);
     s.flags = (f.on ? net::FF_ON : 0) | (f.alive ? net::FF_ALIVE : 0) | (f.aim > 0.5f ? net::FF_AIM : 0) | (f.rollT > 0 ? net::FF_ROLL : 0) | (f.sprinting ? net::FF_SPRINT : 0) | (f.gibbed ? net::FF_GIB : 0) | (f.reloadT > 0 ? net::FF_RELOAD : 0);
     int ts = slotOfLocal(f.target); s.target = ts >= 0 ? (uint8_t)ts : net::NOBODY; s.move = footMoveBits(f); s.air = (uint8_t)br::air_[f.id].ph;
+    for (int g = G_PISTOL; g < NGUNS && g < 8; g++) if (f.ammo[g] > 0) s.guns |= (uint8_t)(1 << g);
     return s;
 }
 static void dealtOf(const Fighter& f, uint16_t* d) {
@@ -109,14 +110,17 @@ static void apply(float dt) {
     int newG = (uint16_t)(st.ngrants - grantsSeen); if (newG > net::BR_GRANTS) newG = net::BR_GRANTS;
     for (int k = newG; k > 0; k--) {
         const net::BrGrant& g = st.g[(uint16_t)(st.ngrants - k) % net::BR_GRANTS]; int i = localOfSlot(g.slot);
-        if (g.crate < br::crates.size()) {
+        if (g.crate >= net::BR_LOOT) {   // a pick-up lying on the ground (the medkits and armour, or what someone dropped)
+            for (Drop& d : drops) if (d.idx == g.crate && d.back <= 0) { if (i >= 0 && !fighters[i].remote) { takeDrop(fighters[i], d); if (i == 0) grantsMine++; } d.back = 1e9f; }
+        } else if (g.crate < br::crates.size()) {
             br::Crate& c = br::crates[g.crate];
             if (i >= 0 && !fighters[i].remote) { br::openCrate(c, &fighters[i]); if (i == 0) { grantsMine++; say(c.supply ? "SUPPLY DROP!" : c.tier ? "A GOOD CRATE" : "CRATE", c.supply ? V3(1, 0.5f, 0.2f) : SAY_GOOD, 1.0f); rumble(0.3f, 90); } }
             else if (c.openT < 0) br::openCrate(c);
         }
     }
     grantsSeen = st.ngrants;
-    for (size_t k = 0; k < br::crates.size() && k < (size_t)net::BR_CRATEBYTES * 8; k++) if ((st.opened[k >> 3] >> (k & 7) & 1) && br::crates[k].openT < 0) br::openCrate(br::crates[k]);
+    for (size_t k = 0; k < br::crates.size() && k < (size_t)net::BR_LOOT; k++) if ((st.opened[k >> 3] >> (k & 7) & 1) && br::crates[k].openT < 0) br::openCrate(br::crates[k]);
+    for (Drop& d : drops) if (d.idx >= 0 && d.idx < net::BR_CRATEBYTES * 8 && d.back <= 0 && (st.opened[d.idx >> 3] >> (d.idx & 7) & 1)) d.back = 1e9f;   // (taken by someone)
     // each place
     for (int s = 0; s < NP; s++) {
         int i = localOf[s]; Fighter& f = fighters[i]; const net::BrSlot& o = st.p[s]; NetF& n = nf[i];
@@ -132,8 +136,9 @@ static void apply(float dt) {
         takenSeen[s] = o.taken; if (o.pid == net::BR_EMPTY && !f.alive) continue;
         int ph = o.s.air <= br::P_GROUND ? o.s.air : br::P_GROUND; br::Air& a = br::air_[i]; if (ph == br::P_CHUTE && a.ph != br::P_CHUTE) a.chuteK = 0; a.ph = ph;
         if (a.ph == br::P_CHUTE) a.chuteK = std::min(1.0f, a.chuteK + dt * 2.5f);
+        if (f.alive) { for (int g = G_PISTOL; g < NGUNS && g < 8; g++) f.ammo[g] = (o.s.guns >> g & 1) ? std::max(1, f.ammo[g]) : 0; f.armour = o.s.armour; }   // (what they carry: what they drop)
         if (f.alive && !(o.s.flags & net::FF_ALIVE)) {   // down (their game says so, or they left)
-            f.alive = false; f.deadT = 0; f.hp = 0; f.target = -1; sfx(f.pos, 110, 0.5f, 0.6f, 0, -40); if (o.s.flags & net::FF_GIB) gibFighter(f, f.pos + yawDir(f.yaw) * 1.5f);
+            f.pos = V3(o.s.x, o.s.y, o.s.z); f.alive = false; f.deadT = 0; f.hp = 0; f.target = -1; sfx(f.pos, 110, 0.5f, 0.6f, 0, -40); if (o.s.flags & net::FF_GIB) gibFighter(f, f.pos + yawDir(f.yaw) * 1.5f);
             br::killed(i, o.hitBy < NP && o.hitBy != s ? localOfSlot(o.hitBy) : -1);
         }
         if (fresh) { n.pos = V3(o.s.x, o.s.y, o.s.z); n.vel = V3(o.s.vx, o.s.vy, o.s.vz); n.yaw = o.s.yaw; n.age = 0; }
@@ -186,6 +191,7 @@ static float netClock(float dt) {   // how far the match clock moves this frame:
 }
 static void netHud();
 static void netClaim(int i, int crate) { if (i >= 0 && i < NSLOT) brn::claim[i] = crate; }
+static int netSlotOf(int i) { return brn::slotOfLocal(i); }
 static void netJSON(FILE* o) {
     fprintf(o, ",\"online\":1,\"connected\":%d,\"netId\":%d,\"mySlot\":%d,\"hosting\":%d,\"srvStage\":%d,\"srvAlive\":%d,\"srvPlayers\":%d,\"srvPeople\":%d,\"seed\":%u,\"matches\":%d,"
                "\"grantsMine\":%d,\"claimsSent\":%d,\"remoteMoves\":%d,\"hostedFrames\":%d,\"maxPeople\":%d,\"overSeen\":%d,\"dmgIn\":%.1f,\"srvWinner\":%d,\"winnerLocal\":%d,\"netError\":\"%s\"",

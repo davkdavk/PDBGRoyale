@@ -89,7 +89,7 @@ static Fighter fighters[NSLOT]; static Fighter& me = fighters[0];   // fighters[
 // Pub Dick's BG (br.h): the battle royale. hidden: still in the plane (not drawn, not a target); air: in the plane,
 // falling or under the canopy (br.h moves them, not stepFighter); killed: the kill feed and the placing
 namespace br { static bool on = false; static bool hidden(int i); static bool air(int i); static void killed(int victim, int by); static bool over(); static FootIn think(Fighter& f, float dt);
-               static void stepAir(Fighter& f, const FootIn& in, float dt); static bool net = false; static void netStepRemote(Fighter& f, float dt); }
+               static void stepAir(Fighter& f, const FootIn& in, float dt); static bool net = false; static void netStepRemote(Fighter& f, float dt); static void netClaim(int i, int crate); }
 // your attributes, from the levels earned in free roam (minis.h sets them every frame; online they stay at these)
 static float footMaxHp = 100, footLungs = 4.5f, footAimMul = 1, footStartArmour = 0, footDmgMul = 1, carArmourMul = 1, nitroMul = 1;
 static void netRoamHit(int slot, int kind, float dmg);   // (netroam.h) our punch or bumper on a mini Warden another game runs
