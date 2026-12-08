@@ -10,17 +10,20 @@ static void rippleWakes() {
     if (state != RACE) return;
     auto wake = [](const Car& c) { if (!c.dead && c.pos.y < 0.9f && len(c.vel) > 1.5f) ripple::add(c.pos.x, c.pos.z, 0.45f); };
     wake(player); for (auto& c : ai) wake(c);
-    V3 a = avatarPos(); if (me.on && a.y < 0.6f) ripple::add(a.x, a.z, 0.3f);
+    V3 a = avatarPos(); if (me.on && a.y < 0.6f && !jet::isRiding()) ripple::add(a.x, a.z, 0.3f);   // (3.6.10.34 not sat on the jetski: its wake is wake::)
 }
 static float fullSayT = 0; static int ghostPasses = 0, carTouches = 0;   // (2.9.8.3 "ROCKETS FULL" now and then, not every frame)
 static void update(float dt) {
+    PROF("update (all)");
     secret::step(dt);
     rippleWakes();
     T += dt; frameNo++;
     if (logoT >= 0) { float t0 = logoT; logoT += dt; logoSounds(t0, logoT); if (logoT >= LOGO_LEN) logoT = -1; }
-    if (pendingTrack >= 0 && (pendingT -= dt) <= 0) flushPendingTrack();
+    bgbuild::poll();   // (3.6.4 a track built in the background: swapped in when it is ready)
+    if (pendingTrack >= 0 && (pendingT -= dt) <= 0) { if (bgbuild::usable()) { bgbuild::want(pendingTrack, true); pendingTrack = -1; } else flushPendingTrack(); }
     netPump(dt, state == NETLOBBY); netTrackPieces(); netEventPieces(); netShareFrame(dt); netVoteFrame(dt); netReact(); netRoamFrame(dt);
-    if (state == NETJOIN && !nc.on) srvPump(dt);
+    brn::pump(dt);   // (Pub Dick's BG online)
+    if (state == NETJOIN && !nc.on && !brn::on) srvPump(dt);
     if (wxMixK < 1) { wxMixK = std::min(1.0f, wxMixK + dt / wxTurn); if (wxMixK >= 1) wxFrom = weather; }   // (weather turning mid-race)
     if (nc.on && (netRace || state == NETLOBBY)) {   // online: the server picks; 2.9.9.3: in a race it can turn it (the track's file), over wxOver s
         int w = nc.weather % NWX; if (weather != w) { if (netRace && nc.wxOver > 0) turnWeather(w, nc.wxOver); else { weather = w; settleWeather(); } } }   // online: the server picks
@@ -34,7 +37,7 @@ static void update(float dt) {
 #endif
     bool driving = state == RACE || state == RESULTS || state == TITLE || (netRace && state == PAUSED);
     snd.musicDuck = state == PAUSED ? 0.35f : (state == RACE || state == RESULTS ? 0.85f : 1.0f);
-    mus::want = (state == TITLE || state == CARSEL || state == OPTS || state == NETJOIN || state == NETLOBBY) ? 0 : showdownOn ? 5 : trackSong(state == TRACKSEL ? selTrack : W.id);   // each track has its own song, the showdown too; the menus keep the title song
+    mus::want = (state == TITLE || state == CAMPMAP || state == CARSEL || state == OPTS || state == NETJOIN || state == NETLOBBY) ? 0 : showdownOn ? 5 : trackSong(state == TRACKSEL ? selTrack : W.id);   // each track has its own song, the showdown too; the menus keep the title song
     {   // 2.9.9.5 and the mp3 for it, if there is one: music/main.mp3 (the menus), showdown.mp3, track0.mp3.. (a custom track: its name),
         // or what the track's event file names on a "music" line (online: the server's file, so the server's choice)
         int t = state == TRACKSEL ? selTrack : W.id; std::string m;
@@ -49,8 +52,19 @@ static void update(float dt) {
 #ifdef FCF_EDITOR
     evx::tape::stepBegins();   // (fcfedit's preview: a step on its tape)
 #endif
-    Input in; bool go = true; career::step(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
-    if (state == RACE && introT > 0) introT = std::max(0.0f, introT - dt);
+    Input in; bool go = true; career::step(dt); camp::step(dt); obj::step(dt); obj::stepAirFlowers(); portal::step();   // (2.9.8.3 the career: your grid spot, the result, the garage)
+    {   // 3.6.10.42 the fly-in waits at its end until the full map is in AND the frames have settled: swapping the map in
+        // (and the first draw of anything new) costs a few long frames, which landed on the countdown. Eight smooth frames
+        // in a row (under 50 ms each, by the clock), or 5 s at most of waiting, then 3, 2, 1. Tests keep their own time
+        static uint64_t lastT = 0; static int smooth = 0; static float held = 0;
+        uint64_t now = plat::ticks(); double ms = lastT ? (double)(now - lastT) * 1000.0 / (double)plat::tickFreq() : 999; lastT = now;
+        smooth = ms < 50 ? smooth + 1 : 0;
+        if (state == RACE && introT > 0) {
+            bool wait = bgbuild::fullPending || (!simMode && !netRace && smooth < 8 && held < 5);
+            if (wait && introT <= 0.3f) held += dt; else if (introT > 0.3f) held = 0;
+            introT = std::max(wait ? 0.3f : 0.0f, introT - dt); introHeld = held;
+        }
+    }
     if (state == RACE) { if (countdown > 0) { float c0 = countdown; countdown -= ((introT > 0 && !netRace) || career::toGrid) ? 0 : dt;   // offline the countdown waits for the fly-in; online the server's clock runs on
         go = false; for (int k = 3; k >= 1; k--) if (c0 > k - 0.4f + 0.0f && countdown <= k - 0.4f) tone(440, 0.25f, 0.5f, 2); if (countdown <= 0) { tone(880, 0.6f, 0.6f, 2); say("GO!", SAY_GOOD, 1.2f);
             if (gasHold > 0.01f && gasHold < 0.4f) {
@@ -112,14 +126,14 @@ static void update(float dt) {
         const int sub = std::max(1, (int)ceilf(dt / (1 / 120.f)));
         for (int s = 0; s < sub; s++) {
             float h = dt / sub; Input pin = in; if (!go && !career::toGrid) { pin.gas = 0; pin.nitro = false; } else if (!go) pin.nitro = false;   // on the grid: no throttle and no nitro (nitro pushes the car with the throttle up)
-            stepPlayer(player, pin, h);
+            { PROF("player car"); marine::cliFootTo(); if (marine::onSki()) marine::stepPlayer(pin, h, go || career::toGrid); else { stepPlayer(player, pin, h); if (marine::inCar) marine::idleSki(h); } }   // (3.6.10.44 in your car: it drives; your ski floats where you left it)   // (3.6.10.36 a water race: your jetski)
             if (netRace && !ghosting()) for (auto& r : nc.r) {   // other players: push our own car out of theirs (2.9.8.3 not as a ghost)
                 if (!r.present || !r.racing || r.car.dead || player.dead) continue; const Car& a = r.car;
                 Contact k; if (carContact(player, a, k)) bumpPlayer(k, a.vel, 1);   // their own game knocks them about
             }
             if ((!exploreMode || state == TITLE) && !nc.on && !showdownOn && !trialMode) for (auto& a : ai) {   // the racers stop for the showdown (manic: there are none)
                 if (a.dead) { a.deadT -= h; if (a.deadT <= 0) { a.dead = false; a.hp = 100; a.hurtShow = 0; a.latV = 0; a.stot += 8; a.lat = a.latT = clampf(a.lat > 0 ? a.lat - 4.5f : a.lat + 4.5f, -(ROADW - 2.5f), ROADW - 2.5f); } continue; }   // (2.9.2 whole again, and on the road)   // hit by a rocket: back on the road beside its wreck
-                stepAI(a, h, go, player.progress);
+                { PROF("ai drive"); if (marine::on()) marine::stepAI(a, h, go, player.progress); else stepAI(a, h, go, player.progress); }
                 a.hp = std::min(100.0f, a.hp + CAR_MEND * h); a.hurtShow = std::max(0.0f, a.hurtShow - h);   // (2.9.2 it mends as it goes, as yours does)
                 float dx = player.pos.x - a.pos.x, dz = player.pos.z - a.pos.z, d = sqrtf(dx * dx + dz * dz); int ak = (int)(&a - ai); whooshCD[ak] -= h;
                 if (d < 7 && d > 2.3f && fabsf(player.vf - a.speed) > 9 && whooshCD[ak] <= 0 && state == RACE) { whooshCD[ak] = 2; tone(700, 0.35f, 0.22f, 1, 5000); }
@@ -132,7 +146,7 @@ static void update(float dt) {
                 }
             }
         }
-        if ((!exploreMode || state == TITLE) && !nc.on && !showdownOn && !trialMode) carContacts(go && state != RESULTS);
+        if ((!exploreMode || state == TITLE) && !nc.on && !showdownOn && !trialMode) { PROF("car contacts"); carContacts(go && state != RESULTS); }
         if (cliKnockK >= 0 && go && raceT > 4 && !ai[cliKnockK].dead) { Car& a = ai[cliKnockK]; float y = a.yaw - a.wob; bumpBot(a, cosf(y), -sinf(y), 0, cliKnockJ, a.pos); cliKnockK = -1; }   // (--knock K,J tests: a side knock to bot K)
         if (!go && !career::toGrid && in.gas > 0) player.wheelspin = true;   // rev on the line
         if (!go && showAI()) for (int k = 0; k < NAI; k++) tm.gridDrift = std::max(tm.gridDrift, hypotf(ai[k].pos.x - aiGrid[k].x, ai[k].pos.z - aiGrid[k].z));   // test metric: nobody creeps before the start
@@ -183,7 +197,7 @@ static void update(float dt) {
         for (auto& t : fireAt) if (t >= 0 && raceT >= t) { fireRocket(); t = -1; }
         for (auto& t : resetAt) if (t >= 0 && raceT >= t) { doReset(); t = -1; }
         for (auto& c : crates) c.cd = std::max(0.0f, c.cd - dt);   // (2.9.9.15 a taken crate is back 3 s later)
-        if (!exploreMode && !player.dead && !me.on && !showdownOn) for (auto& c : crates) {   // each crate: two more rockets, up to what your level holds; 2.9.9.15 gone for 3 s, then back. Only in a race
+        if (!player.dead && !me.on && !showdownOn && !(exploreMode && (netRace || nc.on))) for (auto& c : crates) {   // each crate: two more rockets, up to what your level holds; 2.9.9.15 gone for 3 s, then back. 3.6.10.52 roaming too (offline): the Sand Elemental and the cactus fall only to blasts, and roaming had no rockets
             if (c.cd > 0 || std::max(player.lap, 1) < c.fromLap) continue; V3 d = c.p - (player.pos + V3(0, 0.8f, 0)); if (dot(d, d) > 3.3f * 3.3f) continue;
             if (ammo >= rocketCap()) { if (fullSayT <= 0) { say("ROCKETS FULL", SAY_INFO, 1.2f); fullSayT = 3; } continue; }   // (full: it stays)
             c.cd = CRATE_BACK; rocketLap = player.lap; int got = std::min(CRATE_ROCKETS, rocketCap() - ammo); ammo += got; ammoFlash = 1; tm.pickups++; { char rb[48]; snprintf(rb, sizeof rb, "ROCKETS +%d  (%d/%d)", got, ammo, rocketCap()); say(rb, SAY_GOOD, 1.8f); } tone(330, 0.12f, 0.45f, 2); tone(495, 0.12f, 0.45f, 2, 0, 0.09f); tone(660, 0.22f, 0.45f, 2, 0, 0.18f); rumble(0.4f, 200);
@@ -203,7 +217,7 @@ static void update(float dt) {
         resetHint = stuck || lost ? resetHint + dt : std::max(0.0f, resetHint - dt * 3);
     }
     shieldPopT = std::max(0.0f, shieldPopT - dt * 2); if (state != RACE && state != PAUSED) player.shield = 0;
-    if (mech::on) {   // the Wardens walk their beats; their feet shake the ground near us. Smoke and dust are pushed straight in: no draw from the race's random numbers
+    if (mech::on) { PROF("wardens");   // the Wardens walk their beats; their feet shake the ground near us. Smoke and dust are pushed straight in: no draw from the race's random numbers
         static float shdHeld = 0, lastRaceT = 0; if (raceT < lastRaceT - 0.5f) shdHeld = 0; lastRaceT = raceT;   // the race clock stops for the showdown; the Wardens and UFOs don't
         if (showdownOn && state == RACE) shdHeld += dt;
         mechT = (state == RACE || state == RESULTS || state == PAUSED) ? raceT + 6 + shdHeld : T;
@@ -211,27 +225,33 @@ static void update(float dt) {
             mech::Unit& m = mech::unit[u]; int foot = mech::update(m, mechT, player.pos); if (g_noGL) tm.mechFootErr = std::max(tm.mechFootErr, mech::footError(m));
             if (foot) {
                 tm.stomps++; V3 fp = mech::footAt(m, foot); fp.y = mech::groundAt(fp.x, fp.z); float d = len(fp - player.pos);
+                if (W.HW(fp.x, fp.z) < -0.03f) { waterSplash(fp, 2.2f); wsim::splash(fp.x, fp.z, 6.5f, 0.9f); }   // (3.6.10.20 a Warden's foot down in the sea: a great push on the water, and spray)
                 if (d < 220) { float k = 1 - d / 220; shake = std::max(shake, 0.4f * k); rumble(0.6f * k, 220); tone(48, 0.45f, 0.9f * k, 0, -20); tone(95, 0.18f, 0.5f * k, 1, -40); }
                 if (!g_noGL && d < 400) for (int i = 0; i < 26; i++) { float a = i * 0.2417f * 6.2831853f; V3 v(cosf(a) * (5 + i % 4), 1.0f + (i % 3), sinf(a) * (5 + i % 4));
                     if (parts.size() < 5200) parts.push_back({ fp + V3(cosf(a) * 2.5f, 0.3f, sinf(a) * 2.5f), v, 1.8f, 1.8f, 1.1f, 1.6f, fp.y < 0.2f ? V3(0.75f, 0.8f, 0.85f) : V3(0.36f, 0.32f, 0.27f), 0.45f, 0, (i % 7) / 7.0f, 0.2f, 0 }); }   // dust, or spray in the sea
             }
+            { static float wadeT[mech::NUNIT] = {}; wadeT[u] -= dt;   // (3.6.10.20 and between footfalls its legs stir the water they stand in)
+              if (wadeT[u] <= 0) { wadeT[u] = 0.2f; for (int sd = -1; sd <= 1; sd += 2) { V3 fq = mech::footAt(m, sd); if (W.HW(fq.x, fq.z) < -0.03f) wsim::splash(fq.x, fq.z, 4.0f, 0.05f + 0.10f * m.gait); } } }
             static float acc[mech::NUNIT] = {}; static unsigned k = 0;
             if (!g_noGL && len(m.at - player.pos) < 900) for (acc[u] += dt * 14; acc[u] >= 1; acc[u] -= 1) { k++; float j = (k * 37 % 17) / 17.0f - 0.5f, l = (k * 53 % 13) / 13.0f - 0.5f;
                 if (parts.size() < 5200) parts.push_back({ mech::stackTop(m, k & 1 ? 1 : -1, mechT), V3(j * 1.2f + 0.8f, 3.2f + l, l * 1.2f), 3.2f, 3.2f, 0.9f, 1.3f, V3(0.2f, 0.2f, 0.21f), 0.42f, 0, (k % 97) / 97.0f, 0.5f, 0 }); }
         }
     }
-    if (mech::on) wfx::step(mechT, dt); else if (!W.discs.empty() || !wfx::ufos.empty()) wfx::clear();   // UFOs, seeds and flowers; solid feet and wrecks
+    if (mech::on) { PROF("warden fx"); wfx::step(mechT, dt); } else if (!W.discs.empty() || !wfx::ufos.empty()) wfx::clear();   // UFOs, seeds and flowers; solid feet and wrecks
     resetCD = std::max(0.0f, resetCD - dt); ammoFlash = std::max(0.0f, ammoFlash - dt * 1.5f);
     lockTgt = state == RACE && ammo > 0 && !player.dead && !me.on ? pickTarget() : -1;
     netBotsFrame(dt);   // online, if the server has made us the host: the bots' cars
-    if (driving) { stepRockets(dt); stepWreckage(dt, state != TITLE); footFrame(dt); }
-    if (state == RACE && countdown <= 0 && !br::on) director::step(dt);   // (Pub Dick's BG: no scripted events in a match)
+    if (driving) { { PROF("rockets"); stepRockets(dt); } { PROF("wreckage"); stepWreckage(dt, state != TITLE); } { PROF("on foot"); footFrame(dt); } }
+    if (state == RACE && countdown <= 0 && !br::on) director::step(dt);
+    prof::mark("track events");
     dust::step(dt);   // (2.9.9.17 a desert track's dust devils)
     polar::step(dt);   // (2.9.9.19 an ice track's snow and polar bears; 2.9.9.20 a desert's sand minis)
     sandel::step(dt);   // (2.9.9.20 a desert track's Sand Elemental)
-    eyes::step(dt);   // (2.9.9.24 free roam: Eyeball Nate)   // (online too, 2.3: the server sends its file, netroam.h)
+    eyes::step(dt);   // (2.9.9.24 free roam: Eyeball Nate)
+    cactus::step(dt);   // (3.6.10.52 the Giant Cactus)   // (online too, 2.3: the server sends its file, netroam.h)
     if (state == RACE || state == PAUSED || state == RESULTS) { fall::step(dt); if (state == RACE) { dolphin::step(dt); jetdrop::step(dt); } }   // scripted events
     // --- keys ---
+    prof::mark(nullptr);
     if (state == RACE) for (size_t k = 0; k < W.keys.size(); k++) {
         if (keysGot[W.id] >> k & 1) continue; V3 d = W.keys[k] - (avatarPos() + V3(0, 0.8f, 0));
         if (dot(d, d) < 3.4f * 3.4f && (!player.dead || me.on)) {
@@ -251,7 +271,7 @@ static void update(float dt) {
           } }
     }
     // --- effects ---
-    if (driving && !player.dead) {
+    if (driving && !player.dead) { PROF("player extras");
         float sp = fabsf(player.vf); V3 f(sinf(player.yaw), 0, cosf(player.yaw)), sd(cosf(player.yaw), 0, -sinf(player.yaw));
         bool spin = (player.wheelspin && sp < 9 && in.gas > 0) || (player.braking && sp > 30 && in.brake > 0.9f);
         bool skid = player.grounded && (player.slip > 5.5f || spin);            // tyres howling (front scrub counts)
@@ -326,11 +346,16 @@ static void update(float dt) {
         target = std::max(target, player.boost);
         rpm += (target - rpm) * std::min(1.0f, 7 * dt);
         snd.engF = (62 + 185 * rpm) * S.snd; snd.engV = state == RACE || state == RESULTS ? 0.3f + 0.7f * in.gas : 0.25f;
-        snd.skid = skid && !player.offroad ? clampf(0.25f + player.slip * 0.03f, 0, 0.9f) : (player.offroad && sp > 6 && player.grounded ? 0.18f : 0); snd.wind = clampf(sp / 75, 0, 1) * 0.6f + wx().wind * 0.45f; snd.nitro = player.boost * 0.5f; snd.rain = wx().rain * 0.3f;
-        if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; }
-        if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; }   // on foot: your engine idles behind you
+        snd.skid = skid && !player.offroad ? clampf(0.25f + player.slip * 0.03f, 0, 0.9f) : 0;
+        { float x = player.pos.x, z = player.pos.z;   // 3.6.10.66 the tyres: what they roll on, how loud, and the squeal
+          snd.tyreS = player.wet || player.afloat ? 4 : !player.offroad ? 0 : W.desert() || W.icy() || W.beach(x, z) ? 3 : W.city(x, z) ? 1 : 2;
+          snd.tyreV = player.grounded && !player.dead ? clampf(sp / 42, 0, 1) * (player.afloat ? 0.6f : 1.0f) : 0;
+          snd.squeal = skid && !player.offroad && !player.wet ? clampf(0.25f + player.slip * 0.05f, 0, 1) : 0; snd.squealF = 560 + 45 * std::min(player.slip, 8.0f) + sp * 1.5f;
+          tyreSnd[0] = snd.tyreS; tyreSnd[1] = std::max(tyreSnd[1], snd.tyreV); tyreSnd[2] = std::max(tyreSnd[2], snd.squeal); } snd.wind = clampf(sp / 75, 0, 1) * 0.6f + wx().wind * 0.45f; snd.nitro = player.boost * 0.5f; snd.rain = wx().rain * 0.3f;
+        if (state == TITLE) { snd.engV *= 0.3f; snd.skid *= 0.2f; snd.wind *= 0.3f; snd.tyreV *= 0.3f; snd.squeal *= 0.2f; }
+        if (me.on) { snd.engV *= 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1); snd.wind = wx().wind * 0.45f; snd.tyreV = snd.squeal = 0; }   // on foot: your engine idles behind you
         br::sound();   // (Pub Dick's BG: the plane's drone, the wind as you fall)
-    } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
+    } else { snd.engV = state == CARSEL || state == TRACKSEL ? 0.12f : 0; snd.engF = 62 * S.snd; snd.skid = 0; snd.tyreV = snd.squeal = 0; snd.wind = wx().wind * 0.45f; snd.nitro = 0; snd.rain = wx().rain * 0.3f; }
     {   // 2.9.9.14 the engines: yours, and the three nearest other cars, where they are
         bool racing = state == RACE || state == RESULTS;
         eng::In& e = eng::in[0]; e.type = player.type; e.dop = 1; e.pan = 0; e.boost = player.boost;
@@ -338,6 +363,7 @@ static void update(float dt) {
             e.on = true; e.rpm = rpm; e.load = clampf(std::max(in.gas, player.boost), 0, 1);
             e.gain = me.on ? 0.4f * clampf(1 - flatDist(me.pos, player.pos) / 30, 0, 1) : 1;   // (on foot: idling behind you)
         } else { e.on = snd.engV > 0.001f; e.rpm = 0.13f; e.load = 0.05f; e.gain = state == TITLE ? 0.25f : 0.45f; }
+        jet::sound(e); marine::sound(e);   // (3.6.10.25 on the jetski: its engine instead; 3.6.10.36 in a water race, too)
         static int slotCar[eng::NV] = { -1, -1, -1, -1 };
         int near[3] = { -1, -1, -1 }; float nd[3] = { 1e9f, 1e9f, 1e9f };
         V3 ear = player.pos; V3 right(-cosf(player.yaw), 0, sinf(player.yaw));   // (the screen's right, as lookAt makes it: cross(forward, up))
@@ -354,6 +380,7 @@ static void update(float dt) {
             V3 dv = c->pos - ear; float d = std::max(0.5f, len(dv)); V3 dir = dv * (1 / d); float sp = len(c->vel);
             bool pushing = c->vf >= c->prevVf - 0.02f && sp > 3;
             o.on = true; o.type = c->type; o.rpm = eng::rpmFromSpeed(sp, SPECS[c->type].top, pushing); o.load = pushing ? 0.85f : 0.15f; o.boost = c->boost;
+            marine::soundOf(*c, o);   // (3.6.10.36 a jetski's)
             o.gain = 0.85f / (1 + powf(d / 14, 1.4f)); o.pan = clampf(dot(dir, right), -1, 1) * 0.85f;
             float vr = dot(c->vel - player.vel, dir); o.dop = clampf(343 / (343 + vr), 0.8f, 1.25f);   // (coming at you: higher; going away: lower)
         }
@@ -393,12 +420,15 @@ static void update(float dt) {
         }
     }
     boltFlash = std::max(0.0f, boltFlash - dt * 3.0f);
+    const float partDrag = expf(-1.6f * dt);   // (3.2 once a frame, not once a particle)
+    prof::mark("particles: move");
     for (size_t i = 0; i < parts.size();) {
         Particle& p = parts[i]; p.life -= dt; if (p.life <= 0) { parts[i] = parts.back(); parts.pop_back(); continue; }
         if (p.stretch > 0) p.p = p.p + p.v * dt;                                   // rain falls straight, no drag
-        else { p.v = p.v * expf(-1.6f * dt); p.v.y += p.buoy * dt; p.p = p.p + p.v * dt; p.size += p.grow * dt; }
+        else { p.v = p.v * partDrag; p.v.y += p.buoy * dt; p.p = p.p + p.v * dt; p.size += p.grow * dt; }
         i++;
     }
+    prof::mark(nullptr);
     if (driving && dt > 0) {   // test metrics, including a model of the chase-camera heading
         static float prevYaw = 0, camH = 0; static bool init = false; if (!init) { prevYaw = camH = player.yaw; init = true; }
         float sp = sqrtf(player.vel.x * player.vel.x + player.vel.z * player.vel.z), va = atan2f(player.vel.x, player.vel.z);
@@ -427,6 +457,9 @@ static void update(float dt) {
     }
     sayStep(dt); shake *= expf(-5 * dt); flashT = std::max(0.0f, flashT - dt * 1.8f); caT *= expf(-6 * dt); fovKick *= expf(-4 * dt); shiftCut = std::max(0.0f, shiftCut - dt);
     camDipV += (-camDip * 120 - camDipV * 13) * dt; camDip = clampf(camDip + camDipV * dt, -0.9f, 0.4f);
+    { int n = std::max(1, (int)ceilf(dt / 0.004f)); float h = dt / n; for (int k = 0; k < n; k++) {   // (3.6.10.52 the landing thud: 56 rad/s, damped to about 0.3)
+        camThudV += (-camThud * 3200 - camThudV * 34) * h; camThud = clampf(camThud + camThudV * h, -0.12f, 0.12f);
+        camThudRV += (-camThudR * 3200 - camThudRV * 34) * h; camThudR = clampf(camThudR + camThudRV * h, -0.03f, 0.03f); } }
     gasHold = (state == RACE && in.gas > 0.1f) ? gasHold + dt : 0;
     if (player.grounded && !player.dead && driving && pad && frameNo % 6 == 0) { float r = (player.offroad ? clampf(fabsf(player.vf) / 60, 0, 0.35f) : 0) + clampf(player.slip / 30, 0, 0.3f); if (r > 0.05f) rumble(r, 120); }
 }

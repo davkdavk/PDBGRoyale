@@ -86,7 +86,7 @@ The design is **client-authoritative cars, server-authoritative session**:
   clock when a client first reports finishing.
 - Contact between players is resolved by each client for its own car only (the same circle push
   used against AI cars). Both players see a bump; neither can shove the other off the road with
-  authority. There are no AI opponents online.
+  authority. The bots (see "Bots") are driven by the host's game and relayed like any player.
 
 This keeps the driving feel identical to single player at any ping and the server tiny. The cost is
 trust: a modified client could report any position or a false finish. The server only checks that a

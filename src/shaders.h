@@ -7,6 +7,7 @@ layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel;
 uniform float uHideN; uniform vec4 uHide0, uHide1, uHide2, uHide3;   // fallen buildings (collapse.h): x, z, half sizes; ground in uHideY
 uniform vec4 uHideY;
+uniform float uSkin; uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5, uB6, uB7, uB8, uB9, uB10, uB11, uB12, uB13, uB14, uB15, uB16, uB17, uB18, uB19, uB20, uB21, uB22, uB23, uB24, uB25, uB26, uB27, uB28, uB29;   // (2.9.9.29 skin.h: ten bones, three rows each)
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // a fallen building: whatever stood on its lot (above its ground) is flattened onto the ground; its rubble is drawn apart
 float hideAt(vec3 p, vec4 b, float gy){ vec2 d = abs(p.xz - b.xy); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
@@ -17,7 +18,24 @@ void hide(inout vec4 w){
   g = mix(g, uHideY.x + 0.05, h0); g = mix(g, uHideY.y + 0.05, h1); g = mix(g, uHideY.z + 0.05, h2); g = mix(g, uHideY.w + 0.05, h3);
   w.y = g;
 }
-void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vN = mat3(uModel)*aN; vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
+void main(){
+  vec3 sP = aP, sN = aN; float sM = aM;   // 2.9.9.29 skinned (skin.h): aM = material + 8*bone0 + 128*bone1 + 0.9*weight1;
+  if(uSkin > 0.5){                        //  the bones matched by comparing, not indexing (the 360 has no uniform arrays)
+    float q = floor(aM + 0.00001), w = (aM - q)/0.9, b1 = floor(q/128.0), r = q - b1*128.0, b0 = floor(r/8.0); sM = r - b0*8.0;
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0); float k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 0.0))) + w*(1.0 - step(0.5, abs(b1 - 0.0))); r0 += uB0*k; r1 += uB1*k; r2 += uB2*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 1.0))) + w*(1.0 - step(0.5, abs(b1 - 1.0))); r0 += uB3*k; r1 += uB4*k; r2 += uB5*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 2.0))) + w*(1.0 - step(0.5, abs(b1 - 2.0))); r0 += uB6*k; r1 += uB7*k; r2 += uB8*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 3.0))) + w*(1.0 - step(0.5, abs(b1 - 3.0))); r0 += uB9*k; r1 += uB10*k; r2 += uB11*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 4.0))) + w*(1.0 - step(0.5, abs(b1 - 4.0))); r0 += uB12*k; r1 += uB13*k; r2 += uB14*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 5.0))) + w*(1.0 - step(0.5, abs(b1 - 5.0))); r0 += uB15*k; r1 += uB16*k; r2 += uB17*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 6.0))) + w*(1.0 - step(0.5, abs(b1 - 6.0))); r0 += uB18*k; r1 += uB19*k; r2 += uB20*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 7.0))) + w*(1.0 - step(0.5, abs(b1 - 7.0))); r0 += uB21*k; r1 += uB22*k; r2 += uB23*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 8.0))) + w*(1.0 - step(0.5, abs(b1 - 8.0))); r0 += uB24*k; r1 += uB25*k; r2 += uB26*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 9.0))) + w*(1.0 - step(0.5, abs(b1 - 9.0))); r0 += uB27*k; r1 += uB28*k; r2 += uB29*k;
+    vec4 p4 = vec4(aP, 1.0); sP = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4)); sN = vec3(dot(r0.xyz, aN), dot(r1.xyz, aN), dot(r2.xyz, aN));
+  }
+  vec4 w = uModel*vec4(sP,1.0); hide(w); vP = w.xyz; vN = mat3(uModel)*sN; vC = aC; vUV = aUV; vMat = sM; gl_Position = uVP*w; }
 )";
 
 // The sea: swells. Three long waves (70, 41 and 23 m, each at the speed deep water carries it, from three directions)
@@ -27,7 +45,21 @@ void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vN = mat3(uModel
 static const char* VS_WATER = R"(#version 330 core
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
-uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide;
+uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide; uniform vec4 uLakeA, uLakeB, uLakeC, uLakeD, uLakeE, uLakeF, uSea0, uSea1, uSea2, uSea3;   // (3.6.10.26 a lake's waves: game.cpp lakeH; 3.6.10.52 the rolls and the sea's zones)
+// 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
+vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
+vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+// 3.6.10.68 (the user: once rolling waves pass over a sandbar or rocks they need to die away). uShN: four shoals, the nearest
+// you (xy the middle, zw half its length along it), uShW: their half-widths (x) and how much each shelters (y). The rolls die
+// in water shallower than 1.6 m (aC.z: 0 under 30 cm), and behind a shoal, the way they travel, the water is calm: most
+// just behind it, the calm spreading a little to the sides and the waves coming back over 250 m. game.cpp lakeShelter the same
+uniform vec4 uShN0, uShN1, uShN2, uShN3, uShW0, uShW1, uShW2, uShW3;
+float shoalCalm(vec4 n, vec4 w, vec2 p, vec2 u){ vec2 v = vec2(-u.y, u.x), r = p - n.xy; float t = dot(r, u), b = abs(dot(r, v)), hs = abs(dot(n.zw, v)) + w.x;
+  float al = smoothstep(-w.x, 0.0, t)*(1.0 - smoothstep(60.0, 250.0, t)), la = 1.0 - smoothstep(hs*0.7, hs + 0.25*max(t, 0.0) + 12.0, b); return 1.0 - max(w.y, 0.0)*al*la; }   // (one return: the 360's compiler takes no other; an empty slot (y 0) leaves the water alone)
+float shelter(vec2 p, vec2 k){ vec2 u = k/max(length(k), 1e-5); return shoalCalm(uShN0, uShW0, p, u)*shoalCalm(uShN1, uShW1, p, u)*shoalCalm(uShN2, uShW2, p, u)*shoalCalm(uShN3, uShW3, p, u); }
+vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
+  return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
+
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // 2.9.9.16 four swells now, the longest 115 m, and Gerstner: each moves the water round in a circle as well as up and
 // down, so the crests come to points and the troughs are broad and flat. aC.y: 1 on the fine sheet, 0 past 800 m
@@ -42,7 +74,169 @@ void main(){
   vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
   w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
   vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
+  if(abs(uLakeB.x) + abs(uLakeC.x) + uLakeD.x + uLakeE.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3, l2 = dot(w.xz, uLakeD.yz) - uLakeD.w*uTime, l3 = dot(w.xz, uLakeE.yz) - uLakeE.w*uTime;
+      // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
+      vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
+      vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      float dk = aC.z; kw *= dk*vec3(shelter(w.xz, uLakeB.yz), shelter(w.xz, uLakeD.yz), shelter(w.xz, uLakeE.yz));   // (3.6.10.68 shallows and the lee of a shoal: calm)
+      w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
+      g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
+)";
+
+// 3.6.10.24 HIGH on OpenGL 4.x: the cars' bodies tessellated on the graphics card. Each triangle of a car near the camera
+// is cut finer the more its surface bends across it (the angle between its corners' normals) and the nearer it is, and
+// each new point is pushed out onto the curve the normals describe (Phong tessellation: the point is dropped onto each
+// corner's tangent plane and the three are blended). Flat panels stay flat and cost nothing; a rounded wing, roof or
+// bonnet loses its facets and its angular outline. An edge's cuts and its points depend only on that edge's two corners,
+// so neighbours with shared normals meet without cracks. FS_CAR shades it as it does every car
+static const char* VS_CAR_T = R"(#version 330 core
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in float aM;
+uniform mat4 uModel;
+out vec3 cP, cN, cC; out vec2 cUV; out float cMat;
+void main(){ cP = (uModel*vec4(aP,1.0)).xyz; cN = normalize(mat3(uModel)*aN); cC = aC; cUV = aUV; cMat = aM; }
+)";
+static const char* TCS_CAR = R"(#version 330 core
+layout(vertices = 3) out;
+in vec3 cP[]; in vec3 cN[]; in vec3 cC[]; in vec2 cUV[]; in float cMat[];
+out vec3 eP[]; out vec3 eN[]; out vec3 eC[]; out vec2 eUV[]; out float eMat[];
+uniform vec3 uCamPos; uniform float uTessK;
+float cuts(int a, int b){ float d = distance(uCamPos, 0.5*(cP[a] + cP[b])), bend = 1.0 - dot(cN[a], cN[b]);
+  return clamp(1.0 + bend*26.0*uTessK*clamp(14.0/max(d, 1.0), 0.0, 1.0)*step(0.02, distance(cP[a], cP[b])), 1.0, 6.0); }   // (a 30 degree bend, close up: about 4 cuts; nothing under 2 cm long)
+void main(){
+  eP[gl_InvocationID] = cP[gl_InvocationID]; eN[gl_InvocationID] = cN[gl_InvocationID]; eC[gl_InvocationID] = cC[gl_InvocationID]; eUV[gl_InvocationID] = cUV[gl_InvocationID]; eMat[gl_InvocationID] = cMat[gl_InvocationID];
+  if(gl_InvocationID == 0){
+    float e0 = cuts(1, 2), e1 = cuts(2, 0), e2 = cuts(0, 1);
+    gl_TessLevelOuter[0] = e0; gl_TessLevelOuter[1] = e1; gl_TessLevelOuter[2] = e2; gl_TessLevelInner[0] = max(e0, max(e1, e2)); }
+}
+)";
+static const char* TES_CAR = R"(#version 330 core
+layout(triangles, fractional_odd_spacing, ccw) in;
+in vec3 eP[]; in vec3 eN[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
+uniform mat4 uVP; uniform float uTessK;
+out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+void main(){
+  vec3 b = gl_TessCoord; vec3 p = b.x*eP[0] + b.y*eP[1] + b.z*eP[2];
+  vec3 q = b.x*(p - dot(p - eP[0], eN[0])*eN[0]) + b.y*(p - dot(p - eP[1], eN[1])*eN[1]) + b.z*(p - dot(p - eP[2], eN[2])*eN[2]);
+  vec3 w = mix(p, q, 0.62*clamp(uTessK, 0.0, 1.0));
+  vP = w; vN = normalize(b.x*eN[0] + b.y*eN[1] + b.z*eN[2]); vC = b.x*eC[0] + b.y*eC[1] + b.z*eC[2]; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2];
+  vMat = eMat[0];   // (a triangle is of one material)
+  gl_Position = uVP*vec4(w, 1.0);
+}
+)";
+
+// 3.6.10.3 HIGH on OpenGL 4.x: the sea tessellated near the camera and its ripples simulated (watersim.h). VS_WATER_T hands
+// the sheet's corners on; TCS_WATER cuts each triangle finer the nearer it is (an edge's cuts depend only on that edge,
+// so neighbours meet without cracks); TES_WATER moves each new point by the swell, exactly as VS_WATER does (keep the
+// two and game.cpp seaY() the same), plus the ripples' height inside their window
+static const char* VS_WATER_T = R"(#version 330 core
+layout(location=0) in vec3 aP; layout(location=2) in vec3 aC; layout(location=3) in vec2 aUV; layout(location=4) in float aM;
+uniform mat4 uModel;
+out vec3 cP, cC; out vec2 cUV; out float cMat;
+void main(){ cP = (uModel*vec4(aP,1.0)).xyz; cC = aC; cUV = aUV; cMat = aM; }
+)";
+static const char* TCS_WATER = R"(#version 330 core
+layout(vertices = 3) out;
+in vec3 cP[]; in vec3 cC[]; in vec2 cUV[]; in float cMat[];
+out vec3 eP[]; out vec3 eC[]; out vec2 eUV[]; out float eMat[];
+uniform vec3 uCamPos;
+float cuts(vec3 a, vec3 b){ float d = distance(uCamPos, 0.5*(a+b)); return clamp(distance(a, b)*28.0/max(d, 1.0), 1.0, 24.0); }   // (a piece about d/28 long: 0.35 m at 10 m, the mesh's own size past 300 m or so)
+void main(){
+  eP[gl_InvocationID] = cP[gl_InvocationID]; eC[gl_InvocationID] = cC[gl_InvocationID]; eUV[gl_InvocationID] = cUV[gl_InvocationID]; eMat[gl_InvocationID] = cMat[gl_InvocationID];
+  if(gl_InvocationID == 0){
+    float e0 = cuts(cP[1], cP[2]), e1 = cuts(cP[2], cP[0]), e2 = cuts(cP[0], cP[1]);
+    gl_TessLevelOuter[0] = e0; gl_TessLevelOuter[1] = e1; gl_TessLevelOuter[2] = e2; gl_TessLevelInner[0] = max(e0, max(e1, e2)); }
+}
+)";
+static const char* TES_WATER = R"(#version 330 core
+layout(triangles, fractional_odd_spacing, ccw) in;
+in vec3 eP[]; in vec3 eC[]; in vec2 eUV[]; in float eMat[];
+uniform mat4 uVP; uniform float uTime, uSwell, uTide; uniform sampler2D uSim; uniform vec4 uSimWin, uLakeA, uLakeB, uLakeC, uLakeD, uLakeE, uLakeF, uSea0, uSea1, uSea2, uSea3;   // uSimWin: the window's corner x z, its size, a cell
+out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
+vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
+vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+// 3.6.10.68 (the user: once rolling waves pass over a sandbar or rocks they need to die away). uShN: four shoals, the nearest
+// you (xy the middle, zw half its length along it), uShW: their half-widths (x) and how much each shelters (y). The rolls die
+// in water shallower than 1.6 m (aC.z: 0 under 30 cm), and behind a shoal, the way they travel, the water is calm: most
+// just behind it, the calm spreading a little to the sides and the waves coming back over 250 m. game.cpp lakeShelter the same
+uniform vec4 uShN0, uShN1, uShN2, uShN3, uShW0, uShW1, uShW2, uShW3;
+float shoalCalm(vec4 n, vec4 w, vec2 p, vec2 u){ vec2 v = vec2(-u.y, u.x), r = p - n.xy; float t = dot(r, u), b = abs(dot(r, v)), hs = abs(dot(n.zw, v)) + w.x;
+  float al = smoothstep(-w.x, 0.0, t)*(1.0 - smoothstep(60.0, 250.0, t)), la = 1.0 - smoothstep(hs*0.7, hs + 0.25*max(t, 0.0) + 12.0, b); return 1.0 - max(w.y, 0.0)*al*la; }   // (one return: the 360's compiler takes no other; an empty slot (y 0) leaves the water alone)
+float shelter(vec2 p, vec2 k){ vec2 u = k/max(length(k), 1e-5); return shoalCalm(uShN0, uShW0, p, u)*shoalCalm(uShN1, uShW1, p, u)*shoalCalm(uShN2, uShW2, p, u)*shoalCalm(uShN3, uShW3, p, u); }
+vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
+  return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
+// 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
+uniform vec4 uWk0, uWk1, uWk2, uWk3, uWk4, uWk5, uWk6, uWk7, uWk8, uWk9, uWk10, uWk11, uWk12, uWk13, uWk14, uWk15, uWk16, uWk17, uWk18, uWk19, uWk20, uWk21, uWk22, uWk23, uWk24, uWk25, uWk26, uWk27, uWk28, uWk29, uWk30, uWk31, uWkHead;
+// one point: its ring's slope (xy) and height (z) added to o, and the churned trail from the one before it (w)
+void wk1(vec4 s, vec2 p, inout vec4 o, inout vec2 prev){
+  vec2 dv = p - s.xy; float d = length(dv) + 0.001, w = 0.5 + 0.08*s.z, u = (d - s.z)/w, v = u + 1.4, eu = exp(-u*u), ev = exp(-v*v);
+  o.xy += dv/d*(s.w*(-2.0*u*eu + 0.9*v*ev)/w); o.z += s.w*(eu - 0.45*ev);
+  vec2 sg = s.xy - prev, q = p - prev - sg*clamp(dot(p - prev, sg)/max(dot(sg, sg), 1e-4), 0.0, 1.0); float wf = 0.4 + 0.12*s.z;
+  vec2 fw = prev - s.xy; float fl = length(fw), cs = fl > 0.01 ? dot(dv/d, fw/fl) : 0.33, vv = exp(-(cs - 0.33)*(cs - 0.33)*8.0);   // (vv: on the V, where the rings pile up: 70 degrees off the way it went)
+  o.w = max(o.w, s.w*exp(-dot(q, q)/(wf*wf))*clamp(1.0 - s.z*0.055, 0.0, 1.0) + s.w*eu*vv*clamp(1.0 - s.z*0.08, 0.0, 1.0)*0.7);   // (the trail, and white on the V's young crests)
+  if(s.w > 0.0) prev = s.xy; }
+vec4 wk(vec2 p){ vec4 o = vec4(0.0); vec2 prev = uWkHead.z > 0.0 ? uWkHead.xy : uWk0.xy;
+  if(uWk0.w <= 0.0) return o;
+  wk1(uWk0, p, o, prev); wk1(uWk1, p, o, prev); wk1(uWk2, p, o, prev); wk1(uWk3, p, o, prev); wk1(uWk4, p, o, prev); wk1(uWk5, p, o, prev); wk1(uWk6, p, o, prev); wk1(uWk7, p, o, prev);
+  wk1(uWk8, p, o, prev); wk1(uWk9, p, o, prev); wk1(uWk10, p, o, prev); wk1(uWk11, p, o, prev); wk1(uWk12, p, o, prev); wk1(uWk13, p, o, prev); wk1(uWk14, p, o, prev); wk1(uWk15, p, o, prev);
+  wk1(uWk16, p, o, prev); wk1(uWk17, p, o, prev); wk1(uWk18, p, o, prev); wk1(uWk19, p, o, prev); wk1(uWk20, p, o, prev); wk1(uWk21, p, o, prev); wk1(uWk22, p, o, prev); wk1(uWk23, p, o, prev);
+  wk1(uWk24, p, o, prev); wk1(uWk25, p, o, prev); wk1(uWk26, p, o, prev); wk1(uWk27, p, o, prev); wk1(uWk28, p, o, prev); wk1(uWk29, p, o, prev); wk1(uWk30, p, o, prev); wk1(uWk31, p, o, prev);
+  return o; }
+void main(){
+  vec3 b = gl_TessCoord;
+  vec3 wp = b.x*eP[0] + b.y*eP[1] + b.z*eP[2]; vec3 aC = b.x*eC[0] + b.y*eC[1] + b.z*eC[2];
+  vec4 w = vec4(wp, 1.0); float a = uSwell*aC.x, t = uTime, s = aC.y;
+  vec2 k0 = vec2(0.0459, -0.0337), k1 = vec2(0.0718, 0.0539), k2 = vec2(-0.0459, 0.1460), k3 = vec2(0.2594, -0.0819);
+  float p0 = dot(w.xz, k0) - 0.744*t + 0.6, p1 = dot(w.xz, k1) - 0.938*t, p2 = dot(w.xz, k2) - 1.226*t + 1.7, p3 = dot(w.xz, k3) - 1.637*t + 4.1;
+  float a0 = 0.50, a1 = 0.32, a2 = 0.13*s, a3 = 0.05*s;
+  vec2 d0 = normalize(k0), d1 = normalize(k1), d2 = normalize(k2), d3 = normalize(k3);
+  float q = 0.55;
+  vec2 sh = -q*a*(d0*(a0*cos(p0)) + d1*(a1*cos(p1)) + d2*(a2*cos(p2)) + d3*(a3*cos(p3)));
+  vec2 still = w.xz;   // (where the ripples are looked up: the water's place before the swell pushes it sideways)
+  w.xz += sh; w.y += a*(a0*sin(p0) + a1*sin(p1) + a2*sin(p2) + a3*sin(p3)) + uTide;
+  vec2 g = a*(k0*(a0*cos(p0)) + k1*(a1*cos(p1)) + k2*(a2*cos(p2)) + k3*(a3*cos(p3)));
+  if(abs(uLakeB.x) + abs(uLakeC.x) + uLakeD.x + uLakeE.x > 0.0){ vec2 dl = (w.xz - uLakeA.xy)/max(uLakeA.zw, vec2(1.0)); float q = dot(dl, dl), m = q < 0.5 ? 1.0 : clamp(1.0 - (q - 0.5)/0.5, 0.0, 1.0); m = m*m*(3.0 - 2.0*m);   // (3.6.10.26 the lake's waves)
+    if(m > 0.0){ float l0 = dot(w.xz, uLakeB.yz) - uLakeB.w*uTime, l1 = dot(w.xz, uLakeC.yz) - uLakeC.w*uTime + 1.3, l2 = dot(w.xz, uLakeD.yz) - uLakeD.w*uTime, l3 = dot(w.xz, uLakeE.yz) - uLakeE.w*uTime;
+      // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
+      vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
+      vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      float dk = aC.z; kw *= dk*vec3(shelter(w.xz, uLakeB.yz), shelter(w.xz, uLakeD.yz), shelter(w.xz, uLakeE.yz));   // (3.6.10.68 shallows and the lee of a shoal: calm)
+      w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
+      g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
+  if(uSimWin.z > 0.0){ vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));   // (3.6.10.65 only with the simulated ripples: without them (a phone, the web) the window was 0, the
+    if(ed > 0.0) w.y += texture(uSim, suv).r*smoothstep(0.0, 0.06, ed); }                                                       // divide by it infinite, and a phone's GPU, not bound to IEEE there, put blocks of height on the sea)
+  w.y += wk(w.xz).z;   // (3.6.10.34 a boat's wake)
+  vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = b.x*eUV[0] + b.y*eUV[1] + b.z*eUV[2]; vMat = b.x*eMat[0] + b.y*eMat[1] + b.z*eMat[2];
+  gl_Position = uVP*w; }
+)";
+// the ripples' simulation (watersim.h): one step of the wave equation. uPrev, uCur: the last two steps, each read
+// where this cell's water was then (uShiftPrev, uShiftCur: how far the window has moved since, in cells)
+static const char* CS_WATER = R"(#version 330 core
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(r32f, binding = 0) uniform readonly image2D uPrev;
+layout(r32f, binding = 1) uniform readonly image2D uCur;
+layout(r32f, binding = 2) uniform writeonly image2D uNext;
+uniform sampler2D uHeight; uniform ivec2 uShiftCur, uShiftPrev; uniform vec4 uWin; uniform vec4 uHit[8]; uniform float uK, uDamp, uTide;
+float cur(ivec2 c){ ivec2 n = imageSize(uCur); return (c.x < 0 || c.y < 0 || c.x >= n.x || c.y >= n.y) ? 0.0 : imageLoad(uCur, c).r; }
+float prv(ivec2 c){ ivec2 n = imageSize(uPrev); return (c.x < 0 || c.y < 0 || c.x >= n.x || c.y >= n.y) ? 0.0 : imageLoad(uPrev, c).r; }
+void main(){
+  ivec2 c = ivec2(gl_GlobalInvocationID.xy), n = imageSize(uNext); if(c.x >= n.x || c.y >= n.y) return;
+  vec2 w = uWin.xy + (vec2(c) + 0.5)*uWin.z;
+  vec2 huv = (w + 768.0)/1536.0; float th = (huv.x < 0.0 || huv.x > 1.0 || huv.y < 0.0 || huv.y > 1.0) ? -30.0 : textureLod(uHeight, huv, 0.0).r;
+  float h = 0.0;
+  if(th < uTide - 0.03){   // water: land stays 0, so ripples turn back at the shore
+    ivec2 o = c + uShiftCur; float c0 = cur(o);
+    float lap = cur(o + ivec2(1,0)) + cur(o - ivec2(1,0)) + cur(o + ivec2(0,1)) + cur(o - ivec2(0,1)) - 4.0*c0;
+    h = (2.0*c0 - prv(c + uShiftPrev) + uK*lap)*uDamp;
+    for(int i = 0; i < 8; i++) if(uHit[i].w != 0.0){ float d = length(w - uHit[i].xy)/uHit[i].z; if(d < 1.0){ float f = 1.0 - d*d; h -= uHit[i].w*f*f; } }
+    float e = float(min(min(c.x, n.x - 1 - c.x), min(c.y, n.y - 1 - c.y)));
+    h *= mix(0.90, 1.0, smoothstep(0.0, 20.0, e));   // (the window's edges soak the ripples up)
+    h = clamp(h, -1.5, 1.5);
+  }
+  imageStore(uNext, c, vec4(h, 0.0, 0.0, 0.0));
+}
 )";
 
 // Grass: the mesh shader, plus the wind and the fade. aUV.x: how far up its blade this corner is (the root stays put,
@@ -83,7 +277,13 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 )";
 
 // shared by every lit fragment shader: sky model, fog, shadows, tonemapping
-static const char* FS_COMMON = R"(#version 330 core
+// 3.5 the HIGH tier's shader code (FCF_HIGH in GLSL): built in where HIGH can be picked (not the 360, phones or the web)
+#if defined(FCF_GFX_XSDK) || defined(FCF_MOBILE) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define FCF_GLSL_HIGH ""
+#else
+#define FCF_GLSL_HIGH "#define FCF_HIGH 1\n"
+#endif
+static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
 uniform float uTime, uFogDen, uHDR, uNight, uHeadOn, uWet, uRain, uOvercast, uFogNoise, uBoltI, uUseEnv, uBright, uSpace; uniform vec3 uHeadPos, uHeadDir, uBoltDir, uEnvPos;
 uniform samplerCube uEnv;   // reflection cubemap around the player's car (not bound while it is being rendered)
@@ -154,12 +354,125 @@ float shadow(vec3 wp, vec3 n){
   float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
   return mix(1.0, r/9.0, edge);
 }
+// the fog's optical depth to d along rd, from the eye: thickest at the ground where you are (uFogBase) and thinning upwards (half
+// as thick every 17 m), so roofs and hills stand out of it (3.5 HIGH; 3.6.10.66 every platform: a phone and the web had fog by
+// distance alone, the same over a hilltop as down a street)
+uniform float uFogBase;
+float fogDepth(vec3 rd, float d, float bank){
+  const float H = 25.0;
+  float y0 = clamp(uCamPos.y - uFogBase, -40.0, 600.0), x = clamp(rd.y*d/H, -(y0 + 40.0)/H, 60.0);   // (Pub Dick's BG: from the plane, a ray down stops 40 m under the fog's base, not 300 m)
+  float F = abs(x) > 1e-3 ? (1.0 - exp(-x))/x : 1.0 - 0.5*x;
+  return d*uFogDen*bank*1.25*exp(-y0/H)*F;
+}
+#ifdef FCF_HIGH
+// 3.5 HIGH: fog that lies in the streets and light in it. uVol is 1 when this frame drew the sun's shadow map.
+// The fog is thickest at the ground (uFogBase, where you are) and thins upwards (half as thick every 17 m), so roofs
+// and the hills stand out of it. Along each pixel's line of sight the air is walked in 14 steps (starting at a
+// different fraction of a step on neighbouring pixels, so the steps don't show as bands): where the sun reaches a
+// step, that air glows towards you, mostly when you look towards the sun; where a building's shadow falls it doesn't.
+// That is what makes shafts of light between buildings. At night the headlights' cone lights the air the same way.
+uniform float uVol, uVolPass;   // (3.6.10.66 uVolPass: the volumetric pass (FS_VOLFOG) lights the air this frame, so the surfaces don't)
+float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float sunVis(vec3 p){
+  vec4 lp = uLightVP*vec4(p, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
+  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
+  return texture(uShadow, vec3(s.xy, s.z-0.002));
+}
+// 3.6 HIGH at night: the city's street lamps (a 49 x 49 grid, every other crossing; uLamps holds 1 and the ground's
+// height where there is one) and the four nearest other cars' headlights light whatever is near them, and the fog
+const vec3 LAMPC = vec3(0.85, 0.92, 1.0);
+uniform sampler2D uLamps; uniform float uLampA; uniform vec4 uCarL[4]; uniform vec3 uCarLD[4];
+ivec2 lampCell(vec2 xz){ return ivec2(floor((xz - uLampA)/27.0 + 0.5)); }
+vec4 lampAt(ivec2 c){   // the lamp's head (xyz) and whether there is one (w)
+  if(c.x < 0 || c.y < 0 || c.x > 48 || c.y > 48) return vec4(0.0);
+  vec4 t = texelFetch(uLamps, c, 0);
+  return vec4(uLampA + 27.0*float(c.x) - 0.45, t.g + 5.05, uLampA + 27.0*float(c.y) - 0.45, t.r);
+}
+float lampGlow(vec3 L, float d2){ return smoothstep(0.05, 0.55, L.y*inversesqrt(d2))/(d2 + 4.0); }   // (it shines down)
+float carBeam(int k, vec3 p){   // other car k's headlights at p (a soft cone ahead of it)
+  vec3 L = p - uCarL[k].xyz; float d = length(L);
+  return uCarL[k].w*smoothstep(0.80, 0.97, dot(L/max(d, 0.01), uCarLD[k]))*22.0/(1.0 + 0.012*d*d);
+}
+vec3 nightLights(vec3 p, vec3 n){
+  vec3 r = vec3(0.0); ivec2 c = lampCell(p.xz);
+  for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
+    vec4 l = lampAt(c + ivec2(i, j)); if(l.w < 0.5) continue;
+    vec3 L = l.xyz - p; float d2 = max(dot(L, L), 1e-3);
+    r += LAMPC*(90.0*lampGlow(L, d2)*max(dot(n, L*inversesqrt(d2)), 0.0));
+  }
+  for(int k = 0; k < 4; k++) if(uCarL[k].w > 0.5) r += vec3(1.0, 0.93, 0.78)*carBeam(k, p)*max(dot(n, normalize(uCarL[k].xyz - p)), 0.15);
+  return r;
+}
+// 3.6 HIGH: the lights' reflections on wet ground at night: long streaks (a rough wet surface spreads a light's
+// reflection up and down the view far more than across it). R: the reflected view; V: towards the eye
+vec3 wetGlints(vec3 p, vec3 R, vec3 V, float pud){
+  vec3 side = normalize(cross(V, vec3(0.0, 1.0, 0.0)) + vec3(1e-4)), r = vec3(0.0);
+  float k1 = mix(900.0, 5000.0, pud), k2 = mix(14.0, 60.0, pud);
+  ivec2 c = lampCell(p.xz);
+  for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
+    vec4 l = lampAt(c + ivec2(i, j)); if(l.w < 0.5) continue;
+    vec3 Ld = l.xyz - p; float d2 = dot(Ld, Ld); vec3 e = R - Ld*inversesqrt(d2); float lat = dot(e, side), ver = length(e - side*lat);
+    r += LAMPC*(9.0*exp(-lat*lat*k1 - ver*ver*k2)/(1.0 + d2*0.004));
+  }
+  for(int k = 0; k < 4; k++) if(uCarL[k].w > 0.5){   // the other cars' headlights, where they point your way
+    vec3 Ld = uCarL[k].xyz - p; float d2 = dot(Ld, Ld); vec3 Ln = Ld*inversesqrt(d2); vec3 e = R - Ln; float lat = dot(e, side), ver = length(e - side*lat);
+    r += vec3(1.0, 0.93, 0.78)*(14.0*smoothstep(0.3, 0.9, dot(-Ln, uCarLD[k]))*exp(-lat*lat*k1 - ver*ver*k2)/(1.0 + d2*0.004));
+  }
+  return r;
+}
+// 3.6 HIGH: ambient occlusion. uAO is a map of the world from above (2 m a texel), blurred: r, how much of the
+// ground round a point is under a building; g, that building's foot height (times r). Near a wall, and most in a
+// corner, the sky's light is cut, for the ground and for the foot of the walls, fading out 3 to 4 m up
+uniform sampler2D uAO;
+float aoAt(vec3 p){
+  vec4 t = texture(uAO, (p.xz + 768.0)/1536.0);
+  return 1.0 - 0.95*t.r*exp(-max(p.y - t.g/max(t.r, 1e-3), 0.0)/4.0);
+}
+vec3 fogLight(vec3 rd, float d){
+  const int N = 14; float L = min(d, 150.0), dt = L/float(N), t = dt*ign(gl_FragCoord.xy);
+  float cs = dot(rd, uSunDir), g = 0.70, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
+  float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast);
+  float head = uNight*uHeadOn;
+  vec3 acc = vec3(0.0);
+  for(int i = 0; i < N; i++){
+    vec3 p = uCamPos + rd*t; float w = exp(-haze*t)*dt*haze;
+    acc += uSunCol*(ph*sunVis(p)*w);
+    if(uNight > 0.5){   // (3.6 the nearest street lamp's cone, and the other cars' beams)
+      vec4 l = lampAt(lampCell(p.xz)); vec3 L = l.xyz - p;
+      acc += LAMPC*(l.w*90.0*lampGlow(L, max(dot(L, L), 1e-3))*w*1.5);
+      for(int k = 0; k < 4; k++) acc += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*w*4.0);
+    }
+    if(head > 0.0){
+      vec3 Lh = p - uHeadPos; float dh = length(Lh);
+      acc += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*w*4.0);
+    }
+    t += dt;
+  }
+  return acc;
+}
+#endif
 vec3 applyFog(vec3 c, vec3 wp){
   float d = length(wp-uCamPos);
   float bank = uFogNoise > 0.0 ? 1.0 + uFogNoise*(fbm(wp.xz*0.011 + vec2(uTime*0.035, uTime*0.02)) - 0.45)*1.5 : 1.0;
-  float f = 1.0-exp(-d*uFogDen*bank);
   vec3 fc = uSkyHor + uSunCol*0.12*pow(max(dot(normalize(wp-uCamPos),uSunDir),0.0), 6.0);
+#ifdef FCF_HIGH
+  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); return mix(c, fc, 1.0-exp(-fogDepth(rd, d, bank))) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)); }
+#endif
+  float f = 1.0-exp(-fogDepth((wp-uCamPos)/max(d, 1e-3), d, bank));   // (3.6.10.66 by height too)
   return mix(c, fc, f);
+}
+float aoHigh(vec3 p){   // (3.6 ambient occlusion on HIGH; 1 elsewhere)
+#ifdef FCF_HIGH
+  if(uVol > 0.5) return aoAt(p);
+#endif
+  return 1.0;
+}
+float highOn(){
+#ifdef FCF_HIGH
+  return uVol;
+#else
+  return 0.0;
+#endif
 }
 vec3 tonemap(vec3 c){ c *= 0.64*(uBright > 0.01 ? uBright : 1.0); c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14); return pow(clamp(c,0.0,1.0), vec3(1.0/2.2)); }
 float roadGrain(vec2 p){ return vnoise(p*6.5) + 0.5*vnoise(p*15.0); }
@@ -175,7 +488,11 @@ vec2 ripple(vec2 p, float sc, float seed){
 vec3 headlights(vec3 wp, vec3 n){
   vec3 L = wp - uHeadPos; float d = length(L); L /= max(d, 0.001);
   float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir));
-  return vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);
+  vec3 r = vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);
+#ifdef FCF_HIGH
+  if(uVol > 0.5 && uNight > 0.5) r += nightLights(wp, n);   // (3.6)
+#endif
+  return r;
 }
 void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
 )";
@@ -183,15 +500,45 @@ void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4
 static const char* FS_SKY = R"(
 in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan;
 void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
-  vec3 c = skyColor(d); if(d.y<0.0 && uSpace < 0.5) c = mix(c, uSkyHor*0.8, smoothstep(0.0,0.25,-d.y)); finish(c, 1.0);
+  vec3 c = skyColor(d); if(d.y<0.0 && uSpace < 0.5) c = mix(c, uSkyHor*0.8, smoothstep(0.0,0.25,-d.y));
+#ifdef FCF_HIGH
+  if(uVol > 0.5 && uVolPass < 0.5) c += fogLight(d, 150.0);   // (3.5 the air between you and the sky: shafts against it; 3.6.10.66 or the volumetric pass)
+#endif
+  finish(c, 1.0);
 }
 )";
 
 // terrain, road, buildings and props. vMat: 0 terrain 1 road 2 building wall 3 flat 4 checker 5 hazard stripes
 static const char* FS_WORLD = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
+uniform sampler2DArray uFacade; uniform float uFacadeOn;   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
+#ifdef FCF_HIGH
+// 3.6.10.22 wet roads mirror the world (HIGH on OpenGL 4.x, in the wet): the mirrored ray is walked through last frame's
+// picture (uSsrTex, its depth uSsrDep, taken with uSsrVP). Where it passes behind something, that is what the road
+// shows there: the cars, the people, the buildings where they stand. xyz the colour, w how much (0: nothing hit)
+uniform sampler2D uSsrTex, uSsrDep; uniform mat4 uSsrVP; uniform float uSsrOn;
+float ssrZ(float d){ return 2.0*0.3*6000.0/(6000.0 + 0.3 - (2.0*d - 1.0)*(6000.0 - 0.3)); }
+vec4 roadSSR(vec3 P, vec3 R){
+  float t = 0.25, dt = 0.35, tp = 0.0;
+  for(int i = 0; i < 24; i++){
+    vec4 c = uSsrVP*vec4(P + R*t, 1.0); if(c.w <= 0.05) break;
+    vec3 s = c.xyz/c.w*0.5 + 0.5; if(s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+    float zr = ssrZ(s.z);
+    if(ssrZ(texture(uSsrDep, s.xy).r) < zr - 0.03){
+      float a = tp, b = t; vec2 uv = s.xy;
+      for(int k = 0; k < 5; k++){ float m = 0.5*(a + b); vec4 cm = uSsrVP*vec4(P + R*m, 1.0); vec3 sm = cm.xyz/cm.w*0.5 + 0.5;
+        if(ssrZ(texture(uSsrDep, sm.xy).r) < ssrZ(sm.z) - 0.03) b = m; else a = m; uv = sm.xy; zr = ssrZ(sm.z); }
+      if(abs(ssrZ(texture(uSsrDep, uv).r) - zr) < 0.8 + 0.05*zr){ vec2 ed = min(uv, 1.0 - uv); return vec4(texture(uSsrTex, uv).rgb, smoothstep(0.0, 0.06, min(ed.x, ed.y))); }
+      break;
+    }
+    tp = t; t += dt; dt *= 1.25;
+  }
+  return vec4(0.0);
+}
+uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while the game runs): walls show what they are made of
+#endif
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
 void main(){
   vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
@@ -281,14 +628,22 @@ void main(){
       if(uWet > 0.001){                                                                               // rain collects in the hollows of the street
         float F = 0.04 + 0.96*pow(1.0 - max(dot(n, V), 0.0), 5.0), pud = smoothstep(0.50, 0.58, fbm(vP.xz*0.13 + 1.3))*road*step(0.2, uRain);
         spec = mix(0.15, 0.6 + 0.8*pud, road)*uWet*clamp(vUV.x, 0.0, 1.0); gloss = mix(160.0, 600.0, pud);
-        vec3 Rw = reflect(-V, n); Rw.y = abs(Rw.y) + 0.02; refl += skyColor(normalize(Rw))*uWet*clamp(vUV.x, 0.0, 1.0)*road*(0.03 + 0.25*F + 0.6*pud*F); alb *= 1.0 - 0.4*pud*vUV.x;
+        vec3 Rw = reflect(-V, n); Rw.y = abs(Rw.y) + 0.02; Rw = normalize(Rw); vec3 rc = skyColor(Rw);
+#ifdef FCF_HIGH
+        if(uVol > 0.5 && uUseEnv > 0.5){   // 3.6 HIGH: the wet pavement reflects the town (the cube round your car), and at night its lights
+          vec3 ro = vP - uEnvPos; float bq = dot(ro, Rw), cq = dot(ro, ro) - 75.0*75.0;
+          rc = mix(rc, textureLod(uEnv, ro + Rw*(-bq + sqrt(max(bq*bq - cq, 0.0))), mix(3.5, 0.8, pud)).rgb, 1.0 - smoothstep(55.0, 140.0, length(ro)));
+          if(uNight > 0.5) rc += wetGlints(vP, Rw, V, pud)*mix(0.3, 1.0, pud)/max(0.03 + 0.25*F + 0.6*pud*F, 0.05);
+        }
+#endif
+        refl += rc*uWet*clamp(vUV.x, 0.0, 1.0)*road*(0.03 + 0.25*F + 0.6*pud*F); alb *= 1.0 - 0.4*pud*vUV.x;
       }
-      if(uNight > 0.5){                                                                               // pools of light under the street lamps
+      if(uNight > 0.5){                                                                               // pools of light under the street lamps (3.6: on HIGH the lamps light it themselves)
         vec2 id = floor((vP.xz + 646.5)/27.0 + 0.5), lp = id*27.0 - 646.5 + 3.15, dl = vP.xz - lp;
         float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0));
         vec2 ka = uKeySt.xy, kb = uKeySt.zw - ka; float kl = dot(kb, kb);                              // and the orange ones down the street to the warehouse
         if(kl > 1.0){ vec2 kd = vP.xz - ka - kb*clamp(dot(vP.xz - ka, kb)/kl, -0.4, 1.0); gl += 0.0; emis += cty*vec3(1.0,0.55,0.2)*exp(-dot(kd, kd)/20.0)*2.2*clamp(vUV.x, 0.0, 1.0); }
-        emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0);
+        emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0)*(1.0 - highOn());
       }
     }
   } else if(m==1){
@@ -325,8 +680,14 @@ void main(){
         vec3 ec = textureLod(uEnv, dir, mix(4.0, 0.7, pud)).rgb;                 // blurred sheen on damp tarmac, near-mirror on water
         envc = mix(envc, ec, 1.0 - smoothstep(55.0, 140.0, length(ro)));
       }
+#ifdef FCF_HIGH
+      if(uSsrOn > 0.5 && dist < 90.0){ vec4 rr = roadSSR(vP + vec3(0.0, 0.03, 0.0), Rw); envc = mix(envc, rr.rgb, rr.w*mix(0.55, 1.0, pud)*(1.0 - smoothstep(60.0, 90.0, dist))); }
+#endif
       alb *= 1.0 - (0.40 + 0.28*pud)*wetR;
       refl += envc*wetR*mix(0.04 + 0.42*F, 0.08 + 0.92*F, pud);
+#ifdef FCF_HIGH
+      if(uVol > 0.5 && uNight > 0.5) refl += wetGlints(vP, Rw, V, pud)*wetR*mix(0.35, 1.0, pud);   // (3.6)
+#endif
       spec = mix(0.55, 1.5, pud)*wetR; gloss = mix(110.0, 800.0, pud); n = nb;
     }
   } else if(m==6){
@@ -340,11 +701,160 @@ void main(){
     float r = hash(id + floor(vC.xy*91.0));
     alb *= 0.85+0.3*vnoise(vP.xz*0.7+vP.y*0.9);
     alb *= 1.0 - 0.12*step(f.y, 0.06);
+    // 3.6.10.57 the façade's layers (facades.h), each bay its own: chosen by the building (bid) and the bay (cid). Grime on
+    // every wall; at street level shops (a sign and a striped awning in the shop's colour; some shut behind roller
+    // shutters, more at night), posters, graffiti, rising damp; up the wall an air conditioner, a window box, cracked
+    // plaster, a drainpipe; ivy up some buildings, an old painted advert high on others
+    if(uFacadeOn > 0.5 && vUV.y >= 0.0){
+      float bid = hash(floor(vC.xy*91.0) + 2.3), cid = hash(id + floor(vC.xy*91.0) + 7.7), bid2 = fract(bid*7.31);
+      vec3 tint = bid2 < 0.25 ? vec3(0.72,0.12,0.12) : bid2 < 0.5 ? vec3(0.10,0.32,0.66) : bid2 < 0.75 ? vec3(0.10,0.46,0.24) : vec3(0.80,0.50,0.10);
+      vec2 big = vUV/vec2(6.8, 6.6); float wall = 1.0 - win;
+      vec4 gr = texture(uFacade, vec3(big, 0.0)); alb = mix(alb, gr.rgb, gr.a*(0.35 + 0.65*bid)*wall);
+      if(vUV.y < 3.3){
+        vec4 dm = texture(uFacade, vec3(big, 11.0)); alb = mix(alb, dm.rgb, dm.a*wall);
+        if(bid < 0.45){
+          if(cid < 0.25 + 0.45*uNight){ vec4 sh = texture(uFacade, vec3(f, 4.0)); alb = mix(alb, sh.rgb, sh.a); win *= 1.0 - sh.a; }   // shut
+          vec4 sg = texture(uFacade, vec3(f, 3.0)); vec3 sc = mix(sg.rgb*2.0*tint, sg.rgb, step(0.9, sg.r)); alb = mix(alb, sc, sg.a); win *= 1.0 - sg.a*step(0.3, sg.a);
+        } else if(cid < 0.45){ vec4 po = texture(uFacade, vec3(f, 2.0)); alb = mix(alb, po.rgb, po.a*wall); }
+        if(cid > 0.72){ vec4 gf = texture(uFacade, vec3(f, 1.0)); alb = mix(alb, gf.rgb, gf.a*wall); }
+      } else {
+        if(cid < 0.10){ vec4 ac = texture(uFacade, vec3(f, 5.0)); alb = mix(alb, ac.rgb, ac.a*wall); }
+        else if(cid < 0.22){ vec4 wb = texture(uFacade, vec3(f, 9.0)); vec3 fl = mix(vec3(0.95,0.25,0.35), vec3(0.95,0.85,0.2), step(0.5, fract(cid*13.0))); alb = mix(alb, mix(wb.rgb, wb.rgb*fl, step(0.9, wb.r)), wb.a*wall); }
+        else if(cid < 0.28){ vec4 ck = texture(uFacade, vec3(f, 7.0)); alb = mix(alb, ck.rgb, ck.a*wall); }
+        else if(cid < 0.33){ vec4 pp = texture(uFacade, vec3(f, 8.0)); alb = mix(alb, pp.rgb, pp.a*wall); }
+        if(bid > 0.86 && vUV.y > 6.6){ vec4 gh = texture(uFacade, vec3(vUV/vec2(13.6, 13.2), 10.0)); alb = mix(alb, gh.rgb, gh.a*wall); }
+      }
+      if(bid > 0.55 && bid < 0.72 && vUV.y < 9.9){ vec4 iv = texture(uFacade, vec3(big, 6.0)); alb = mix(alb, iv.rgb, iv.a); win *= 1.0 - 0.85*iv.a; }   // ivy climbs over the glass too
+    }
     vec3 R = reflect(-V, n); float F = 0.06+0.94*pow(1.0-max(dot(n,V),0.0), 4.0);
-    vec3 glass = mix(vec3(0.03,0.05,0.08)+0.06*r, skyColor(vec3(R.x,abs(R.y),R.z)), 0.25+0.6*F);
-    alb = mix(alb, vec3(0.06,0.08,0.11)+0.05*r, win*0.999);
+    // 3.6.10.50 a room behind each window (interior mapping): the view's ray goes on through the glass into a box 3.4 m
+    // wide, 3.3 high and 4 deep, and what it meets there is drawn: the back wall, the floor, the ceiling or a side wall,
+    // each room its own (the wall's paint, the floor, a dark shape of furniture against the back, curtains half drawn in
+    // some), lit from within at night if its lights are on, dim by day. The sky only as the glass's weak reflection on top
+    // (it was a stretched sky, the same in every window)
+    vec3 room = vec3(0.0);
+    if(win > 0.0){
+      // 3.6.10.58 whole floors behind the glass, not a box per window (the user: "floors instead of cube windows ... so
+      // they look like they have different internals"). The view's ray goes on through the glass into a room that spans
+      // as many bays as the building's kind gives it, as deep as that kind is: OFFICES an open floor (columns, rows of
+      // desks, a grid of ceiling panels, 3 or 4 bays to a room; a floor lit or dark together); FLATS rooms two bays wide (paint, furniture, a
+      // picture, curtains); HOTELS one bay each (a bed's headboard, a warm lamp); LOFTS two storeys high and open (a
+      // brick back wall, beams, a concrete floor); and at street level SHOPS, deep, with shelves and a counter
+      vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
+      float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
+      vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
+      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3;
+      float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
+      // (3.6.10.59 a few bays at most: the shader can't know where the building ends, so a room as wide as the floor ran
+      // on past its end, floor and ceiling with no wall: the user. Offices 3 or 4 bays, a loft 4, a room's depth to suit)
+      float nb = kind == 0.0 ? 3.0 + step(0.5, hash(bk + 9.1)) : kind == 3.0 ? 4.0 : kind == 1.0 ? 2.0 : kind == 4.0 ? 3.0 : 1.0;
+      float dep = kind == 0.0 ? 8.0 : kind == 1.0 ? 5.5 : kind == 2.0 ? 4.2 : kind == 3.0 ? 9.0 : 7.0;
+      float ns = kind == 3.0 ? 2.0 : 1.0;                                                              // (storeys a room is high)
+      float bx = mod(id.x, nb), sy = mod(id.y, ns);
+      vec2 rid = vec2(floor(id.x/nb), floor(id.y/ns)) + bk;                                            // (the room: its own dice)
+      vec3 RS = vec3(nb*cell.x, ns*cell.y, dep); vec3 o = vec3((bx + f.x)*cell.x, (sy + f.y)*cell.y, 0.0);
+      vec3 tb = vec3(d.x > 0.0 ? (RS.x - o.x)/d.x : -o.x/min(d.x, -1e-4), d.y > 0.0 ? (RS.y - o.y)/d.y : -o.y/min(d.y, -1e-4), RS.z/d.z);
+      float t = min(tb.x, min(tb.y, tb.z)); vec3 h = o + d*t;
+      float r2 = hash(rid + 13.1), r3 = hash(rid.yx + 5.3), rw = hash(id + bk + 13.1);
+      float lit = uNight*(kind == 0.0 ? step(0.35, hash(vec2(id.y, 1.0) + bk)) : step(0.5, hash(rid + 2.0)));   // (an office floor lit or dark together)
+      vec3 lamp = kind == 0.0 ? vec3(0.85,0.95,1.05)*1.6 : mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r3))*(1.2+1.6*hash(rid.yx+3.0));
+      vec3 c; float glow = 0.0;
+      if(kind == 0.0){   // offices
+        vec3 carpet = mix(vec3(0.30,0.32,0.36), vec3(0.36,0.33,0.30), step(0.5, r2)), wallc = mix(vec3(0.82,0.82,0.80), vec3(0.70,0.74,0.78), step(0.5, r3));
+        if(t == tb.z){ c = wallc; float col = fract(h.x/7.2); if(col < 0.07) c = vec3(0.55,0.55,0.56);                       // the back wall, its columns
+          if(h.y < 1.1 && fract(h.x/3.6) > 0.15) c = mix(c, vec3(0.22,0.23,0.26), 0.8); }                                   // (low partitions along it)
+        else if(t == tb.y){
+          if(d.y > 0.0){ c = vec3(0.86,0.86,0.84); vec2 pg = fract(h.xz/vec2(2.4, 2.4)); float pan = step(0.2, pg.x)*step(pg.x, 0.7)*step(0.35, pg.y)*step(pg.y, 0.6);
+            c = mix(c, vec3(1.0), pan); glow = pan*(0.35 + 1.0*lit); }                                                       // the ceiling's light panels
+          else { c = carpet; vec2 dg = vec2(fract(h.x/3.6), fract(h.z/3.0)); if(dg.y > 0.45 && dg.y < 0.75 && dg.x > 0.1 && dg.x < 0.9) c = vec3(0.62,0.58,0.52);   // rows of desks
+            if(dg.y > 0.75 && dg.y < 0.8 && dg.x > 0.3 && dg.x < 0.55) c = vec3(0.05,0.05,0.07); } }                         // (a chair, a screen's shadow)
+        else c = wallc*0.8;
+      } else if(kind == 3.0){   // a loft
+        if(t == tb.z){ vec2 b = h.xy/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bf = fract(b); c = mix(vec3(0.55,0.53,0.5), mix(vec3(0.5,0.22,0.16), vec3(0.62,0.32,0.22), hash(floor(b))), step(0.08, bf.x)*step(0.12, bf.y)); }
+        else if(t == tb.y){ c = d.y > 0.0 ? (fract(h.z/3.0) < 0.12 ? vec3(0.12,0.11,0.1) : vec3(0.42,0.40,0.38)) : vec3(0.48,0.47,0.45)*(0.9 + 0.2*hash(floor(h.xz/2.0))); }   // beams, a concrete floor
+        else c = vec3(0.6,0.58,0.55);
+        if(t == tb.z && abs(h.x - RS.x*0.5 + 7.0*(r2 - 0.5)) < 1.6 && h.y < 1.0) c = vec3(0.35,0.18,0.12);                    // (a sofa against it)
+      } else if(kind == 4.0){   // a shop
+        vec3 wallc = mix(vec3(0.92,0.90,0.86), vec3(0.85,0.90,0.88), step(0.5, r3));
+        if(t == tb.z){ c = wallc; float sh = fract(h.y/0.55); if(h.y > 0.4 && h.y < 2.4 && sh < 0.12) c = vec3(0.4,0.32,0.25);   // shelves
+          else if(h.y > 0.4 && h.y < 2.4) c = mix(wallc, vec3(hash(floor(h.xy*vec2(3.0, 1.8))), hash(floor(h.xy*vec2(3.0, 1.8)) + 1.0), hash(floor(h.xy*vec2(3.0, 1.8)) + 2.0)), 0.55); }   // goods on them
+        else if(t == tb.y) { c = d.y > 0.0 ? vec3(0.95) : mix(vec3(0.75,0.72,0.66), vec3(0.3,0.3,0.32), step(0.5, mod(floor(h.x/0.6) + floor(h.z/0.6), 2.0))); glow = d.y > 0.0 ? 0.5 : 0.0; }   // tiled floor
+        else c = wallc*0.85;
+        if(t != tb.z && d.y < 0.0 && abs(h.z - 3.0) < 0.5 && h.x > RS.x*0.3) c = vec3(0.35,0.25,0.18);                          // (the counter)
+        lit = max(lit, uNight*step(0.4, hash(rid + 7.0)));
+      } else {   // flats and a hotel
+        vec3 paint = mix(mix(vec3(0.78,0.72,0.60), vec3(0.62,0.70,0.74), step(0.5, r2)), mix(vec3(0.70,0.74,0.62), vec3(0.80,0.64,0.56), step(0.5, r3)), step(0.65, r2*r3 + 0.3));
+        if(t == tb.z){ c = paint; vec2 bw = h.xy/RS.xy;
+          if(kind == 2.0 && bw.y < 0.38 && abs(bw.x - 0.5) < 0.32) c = bw.y > 0.3 ? vec3(0.35,0.2,0.12) : vec3(0.9,0.88,0.85);   // a bed, its headboard
+          else if(r3 > 0.45 && bw.y < 0.32 && abs(bw.x - 0.25 - 0.5*r2) < 0.22) c = vec3(0.10,0.08,0.07) + 0.12*r3;              // furniture against the back
+          else if(r3 < 0.25 && bw.y > 0.4 && bw.y < 0.75 && abs(bw.x - 0.5) < 0.15) c = mix(paint, vec3(0.2,0.3,0.4), 0.7); }      // a picture
+        else if(t == tb.y) c = d.y < 0.0 ? mix(vec3(0.30,0.20,0.12), vec3(0.32,0.30,0.34), step(0.6, r3)) : vec3(0.86,0.85,0.82);
+        else c = paint*0.78;
+      }
+      float deep = 1.0 - 0.7*clamp(t/(dep*1.4), 0.0, 1.0);
+      room = c*deep*mix(vec3(0.16 + 0.22*(1.0 - uNight))*(0.7 + 0.6*r2), lamp*0.9, lit) + c*glow*mix(vec3(0.25), lamp*0.6, lit);
+      if((kind == 1.0 || kind == 2.0) && rw > 0.72){ float side = r3 > 0.5 ? f.x : 1.0 - f.x, cut = 0.38 + 0.25*hash(id.yx + bk);   // curtains, half drawn, window by window
+        if(side < cut){ vec3 cloth = mix(vec3(0.55,0.20,0.18), vec3(0.75,0.70,0.58), step(0.5, r3))*(0.85 + 0.15*sin(side*22.0));
+          room = cloth*mix(vec3(0.22 + 0.2*(1.0 - uNight)), lamp*0.5, lit); } }
+      if(kind == 0.0 && rw > 0.8) room = mix(room, vec3(0.55,0.58,0.6)*(0.3 + 0.7*lit + 0.2*(1.0 - uNight)), step(fract(f.y*14.0), 0.55)*0.85);   // (some office windows behind blinds)
+    }
+    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.04+0.7*F);
+#ifdef FCF_HIGH
+    // 3.6.10.21 HIGH: what the wall is made of, by the building (its colour picks it, as its windows' pattern is picked):
+    // warm colours are brick or cut stone, the rest cast concrete or steel cladding. Each has its own pattern in the
+    // wall's own metres (vUV), its relief bending the light (the normal follows the pattern's height), and its shine.
+    // Drawn only as near as it can be seen: past that it fades to the plain wall, so nothing shimmers far off
+    {
+      float see = 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none)
+      see *= uHiMat;
+      if(see > 0.0 && vUV.y >= 0.0){
+        float bh = hash(floor(vC.xy*91.0) + 5.7); bool warm = vC.r > vC.b*1.25;
+        int kind = warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel
+        vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n)); vec2 g = vec2(0.0); float tone = 1.0, sp = 0.0, gl = 40.0; vec3 tint = vec3(1.0);
+        if(kind == 0){          // brick: courses 10.5 cm high, bricks 29 cm long (a little over life size, to read from the road), every other course shifted half a brick
+          vec2 b = vUV/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bi = floor(b), bf = fract(b);
+          vec2 e = smoothstep(vec2(0.0), vec2(0.045, 0.12), bf)*smoothstep(vec2(0.0), vec2(0.045, 0.12), 1.0 - bf);
+          float face = e.x*e.y, hb = hash(bi);
+          g = vec2((bf.x < 0.045 ? 1.0 : bf.x > 0.955 ? -1.0 : 0.0), (bf.y < 0.12 ? 1.0 : bf.y > 0.88 ? -1.0 : 0.0))*0.55 + (vec2(vnoise(vUV*90.0), vnoise(vUV*90.0 + 7.0)) - 0.5)*0.35*face;
+          tint = mix(vec3(0.62, 0.60, 0.56), mix(vec3(0.62, 0.27, 0.20), vec3(0.74, 0.40, 0.27), hb)*(0.85 + 0.3*hash(bi + 3.1)), face);
+          tone = 0.9; sp = 0.04*face; gl = 16.0;
+        } else if(kind == 1){   // cut stone: blocks 60 by 30 cm in courses, their edges bevelled, their faces rough
+          vec2 b = vUV/vec2(0.62, 0.31); b.x += 0.37*mod(floor(b.y), 3.0); vec2 bi = floor(b), bf = fract(b);
+          vec2 e = smoothstep(vec2(0.0), vec2(0.03, 0.06), bf)*smoothstep(vec2(0.0), vec2(0.03, 0.06), 1.0 - bf); float face = e.x*e.y;
+          g = vec2((bf.x < 0.03 ? 1.0 : bf.x > 0.97 ? -1.0 : 0.0), (bf.y < 0.06 ? 1.0 : bf.y > 0.94 ? -1.0 : 0.0))*0.7
+            + (vec2(vnoise(vUV*26.0), vnoise(vUV*26.0 + 3.0)) - 0.5)*0.5;
+          tint = mix(vec3(0.45), vec3(0.86, 0.82, 0.74)*(0.82 + 0.3*hash(bi)), face)*(0.9 + 0.2*vnoise(vUV*4.0));
+          sp = 0.08*face; gl = 24.0;
+        } else if(kind == 2){   // cast concrete: panels a storey high with seams, the formwork's tie holes, rain streaks under the sills
+          vec2 p = vUV/vec2(3.4, 3.3), pf = fract(p);
+          float seam = 1.0 - smoothstep(0.0, 0.006, min(min(pf.x, 1.0 - pf.x), min(pf.y, 1.0 - pf.y)));
+          vec2 hq = fract(vUV/vec2(0.85, 1.1)) - 0.5; float hole = 1.0 - smoothstep(0.012, 0.02, length(hq*vec2(0.85, 1.1)));
+          float streak = smoothstep(0.6, 1.0, vnoise(vec2(vUV.x*2.6, floor(q.y)*3.1)))*(1.0 - smoothstep(0.0, 0.28, f.y))*0.35;
+          g = vec2(vnoise(vUV*14.0) - 0.5, vnoise(vUV*14.0 + 9.0) - 0.5)*0.3 + vec2(0.0, seam*0.5);
+          tint = vec3(0.80, 0.80, 0.78)*(0.88 + 0.2*fbm(vUV*1.3))*(1.0 - 0.45*seam)*(1.0 - 0.6*hole)*(1.0 - streak);
+          sp = 0.05; gl = 20.0;
+        } else {                // steel cladding: ribbed sheets a metre wide with riveted joints; it shines and shows the sky
+          float rib = fract(vUV.x/0.25); float joint = 1.0 - smoothstep(0.0, 0.012, abs(fract(vUV.x/1.0 + 0.5) - 0.5));
+          vec2 rq = vec2(fract(vUV.x/1.0 + 0.5) - 0.5, fract(vUV.y/0.6) - 0.5)*vec2(1.0, 0.6); float rivet = (1.0 - smoothstep(0.012, 0.02, length(rq - vec2(0.03, 0.0))));
+          g = vec2(cos(rib*6.2832)*0.35 + joint*0.6, 0.0);
+          tint = vec3(0.62, 0.66, 0.70)*(0.9 + 0.12*vnoise(vec2(vUV.x*0.7, vUV.y*9.0)))*(1.0 - 0.35*joint) + 0.15*rivet;
+          tone = 0.55; sp = 0.9; gl = 90.0;
+          vec3 Rm = reflect(-V, normalize(n - Tw*g.x*0.25)); refl += skyColor(vec3(Rm.x, abs(Rm.y), Rm.z))*0.22*see*(1.0 - win);
+        }
+        vec3 wallC = mix(alb, alb*tint*1.25, tone);
+        alb = mix(alb, wallC, see*(1.0 - win));
+        n = normalize(n - (Tw*g.x + vec3(0.0, 1.0, 0.0)*g.y)*0.45*see*(1.0 - win));
+        spec = max(spec, sp*see*(1.0 - win)); gloss = mix(gloss, gl, see*(1.0 - win));
+      }
+    }
+    float wallSpec = spec, wallGloss = gloss;
+    alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
+    refl = glass*win + refl*(1.0 - win); spec = mix(wallSpec, 1.0, win); gloss = mix(wallGloss, 200.0, win);
+#else
+    alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
     refl = glass*win; spec = win; gloss = 200.0;
-    emis = uNight*win*step(0.52, r)*mix(vec3(1.0,0.72,0.35), vec3(0.7,0.85,1.0), step(0.86, r))*(1.2+1.6*hash(id.yx+3.0));
+#endif
+    emis = room*win;   // (3.6.10.50 the room: lit or not)
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
   } else if(m==4){
     vec2 c = floor(vUV/0.7); alb = mix(vec3(0.03), vec3(0.95), mod(c.x+c.y, 2.0));
@@ -354,7 +864,7 @@ void main(){
   }
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir);
-  vec3 col = alb*(ambient(n) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+  vec3 col = alb*(ambient(n)*aoHigh(vP) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
   finish(applyFog(col, vP), alpha);
 }
 )";
@@ -363,16 +873,35 @@ void main(){
 static const char* FS_CAR = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uCarTex;   // a Blender car's baked ambient occlusion (r; white for the others)
+#ifdef FCF_TEXMAT
+uniform sampler2D uBase, uNrm, uMR;
+#endif
+// 3.4 HIGH detail, material 6: a model's own base colour, normal (x in alpha, y in green) and roughness (g) / metal (b)
 uniform vec3 uPaint; uniform float uBrake, uChrome, uBurnt, uGone;   // uGone: 0 solid .. 1 faded away (wrecks dissolve through a dither pattern)
 void main(){
   vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+  // 3.4 material 6: the surface's own maps. Read for every pixel (a texture read inside a branch has no mip level to go
+  // by), used below only where the material is 6. The normal map bends n: its frame made from how the surface and its
+  // UVs change across the screen (no tangents are stored).
+#ifdef FCF_TEXMAT
+  vec3 tB = texture(uBase, vUV).rgb; vec2 tN = texture(uNrm, vUV).ag*2.0 - 1.0; vec2 tM = texture(uMR, vUV).gb;
+  vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 d1 = dFdx(vUV), d2 = dFdy(vUV);
+  bool tex = vMat > 5.5;
+  if(tex){
+    vec3 ta = cross(dp2, n), tb = cross(n, dp1); vec3 Tn = ta*d1.x + tb*d2.x, Bn = ta*d1.y + tb*d2.y;
+    float ts = inversesqrt(max(max(dot(Tn,Tn), dot(Bn,Bn)), 1e-12));
+    n = normalize(Tn*ts*tN.x + Bn*ts*tN.y + n*sqrt(max(0.0, 1.0 - dot(tN,tN))));
+  }
+#else
+  vec3 tB = vec3(0.5); vec2 tM = vec2(0.8, 0.0); bool tex = false;   // (builds without the textures: phones, the web)
+#endif
   vec3 V = normalize(uCamPos-vP); float ndv = max(dot(n,V),0.0);
   vec3 R = reflect(-V, n);
-  vec3 env = textureLod(uEnv, R, int(vMat+0.5)==1 ? 1.3 : 0.4).rgb;
+  vec3 env = textureLod(uEnv, R, tex ? 0.4 + 5.0*tM.x : int(vMat+0.5)==1 ? 1.3 : 0.4).rgb;
   float F = 0.05+0.95*pow(1.0-ndv, 5.0);
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir); float ndh = max(dot(n,H),0.0);
-  vec3 amb = ambient(n); vec3 col; int m = int(vMat+0.5);
+  vec3 amb = ambient(n)*aoHigh(vP); vec3 col; int m = int(vMat+0.5);
   F = mix(F, min(1.0, F*1.5 + 0.04), uWet);                                   // rain makes everything glossier
   if(uGone > 0.001 && fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < uGone) discard;
   if(uBurnt > 0.001){                                                        // a burnt-out wreck: soot, bare scorched metal, a few embers
@@ -396,10 +925,45 @@ void main(){
     col = vC*(0.25*(amb+uSunCol*ndl*sh) + 0.25 + uNight*1.2 + uBrake*2.6);
   } else if(m==5){
     col = vC*(amb + uSunCol*ndl*sh);
+#ifdef FCF_HIGH
+  } else if(m==7 || m==8){   // 3.6.10.5 a lamp of glass (cars.h lens): vUV is the lens's own -1..1 across. What is behind
+    // the glass is drawn here, seen through it with a little depth (parallax): a headlight's two chrome reflector bowls
+    // with their rings and a hot bulb in each, a tail light's grid of red reflector cells. On it: the sky and the sun on
+    // the glass, as glass reflects them (fresnel), and a sparkle where the lens curves
+    vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 d1 = dFdx(vUV), d2 = dFdy(vUV);
+    vec3 ta = cross(dp2, n), tb = cross(n, dp1); vec3 Tn = ta*d1.x + tb*d2.x, Bn = ta*d1.y + tb*d2.y;
+    float ts = inversesqrt(max(max(dot(Tn,Tn), dot(Bn,Bn)), 1e-12)); Tn *= ts; Bn *= ts;
+    vec3 vt = vec3(dot(V, Tn), dot(V, Bn), max(dot(V, n), 0.15));
+    vec2 q = vUV - vt.xy/vt.z*0.22;   // (where the eye meets what is behind the glass)
+    vec3 inner; float hot = 0.0;
+    if(m==7){
+      vec2 c = vec2(q.x - sign(q.x)*0.48, q.y*1.6); float r = length(c);
+      float bowl = 1.0 - smoothstep(0.40, 0.46, r), ring = 0.5 + 0.5*cos(r*70.0);
+      vec3 chrome = textureLod(uEnv, reflect(-V, normalize(n + (Tn*c.x + Bn*c.y)*1.2)), 0.6).rgb;
+      hot = exp(-r*r*120.0);
+      inner = mix(vec3(0.02), chrome*(0.55 + 0.45*ring), bowl);
+      float on = clamp(uHeadOn + uNight, 0.0, 1.0);
+      inner += vC*(hot*(1.5 + 5.0*on) + bowl*on*0.35);
+    } else {
+      vec2 cell = fract(q*vec2(4.0, 2.5)) - 0.5; float cd = max(abs(cell.x), abs(cell.y));
+      float facet = 0.55 + 0.45*(1.0 - smoothstep(0.30, 0.48, cd)), pip = exp(-dot(cell,cell)*30.0);
+      float lit = 0.25 + uNight*1.2 + uBrake*2.6;
+      inner = vC*(facet*(0.35*(amb + uSunCol*ndl*sh) + lit*(0.5 + 0.8*pip)));
+    }
+    float Fg = 0.04 + 0.96*pow(1.0 - ndv, 5.0);
+    vec3 glass = textureLod(uEnv, R, 0.0).rgb;
+    float rim = smoothstep(0.75, 1.0, max(abs(vUV.x), abs(vUV.y)));   // (the lens's curved edge catches more)
+    col = inner*(1.0 - Fg) + glass*(Fg + 0.06 + rim*0.25) + uSunCol*sh*pow(ndh, 900.0)*9.0;
+#endif
+  } else if(m==6){   // 3.4 a textured model: its colour where it isn't metal, the sky in it where it is, a highlight as sharp as it is smooth
+    float rough = clamp(tM.x, 0.08, 1.0), metal = tM.y, a2 = rough*rough; a2 *= a2;
+    vec3 F0 = mix(vec3(0.04), tB, metal), Fs = F0 + (1.0 - F0)*pow(1.0 - ndv, 5.0)*(1.0 - rough);
+    float dn = ndh*ndh*(a2 - 1.0) + 1.0, spec = min(a2/(3.14159*dn*dn), 40.0);
+    col = tB*(1.0 - metal)*(amb + uSunCol*ndl*sh + headlights(vP, n)) + env*Fs*(1.0 - 0.6*rough) + uSunCol*sh*ndl*spec*Fs;
   } else {
     col = vC*(amb + uSunCol*ndl*sh)*(1.0-F*0.4) + env*F*0.4 + sunSpec*0.3;
   }
-  if(m != 3 && m != 4) col *= mix(0.45, 1.0, texture(uCarTex, vUV).r);
+  if(m != 3 && m != 4 && m != 6) col *= mix(0.45, 1.0, texture(uCarTex, vUV).r);
   finish(applyFog(col, vP), 1.0);
 }
 )";
@@ -407,9 +971,57 @@ void main(){
 static const char* FS_WATER = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 uniform sampler2D uHeight;
+#ifdef FCF_WSIM
+uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripples (watersim.h): their height, and the window's corner x z, size, a cell
+uniform float uUnder;   // 3.6.10.20 seen from under the surface
+uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr, uSSR; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
+float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
+uniform mat4 uVP;   // (3.6.10.22 for the reflections: where a point of the world is on the screen)
+// 3.6.10.22 reflections that show the world (HIGH, with the sea's refraction copy): the mirrored ray is walked through
+// the picture taken before the sea was drawn; where it passes behind something, that is what the water shows there.
+// xyz the colour, w how much of it (0: nothing hit, the sky stays)
+vec4 seaSSR(vec3 P, vec3 R){
+  float t = 0.6, dt = 0.9; vec3 hit = vec3(0.0); float got = 0.0; vec2 uv = vec2(0.0); float tp = 0.0;
+  for(int i = 0; i < 28; i++){
+    vec3 q = P + R*t; vec4 c = uVP*vec4(q, 1.0); if(c.w <= 0.05) break;
+    vec3 s = c.xyz/c.w*0.5 + 0.5; if(s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+    float zr = linZ(s.z), zs = linZ(texture(uRefrDep, s.xy).r);
+    if(zs < zr - 0.05){
+      // behind something: halve back to its face, then take it if the ray did not pass far behind it
+      float a = tp, b = t;
+      for(int k = 0; k < 5; k++){ float m = 0.5*(a + b); vec4 cm = uVP*vec4(P + R*m, 1.0); vec3 sm = cm.xyz/cm.w*0.5 + 0.5;
+        if(linZ(texture(uRefrDep, sm.xy).r) < linZ(sm.z) - 0.05) b = m; else a = m; uv = sm.xy; zr = linZ(sm.z); }
+      float zh = linZ(texture(uRefrDep, uv).r);
+      // (3.6.10.26 not what stands in the water itself: a hit within a couple of metres of the surface is the side of
+      // something floating, seen from above, where the water should show its underside: smeared hull. Those fade out)
+      if(abs(zh - zr) < 1.5 + 0.06*zr){ vec2 ed = min(uv, 1.0 - uv); got = smoothstep(0.0, 0.06, min(ed.x, ed.y))*smoothstep(1.8, 4.5, a); hit = texture(uRefrTex, uv).rgb; }
+      break;
+    }
+    tp = t; t += dt; dt *= 1.22;
+  }
+  return vec4(hit, got);
+}
+#endif
 uniform float uSea;   // how rough the sea is, from the weather (0 flat calm, 0.18 a clear day, 1 a storm): the swell, its speed, whitecaps
 float wh(vec2 p){ float t = uTime*(1.0 + 0.8*uSea);
   return fbm(p*0.09 + vec2(t*0.11, t*0.07))*(1.4 + 2.2*uSea) + vnoise(p*0.55 + vec2(-t*0.5, t*0.33))*(0.35 + 0.5*uSea) + vnoise(p*1.7 + vec2(t*0.9, -t*0.6))*0.10; }
+// 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
+uniform vec4 uWk0, uWk1, uWk2, uWk3, uWk4, uWk5, uWk6, uWk7, uWk8, uWk9, uWk10, uWk11, uWk12, uWk13, uWk14, uWk15, uWk16, uWk17, uWk18, uWk19, uWk20, uWk21, uWk22, uWk23, uWk24, uWk25, uWk26, uWk27, uWk28, uWk29, uWk30, uWk31, uWkHead;
+// one point: its ring's slope (xy) and height (z) added to o, and the churned trail from the one before it (w)
+void wk1(vec4 s, vec2 p, inout vec4 o, inout vec2 prev){
+  vec2 dv = p - s.xy; float d = length(dv) + 0.001, w = 0.5 + 0.08*s.z, u = (d - s.z)/w, v = u + 1.4, eu = exp(-u*u), ev = exp(-v*v);
+  o.xy += dv/d*(s.w*(-2.0*u*eu + 0.9*v*ev)/w); o.z += s.w*(eu - 0.45*ev);
+  vec2 sg = s.xy - prev, q = p - prev - sg*clamp(dot(p - prev, sg)/max(dot(sg, sg), 1e-4), 0.0, 1.0); float wf = 0.4 + 0.12*s.z;
+  vec2 fw = prev - s.xy; float fl = length(fw), cs = fl > 0.01 ? dot(dv/d, fw/fl) : 0.33, vv = exp(-(cs - 0.33)*(cs - 0.33)*8.0);   // (vv: on the V, where the rings pile up: 70 degrees off the way it went)
+  o.w = max(o.w, s.w*exp(-dot(q, q)/(wf*wf))*clamp(1.0 - s.z*0.055, 0.0, 1.0) + s.w*eu*vv*clamp(1.0 - s.z*0.08, 0.0, 1.0)*0.7);   // (the trail, and white on the V's young crests)
+  if(s.w > 0.0) prev = s.xy; }
+vec4 wk(vec2 p){ vec4 o = vec4(0.0); vec2 prev = uWkHead.z > 0.0 ? uWkHead.xy : uWk0.xy;
+  if(uWk0.w <= 0.0) return o;
+  wk1(uWk0, p, o, prev); wk1(uWk1, p, o, prev); wk1(uWk2, p, o, prev); wk1(uWk3, p, o, prev); wk1(uWk4, p, o, prev); wk1(uWk5, p, o, prev); wk1(uWk6, p, o, prev); wk1(uWk7, p, o, prev);
+  wk1(uWk8, p, o, prev); wk1(uWk9, p, o, prev); wk1(uWk10, p, o, prev); wk1(uWk11, p, o, prev); wk1(uWk12, p, o, prev); wk1(uWk13, p, o, prev); wk1(uWk14, p, o, prev); wk1(uWk15, p, o, prev);
+  wk1(uWk16, p, o, prev); wk1(uWk17, p, o, prev); wk1(uWk18, p, o, prev); wk1(uWk19, p, o, prev); wk1(uWk20, p, o, prev); wk1(uWk21, p, o, prev); wk1(uWk22, p, o, prev); wk1(uWk23, p, o, prev);
+  wk1(uWk24, p, o, prev); wk1(uWk25, p, o, prev); wk1(uWk26, p, o, prev); wk1(uWk27, p, o, prev); wk1(uWk28, p, o, prev); wk1(uWk29, p, o, prev); wk1(uWk30, p, o, prev); wk1(uWk31, p, o, prev);
+  return o; }
 #ifdef FCF_RIPPLE
 // Rings from splashes (x, z, age in seconds, strength; strength 0: none). Each is one band of waves that spreads and
 // fades. Returns the slope of the water in x and z, and its height
@@ -431,10 +1043,19 @@ void main(){
   float h0 = wh(vP.xz), hx = wh(vP.xz+vec2(e,0.0)), hz = wh(vP.xz+vec2(0.0,e));
   float k = 0.9/(1.0+dist*0.012);
   vec3 n = vec3(-(hx-h0)/e*k + vN.x/vN.y, 1.0, -(hz-h0)/e*k + vN.z/vN.y); float crest = max(uSea - 0.35, 0.0)*smoothstep(0.62, 0.9, h0/(1.6 + 2.4*uSea))*1.6;   // (whitecaps on the swell's tops, rough weather only)
+#ifdef FCF_WSIM
+  { vec2 suv = (vP.xz - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));
+    if(ed > 0.0){ float tx = uSimWin.w/uSimWin.z, fd = smoothstep(0.0, 0.06, ed);
+      float hx = texture(uSim, suv + vec2(tx, 0.0)).r - texture(uSim, suv - vec2(tx, 0.0)).r, hz = texture(uSim, suv + vec2(0.0, tx)).r - texture(uSim, suv - vec2(0.0, tx)).r;
+      n.xz -= vec2(hx, hz)/(2.0*uSimWin.w)*fd*2.5; crest = max(crest, max(texture(uSim, suv).r*3.0 - 0.25, 0.0)*fd); } }
+#endif
 #ifdef FCF_RIPPLE
   vec3 rp = rip(uRip0, vP.xz) + rip(uRip1, vP.xz) + rip(uRip2, vP.xz) + rip(uRip3, vP.xz) + rip(uRip4, vP.xz) + rip(uRip5, vP.xz) + rip(uRip6, vP.xz) + rip(uRip7, vP.xz);
   n.xz -= rp.xy*1.3; crest = max(crest, max(rp.z, 0.0));
 #endif
+#ifndef FCF_NOWAKE
+  { vec4 wq = wk(vP.xz); n.xz -= wq.xy*1.8; crest = max(crest, min(wq.w*4.0, 1.0)); }
+#endif   // (3.6.10.34 a boat's wake and its churned trail)
   n = normalize(n);
   vec3 V = normalize(uCamPos-vP);
   vec3 R = reflect(-V, n); R.y = abs(R.y)+0.02; R = normalize(R);
@@ -443,12 +1064,45 @@ void main(){
   vec3 sky = skyColor(R);
   vec3 deep = vec3(0.012,0.07,0.11), shallow = vec3(0.07,0.30,0.30);
   vec3 body = mix(shallow, deep, smoothstep(0.0, 5.0, depth))*(ambient(n)*1.4 + uSunCol*0.35*sh);
+#ifdef FCF_WSIM
+  // 3.6.10.13 refraction (from the author's Quake 3 water mod): through the surface, what is behind it, looked up a little
+  // to the side by the surface's slope (less far away, nothing in the shallowest water, and not where that would pick up
+  // something in front of the sea). The water between takes the red first, then the green; what is lost becomes the
+  // water's own colour
+  if(uUnder > 0.5){
+    // 3.6.10.20 the surface from below. Straight up, within about 48 degrees, is the window the world above is seen
+    // through (bent by the waves, bright); outside it the surface is a mirror of the dim water below. The sun through
+    // the window; the far surface fades into the water
+    vec3 nd = -n; float c = max(dot(V, nd), 0.0); float win = smoothstep(0.62, 0.74, c);
+    vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; vec3 above = uRefr > 0.5 ? texture(uRefrTex, clamp(s0 + n.xz*0.12, vec2(0.002), vec2(0.998))).rgb : sky;
+    vec3 mirror = deep*(ambient(vec3(0.0, 1.0, 0.0))*0.9) + shallow*0.05;
+    vec3 colU = mix(mirror, above*vec3(0.75, 0.95, 1.0) + uSunCol*pow(max(dot(-V, uSunDir), 0.0), 60.0)*1.5, win);
+    finish(applyFog(colU, vP), 1.0); return;
+  }
+  if(uRefr > 0.5){
+    vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
+    vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
+    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
+    float thick = clamp(z1 - zs, 0.0, 60.0);
+    vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
+    body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+  }
+#endif
+#ifdef FCF_WSIM
+  vec3 mir = sky*mix(0.55,1.0,sh);
+  if(uRefr > 0.5 && uSSR > 0.5){ vec4 rr = seaSSR(vP, R); mir = mix(mir, rr.rgb, rr.w); }
+  vec3 col = mix(body, mir, F);
+#else
   vec3 col = mix(body, sky*mix(0.55,1.0,sh), F);
+#endif
   // shoreline foam, animated
   float fo = 1.0-smoothstep(0.0, 0.45, depth);
   float foam = fo*smoothstep(0.42, 0.75, vnoise(vP.xz*1.6 + vec2(uTime*0.4,0.0)) + fo*0.5 + 0.15*sin(depth*9.0 - uTime*2.5));
   col = mix(col, vec3(0.9)*(ambient(n)+uSunCol*0.6*sh), clamp(foam + crest*crest*0.6,0.0,1.0)*0.85);
   float a = clamp(depth*1.1+0.25, 0.0, 1.0);
+#ifdef FCF_WSIM
+  a = max(a, step(0.5, uRefr));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
+#endif
   finish(applyFog(col, vP), a);
 }
 )";
@@ -474,7 +1128,15 @@ void main(){ oCol = vec4(1.0); }
 
 static const char* FS_UI_FULL = R"(#version 330 core
 in vec2 vUV; in vec4 vC; uniform sampler2D uFont; out vec4 oCol;
-void main(){ float a = vUV.x < -0.5 ? 1.0 : texture(uFont, vUV).r; oCol = vec4(vC.rgb, vC.a*a); }
+// 3.6.10.61 text from the font's distance field (base.h UI::glyph): 0.5 is the letter's edge. A letter: its fill, ringed
+// by a thin dark outline so it reads over anything; its shadow (u past 1.5): wider and soft. vUV.x < -0.5: a solid quad
+void main(){
+  if(vUV.x < -0.5){ oCol = vC; return; }
+  bool sh = vUV.x > 1.5; float d = texture(uFont, vec2(vUV.x - (sh ? 2.0 : 0.0), vUV.y)).r, w = max(fwidth(d), 1e-4)*0.75;
+  if(sh){ oCol = vec4(vC.rgb, vC.a*smoothstep(0.22, 0.5, d)*0.85); return; }
+  float fill = smoothstep(0.5 - w, 0.5 + w, d), edge = smoothstep(0.41 - w, 0.41 + w, d);
+  oCol = vec4(mix(vec3(0.03, 0.03, 0.04), vC.rgb, fill), vC.a*edge);
+}
 )";
 
 static const char* FS_MARK = R"(
@@ -483,6 +1145,48 @@ void main(){
   float e = vMisc.y > 0.5 ? 1.0 - smoothstep(0.25, 1.0, length(vUV)) : 1.0 - smoothstep(0.5, 1.0, abs(vUV.x));   // misc.y = 1: a soft round patch (the shadow where a car meets the ground)
   vec3 c = vC.rgb*(ambient(vec3(0.0,1.0,0.0)) + uSunCol*0.5); finish(applyFog(c, vP), vC.a*e);
 }
+)";
+
+// 3.6.10.66 volumetric fog (the user: something nobody else has). Before, on HIGH every surface drawn walked its own 14 steps
+// of air for the light in it (a building drawn over a road paid twice). Now, once a frame and at half the screen's size, each
+// pixel's line of sight is walked in 24 steps from the depth buffer: through the haze, and through banks of fog that drift
+// on the wind down the streets (two layers of 3D noise, thickest at street level, gone 30 m up). The sun lights the air
+// where its shadow map says it reaches (shafts between buildings), the sky lights the banks softly from all round, and at
+// night the street lamps, the other cars' beams and your own headlights light them. rgb: the light gathered, a: how much
+// of what's behind still shows through the banks (the haze's own dimming stays in applyFog)
+static const char* FS_VOLFOG = R"(
+in vec2 vNdc; out vec4 oF;
+uniform sampler2D uVDep; uniform mat4 uVInv; uniform float uBankK; uniform vec2 uWind;
+float h1(float n){ return fract(sin(n)*43758.5453); }
+float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float n = dot(i, vec3(1.0, 57.0, 113.0));
+  return mix(mix(mix(h1(n), h1(n+1.0), f.x), mix(h1(n+57.0), h1(n+58.0), f.x), f.y), mix(mix(h1(n+113.0), h1(n+114.0), f.x), mix(h1(n+170.0), h1(n+171.0), f.x), f.y), f.z); }
+float bankAt(vec3 p){
+  vec3 q = p*vec3(0.028, 0.06, 0.028) + vec3(uWind.x, 0.0, uWind.y)*uTime*0.03 + vec3(0.0, uTime*0.012, 0.0);
+  float n = vn3(q)*0.62 + vn3(q*2.31 + vec3(3.1, 1.7, 5.3))*0.38;
+  return smoothstep(0.38, 0.72, n)*exp(-max(p.y - uFogBase + 1.0, 0.0)/10.0);
+}
+void main(){
+  vec2 uv = vNdc*0.5 + 0.5; float z = texture(uVDep, uv).r;
+  vec4 h = uVInv*vec4(vNdc, z*2.0 - 1.0, 1.0); vec3 wp = h.xyz/h.w, rd = wp - uCamPos; float d = length(rd); rd /= max(d, 1e-3); if(z >= 0.99999) d = 400.0;
+  const int N = 24; float L = min(d, 220.0), dt = L/float(N), t = dt*ign(gl_FragCoord.xy);
+  float cs = dot(rd, uSunDir), g = 0.62, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
+  float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast), head = uNight*uHeadOn;
+  vec3 amb = (uSkyHor*0.5 + uSkyTop*0.3)*(1.0 - 0.6*uNight), acc = vec3(0.0); float T = 1.0;
+  for(int i = 0; i < N; i++){
+    vec3 p = uCamPos + rd*t; float b = uBankK*bankAt(p), w = exp(-haze*t)*dt*haze;
+    vec3 sun = uSunCol*(ph*sunVis(p)), lit = vec3(0.0);
+    if(uNight > 0.5){ vec4 l = lampAt(lampCell(p.xz)); vec3 Ld = l.xyz - p; lit += LAMPC*(l.w*90.0*lampGlow(Ld, max(dot(Ld, Ld), 1e-3))*1.5);
+      for(int k = 0; k < 4; k++) lit += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*4.0); }
+    if(head > 0.0){ vec3 Lh = p - uHeadPos; float dh = length(Lh); lit += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*4.0); }
+    acc += T*((sun + lit)*w + (sun*0.5 + amb + lit*0.6)*(b*dt));
+    T *= exp(-b*dt); t += dt;
+  }
+  oF = vec4(acc, T);
+}
+)";
+static const char* FS_VOLCOMP = R"(#version 330 core
+in vec2 vNdc; out vec4 o; uniform sampler2D uVolT;
+void main(){ o = texture(uVolT, vNdc*0.5 + 0.5); }
 )";
 
 // the showdown's ring: a wall of light. vUV.x runs round it in metres, vUV.y from the ground (0) to its top (1); vMisc.y = 1 while it is closing in
@@ -537,7 +1241,12 @@ void main(){
 static const char* FS_POST = R"(#version 330 core
 in vec2 vNdc; out vec4 oCol;
 uniform sampler2D uTex, uBloom; uniform int uMode; uniform vec2 uDir, uPx; uniform float uBright, uBlur, uCA, uFlash, uVig, uSat, uRain, uTime, uFxaa; uniform vec3 uFlashCol;
-uniform float uScope, uAsp, uWideOn; uniform vec2 uScopeEye; uniform sampler2D uWide;   // (2.9.9.27 the AK's scope: how far in, the picture's width/height, where your eye sits off the scope's axis)
+uniform float uScope, uAsp, uWideOn; uniform vec2 uScopeEye; uniform sampler2D uWide;
+// 3.6.10.56 motion blur and depth of field. Each pixel back into the world (uInvVP, from the depth when there is one:
+// uHasDep; without, as if at the far plane: then only the camera's turning blurs, which needs no depth) and on into
+// last frame's view (uPrevVP): the difference is how far it moved on the screen. You stay sharp (you ride along with
+// the camera): with depth, whatever is within uCarR of you; without, your spot on the screen (uCarUV). Depth of field: out of focus by how far from uFocus (m) it lies.
+uniform sampler2D uDep; uniform mat4 uInvVP, uPrevVP; uniform vec3 uEye, uCarPos; uniform vec2 uCarUV; uniform float uMB, uDof, uFocus, uHasDep, uCarR;   // (2.9.9.27 the AK's scope: how far in, the picture's width/height, where your eye sits off the scope's axis)
 // 2.9.9.27 the scope's eyepiece, seen from your eye: a 3D ring of black anodised metal round the glass (lit from above,
 // a bright machined lip at the glass, a knurled rubber cup beyond, all a touch out of focus as they're so close).
 // (only built-ins the 360's shader compiler takes: no atan, no cos; mix/step for choices)
@@ -585,8 +1294,19 @@ void main(){
       }
     }
     vec2 d = uv - vec2(0.5, 0.54); float m = smoothstep(0.10, 0.70, length(d)); vec3 c = vec3(0.0);
+    vec2 mv = vec2(0.0); float coc = 0.0;
+    if(uMB + uDof > 0.0){
+      float dz = uHasDep > 0.5 ? texture(uDep, uv).r : 1.0;
+      vec4 wp = uInvVP*vec4(uv*2.0 - 1.0, dz*2.0 - 1.0, 1.0); wp /= wp.w;
+      vec4 pp = uPrevVP*vec4(wp.xyz, 1.0); vec2 puv = pp.xy/pp.w*0.5 + 0.5; float dist = length(wp.xyz - uEye);
+      float keep = uHasDep > 0.5 ? smoothstep(uCarR, uCarR*1.8, length(wp.xyz - uCarPos)) : smoothstep(0.09, 0.22, length((uv - uCarUV)*vec2(uAsp, 1.0)));   // (you: your car, or you on foot, kept sharp)
+      mv = (uv - puv)*uMB*keep; float ml = length(mv); mv *= min(1.0, 0.035/max(ml, 1e-5));
+      coc = min(uDof*max(abs(dist - uFocus)/max(dist, 1.0) - 0.10, 0.0), 0.010);
+    }
+    vec2 dv = vec2(1.0, 0.0);
     const int N = 10;
-    for(int i=0;i<N;i++){ vec2 o = d*uBlur*m*(float(i)/float(N-1));
+    for(int i=0;i<N;i++){ vec2 o = d*uBlur*m*(float(i)/float(N-1)) + mv*(float(i)/float(N-1) - 0.5) + dv*(coc*sqrt((float(i) + 0.5)/float(N)))*vec2(1.0/max(uAsp, 0.1), 1.0);
+      dv = vec2(dv.x*-0.7374 - dv.y*0.6755, dv.x*0.6755 + dv.y*-0.7374);   // (the next tap round a golden-angle spiral: the lens's disc)
       c.r += texture(uTex, uv-o-d*uCA).r; c.g += texture(uTex, uv-o).g; c.b += texture(uTex, uv-o+d*uCA).b; }
     c /= float(N);
     c += texture(uBloom, uv).rgb*0.38; c *= 1.0 + 0.10*wetm;

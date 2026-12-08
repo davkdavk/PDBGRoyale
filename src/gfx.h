@@ -68,7 +68,7 @@
 namespace gfx {
 enum Fmt : uint8_t { R8, R16F, RGB8, RGBA8, RGBA16F, DEPTH24 };
 enum Layout : uint8_t { L_MESH, L_PART, L_UI };
-enum Blend : uint8_t { B_OFF, B_ALPHA, B_PREMUL, B_ADD };
+enum Blend : uint8_t { B_OFF, B_ALPHA, B_PREMUL, B_ADD, B_FOG };   // (3.6.10.66 B_FOG: src + dst*src.a, the volumetric fog laid over the scene; GL only)
 struct Sampler { bool linear = true, mips = false, repeat = false, compare = false; };
 typedef uint32_t Tex, Buf, Target;
 }

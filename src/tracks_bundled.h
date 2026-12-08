@@ -55,4 +55,28 @@ island  -330 -330 320
 island  330 330 320
 wardens 2
 )FCFT" },
+    { "marine-mayhem.fcft", R"FCFT(fcft 1
+name    MARINE MAYHEM
+sub     JETSKIS - ROUND THE BAY, THROUGH THE NARROWS
+seed    131
+land    base 7  noise 2.2  radius 600  city 0.50
+sky     top 0.05 0.28 0.62  horizon 0.55 0.74 0.86  fog 0.0007
+sun     dir -0.30 0.62 0.45  colour 2.8 2.5 2.1
+night   0
+song    6
+weather clear
+waves   0.8
+road    12 -170  110 -60  250 -60  330 -200  350 -410  250 -570 
+road    100 -600  12 -540  12 -380 
+hill    0 820 36 160
+hill    -150 -380 20 60
+hill    165 -380 16 55
+island  0 800 680
+island  -420 0 200
+island  520 0 160
+island  -150 -380 140
+island  165 -380 135
+wardens 0
+water
+)FCFT" },   // 3.6.10.36 the jetski race
 };

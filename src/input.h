@@ -13,6 +13,7 @@ static bool roamAfterOk() {
 #endif
     return !netRace && !nc.on && !champOn && !secret::on;
 }
+static void detailChanged();   // (foot.h: the guns' meshes built again for the new detail)
 static void roamAfter() {
     V3 at = player.pos; float yaw = player.yaw;
     footReset(); exploreMode = true; rampage = false; trialMode = false; raceLaps = 99; countdown = 0; introT = 0; timeUp = false; place = 1; wrongT = 0;
@@ -71,11 +72,12 @@ static void onKey(SDL_Keycode k, int sc = 0) {
 #endif
             if (optRow == 1) { int i = 0; for (int q = 0; q < NRES; q++) if (RES[q][0] == vidW && RES[q][1] == vidH) i = q; for (int t = 0; t < NRES; t++) { i = (i + d + NRES) % NRES; if (RES[i][0] <= deskW && RES[i][1] <= deskH) break; } vidW = RES[i][0]; vidH = RES[i][1]; }
             if (optRow == 2) vidAA = cycle(AA_OPT, 4, vidAA, maxAA); if (optRow == 3) vidAF = cycle(AF_OPT, 5, vidAF, maxAF); if (optRow == 4) vidVsync = !vidVsync; if (optRow == 5) vidBright = std::max(50, std::min(150, vidBright + d * 5));
-            if (optRow == 6) optRings = std::max(0, std::min(300, optRings + d * 25)); if (optRow == 7) optMist = std::max(0, std::min(200, optMist + d * 25)); if (optRow == 8) optGrass = std::max(0, std::min(150, optGrass + d * 25));
+            if (optRow == 6) optRings = std::max(0, std::min(300, optRings + d * 25)); if (optRow == 7) optMist = std::max(0, std::min(200, optMist + d * 25)); if (optRow == 8) optGrass = std::max(0, std::min(150, optGrass + d * 25)); if (optRow == 9 && detailCanHigh) { optDetail ^= 1; detailChanged(); }   // (3.4)
+            if (optRow == 10) optMB = (optMB + d + 3) % 3; if (optRow == 11 && depthCopyOK()) optDof ^= 1;   // (3.6.10.56)
             applyVideo(); saveCfg();
         }
         break; }
-    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); br::start(); } if (k == SDLK_ESCAPE) {   // (Pub Dick's BG: straight into a match)
+    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); br::start(); } if (k == SDLK_o) { ok(); brn::error[0] = 0; state = NETJOIN; srvOpen(); break; } if (k == SDLK_ESCAPE) {   // (O: online, the server list)   // (Pub Dick's BG: straight into a match)
 #ifndef __EMSCRIPTEN__
             quit = true;   // (in the browser there is nothing to quit to: the page stays)
 #endif
@@ -92,7 +94,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_UP) { selRow = (selRow + 3) % 4; blip(); } if (k == SDLK_DOWN) { selRow = (selRow + 1) % 4; blip(); }
         if (k == SDLK_LEFT || k == SDLK_RIGHT) {
             int d = k == SDLK_RIGHT ? 1 : -1; blip();
-            if (selRow == 0) { int nt = (int)TRACKS.size(); do selTrack = (selTrack + d + nt) % nt; while (TRACKS[selTrack].deleted); pendingTrack = selTrack; pendingT = 0.45f; selWeather = weatherOf[selTrack]; }
+            if (selRow == 0) { int nt = (int)TRACKS.size(); do selTrack = (selTrack + d + nt) % nt; while (TRACKS[selTrack].deleted); pendingTrack = selTrack; pendingT = 0.2f;   /* (3.6.10.25 0.45 s: a build passed over is now given up at once) */ selWeather = weatherOf[selTrack]; }
             else if (selRow == 1) { selWeather = (selWeather + d + NWX) % NWX; weatherOf[selTrack] = selWeather; writeSave(); }
             else if (selRow == 2) selMode = (selMode + d + NMODES) % NMODES;
             else if (selMode != 3) { selLaps = (selLaps - 1 + d + 9) % 9 + 1; saveCfg(); }
@@ -112,18 +114,22 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_F7) { ok(); flushPendingTrack(); evx::open(selTrack); break; }   // 2.9.9.9 the track's events (the event editor)   // (2.9.8.4 SHIFT+F4: a copy of a built-in track)
 #endif
         if (k == SDLK_RETURN && selMode == 5) { flushPendingTrack(); if (selTrack >= NTRACKS) { say("THE CAREER IS ON THE BUILT-IN TRACKS", SAY_WARN, 2.5f); break; } ok(); career::enter(selTrack); break; }   // 2.9.8.3 the track's garage
-        if (k == SDLK_RETURN) { ok(); flushPendingTrack(); if (selMode == 3) champBegin(); else startRace(); } if (k == SDLK_ESCAPE) { flushPendingTrack(); state = CARSEL; } break;
+        if (k == SDLK_RETURN) { ok(); if (selMode == 3 || selMode == 1 || !bgbuild::raceOnPreview(selTrack)) flushPendingTrack(); else pendingTrack = -1; if (selMode == 3) champBegin(); else startRace(); } if (k == SDLK_ESCAPE) { flushPendingTrack(); state = CARSEL; } break;   // (3.6.4 a race: on the preview, the full map built during the fly-in)
     case GARAGE: career::key(k); break;
+    case CAMPMAP: camp::key(k); break;
     case RACE:
         if (k == SDLK_ESCAPE) { state = PAUSED; break; }
         if (career::toGrid && k == SDLK_RETURN) { career::snapToGrid(); break; }   // 2.9.8.3 straight to your grid spot
         if (introT > 0 && (k == SDLK_RETURN || k == SDLK_SPACE || bindHit(B_GAS, sc))) introT = 0;   // skip the fly-in
-        if (bindHit(B_CAM, sc) && shdSpectate && showdownOn) { for (int k = 1; k <= NFIGHT; k++) { int i = (shdWatch + k) % NFIGHT; if (fighters[i].alive && (fighters[i].on || !fighters[shdWatch].on)) { shdWatch = i; camInit = false; break; } } }   // watching: on to the next fighter
+        if (bindHit(B_CAM, sc) && shdSpectate && br::net) brn::nextWatch();   // (online, watching: the next one standing)
+        else if (bindHit(B_CAM, sc) && shdSpectate && showdownOn) { for (int k = 1; k <= NFIGHT; k++) { int i = (shdWatch + k) % NFIGHT; if (fighters[i].alive && (fighters[i].on || !fighters[shdWatch].on)) { shdWatch = i; camInit = false; break; } } }   // watching: on to the next fighter
         else if (bindHit(B_CAM, sc) && !me.on) camMode = (camMode + 1) % 3;
         if (showdownOn && k == SDLK_RETURN) showdownSkip();
+        static bool wasOnFoot; wasOnFoot = me.on;   // (Pub Dick's BG: the G that gets you out of the car does not also throw a grenade at your feet)
         if (bindHit(B_EXIT, sc)) footToggle();
-        if (bindHit(B_WEAPON, sc)) lastGunToggle();   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
+        if (bindHit(B_WEAPON, sc)) { if (jet::isRiding()) jet::holster(); else lastGunToggle(); }   // (3.6.10.33 on the jetski Q draws and holsters)   // (2.7: Q is the quick toggle; the wheel and 1-5 pick)
         if (me.on && k >= SDLK_1 && k < SDLK_1 + NGSLOT) slotGun((int)(k - SDLK_1) + 1);
+        if (wasOnFoot && me.on && k == SDLK_g) throwGrenade(); if (me.on && k == SDLK_h) swapShoulder();   // (2.9.9.29 on foot: G throws a grenade, H moves you to the other side of the screen)
         if (me.on && me.alive && bindHit(B_RELOAD, sc)) reloadMe();   // on foot R reloads; in the car it is still BACK ON TRACK
         else if (bindHit(B_RESET, sc)) doReset();
         if (bindHit(B_ITEM, sc) && !me.on) useItem(); if (bindHit(B_ITEMSEL, sc) && !me.on) switchItem();   // 2.9.8.3 the shield or ghost you hold
@@ -137,6 +143,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             state = RACE;
             doReset();
         }
+        if (k == SDLK_q && br::on && br::net) { writeSave(); brn::leave(""); break; }   // (online: off the server)
         if (k == SDLK_q && br::on) { writeSave(); br::stop(); footReset(); state = TITLE; setupCars(false); break; }   // (Pub Dick's BG: back to the title)
         if (k == SDLK_q) {
             writeSave();
@@ -145,6 +152,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
                 secret::comeBack();
                 state = TITLE;
                 setupCars(false);
+            } else if (camp::backFromPause()) {   // 3.6.10.40 quitting a campaign event: back to the map
             } else if (career::on) career::openGarage();   // 2.9.8.3 quitting a career race: back to its garage
             else {
                 champOn = champDone = false;
@@ -154,10 +162,15 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         }
         break;
     case RESULTS:
+        if (br::on && br::net) {   // (online: back to the lobby for the next drop, or off the server)
+            if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::stop(); footReset(); shdSpectate = false; for (auto& f : fighters) f.remote = false; state = brn::on ? NETLOBBY : TITLE; if (!brn::on) setupCars(false); }
+            else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); brn::leave(""); }
+            break; }
         if (br::on) { if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::start(); } else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); br::stop(); footReset(); state = TITLE; setupCars(false); } break; }
         if (netRace) {
             if (k == SDLK_ESCAPE) netLeave("");
         } else if ((k == SDLK_RETURN || k == SDLK_ESCAPE) && resultsT > 1) {
+            if (camp::backFromResults()) { ok(); return; }   // 3.6.10.40 a campaign event: back to the map
             if (k == SDLK_RETURN && !champOn && roamAfterOk()) { ok(); roamAfter(); return; }
             if (career::on && k == SDLK_ESCAPE) { ok(); career::openGarage(); return; }   // 2.9.8.3 back to the garage   // 2.9.3 ENTER: the race's world carries on as roam; ESC: the menus
             if (champOn) champAdvance(k == SDLK_ESCAPE);
@@ -172,7 +185,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         }
         break;
     case NETJOIN:
-        if (nc.on) { if (k == SDLK_ESCAPE) netClose(""); break; }                       // connecting: Esc gives up
+        if (brn::on) { if (k == SDLK_ESCAPE) brn::close(""); break; }                   // joining: Esc gives up
         if (srvMode != 0 && padUI && !touchOn) {                                        // with a controller: the letter grid
             if (k == SDLK_UP) { oskY = (oskY + 4) % 5; blip(); break; } if (k == SDLK_DOWN) { oskY = (oskY + 1) % 5; blip(); break; }
             int cols = oskY == 4 ? 3 : 10; oskX = std::min(oskX, cols - 1);
@@ -198,9 +211,10 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_n) { srvMode = 2; srvSkipText = true; oskX = oskY = 0; plat::textInput(true); blip(); }
         if (k == SDLK_r) { for (auto& e : servers) srvLookup(e); blip(); }
         if (k == SDLK_DELETE && !servers.empty()) { servers.erase(servers.begin() + srvSel); if (srvSel >= (int)servers.size()) srvSel = std::max(0, (int)servers.size() - 1); saveCfg(); blip(); }
-        if (k == SDLK_RETURN && !servers.empty()) { ok(); snprintf(nc.host, sizeof nc.host, "%s", servers[srvSel].host.c_str()); if (!nc.name[0]) snprintf(nc.name, sizeof nc.name, "PLAYER"); saveCfg(); netConnect(); }
+        if (k == SDLK_RETURN && !servers.empty()) { ok(); snprintf(nc.host, sizeof nc.host, "%s", servers[srvSel].host.c_str()); if (!nc.name[0]) snprintf(nc.name, sizeof nc.name, "PLAYER"); saveCfg(); brn::connect(servers[srvSel].host.c_str()); }
         break;
     case NETLOBBY: {
+        if (brn::on) { brn::lobbyKey(k); break; }   // (Pub Dick's BG online)
         if (voteOpen() && !voteMine()) {   // someone shared a track: yes (Y, Enter, pad A) or no (N, Esc, pad B)
             if (k == SDLK_y || k == SDLK_RETURN) { nc.voteAnswer = 1; ok(); } else if (k == SDLK_n || k == SDLK_ESCAPE) { nc.voteAnswer = 2; blip(); }
             break;
@@ -240,104 +254,666 @@ static void printJSON(FILE* o) {
     float mechClear[2] = { mech::on && mech::planN ? mech::routeClearance(0) : 0, mech::on && mech::planN ? mech::routeClearance(1) : 0 };   // how near each route passes a building
     int onBrNow = -1; float loopNow = W.loopPos(player.pos.x, player.pos.z, player.pos.y, &onBrNow);
     { std::string fp; for (int fi = 0; fi < NFIGHT; fi++) { const Fighter& f = fighters[fi]; char b[96]; snprintf(b, sizeof b, "%s%.1f,%.1f,%.1f,%d,%d,%.1f", fp.empty() ? "" : ";", f.pos.x, f.pos.y, f.pos.z, (int)f.on, (int)f.alive, flatDist(f.pos, shdSite)); fp += b; }
-      fprintf(o, "{\"fpos\":\"%s\",\"site\":[%.1f,%.1f,%.1f],", fp.c_str(), shdSite.x, shdSite.y, shdSite.z); }
+      fprintf(o, "{\"fpos\":\"%s\",", fp.c_str());
+      fprintf(o, "\"site\":[%.1f,%.1f,%.1f],", shdSite.x, shdSite.y, shdSite.z); }
     { std::string sc; for (const World::Branch& br : W.brs) { int blocked = 0; for (const TS& b : br.ts) for (auto& bx : W.boxes) { float dx = b.x - bx.cx, dz = b.z - bx.cz, r = BRANCH_W + std::max(bx.hx, bx.hz); if (dx * dx + dz * dz < r * r) { blocked++; break; } }
           char b[64]; snprintf(b, sizeof b, "%s%d,%d,%.0f,%d", sc.empty() ? "" : ";", br.a, br.b, br.len, blocked); sc += b; }
-      fprintf(o, "\"shortcuts\":\"%s\",\"tunnels\":%d,\"tunnel\":[%d,%d,%d,%d],\"inTunnel\":%d,\"tubeDirt\":%d,", sc.c_str(), (int)W.tuns.size(), W.tunA, W.tunB, W.glassA, W.glassB, (int)W.dry(player.pos.x, player.pos.z), tubeDirt()); }
+      fprintf(o, "\"shortcuts\":\"%s\",", sc.c_str());
+      fprintf(o, "\"tunnels\":%d,", (int)W.tuns.size());
+      fprintf(o, "\"tunnel\":[%d,%d,%d,%d],", W.tunA, W.tunB, W.glassA, W.glassB);
+      fprintf(o, "\"inTunnel\":%d,", (int)W.dry(player.pos.x, player.pos.z));
+      fprintf(o, "\"tubeDirt\":%d,", tubeDirt()); }
     fprintf(o, "\"keyJingles\":%d,", keyJingles);
 #ifdef FCF_EDITOR
-    fprintf(o, "\"edPinches\":%d,\"edTool\":%d,\"edTouch\":\"%s\",", edPinches, edToolNow(), edTouchResult.c_str());
+    fprintf(o, "\"edPinches\":%d,", edPinches);
+    fprintf(o, "\"edTool\":%d,", edToolNow());
+    fprintf(o, "\"edTouch\":\"%s\",", edTouchResult.c_str());
 #else
-    fprintf(o, "\"edPinches\":0,\"edTool\":-1,\"edTouch\":\"\",");
+    fprintf(o, "\"edPinches\":0,");
+    fprintf(o, "\"edTool\":-1,");
+    fprintf(o, "\"edTouch\":\"\",");
 #endif
-    fprintf(o,
-            "\"grassTufts\":%d,\"ripples\":%d,\"fx\":[%d,%d,%d],\"space\":%d,\"slimeTris\":%d,\"spaceFalls\":%d,\"spaceLaunches\":%d,\"goldUfo\":%d,\"goldUfoAt\":[%.1f,%.1f,%.1f],\"ufoSplashes\":%d,\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],\"boxes\":%d,\"propTris\":%d,\"cannonRounds\":%d,\"cannonAimErr\":%.1f,\"ufos\":%d,\"grassNear\":%d,\"beachLand\":%d,",
-            grassTufts(), ripple::made, optRings, optMist, optGrass, (int)W.space, W.slimeTris, spaceFalls, secret::launches, (int)W.hasUfo,
-            W.ufoAt.x, W.ufoAt.y, W.ufoAt.z, wfx::splashed, W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6],
-            (int)W.boxes.size(), W.propTris, wfx::rounds, wfx::aimErr, (int)wfx::ufos.size(), grassNear(), W.beachLand());
+    fprintf(o, "\"grassTufts\":%d,", grassTufts());
+    fprintf(o, "\"ripples\":%d,", ripple::made);
+    fprintf(o, "\"fx\":[%d,%d,%d],", optRings, optMist, optGrass);
+    fprintf(o, "\"space\":%d,", (int)W.space);
+    fprintf(o, "\"slimeTris\":%d,", W.slimeTris);
+    fprintf(o, "\"spaceFalls\":%d,", spaceFalls);
+    fprintf(o, "\"spaceLaunches\":%d,", secret::launches);
+    fprintf(o, "\"goldUfo\":%d,", (int)W.hasUfo);
+    fprintf(o, "\"goldUfoAt\":[%.1f,%.1f,%.1f],", W.ufoAt.x, W.ufoAt.y, W.ufoAt.z);
+    fprintf(o, "\"ufoSplashes\":%d,", wfx::splashed);
+    fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
+    fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
+    fprintf(o, "\"propTris\":%d,", W.propTris);
+    fprintf(o, "\"cannonRounds\":%d,", wfx::rounds);
+    fprintf(o, "\"cannonAimErr\":%.1f,", wfx::aimErr);
+    fprintf(o, "\"ufos\":%d,", (int)wfx::ufos.size());
+    fprintf(o, "\"grassNear\":%d,", grassNear());
+    fprintf(o, "\"beachLand\":%d,", W.beachLand());
     fprintf(o, "\"lobHits\":%d,", lobHits);
-    fprintf(o, "\"playerCarDrawn\":%d,\"camMode\":%d,\"carDmgTaken\":%.1f,\"carDmgWrecks\":%d,\"carRepairs\":%d,\"carPerfMin\":%.3f,\"carTopK\":%.3f,\"incomingSaid\":%d,\"incomingMax\":%d,\"incomingFlight\":%.2f,\"saysShown\":%d,\"saysHeld\":%d,\"msg\":\"%s\",",
-            (int)playerCarDrawn(), camMode, carDmgTaken, carDmgWrecks, carRepairs, carPerfMin, carTopK(), incomingSaid, incomingMax, incomingFlight, saysShown, saysHeld, msgT > 0 ? msg : "");
-    fprintf(o, "\"leapApexK\":[%.2f,%.2f],\"leapAir\":[%.2f,%.2f],\"leapWetMin\":%.2f,", dolphin::apexMin, dolphin::apexMax, dolphin::airMin, dolphin::airMax, dolphin::leapWetMin);
+    fprintf(o, "\"playerCarDrawn\":%d,", (int)playerCarDrawn());
+    fprintf(o, "\"camMode\":%d,", camMode);
+    fprintf(o, "\"carDmgTaken\":%.1f,", carDmgTaken);
+    fprintf(o, "\"carDmgWrecks\":%d,", carDmgWrecks);
+    fprintf(o, "\"carRepairs\":%d,", carRepairs);
+    fprintf(o, "\"carPerfMin\":%.3f,", carPerfMin);
+    fprintf(o, "\"carTopK\":%.3f,", carTopK());
+    fprintf(o, "\"incomingSaid\":%d,", incomingSaid);
+    fprintf(o, "\"incomingMax\":%d,", incomingMax);
+    fprintf(o, "\"incomingFlight\":%.2f,", incomingFlight);
+    fprintf(o, "\"saysShown\":%d,", saysShown);
+    fprintf(o, "\"saysHeld\":%d,", saysHeld);
+    fprintf(o, "\"msg\":\"%s\",", msgT > 0 ? msg : "");
+    fprintf(o, "\"leapApexK\":[%.2f,%.2f],", dolphin::apexMin, dolphin::apexMax);
+    fprintf(o, "\"leapAir\":[%.2f,%.2f],", dolphin::airMin, dolphin::airMax);
+    fprintf(o, "\"leapWetMin\":%.2f,", dolphin::leapWetMin);
     {   // 2.9 enemies that fight back: the snipers' lasers, the landed ones' cover, plating, the showdown bots' cover
         using namespace jetdrop; float mh = 0; for (const M& m : ms) mh = std::max(mh, 60 - m.hp);
-        fprintf(o, "\"lasers\":%d,\"laserDodged\":%d,\"laserTones\":%d,\"minLaser\":%.2f,\"covers\":%d,\"flanks\":%d,\"bursts\":%d,\"miniRounds\":%d,\"miniRoundHits\":%d,", lasers, dodged, laserTones, minLaser, covers, flanks, bursts, rounds, roundHits);
-        fprintf(o, "\"coverT\":%.2f,\"openT\":%.2f,\"hitsCover\":%d,\"hitsOpen\":%d,\"plateHits\":%d,\"jetMaxDmg\":%.2f,\"botCoverT\":%.2f,\"botHealRuns\":%d,", coverT, openT, hitsCover, hitsOpen, plateHits, mh, botCoverT, botHealRuns);
-        V3 jp = ms.empty() ? V3() : ms[0].p; fprintf(o, "\"plateShed\":%.1f,\"jetDmg\":%.1f,\"jetPos\":[%.1f,%.1f,%.1f],", plateShed, dmgTaken, jp.x, jp.y, jp.z); }
+        fprintf(o, "\"lasers\":%d,", lasers);
+        fprintf(o, "\"laserDodged\":%d,", dodged);
+        fprintf(o, "\"laserTones\":%d,", laserTones);
+        fprintf(o, "\"minLaser\":%.2f,", minLaser);
+        fprintf(o, "\"covers\":%d,", covers);
+        fprintf(o, "\"flanks\":%d,", flanks);
+        fprintf(o, "\"bursts\":%d,", bursts);
+        fprintf(o, "\"miniRounds\":%d,", rounds);
+        fprintf(o, "\"miniRoundHits\":%d,", roundHits);
+        fprintf(o, "\"coverT\":%.2f,", coverT);
+        fprintf(o, "\"openT\":%.2f,", openT);
+        fprintf(o, "\"hitsCover\":%d,", hitsCover);
+        fprintf(o, "\"hitsOpen\":%d,", hitsOpen);
+        fprintf(o, "\"plateHits\":%d,", plateHits);
+        fprintf(o, "\"jetMaxDmg\":%.2f,", mh);
+        fprintf(o, "\"botCoverT\":%.2f,", botCoverT);
+        fprintf(o, "\"botHealRuns\":%d,", botHealRuns);
+        V3 jp = ms.empty() ? V3() : ms[0].p; fprintf(o, "\"plateShed\":%.1f,", plateShed);
+        fprintf(o, "\"jetDmg\":%.1f,", dmgTaken);
+        fprintf(o, "\"jetPos\":[%.1f,%.1f,%.1f],", jp.x, jp.y, jp.z); }
     {   // 2.7 handling: your magazine, what is left to load, the gun's rarity; how long the last reload and swap took; counts. dropRar: kind:rarity of every pick-up lying about
         std::string dr; for (const Drop& d : drops) { char q[16]; snprintf(q, sizeof q, "%s%d:%d", dr.empty() ? "" : ";", d.kind, d.rar); dr += q; }
         std::string rs; for (int k = 0; k < NRAR; k++) { char q[96]; snprintf(q, sizeof q, "%s%s|%.2f,%.2f,%.2f|%.2f|%.2f|%.2f", k ? ";" : "", RAR[k].name, RAR[k].col.x, RAR[k].col.y, RAR[k].col.z, RAR[k].dmg, RAR[k].spread, RAR[k].reload); rs += q; }
         fprintf(o, "\"rarSpec\":\"%s\",", rs.c_str());
-        fprintf(o, "\"meMag\":%d,\"meReserve\":%d,\"meRar\":%d,\"meReloading\":%d,\"meSwapT\":%.3f,\"reloadTook\":%.3f,\"swapTook\":%.3f,\"reloadsDone\":%d,\"meReloads\":%d,\"botReloads\":%d,\"swapsDone\":%d,\"dryClicks\":%d,\"botMags\":\"%s\",\"dropRar\":\"%s\",",
-            me.mag[me.gun], reserveOf(me, me.gun), me.rar[me.gun], (int)(me.reloadT > 0), me.swapT, reloadTook, swapTook, reloadsDone, me.reloads, botReloads, swapsDone, dryClicks,
-            [] { static std::string m; m.clear(); for (int i = 1; i < NFIGHT; i++) { char q[24]; snprintf(q, sizeof q, "%s%d/%d", i > 1 ? ";" : "", fighters[i].mag[fighters[i].gun], fighters[i].reloads); m += q; } return m.c_str(); }(), dr.c_str());
+        fprintf(o, "\"meMag\":%d,", me.mag[me.gun]);
+        fprintf(o, "\"meReserve\":%d,", reserveOf(me, me.gun));
+        fprintf(o, "\"meRar\":%d,", me.rar[me.gun]);
+        fprintf(o, "\"meReloading\":%d,", (int)(me.reloadT > 0));
+        fprintf(o, "\"meSwapT\":%.3f,", me.swapT);
+        fprintf(o, "\"reloadTook\":%.3f,", reloadTook);
+        fprintf(o, "\"swapTook\":%.3f,", swapTook);
+        fprintf(o, "\"reloadsDone\":%d,", reloadsDone);
+        fprintf(o, "\"meReloads\":%d,", me.reloads);
+        fprintf(o, "\"botReloads\":%d,", botReloads);
+        fprintf(o, "\"swapsDone\":%d,", swapsDone);
+        fprintf(o, "\"dryClicks\":%d,", dryClicks);
+        fprintf(o, "\"botMags\":\"%s\",", [] { static std::string m; m.clear(); for (int i = 1; i < NFIGHT; i++) { char q[24]; snprintf(q, sizeof q, "%s%d/%d", i > 1 ? ";" : "", fighters[i].mag[fighters[i].gun], fighters[i].reloads); m += q; } return m.c_str(); }());
+        fprintf(o, "\"dropRar\":\"%s\",", dr.c_str());
     }
-    fprintf(o, "\"mgBursts\":%d,\"mgRounds\":%d,\"mgHits\":%d,\"pickupsPlaced\":%d,\"crate0\":[%.1f,%.1f],\"shield0\":[%.1f,%.1f],\"carHp\":%.1f,", jetdrop::mgBursts, jetdrop::mgRounds, jetdrop::mgHits, (int)director::pickups.size(), crates.empty() ? 0.0f : crates[0].p.x, crates.empty() ? 0.0f : crates[0].p.z, nShieldPU ? shieldPU[0].p.x : 0.0f, nShieldPU ? shieldPU[0].p.z : 0.0f, player.hp);
-    fprintf(o, "\"xp\":%d,\"level\":%d,\"rocketCap\":%d,\"xpGot\":%d,\"heldShields\":%d,\"heldGhosts\":%d,\"itemSel\":%d,\"ghostLeft\":%.2f,\"ghostsUsed\":%d,\"shieldsUsed\":%d,\"ghostPUs\":%d,\"playerShield\":%.2f,\"ghostPasses\":%d,\"carTouches\":%d,\"ghostPU0\":[%.1f,%.1f],\"shieldPU0\":[%.1f,%.1f],", xp, level(), rocketCap(), xpGot, heldShields, heldGhosts, itemSel, ghostT, ghostsUsed, shieldsUsed, nGhostPU, player.shield, ghostPasses, carTouches, nGhostPU ? ghostPU[0].p.x : 0.0f, nGhostPU ? ghostPU[0].p.z : 0.0f, nShieldPU ? shieldPU[0].p.x : 0.0f, nShieldPU ? shieldPU[0].p.z : 0.0f);
+    fprintf(o, "\"mgBursts\":%d,", jetdrop::mgBursts);
+    fprintf(o, "\"mgRounds\":%d,", jetdrop::mgRounds);
+    fprintf(o, "\"mgHits\":%d,", jetdrop::mgHits);
+    fprintf(o, "\"pickupsPlaced\":%d,", (int)director::pickups.size());
+    fprintf(o, "\"crate0\":[%.1f,%.1f],", crates.empty() ? 0.0f : crates[0].p.x, crates.empty() ? 0.0f : crates[0].p.z);
+    fprintf(o, "\"shield0\":[%.1f,%.1f],", nShieldPU ? shieldPU[0].p.x : 0.0f, nShieldPU ? shieldPU[0].p.z : 0.0f);
+    fprintf(o, "\"carHp\":%.1f,", player.hp);
+    fprintf(o, "\"xp\":%d,", xp);
+    fprintf(o, "\"level\":%d,", level());
+    fprintf(o, "\"rocketCap\":%d,", rocketCap());
+    fprintf(o, "\"xpGot\":%d,", xpGot);
+    fprintf(o, "\"heldShields\":%d,", heldShields);
+    fprintf(o, "\"heldGhosts\":%d,", heldGhosts);
+    fprintf(o, "\"itemSel\":%d,", itemSel);
+    fprintf(o, "\"ghostLeft\":%.2f,", ghostT);
+    fprintf(o, "\"ghostsUsed\":%d,", ghostsUsed);
+    fprintf(o, "\"shieldsUsed\":%d,", shieldsUsed);
+    fprintf(o, "\"ghostPUs\":%d,", nGhostPU);
+    fprintf(o, "\"playerShield\":%.2f,", player.shield);
+    fprintf(o, "\"ghostPasses\":%d,", ghostPasses);
+    fprintf(o, "\"carTouches\":%d,", carTouches);
+    fprintf(o, "\"ghostPU0\":[%.1f,%.1f],", nGhostPU ? ghostPU[0].p.x : 0.0f, nGhostPU ? ghostPU[0].p.z : 0.0f);
+    fprintf(o, "\"shieldPU0\":[%.1f,%.1f],", nShieldPU ? shieldPU[0].p.x : 0.0f, nShieldPU ? shieldPU[0].p.z : 0.0f);
     fprintf(o, "\"introT\":%.2f,", introT);
     { int out = 0, late = 0; for (const Crate& c : crates) (std::max(player.lap, 1) >= c.fromLap ? out : late)++;   // 2.9.8.4 crates out now, and still to come out; each Warden's aim and where it points
-      fprintf(o, "\"cratesOut\":%d,\"cratesLate\":%d,\"mechAim\":[", out, late);
+      fprintf(o, "\"cratesOut\":%d,", out);
+      fprintf(o, "\"cratesLate\":%d,", late);
+      fprintf(o, "\"mechAim\":[");
       for (int u = 0; u < mech::count(); u++) { const mech::Unit& m = mech::unit[u]; V3 tg; float err = -1;
           if (director::misfireTo(u, tg)) { V3 mz, md; mech::muzzle(m, mechT, mz, md); V3 w = norm(tg - mz); err = acosf(clampf(dot(w, md), -1, 1)); }
           fprintf(o, "%s[%.2f,%.2f]", u ? "," : "", m.aim, err); }
       fprintf(o, "],"); }
-    { fprintf(o, "\"selCar\":%d,\"playerCar\":%d,\"carsOpen\":[", selCar, player.type); for (int t = 0; t < NCARS; t++) fprintf(o, "%s%d", t ? "," : "", (int)carOpen(t)); fprintf(o, "],"); }   // 2.9.8.6 the added cars: which you have
-    fprintf(o, "\"career\":%d,\"careerRace\":%d,\"toGrid\":%d,\"gridSlot\":%d,\"gridArrivals\":%d,\"parks\":%d,\"careerQual\":%d,\"careerBest\":[%d,%d,%d,%d,%d],\"raceName\":\"%s\",\"raceFile\":%d,\"finalPlace\":%d,", career::on, career::cur, career::toGrid, career::slot, career::gridArrivals, career::parks, career::qual[career::track], career::best[career::track][0], career::best[career::track][1], career::best[career::track][2], career::best[career::track][3], career::best[career::track][4], career::cur >= 0 ? career::defs[career::cur].name.c_str() : "", director::raceFile, finalPlace);
-    fprintf(o, "\"steerSens\":%d,\"aimSens\":%d,\"touchSteer\":%d,\"touchWide\":%d,", optSteerSens, optAimSens, optTouchSteer, optTouchWide);
-    fprintf(o, "\"events\":%d,\"eventsLoaded\":%d,\"eventLines\":%d,", director::firedTotal, (int)director::evs.size(), (int)director::lines.size());
+    { fprintf(o, "\"selCar\":%d,", selCar);
+    fprintf(o, "\"playerCar\":%d,", player.type);
+    fprintf(o, "\"carsOpen\":["); for (int t = 0; t < NCARS; t++) fprintf(o, "%s%d", t ? "," : "", (int)carOpen(t)); fprintf(o, "],"); }   // 2.9.8.6 the added cars: which you have
+    fprintf(o, "\"career\":%d,", career::on);
+    fprintf(o, "\"careerRace\":%d,", career::cur);
+    fprintf(o, "\"toGrid\":%d,", career::toGrid);
+    fprintf(o, "\"gridSlot\":%d,", career::slot);
+    fprintf(o, "\"gridArrivals\":%d,", career::gridArrivals);
+    fprintf(o, "\"parks\":%d,", career::parks);
+    fprintf(o, "\"careerQual\":%d,", career::qual[career::track]);
+    fprintf(o, "\"careerBest\":[%d,%d,%d,%d,%d],", career::best[career::track][0], career::best[career::track][1], career::best[career::track][2], career::best[career::track][3], career::best[career::track][4]);
+    fprintf(o, "\"raceName\":\"%s\",", career::cur >= 0 ? career::defs[career::cur].name.c_str() : "");
+    fprintf(o, "\"raceFile\":%d,", director::raceFile);
+    fprintf(o, "\"finalPlace\":%d,", finalPlace);
+    fprintf(o, "\"steerSens\":%d,", optSteerSens);
+    fprintf(o, "\"aimSens\":%d,", optAimSens);
+    fprintf(o, "\"touchSteer\":%d,", optTouchSteer);
+    fprintf(o, "\"touchWide\":%d,", optTouchWide);
+    fprintf(o, "\"events\":%d,", director::firedTotal);
+    fprintf(o, "\"eventsLoaded\":%d,", (int)director::evs.size());
+    fprintf(o, "\"eventLines\":%d,", (int)director::lines.size());
 #ifdef FCF_EDITOR
-    fprintf(o, "\"tapeFrame\":%d,\"tapeLen\":%d,\"tapeSeeks\":%d,\"tapeMarks\":%d,\"tapeErr\":%.4f,", evx::tape::frame, (int)evx::tape::ins.size(), evx::tape::seeks, (int)evx::tape::marks.size(), evx::tape::cliErr);
+    fprintf(o, "\"tapeFrame\":%d,", evx::tape::frame);
+    fprintf(o, "\"tapeLen\":%d,", (int)evx::tape::ins.size());
+    fprintf(o, "\"tapeSeeks\":%d,", evx::tape::seeks);
+    fprintf(o, "\"tapeMarks\":%d,", (int)evx::tape::marks.size());
+    fprintf(o, "\"tapeErr\":%.4f,", evx::tape::cliErr);
 #endif
-    fprintf(o, "\"fallen\":%d,\"lots\":%d,\"leaps\":%d,\"dolphinSplashes\":%d,\"dolphinRings\":%d,", fall::fallenTotal, (int)W.lots.size(), dolphin::leaps, dolphin::splashesIn, dolphin::ringsOut);
-    fprintf(o, "\"podDolphins\":%d,\"dolphinsNow\":%d,\"podLeaps\":%d,\"swum\":%.0f,\"dolphinMinDepth\":%.2f,\"jetDrops\":%d,\"jetLanded\":%d,\"jetShots\":%d,\"wxNow\":%d,\"wxTurns\":%d,\"wxMix\":%.2f,\"sea\":%.2f,\"pods\":%d,\"drift\":%.0f,\"eventsFrom\":\"%s\",\"netEventFiles\":%d,",
-            dolphin::poddies, (int)dolphin::dols.size(), dolphin::fromPod, dolphin::swum, dolphin::minDepth, jetdrop::drops, jetdrop::landed, jetdrop::shots, weather, director::turns, wxMixK, seaNow(), (int)director::pods.size(), director::drift, director::loadedFrom.c_str(), netEventFiles);
-    fprintf(o, "\"meOn\":%d,\"meAlive\":%d,\"meHp\":%.1f,\"mePos\":[%.1f,%.1f,%.1f],\"townDrops\":%d,\"jetDowned\":%d,\"jetNow\":%d,\"snipes\":%d,\"snipeHits\":%d,\"laughs\":%d,\"adsK\":%.2f,\"aimPt\":[%.1f,%.1f,%.1f],\"meAmmoTotal\":%d,\"drop0\":[%.1f,%.1f,%d],\"manic\":%d,\"manicLaps\":[%s],\"manicRecord\":%.2f,\"manicNew\":%d,\"shieldPUs\":%d,\"ammo\":%d,\"crateCount\":%d,\"headshots\":%d,\"dmgNums\":%d,\"meBloom\":%.2f,\"ghostN\":%d,\"ghostT\":%.2f,\"aiMoved\":%.1f,",
-            (int)me.on, (int)me.alive, me.hp, me.pos.x, me.pos.y, me.pos.z, townDrops, jetdrop::downed, (int)jetdrop::ms.size(), jetdrop::snipes, jetdrop::snipeHits, dolphin::laughs, footAdsK, footAimPt.x, footAimPt.y, footAimPt.z,
-            [] { int n = 0; for (int g = 0; g < NGUNS; g++) n += me.ammo[g]; return n; }(), drops.empty() ? 0.0f : drops[0].p.x, drops.empty() ? 0.0f : drops[0].p.z, drops.empty() ? -1 : drops[0].kind, (int)trialMode, [] { static std::string o; o.clear(); char q[24]; for (size_t k = 0; k < trialLaps.size(); k++) { snprintf(q, sizeof q, "%s%.2f", k ? "," : "", trialLaps[k]); o += q; } return o.c_str(); }(), trialRecord, (int)trialNewRecord, nShieldPU, ammo, (int)crates.size(), headshots, dmgNumCount, me.bloom, (int)ghostBest.size(), ghostBestT, [] { float m = 0; for (int k = 0; k < NAI; k++) m = std::max(m, hypotf(ai[k].pos.x - aiGrid[k].x, ai[k].pos.z - aiGrid[k].z)); return m; }());
-    runPoseAudit();
-    fprintf(o, "\"fJumps\":%d,\"fPeak\":%.3f,\"fAirT\":%.3f,\"fLands\":%d,\"fSlides\":%d,\"fSlideDist\":%.2f,\"fSlideT\":%.2f,\"fMantles\":%d,\"fMantleRise\":%.2f,\"fHeadY\":%.2f,\"fMinHead\":%.2f,\"fCrouchK\":%.2f,\"fAir\":%d,\"fGround\":%.2f,\"poseParts\":%d,\"poseTris\":%d,\"poseBad\":%d,\"scopeK\":%.3f,\"footCamSide\":%.3f,\"poseLegTurn\":%.3f,\"poseHandErr\":%.3f,\"poseChecked\":%d,",
-            fmv.jumps, fmv.peak, fmv.airT, fmv.lands, fmv.slides, fmv.slideDist, fmv.slideT, fmv.mantles, fmv.mantleRise, headY(me), fmv.minHead, me.crouchK, (int)me.air, W.ground(me.pos.x, me.pos.z, me.pos.y + 0.6f),
-            poseAudit.parts, poseAudit.tris, poseAudit.bad, scopeK(), footCamSideNow(), poseAudit.legTurn, poseAudit.handErr, poseAudit.checked);
+    fprintf(o, "\"fallen\":%d,", fall::fallenTotal);
+    fprintf(o, "\"lots\":%d,", (int)W.lots.size());
+    fprintf(o, "\"leaps\":%d,", dolphin::leaps);
+    fprintf(o, "\"dolphinSplashes\":%d,", dolphin::splashesIn);
+    fprintf(o, "\"dolphinRings\":%d,", dolphin::ringsOut);
+    fprintf(o, "\"podDolphins\":%d,", dolphin::poddies);
+    fprintf(o, "\"dolphinsNow\":%d,", (int)dolphin::dols.size());
+    fprintf(o, "\"podLeaps\":%d,", dolphin::fromPod);
+    fprintf(o, "\"swum\":%.0f,", dolphin::swum);
+    fprintf(o, "\"dolphinMinDepth\":%.2f,", dolphin::minDepth);
+    fprintf(o, "\"jetDrops\":%d,", jetdrop::drops);
+    fprintf(o, "\"jetLanded\":%d,", jetdrop::landed);
+    fprintf(o, "\"jetShots\":%d,", jetdrop::shots);
+    fprintf(o, "\"wxNow\":%d,", weather);
+    fprintf(o, "\"wxTurns\":%d,", director::turns);
+    fprintf(o, "\"wxMix\":%.2f,", wxMixK);
+    fprintf(o, "\"sea\":%.2f,", seaNow());
+    fprintf(o, "\"pods\":%d,", (int)director::pods.size());
+    fprintf(o, "\"drift\":%.0f,", director::drift);
+    fprintf(o, "\"eventsFrom\":\"%s\",", director::loadedFrom.c_str());
+    fprintf(o, "\"netEventFiles\":%d,", netEventFiles);
+    /* (the time only with --buildms: two runs' reports must match) */
+    fprintf(o, "\"meOn\":%d,", (int)me.on);
+    fprintf(o, "\"meAlive\":%d,", (int)me.alive);
+    fprintf(o, "\"meHp\":%.1f,", me.hp);
+    fprintf(o, "\"mePos\":[%.1f,%.1f,%.1f],", me.pos.x, me.pos.y, me.pos.z);
+    fprintf(o, "\"townDrops\":%d,", townDrops);
+    fprintf(o, "\"townGuns\":%d,", townGuns);
+    fprintf(o, "\"jetDowned\":%d,", jetdrop::downed);
+    fprintf(o, "\"jetNow\":%d,", (int)jetdrop::ms.size());
+    fprintf(o, "\"threads\":%d,", jobs::threads());
+    fprintf(o, "\"jobRuns\":%d,", jobs::runs);
+    fprintf(o, "\"worldBuildMs\":%.1f,", cliBuildMs ? W.buildMs : 0.0f);
+    fprintf(o, "\"worldSum\":%u,", W.buildSum);
+    fprintf(o, "\"hiddenTracks\":\"%s\",", [] { static std::string h; h.clear(); for (int t = 0; t < (int)TRACKS.size(); t++) if (TRACKS[t].deleted) { if (!h.empty()) h += ","; h += TRACKS[t].name; } return h.c_str(); }());
+    fprintf(o, "\"nadesThrown\":%d,", nade::thrown);
+    fprintf(o, "\"nadeBooms\":%d,", nade::booms);
+    fprintf(o, "\"nadeBounces\":%d,", nade::bounces);
+    fprintf(o, "\"meNades\":%d,", me.nades);
+    fprintf(o, "\"worldPreview\":%d,", (int)W.preview);
+    fprintf(o, "\"fullPending\":%d,", (int)bgbuild::fullPending);
+    fprintf(o, "\"detail\":%d,", (int)detailHigh());
+    fprintf(o, "\"volFog\":%d,", (int)(detailHigh() && xsdkPasses >= 2));
+    fprintf(o, "\"volPassFrames\":%d,", volFrames);
+    { std::string g; char b[32]; for (size_t k = 0; k + 1 < cliGroundAt.size(); k += 2) { snprintf(b, sizeof b, "%s%.2f", g.empty() ? "" : ",", W.H(cliGroundAt[k], cliGroundAt[k + 1])); g += b; } fprintf(o, "\"groundAt\":[%s],", g.c_str()); }   // 3.6.10.66 the ground at each --groundat
+    fprintf(o, "\"skimT\":%.2f,", jet::skimT);
+    { const LakeWaves& L = lakeW; bool fs = L.a3 > L.a2; float kx = fs ? L.kx3 : L.kx2, kz = fs ? L.kz3 : L.kz2; std::string g; char b[48];   // 3.6.10.68 at each --groundat: how much of the rolls (their way now) and the swell is left
+      for (size_t k = 0; k + 1 < cliGroundAt.size(); k += 2) { float x = cliGroundAt[k], z = cliGroundAt[k + 1]; snprintf(b, sizeof b, "%s[%.3f,%.3f]", g.empty() ? "" : ",", lakeDepthK(x, z) * lakeCalm(x, z, kx, kz), W.swellShelter(x, z)); g += b; }
+      fprintf(o, "\"calmAt\":[%s],", g.c_str()); fprintf(o, "\"rollDir\":[%.3f,%.3f],", kx, kz); }
+    fprintf(o, "\"facadeMs\":%.1f,", facadeMs);   // 3.6.10.66 drawing the façades at start (ms)   // 3.6.10.66 seconds your jetski has scraped over shallows   // 3.6.10.66 frames drawn with the volumetric fog pass
+    fprintf(o, "\"gunTexVerts\":%d,", detailHigh() ? gun_models_tex::rifle.nv + gun_models_tex::sniper.nv + gun_models_tex::grenade.nv : 0);
+    fprintf(o, "\"gunTexMade\":%d,", gtex::made);
+    fprintf(o, "\"gpuSkin\":%d,", (int)skin::gpu);
+    fprintf(o, "\"gpuSkinDraws\":%d,", skin::gpuDraws);
+    fprintf(o, "\"gpuSkinUploads\":%d,", skin::gpuUploads);
+    fprintf(o, "\"bearVerts\":%d,", (polar::buildBear(), polar::bearVerts));
+    fprintf(o, "\"roofSnipers\":%d,", mini::roofSnipers);
+    fprintf(o, "\"footPitch\":%.3f,", footPitch);
+    fprintf(o, "\"footCamAbove\":%.2f,", me.on ? footCamAboveNow() : 0.0f);
+    fprintf(o, "\"snipes\":%d,", jetdrop::snipes);
+    fprintf(o, "\"snipeHits\":%d,", jetdrop::snipeHits);
+    fprintf(o, "\"laughs\":%d,", dolphin::laughs);
+    fprintf(o, "\"adsK\":%.2f,", footAdsK);
+    fprintf(o, "\"aimPt\":[%.1f,%.1f,%.1f],", footAimPt.x, footAimPt.y, footAimPt.z);
+    fprintf(o, "\"meAmmoTotal\":%d,", [] { int n = 0; for (int g = 0; g < NGUNS; g++) n += me.ammo[g]; return n; }());
+    fprintf(o, "\"drop0\":[%.1f,%.1f,%d],", drops.empty() ? 0.0f : drops[0].p.x, drops.empty() ? 0.0f : drops[0].p.z, drops.empty() ? -1 : drops[0].kind);
+    fprintf(o, "\"manic\":%d,", (int)trialMode);
+    fprintf(o, "\"manicLaps\":[%s],", [] { static std::string o; o.clear(); char q[24]; for (size_t k = 0; k < trialLaps.size(); k++) { snprintf(q, sizeof q, "%s%.2f", k ? "," : "", trialLaps[k]); o += q; } return o.c_str(); }());
+    fprintf(o, "\"manicRecord\":%.2f,", trialRecord);
+    fprintf(o, "\"manicNew\":%d,", (int)trialNewRecord);
+    fprintf(o, "\"shieldPUs\":%d,", nShieldPU);
+    fprintf(o, "\"ammo\":%d,", ammo);
+    fprintf(o, "\"crateCount\":%d,", (int)crates.size());
+    fprintf(o, "\"headshots\":%d,", headshots);
+    fprintf(o, "\"dmgNums\":%d,", dmgNumCount);
+    fprintf(o, "\"meBloom\":%.2f,", me.bloom);
+    fprintf(o, "\"ghostN\":%d,", (int)ghostBest.size());
+    fprintf(o, "\"ghostT\":%.2f,", ghostBestT);
+    fprintf(o, "\"aiMoved\":%.1f,", [] { float m = 0; for (int k = 0; k < NAI; k++) m = std::max(m, hypotf(ai[k].pos.x - aiGrid[k].x, ai[k].pos.z - aiGrid[k].z)); return m; }());
+    runPoseAudit(); runReloadAudit();
+    fprintf(o, "\"fJumps\":%d,", fmv.jumps);
+    fprintf(o, "\"fPeak\":%.3f,", fmv.peak);
+    fprintf(o, "\"fAirT\":%.3f,", fmv.airT);
+    fprintf(o, "\"fLands\":%d,", fmv.lands);
+    fprintf(o, "\"fSlides\":%d,", fmv.slides);
+    fprintf(o, "\"fSlideDist\":%.2f,", fmv.slideDist);
+    fprintf(o, "\"fSlideT\":%.2f,", fmv.slideT);
+    fprintf(o, "\"fMantles\":%d,", fmv.mantles);
+    fprintf(o, "\"fMantleRise\":%.2f,", fmv.mantleRise);
+    fprintf(o, "\"fHeadY\":%.2f,", headY(me));
+    fprintf(o, "\"fMinHead\":%.2f,", fmv.minHead);
+    fprintf(o, "\"fCrouchK\":%.2f,", me.crouchK);
+    fprintf(o, "\"fAir\":%d,", (int)me.air);
+    fprintf(o, "\"fGround\":%.2f,", W.ground(me.pos.x, me.pos.z, me.pos.y + 0.6f));
+    fprintf(o, "\"poseParts\":%d,", poseAudit.parts);
+    fprintf(o, "\"poseTris\":%d,", poseAudit.tris);
+    fprintf(o, "\"poseBad\":%d,", poseAudit.bad);
+    fprintf(o, "\"scopeK\":%.3f,", scopeK());
+    fprintf(o, "\"footCamSide\":%.3f,", footCamSideNow());
+    fprintf(o, "\"poseLegTurn\":%.3f,", poseAudit.legTurn);
+    fprintf(o, "\"poseHandErr\":%.3f,", poseAudit.handErr);
+    fprintf(o, "\"poseChecked\":%d,", poseAudit.checked);
+    fprintf(o, "\"magsApart\":%d,", poseAudit.mags);
+    fprintf(o, "\"reloadPoses\":%d,", poseAudit.reloads);
+    fprintf(o, "\"reloadReach\":%.3f,", poseAudit.reloadReach);
+    fprintf(o, "\"reloadBelt\":%.3f,", poseAudit.reloadBelt);
+    fprintf(o, "\"reloadWell\":%.3f,", poseAudit.reloadWell);
     fprintf(o, "\"loadingNotices\":%d,", loadingNotices);
-    fprintf(o, "\"votesSeen\":%d,\"votesPassed\":%d,\"kept\":%d,", votesSeen, votesPassed, keptCount);
-    fprintf(o, "\"shared\":%d,\"autoCutRuns\":%d,\"autoCutMinY\":%.1f,", sharedCount, autoCutRuns, autoCutMinY < 1e8f ? autoCutMinY : 99.0f);
-    fprintf(o,
-            "\"minis\":%d,\"miniSpawned\":%d,\"miniKilled\":%d,\"miniRams\":%d,\"roamFeet\":%d,\"remoteMinis\":%d,\"netTrackId\":%d,\"keysGot\":%u,\"jumps\":%d,\"miniPenalties\":%d,\"miniJets\":%d,\"miniRockets\":%d,\"roamFlowers\":%d,\"level\":%d,\"blooms\":%d,\"miniPos\":[%.1f,%.1f,%.1f,%.2f],\"carHp\":%.1f,\"footHp\":%.1f,\"footMaxHp\":%.0f,",
-            mini::alive(), mini::spawned, mini::killed, mini::rams,
-            (int)std::count_if(roamPeople, roamPeople + net::MAXP, [](const Fighter& f) { return f.on; }),
-            (int)std::count_if(fighters + 1, fighters + NFIGHT, [](const Fighter& f) { return f.on && f.mini && f.remote && f.alive; }),
-            (int)nc.trackId, keysGot[W.id], (int)W.def->jumps.size() / 5, mini::penalties, mini::jets, mini::rocketsFired, roamFlowers, mini::level(),
-            (int)mini::blooms.size(), fighters[1].pos.x, fighters[1].pos.y, fighters[1].pos.z, fighters[1].yaw, player.hp, me.on ? me.hp : -1.0f,
-            footMaxHp);
-    fprintf(o, "\"ufoWrecks\":%d,\"ufoOnRoad\":%d,\"flowers\":%d,\"wardenDiscs\":%d,", (int)wfx::wrecks.size(), (int)std::count_if(wfx::wrecks.begin(), wfx::wrecks.end(), [](const wfx::UWreck& w) { return w.road; }), (int)wfx::flowers.size(), (int)W.discs.size());
-    fprintf(o,
-            "\"ringDeaths\":%d,\"mech\":[%.1f,%.1f,%.1f,%.3f,%d,%.2f],\"mechRoad\":%.1f,\"mech2\":[%.1f,%.1f,%.1f],\"mech2Road\":%.1f,\"mechs\":%d,\"mechFootErr\":%.3f,\"routeClear\":[%.1f,%.1f],\"stomps\":%d,\"branchLen\":%.1f,\"branchA\":%d,\"branchB\":%d,\"branchBlocked\":%d,\"aiBranch\":%d,\"shieldX\":%.1f,\"shieldZ\":%.1f,\"shieldT\":%.2f,\"shields\":%d,\"shieldSaves\":%d,\"shieldsUp\":%d,\"aiShields\":%d,\"aiShieldSaves\":%d,\"aiCrates\":%d,\"aiRocketsFired\":%d,\"aiRocketHits\":%d,\"rocketsAtMe\":%d,\"bumps\":%d,\"maxShove\":%.2f,\"maxWob\":%.2f,\"onBranch\":%d,\"loopPos\":%.1f,\"maxWrongT\":%.2f,\"track\":%d,\"car\":%d,\"weather\":%d,\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"yaw\":%.3f,\"vf\":%.2f,\"yawRate\":%.3f,\"lap\":%d,\"cp\":%d,\"trackLen\":%d,\"keys\":%u,\"dead\":%d,\"place\":%d,\"timeLeft\":%.1f,"
-            "\"gibs\":%d,\"splats\":%d,\"shdOffRoad\":%d,\"siteDist\":%.1f,\"mechT\":%.2f,\"navOk\":%d,\"navPolys\":%d,\"navMs\":%.0f,\"navQueries\":%d,\"navFails\":%d,\"strafeOnly\":%d,\"footYaw\":%.3f,\"meYaw\":%.3f,\"roamAfters\":%d,\"explore\":%d,\"aiDmgTaken\":%.0f,\"aiDmgWrecks\":%d,\"aiCrashes\":%d,\"aiOffT\":%.1f,\"aiPasses\":%d,\"aiHeadErr\":%.4f,\"aiLatMax\":%.2f,\"botWallT\":%.1f,\"botCarT\":%.1f,\"botStuck\":%d,\"driveRoadT\":%.1f,\"driveOffT\":%.1f,\"driveTook\":%.2f,\"driveLate\":%d,\"prepAt\":%.2f,\"dropsBack\":%d,\"selLaps\":%d,\"raceLaps\":%d,\"netShd\":%d,\"netShdCount\":%d,\"netSlot\":%d,\"netHost\":%d,\"netBots\":%d,\"shdSpectate\":%d,\"shdWatch\":%d,\"shdPhase\":%d,\"shdAlive\":%d,\"shdRing\":%.1f,\"shdPlace\":%d,\"shdWinner\":%d,\"shdResult\":%d,\"drops\":%d,\"fighters\":\"%s\",\"gun\":%d,\"ammo\":%d,\"walkHp\":%.1f,\"armour\":%.1f,\"stamina\":%.2f,\"rolling\":%d,\"lock\":%d,\"footShots\":%d,\"footHits\":%d,\"footPickups\":%d,\"shells\":%d,\"aiDead\":%d,\"aiMinHp\":%.1f,\"onFoot\":%d,\"walkX\":%.2f,\"walkY\":%.2f,\"walkZ\":%.2f,\"walkYaw\":%.3f,\"footYaw\":%.3f,\"walkSpeed\":%.2f,\"state\":%d,\"finished\":%d,\"timeUp\":%d,\"raceT\":%.2f,\"bestLap\":%.2f,\"maxAir\":%.2f,\"bigAirs\":%d,\"marks\":%d,\"wrecks\":%d,\"sinks\":%d,\"camOffAxis\":%d,"
-            "\"maxBeta\":%.3f,\"maxSlipF\":%.3f,\"maxSlipR\":%.3f,\"maxSpeed\":%.2f,\"maxYawRate\":%.3f,\"nitro\":%.3f,\"minNitro\":%.3f,\"boostT\":%.2f,\"boosts\":%d,\"rockets\":%d,\"rocketsFired\":%d,\"rocketHits\":%d,\"pickups\":%d,\"resets\":%d,\"engVoices\":%d,\"engRpm\":%.2f,\"desert\":%d,\"cacti\":%d,\"devilsMade\":%d,\"devilsNow\":%d,\"devil0\":[%.1f,%.1f,%.1f],\"mePos\":[%.2f,%.2f,%.2f],\"gunModelTris\":%d,\"skinBad\":%d,\"skinStray\":%.4f,\"skinVerts\":%d,\"skinBlend\":%d,\"skinRestErr\":%.5f,\"skinOn\":%d,\"eyesMade\":%d,\"eyesNow\":%d,\"eye0\":[%.1f,%.1f,%.1f],\"eyesPopped\":%d,\"eyesBumped\":%d,\"eyesGrowls\":%d,\"elemBodyVerts\":%d,\"elemWaded\":%.1f,\"elemSt\":%d,\"elemRises\":%d,\"elemPunches\":%d,\"elemThrows\":%d,\"elemHits\":%d,\"elemDowned\":%d,\"elemHp\":%.0f,\"elemAt\":[%.1f,%.1f,%.1f],\"icy\":%d,\"bearsMade\":%d,\"bearsNow\":%d,\"bear0\":[%.1f,%.1f,%.1f],\"cubesThrown\":%d,\"cubeHits\":%d,\"cubeShieldSaves\":%d,\"bearsDowned\":%d,\"bearsRunOver\":%d,\"swell\":%.3f,\"waves\":%.2f,\"seaFar\":%.3f,\"seaShore\":%.3f,\"jetRunOver\":%d,\"jetRunOverAI\":%d,\"aiAtMinis\":%d,\"aiAtWardens\":%d,\"aiShieldsUp\":%d,\"aiMiniKills\":%d,\"wardenShots\":%d,\"wardenFells\":%d,\"rocketWrecks\":%d,\"rocketDmg\":%d,\"carHpNow\":%.0f,\"rocketLock\":%d,\"wrecksLeft\":%d,\"wrecksMade\":%d,\"mp3\":\"%s\",\"mp3Want\":\"%s\",\"radio\":\"%s\",\"radioUrl\":\"%s\",\"wreckX\":%.1f,\"wreckY\":%.1f,\"wreckZ\":%.1f,\"debris\":%d,\"roadDist\":%.1f,\"maxDeck\":%.2f,\"maxGap\":%.3f,\"intro\":%.2f,\"gridDrift\":%.3f,\"countdown\":%.2f,\"offroadT\":%.1f,\"bridges\":%d,\"dist\":%.1f,\"heading\":%.3f,\"simT\":%.2f,"
-            "\"bright\":%d,\"aa\":%d,\"af\":%d,\"full\":%d,\"resW\":%d,\"resH\":%d,\"vsync\":%d,\"renderW\":%d,\"renderH\":%d,\"maxAF\":%d,\"optPage\":%d,\"binds\":\"%s\",\"servers\":\"%s\",\"touch\":%d,\"touchBtns\":\"%s\",\"hdr\":%d,\"deskW\":%d,\"deskH\":%d,\"net\":%d,\"netId\":%d,\"netPhase\":%d,\"netPlayers\":%d,\"netMaxPlayers\":%d,\"netPlace\":%d,\"netPlaceFull\":%d,\"netRace\":%d,\"netRemoteMoved\":%.1f,\"netError\":\"%s\",\"champOn\":%d,\"champRound\":%d,\"champDone\":%d,\"champTotal\":%d,\"champYou\":%d,\"shdSiteX\":%.1f,\"shdSiteZ\":%.1f,\"shdPath\":%d,\"seeded\":%d}\n",
-            shdRingDeaths, mech::unit[0].at.x, mech::unit[0].at.y, mech::unit[0].at.z, mech::unit[0].yaw, mech::tris, mech::unit[0].gait,
-            W.RD(mech::unit[0].at.x, mech::unit[0].at.z), mech::unit[1].at.x, mech::unit[1].at.y, mech::unit[1].at.z,
-            W.RD(mech::unit[1].at.x, mech::unit[1].at.z), mech::count(), tm.mechFootErr, mechClear[0], mechClear[1], tm.stomps,
-            (W.hasBranch() ? W.brs[0].len : 0.0f), (W.hasBranch() ? W.brs[0].a : -1), (W.hasBranch() ? W.brs[0].b : -1), branchBlocked, tm.aiBranch,
-            nShieldPU ? shieldPU[0].p.x : 0.0f, nShieldPU ? shieldPU[0].p.z : 0.0f, player.shield, tm.shields, tm.shieldSaves,
-            (int)(nShieldPU > 0 && puHere(shieldPU[0])) + (int)(nShieldPU > 1 && puHere(shieldPU[1])), tm.aiShields, tm.aiShieldSaves, tm.aiCrates,
-            tm.aiRocketsFired, tm.aiRocketHits, tm.rocketsAtMe, tm.bumps, tm.maxShove, tm.maxWob, onBrNow, loopNow, tm.maxWrongT, W.id, player.type,
-            weather, player.pos.x, player.pos.y, player.pos.z, player.yaw, player.vf, player.yawRate, player.lap, player.nextCp, W.n, keysGot[W.id],
-            (int)player.dead, state == RESULTS ? finalPlace : place, timeLeft, gibCount, (int)splats.size(), (int)shdOffRoad,
-            showdownOn || shdResult ? flatDist(avatarPos(), shdSite) : -1.0f, mechT, (int)nav::ok, nav::polys, nav::buildMs, nav::queries, nav::fails, (int)footStrafeOnly, footYaw, me.yaw, roamAfters, (int)exploreMode, aiDmgTaken, aiDmgWrecks, aiCrashes, aiOffT, aiPasses, aiHeadErrN ? aiHeadErr / aiHeadErrN : 0.0, aiLatMax, botWallT, botCarT, botStuck, shdRoadT, shdOffT, shdDriveTook, shdLate, shdPrepAt, shdBack, selLaps, raceLaps, (int)netShd, netShdCount,
-            netSlot, (int)nc.hosts, netBotsMost, (int)shdSpectate, shdWatch, (int)shdPhase, shdAlive(), shdRing, me.place, shdWinner, (int)shdResult,
-            dropsThere(), fStr.c_str(), me.gun, me.ammo[me.gun], me.hp, me.armour, me.stamina, (int)(me.rollT > 0), me.target, me.shots, me.hits,
-            footPickups, (int)shells.size(), (int)std::count_if(ai, ai + NAI, [](const Car& a) { return a.dead; }), aiMinHp, (int)me.on, me.pos.x,
-            me.pos.y, me.pos.z, me.yaw, footYaw, me.run, (int)state, (int)(state == RESULTS && !timeUp), (int)timeUp, raceT, bestLapRace, maxAir,
-            tm.bigAirs, (int)(marks.size() / 66), tm.wrecks, tm.sinks, tm.camOffAxis, tm.maxBeta, tm.maxSlipF, tm.maxSlipR, tm.maxSpeed,
-            tm.maxYawRate, player.nitro, tm.minNitro, tm.boostT, tm.boosts, ammo, tm.rocketsFired, tm.rocketHits, tm.pickups, tm.resets,
-            (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on, eng::in[0].rpm, (int)W.desert(), W.cacti, dust::made, dust::now(), dust::first().x, dust::first().y, dust::first().z, fighters[0].pos.x, fighters[0].pos.y, fighters[0].pos.z, (gun_models::pistol.ni + gun_models::rifle.ni + gun_models::smg.ni + gun_models::shotgun.ni) / 3, skinAuditBad(), skinAuditStray(), (skin::build(), (int)skin::bind.size()), skin::blended, skin::restErr(), (int)skin::on, eyes::made, (int)eyes::eyes.size(), eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.x, eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.y, eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.z, eyes::popped, eyes::bumped, eyes::growls, (sandel::buildBody(), (int)sandel::body.bind.size()), sandel::waded, sandel::st, sandel::rises, sandel::punches, sandel::throws, sandel::hits, sandel::downed, sandel::hp, sandel::at.x, sandel::at.y, sandel::at.z, (int)W.icy(), polar::made, (int)polar::bears.size(), polar::bears.empty() ? 0.0f : polar::bears[0].p.x, polar::bears.empty() ? 0.0f : polar::bears[0].p.y, polar::bears.empty() ? 0.0f : polar::bears[0].p.z, polar::thrown, polar::hits, polar::shieldSaves, polar::downed, polar::runOver, swellNow(), trackWaves(), std::max(W.seaAmp(1500, 0), W.seaAmp(0, 1500)), seaNearShore(), jetdrop::runOver, jetdrop::runOverAI, tm.aiAtMinis, tm.aiAtWardens, tm.aiShieldsUp, tm.aiMiniKills, director::randShots, director::randFells, tm.rocketWrecks, tm.rocketDmg, player.hp, lockTgt, (int)wrecks.size(), wrecksMade, mp3::playing.c_str(), mp3::wanted.c_str(), radio::status.c_str(), radioUrlNow().c_str(), wrecks.empty() ? 0.0f : wrecks.back().pos.x, wrecks.empty() ? 0.0f : wrecks.back().pos.y,
-            wrecks.empty() ? 0.0f : wrecks.back().pos.z, (int)debris.size(), W.RD(player.pos.x, player.pos.z), tm.maxDeck, tm.maxGap, introT,
-            tm.gridDrift, std::max(countdown, 0.0f), tm.offroadT, (int)W.cross.size(), tm.dist, tm.heading, tm.simT, vidBright, vidAA, vidAF,
-            (int)vidFull, vidW, vidH, (int)vidVsync, lastRW, lastRH, maxAF, optPage, bindStr.c_str(), srvStr.c_str(), (int)touchOn, tbStr.c_str(),
-            (int)hdrOK, deskW > 100000 ? 0 : deskW, deskH > 100000 ? 0 : deskH, (int)nc.connected, nc.id, (int)nc.phase, (int)nc.count, nc.maxCount,
-            (int)nc.myPlace, (int)nc.placeFull, (int)netRace, remoteMoved, nc.error, (int)champOn, champRound, (int)champDone, champTotal(),
-            champPts[0], shdSite.x, shdSite.z, (int)shdPath.size(), (int)grngSeeded);
+    fprintf(o, "\"votesSeen\":%d,", votesSeen);
+    fprintf(o, "\"votesPassed\":%d,", votesPassed);
+    fprintf(o, "\"kept\":%d,", keptCount);
+    fprintf(o, "\"shared\":%d,", sharedCount);
+    fprintf(o, "\"autoCutRuns\":%d,", autoCutRuns);
+    fprintf(o, "\"autoCutMinY\":%.1f,", autoCutMinY < 1e8f ? autoCutMinY : 99.0f);
+    fprintf(o, "\"minis\":%d,", mini::alive());
+    fprintf(o, "\"miniSpawned\":%d,", mini::spawned);
+    fprintf(o, "\"miniKilled\":%d,", mini::killed);
+    fprintf(o, "\"miniRams\":%d,", mini::rams);
+    fprintf(o, "\"roamFeet\":%d,", (int)std::count_if(roamPeople, roamPeople + net::MAXP, [](const Fighter& f) { return f.on; }));
+    fprintf(o, "\"remoteMinis\":%d,", (int)std::count_if(fighters + 1, fighters + NFIGHT, [](const Fighter& f) { return f.on && f.mini && f.remote && f.alive; }));
+    fprintf(o, "\"netTrackId\":%d,", (int)nc.trackId);
+    fprintf(o, "\"keysGot\":%u,", keysGot[W.id]);
+    fprintf(o, "\"jumps\":%d,", (int)W.def->jumps.size() / 5);
+    fprintf(o, "\"miniPenalties\":%d,", mini::penalties);
+    fprintf(o, "\"miniJets\":%d,", mini::jets);
+    fprintf(o, "\"miniRockets\":%d,", mini::rocketsFired);
+    fprintf(o, "\"roamFlowers\":%d,", roamFlowers);
+    fprintf(o, "\"level\":%d,", mini::level());
+    fprintf(o, "\"blooms\":%d,", (int)mini::blooms.size());
+    fprintf(o, "\"miniPos\":[%.1f,%.1f,%.1f,%.2f],", fighters[1].pos.x, fighters[1].pos.y, fighters[1].pos.z, fighters[1].yaw);
+    fprintf(o, "\"carHp\":%.1f,", player.hp);
+    fprintf(o, "\"footHp\":%.1f,", me.on ? me.hp : -1.0f);
+    fprintf(o, "\"footMaxHp\":%.0f,", footMaxHp);
+    fprintf(o, "\"ufoWrecks\":%d,", (int)wfx::wrecks.size());
+    fprintf(o, "\"ufoOnRoad\":%d,", (int)std::count_if(wfx::wrecks.begin(), wfx::wrecks.end(), [](const wfx::UWreck& w) { return w.road; }));
+    fprintf(o, "\"flowers\":%d,", (int)wfx::flowers.size());
+    fprintf(o, "\"wardenDiscs\":%d,", (int)W.discs.size());
+    fprintf(o, "\"ringDeaths\":%d,", shdRingDeaths);
+    fprintf(o, "\"mech\":[%.1f,%.1f,%.1f,%.3f,%d,%.2f],", mech::unit[0].at.x, mech::unit[0].at.y, mech::unit[0].at.z, mech::unit[0].yaw, mech::tris, mech::unit[0].gait);
+    fprintf(o, "\"mechRoad\":%.1f,", W.RD(mech::unit[0].at.x, mech::unit[0].at.z));
+    fprintf(o, "\"mech2\":[%.1f,%.1f,%.1f],", mech::unit[1].at.x, mech::unit[1].at.y, mech::unit[1].at.z);
+    fprintf(o, "\"mech2Road\":%.1f,", W.RD(mech::unit[1].at.x, mech::unit[1].at.z));
+    fprintf(o, "\"mechs\":%d,", mech::count());
+    fprintf(o, "\"mechFootErr\":%.3f,", tm.mechFootErr);
+    fprintf(o, "\"routeClear\":[%.1f,%.1f],", mechClear[0], mechClear[1]);
+    fprintf(o, "\"stomps\":%d,", tm.stomps);
+    fprintf(o, "\"branchLen\":%.1f,", (W.hasBranch() ? W.brs[0].len : 0.0f));
+    fprintf(o, "\"branchA\":%d,", (W.hasBranch() ? W.brs[0].a : -1));
+    fprintf(o, "\"branchB\":%d,", (W.hasBranch() ? W.brs[0].b : -1));
+    fprintf(o, "\"branchBlocked\":%d,", branchBlocked);
+    fprintf(o, "\"aiBranch\":%d,", tm.aiBranch);
+    fprintf(o, "\"shieldX\":%.1f,", nShieldPU ? shieldPU[0].p.x : 0.0f);
+    fprintf(o, "\"shieldZ\":%.1f,", nShieldPU ? shieldPU[0].p.z : 0.0f);
+    fprintf(o, "\"shieldT\":%.2f,", player.shield);
+    fprintf(o, "\"shields\":%d,", tm.shields);
+    fprintf(o, "\"shieldSaves\":%d,", tm.shieldSaves);
+    fprintf(o, "\"shieldsUp\":%d,", (int)(nShieldPU > 0 && puHere(shieldPU[0])) + (int)(nShieldPU > 1 && puHere(shieldPU[1])));
+    fprintf(o, "\"aiShields\":%d,", tm.aiShields);
+    fprintf(o, "\"aiShieldSaves\":%d,", tm.aiShieldSaves);
+    fprintf(o, "\"aiCrates\":%d,", tm.aiCrates);
+    fprintf(o, "\"aiRocketsFired\":%d,", tm.aiRocketsFired);
+    fprintf(o, "\"aiRocketHits\":%d,", tm.aiRocketHits);
+    fprintf(o, "\"rocketsAtMe\":%d,", tm.rocketsAtMe);
+    fprintf(o, "\"bumps\":%d,", tm.bumps);
+    fprintf(o, "\"maxShove\":%.2f,", tm.maxShove);
+    fprintf(o, "\"maxWob\":%.2f,", tm.maxWob);
+    fprintf(o, "\"onBranch\":%d,", onBrNow);
+    fprintf(o, "\"loopPos\":%.1f,", loopNow);
+    fprintf(o, "\"maxWrongT\":%.2f,", tm.maxWrongT);
+    fprintf(o, "\"track\":%d,", W.id);
+    fprintf(o, "\"car\":%d,", player.type);
+    fprintf(o, "\"weather\":%d,", weather);
+    fprintf(o, "\"x\":%.2f,", player.pos.x);
+    fprintf(o, "\"y\":%.2f,", player.pos.y);
+    fprintf(o, "\"z\":%.2f,", player.pos.z);
+    fprintf(o, "\"yaw\":%.3f,", player.yaw);
+    fprintf(o, "\"vf\":%.2f,", player.vf);
+    fprintf(o, "\"yawRate\":%.3f,", player.yawRate);
+    fprintf(o, "\"lap\":%d,", player.lap);
+    fprintf(o, "\"cp\":%d,", player.nextCp);
+    fprintf(o, "\"trackLen\":%d,", W.n);
+    fprintf(o, "\"keys\":%u,", keysGot[W.id]);
+    fprintf(o, "\"dead\":%d,", (int)player.dead);
+    fprintf(o, "\"place\":%d,", state == RESULTS ? finalPlace : place);
+    fprintf(o, "\"timeLeft\":%.1f,", timeLeft);
+    fprintf(o, "\"gibs\":%d,", gibCount);
+    fprintf(o, "\"splats\":%d,", (int)splats.size());
+    fprintf(o, "\"shdOffRoad\":%d,", (int)shdOffRoad);
+    fprintf(o, "\"siteDist\":%.1f,", showdownOn || shdResult ? flatDist(avatarPos(), shdSite) : -1.0f);
+    fprintf(o, "\"mechT\":%.2f,", mechT);
+    fprintf(o, "\"navOk\":%d,", (int)nav::ok);
+    fprintf(o, "\"navPolys\":%d,", nav::polys);
+    fprintf(o, "\"navMs\":%.0f,", nav::buildMs);
+    fprintf(o, "\"navQueries\":%d,", nav::queries);
+    fprintf(o, "\"navFails\":%d,", nav::fails);
+    fprintf(o, "\"strafeOnly\":%d,", (int)footStrafeOnly);
+    fprintf(o, "\"footFeel\":[%.3f,%.3f,%.3f,%.3f,%d,%.3f],", ffeel.t90, ffeel.tStop, ffeel.bank, ffeel.stepOff, ffeel.plants, ffeel.arc);   // 3.6.10.64 to nine-tenths of the run (s), to a stop (s), most bank (rad), most step catch-up (m), plants, most arc lag (rad)
+    fprintf(o, "\"footSteps\":[%d,%d,%d,%d,%d],", ffeel.steps[0], ffeel.steps[1], ffeel.steps[2], ffeel.steps[3], ffeel.steps[4]);   // your footsteps on each ground: hard, grass, sand, water, metal
+    fprintf(o, "\"footDust\":%d,", ffeel.dust);
+    fprintf(o, "\"tyreSnd\":[%d,%.3f,%.3f],", (int)tyreSnd[0], tyreSnd[1], tyreSnd[2]);   // 3.6.10.66 the tyres: last surface, loudest roll, hardest squeal
+    fprintf(o, "\"carThumps\":%d,", carThumps);
+    fprintf(o, "\"carBody\":[%.4f,%.4f,%.3f],", carBodyDive, carBodyRock, player.hbK);   // the deepest dive, the furthest the nose rocked back up past level after it, the handbrake's hold now
+    fprintf(o, "\"footPlant\":[%d,%.3f],", footPlants, footPlantMax);   // feet set on the ground drawn (a slope, a kerb), and the most one was lifted (m)
+    fprintf(o, "\"footYaw\":%.3f,", footYaw);
+    fprintf(o, "\"meYaw\":%.3f,", me.yaw);
+    fprintf(o, "\"roamAfters\":%d,", roamAfters);
+    fprintf(o, "\"explore\":%d,", (int)exploreMode);
+    fprintf(o, "\"aiDmgTaken\":%.0f,", aiDmgTaken);
+    fprintf(o, "\"aiDmgWrecks\":%d,", aiDmgWrecks);
+    fprintf(o, "\"aiCrashes\":%d,", aiCrashes);
+    fprintf(o, "\"aiOffT\":%.1f,", aiOffT);
+    fprintf(o, "\"aiPasses\":%d,", aiPasses);
+    fprintf(o, "\"aiHeadErr\":%.4f,", aiHeadErrN ? aiHeadErr / aiHeadErrN : 0.0);
+    fprintf(o, "\"aiLatMax\":%.2f,", aiLatMax);
+    fprintf(o, "\"botWallT\":%.1f,", botWallT);
+    fprintf(o, "\"botCarT\":%.1f,", botCarT);
+    fprintf(o, "\"botStuck\":%d,", botStuck);
+    fprintf(o, "\"driveRoadT\":%.1f,", shdRoadT);
+    fprintf(o, "\"driveOffT\":%.1f,", shdOffT);
+    fprintf(o, "\"driveTook\":%.2f,", shdDriveTook);
+    fprintf(o, "\"driveLate\":%d,", shdLate);
+    fprintf(o, "\"prepAt\":%.2f,", shdPrepAt);
+    fprintf(o, "\"dropsBack\":%d,", shdBack);
+    fprintf(o, "\"selLaps\":%d,", selLaps);
+    fprintf(o, "\"raceLaps\":%d,", raceLaps);
+    fprintf(o, "\"netShd\":%d,", (int)netShd);
+    fprintf(o, "\"netShdCount\":%d,", netShdCount);
+    fprintf(o, "\"netSlot\":%d,", netSlot);
+    fprintf(o, "\"netHost\":%d,", (int)nc.hosts);
+    fprintf(o, "\"netBots\":%d,", netBotsMost);
+    fprintf(o, "\"shdSpectate\":%d,", (int)shdSpectate);
+    fprintf(o, "\"shdWatch\":%d,", shdWatch);
+    fprintf(o, "\"shdPhase\":%d,", (int)shdPhase);
+    fprintf(o, "\"shdAlive\":%d,", shdAlive());
+    fprintf(o, "\"shdRing\":%.1f,", shdRing);
+    fprintf(o, "\"shdPlace\":%d,", me.place);
+    fprintf(o, "\"shdWinner\":%d,", shdWinner);
+    fprintf(o, "\"shdResult\":%d,", (int)shdResult);
+    fprintf(o, "\"drops\":%d,", dropsThere());
+    fprintf(o, "\"fighters\":\"%s\",", fStr.c_str());
+    fprintf(o, "\"gun\":%d,", me.gun);
+    fprintf(o, "\"ammo\":%d,", me.ammo[me.gun]);
+    fprintf(o, "\"walkHp\":%.1f,", me.hp);
+    fprintf(o, "\"armour\":%.1f,", me.armour);
+    fprintf(o, "\"stamina\":%.2f,", me.stamina);
+    fprintf(o, "\"rolling\":%d,", (int)(me.rollT > 0));
+    fprintf(o, "\"lock\":%d,", me.target);
+    fprintf(o, "\"footShots\":%d,", me.shots);
+    fprintf(o, "\"footHits\":%d,", me.hits);
+    fprintf(o, "\"footPickups\":%d,", footPickups);
+    fprintf(o, "\"shells\":%d,", (int)shells.size());
+    fprintf(o, "\"aiDead\":%d,", (int)std::count_if(ai, ai + NAI, [](const Car& a) { return a.dead; }));
+    fprintf(o, "\"aiMinHp\":%.1f,", aiMinHp);
+    fprintf(o, "\"onFoot\":%d,", (int)me.on);
+    fprintf(o, "\"walkX\":%.2f,", me.pos.x);
+    fprintf(o, "\"walkY\":%.2f,", me.pos.y);
+    fprintf(o, "\"walkZ\":%.2f,", me.pos.z);
+    fprintf(o, "\"walkYaw\":%.3f,", me.yaw);
+    fprintf(o, "\"footYaw\":%.3f,", footYaw);
+    fprintf(o, "\"walkSpeed\":%.2f,", me.run);
+    fprintf(o, "\"state\":%d,", (int)state);
+    fprintf(o, "\"campOn\":%d,", (int)camp::on);
+    fprintf(o, "\"campAt\":[%d,%d,%d,%d],", camp::sel, camp::row, camp::curD, camp::curE);
+    fprintf(o, "\"campDone\":[%d,%d,%d,%d,%d,%d,%d],", camp::done[0], camp::done[1], camp::done[2], camp::done[3], camp::done[4], camp::done[5], camp::done[6]);
+    fprintf(o, "\"campEvents\":%d,", camp::events);
+    fprintf(o, "\"campTaken\":%d,", camp::taken);
+    fprintf(o, "\"campTracks\":[%d,%d,%d,%d,%d,%d,%d],", camp::trackOf(0), camp::trackOf(1), camp::trackOf(2), camp::trackOf(3), camp::trackOf(4), camp::trackOf(5), -2);
+    fprintf(o, "\"miniKilled\":%d,", mini::killed);
+    fprintf(o, "\"finished\":%d,", (int)(state == RESULTS && !timeUp));
+    fprintf(o, "\"timeUp\":%d,", (int)timeUp);
+    fprintf(o, "\"raceT\":%.2f,", raceT);
+    fprintf(o, "\"bestLap\":%.2f,", bestLapRace);
+    fprintf(o, "\"maxAir\":%.2f,", maxAir);
+    fprintf(o, "\"bigAirs\":%d,", tm.bigAirs);
+    fprintf(o, "\"marks\":%d,", (int)(marks.size() / 66));
+    fprintf(o, "\"wrecks\":%d,", tm.wrecks);
+    fprintf(o, "\"sinks\":%d,", tm.sinks);
+    fprintf(o, "\"camOffAxis\":%d,", tm.camOffAxis);
+    fprintf(o, "\"maxBeta\":%.3f,", tm.maxBeta);
+    fprintf(o, "\"maxSlipF\":%.3f,", tm.maxSlipF);
+    fprintf(o, "\"maxSlipR\":%.3f,", tm.maxSlipR);
+    fprintf(o, "\"maxSpeed\":%.2f,", tm.maxSpeed);
+    fprintf(o, "\"maxYawRate\":%.3f,", tm.maxYawRate);
+    fprintf(o, "\"nitro\":%.3f,", player.nitro);
+    fprintf(o, "\"minNitro\":%.3f,", tm.minNitro);
+    fprintf(o, "\"boostT\":%.2f,", tm.boostT);
+    fprintf(o, "\"boosts\":%d,", tm.boosts);
+    fprintf(o, "\"rockets\":%d,", ammo);
+    fprintf(o, "\"rocketsFired\":%d,", tm.rocketsFired);
+    fprintf(o, "\"rocketHits\":%d,", tm.rocketHits);
+    fprintf(o, "\"pickups\":%d,", tm.pickups);
+    fprintf(o, "\"resets\":%d,", tm.resets);
+    fprintf(o, "\"engVoices\":%d,", (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on);
+    fprintf(o, "\"engRpm\":%.2f,", eng::in[0].rpm);
+    fprintf(o, "\"desert\":%d,", (int)W.desert());
+    fprintf(o, "\"cacti\":%d,", W.cacti);
+    fprintf(o, "\"devilsMade\":%d,", dust::made);
+    fprintf(o, "\"devilsNow\":%d,", dust::now());
+    fprintf(o, "\"devil0\":[%.1f,%.1f,%.1f],", dust::first().x, dust::first().y, dust::first().z);
+    fprintf(o, "\"mePos\":[%.2f,%.2f,%.2f],", fighters[0].pos.x, fighters[0].pos.y, fighters[0].pos.z);
+    fprintf(o, "\"gunModelTris\":%d,", (gun_models::pistol.ni + gun_models::rifle.ni + gun_models::smg.ni + gun_models::shotgun.ni) / 3);
+    fprintf(o, "\"skinBad\":%d,", skinAuditBad());
+    fprintf(o, "\"skinStray\":%.4f,", skinAuditStray());
+    fprintf(o, "\"skinVerts\":%d,", (skin::build(), (int)skin::bind.size()));
+    fprintf(o, "\"skinBlend\":%d,", skin::blended);
+    fprintf(o, "\"skinRestErr\":%.5f,", skin::restErr());
+    fprintf(o, "\"skinOn\":%d,", (int)skin::on);
+    fprintf(o, "\"eyesMade\":%d,", eyes::made);
+    fprintf(o, "\"eyesNow\":%d,", (int)eyes::eyes.size());
+    fprintf(o, "\"eye0\":[%.1f,%.1f,%.1f],", eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.x, eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.y, eyes::eyes.empty() ? 0.0f : eyes::eyes[0].p.z);
+    fprintf(o, "\"eyesPopped\":%d,", eyes::popped);
+    fprintf(o, "\"eyesBumped\":%d,", eyes::bumped);
+    fprintf(o, "\"wsimSteps\":%d,", wsim::steps);
+    fprintf(o, "\"wsimHits\":%d,", wsim::hits);
+    fprintf(o, "\"seaFish\":%d,", seaFishDrawn);
+    fprintf(o, "\"underSea\":%d,", (int)underSeaSeen);
+    fprintf(o, "\"carTess\":%d,", carTessDrawn);
+    fprintf(o, "\"jskiHere\":%d,", (int)jet::have);
+    fprintf(o, "\"jskiLicensed\":%d,", (int)jet::fromLicensed);
+    fprintf(o, "\"jskiBaked\":%d,", (int)jet::licensedBaked);
+    fprintf(o, "\"jskiTris\":%d,", (int)jet::licensed.idx.size() / 3);   // (3.6.10.37 the licensed model built in, not from a models folder)
+    fprintf(o, "\"jskiRiding\":%d,", (int)jet::riding);
+    fprintf(o, "\"jskiRides\":%d,", jet::rides);
+    fprintf(o, "\"jskiTop\":%.1f,", jet::topSpeed);
+    fprintf(o, "\"jskiTravel\":%.0f,", jet::travelled);
+    fprintf(o, "\"jskiBeach\":%d,", jet::beachings);
+    fprintf(o, "\"jcBuoys\":%d,", (int)jet::course::buoys.size());
+    fprintf(o, "\"jcLen\":%.0f,", jet::course::total);
+    fprintf(o, "\"jcLap\":%d,", jet::course::lap);
+    fprintf(o, "\"jcLaps\":%d,", jet::course::laps);
+    fprintf(o, "\"jcFinishes\":%d,", jet::course::finishes);
+    fprintf(o, "\"jcOuts\":%d,", jet::course::outs);
+    fprintf(o, "\"jcRunning\":%d,", (int)jet::course::running);
+    fprintf(o, "\"jcBest\":%.2f,", jet::course::best);
+    fprintf(o, "\"jcBestLap\":%.2f,", jet::course::bestLap);
+    fprintf(o, "\"jcShown\":%d,", (int)jet::course::shown);
+    fprintf(o, "\"jcCounts\":%d,", jet::course::counts);
+    fprintf(o, "\"jcFalse\":%d,", jet::course::falseStarts);
+    fprintf(o, "\"lakeAmp\":%.2f,", jet::lake::now());
+    fprintf(o, "\"lakeSets\":%d,", jet::lake::sets);
+    fprintf(o, "\"jskiAirs\":%d,", jet::airs);
+    fprintf(o, "\"jskiMaxAir\":%.2f,", jet::maxAirT);
+    fprintf(o, "\"jskiWobble\":%.2f,", jet::wobble);
+    fprintf(o, "\"jskiFollow\":%.2f,", jet::follow.r());
+    fprintf(o, "\"jskiWaterPitch\":%.3f,", jet::follow.rmsA());
+    fprintf(o, "\"jskiHullPitch\":%.3f,", jet::follow.rmsB());
+    fprintf(o, "\"jskiLean\":%.2f,", jet::lean.r());
+    fprintf(o, "\"jskiLeanErr\":%.3f,", jet::leanErr());
+    fprintf(o, "\"jskiLandings\":%d,", jet::landings);
+    fprintf(o, "\"jskiClean\":%d,", jet::cleanLandings);
+    fprintf(o, "\"jskiStuffs\":%d,", jet::stuffs);
+    fprintf(o, "\"jskiWipeouts\":%d,", jet::wipeouts);
+    fprintf(o, "\"jskiCfg\":%d,", jet::hull::cfgRead);
+    fprintf(o, "\"jskiYawMax\":%.2f,", jet::yawMax);
+    fprintf(o, "\"jskiGunOut\":%d,", (int)jet::gunOut());
+    fprintf(o, "\"jskiGunShots\":%d,", jet::gunShots);
+    fprintf(o, "\"jskiHolsters\":%d,", jet::holsters);
+    fprintf(o, "\"jskiAimRel\":%.2f,", me.rideAimRel);
+    fprintf(o, "\"jskiHandErr\":%.3f,", jet::gunOut() ? poseOf(me).handErr : 0.0f);
+    fprintf(o, "\"jskiOneHand\":%d,", jet::gunOut() ? (int)poseOf(me).oneHand : 0);
+    fprintf(o, "\"jskiCfgSkipped\":%d,", jet::hull::cfgSkipped);
+    fprintf(o, "\"jskiPos\":[%.1f,%.1f,%.1f],", jet::pos.x, jet::pos.y, jet::pos.z);
+    fprintf(o, "\"jskiYaw\":%.3f,", jet::yaw);
+    fprintf(o, "\"wakePts\":%d,", wake::made);
+    fprintf(o, "\"mmOn\":%d,", (int)marine::on());
+    fprintf(o, "\"mmRespawns\":%d,", marine::respawns);
+    { V3 pp; float py; bool h = marine::parked(pp, py); fprintf(o, "\"mmPark\":[%d,%.1f,%.1f,%.1f,%.1f],", (int)h, pp.x, pp.y, pp.z, h && W.n ? flatDist(pp, V3(W.ts[0].x, 0, W.ts[0].z)) : -1.0f); }
+    fprintf(o, "\"mmRiders\":%d,", marine::ridersShown());
+    { int n = 0; for (int t = 0; t < wake::TRAILS; t++) n += jet::wakeFar[t]; fprintf(o, "\"mmWakeFar\":%d,", n); }
+    fprintf(o, "\"mmSkisDrawn\":[%d,%d],", jet::hiDrawn, jet::loDrawn);
+    fprintf(o, "\"mmInCar\":%d,", (int)marine::inCar);
+    fprintf(o, "\"rolls\":[%d,%d,%.2f,%.2f,%.0f,%.0f],", jet::lake::rolls, jet::lake::rollKind, lakeW.a2, lakeW.a3, lakeW.d2, lakeW.d3);
+    fprintf(o, "\"seaKinds\":[%.0f,%d,%.2f,%.2f],", lakeW.defK, (int)(W.def ? W.def->seas.size() / 4 : 0), lakeW.a0, lakeW.a1);
+    fprintf(o, "\"seaJumps\":[%d,%d],", jet::seaDecks, jet::seaLaunches);
+    fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
+    fprintf(o, "\"camThuds\":%d,", camThuds);
+    fprintf(o, "\"bldTris\":%d,", W.bldTris);
+    fprintf(o, "\"fontW\":[%.2f,%.2f,%.2f],", ui.textW("WWW", 1), ui.textW("III", 1), ui.textW("{A} GO", 1));
+    fprintf(o, "\"camMoments\":[%d,%d,%.2f,%.2f],", crashCams, camPulls, camAir, camSlide);
+    fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
+    fprintf(o, "\"facadeLayers\":%d,", facade::layersMade);
+    fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
+    fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
+    { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
+    { fprintf(o, "\"objHave\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%.2f", i ? "," : "", obj::have(obj::list[i])); fprintf(o, "],"); }
+    fprintf(o, "\"objOpen\":%d,", (int)obj::allDone());
+    fprintf(o, "\"scattered\":[%d,%d,%d],", World::scattered[0].load(), World::scattered[1].load(), World::scattered[2].load());
+    fprintf(o, "\"styled\":[%d,%d,%d,%d,%d],", World::styledN[1].load(), World::styledN[2].load(), World::styledN[3].load(), World::styledN[4].load(), World::styledN[5].load());
+    fprintf(o, "\"portal\":[%d,%.1f,%.1f,%.1f,%.2f,%d],", (int)portal::have, portal::P.x, portal::P.y, portal::P.z, portal::yaw, portal::used);
+    fprintf(o, "\"mmSkiAt\":[%.1f,%.1f],", jet::mine.pos.x, jet::mine.pos.z);
+    { Car pc = player; pc.type = player.type; fprintf(o, "\"mmParkGap\":%.3f,", marine::parkCar(pc) ? marine::parkGap(pc) : -1.0f); }
+    fprintf(o, "\"mmMenuGap\":%.3f,", marine::parkGap(player));
+    fprintf(o, "\"carX\":%.1f,", player.pos.x);
+    fprintf(o, "\"carY\":%.1f,", player.pos.y);
+    fprintf(o, "\"carZ\":%.1f,", player.pos.z);
+    fprintf(o, "\"mmDry\":%d,", [] { int n = 0; if (W.def && W.def->water) for (int i = 0; i < W.n; i += 4) for (int s = -1; s <= 1; s++) { const TS& t = W.ts[i]; float x = t.x + t.tz * ROADW * s, z = t.z - t.tx * ROADW * s; n += W.HW(x, z) > -1.0f; } return n; }());   // (a water track: points of its line, and its edges, less than a metre deep)
+    { int a, l, c, w; float m, t; marine::aiTotals(a, l, c, w, m, t);
+      fprintf(o, "\"mmAi\":[%d,%d,%d,%d,%.2f,%.1f],", a, l, c, w, m, t); }   // (the computer riders together: airs, landings, clean, wipeouts, most air s, top m/s)
+    fprintf(o, "\"mmAiTrails\":%d,", [] { int n = 0; for (int t = 1; t <= NAI; t++) n += wake::trails[t].made > 0; return n; }());
+    fprintf(o, "\"jskiWakeFelt\":%.3f,", jet::wakeFelt);
+    fprintf(o, "\"craftMade\":%d,", craft::made);
+    fprintf(o, "\"craftRefused\":%d,", craft::refused);
+    fprintf(o, "\"craftPieces\":%d,", (int)craft::pieces.size());
+    fprintf(o, "\"flowersEver\":%d,", roamFlowersEver);
+    fprintf(o, "\"cacheRamHits\":%d,", (int)tcache::ramHits);
+    fprintf(o, "\"cacheRamMB\":%.1f,", tcache::ramBytes / 1048576.0);
+    fprintf(o, "\"floatT\":%.2f,", tm.floatSecs);
+    fprintf(o, "\"eyesGrowls\":%d,", eyes::growls);
+    fprintf(o, "\"eyesMarks\":%d,", eyes::marks);
+    fprintf(o, "\"eyesBlinded\":%d,", eyes::blinded);
+    fprintf(o, "\"eyesSent\":%d,", eyes::sent);
+    fprintf(o, "\"eyesStareMax\":%.2f,", eyes::stareMax);
+    fprintf(o, "\"elemBodyVerts\":%d,", (sandel::buildBody(), (int)sandel::body.bind.size()));
+    fprintf(o, "\"elemWaded\":%.1f,", sandel::waded);
+    fprintf(o, "\"elemSt\":%d,", sandel::st);
+    fprintf(o, "\"elemRises\":%d,", sandel::rises);
+    fprintf(o, "\"elemPunches\":%d,", sandel::punches);
+    fprintf(o, "\"elemThrows\":%d,", sandel::throws);
+    fprintf(o, "\"elemHits\":%d,", sandel::hits);
+    fprintf(o, "\"elemDowned\":%d,", sandel::downed);
+    fprintf(o, "\"elemHp\":%.0f,", sandel::hp);
+    fprintf(o, "\"elemAt\":[%.1f,%.1f,%.1f],", sandel::at.x, sandel::at.y, sandel::at.z);
+    fprintf(o, "\"icy\":%d,", (int)W.icy());
+    fprintf(o, "\"bearsMade\":%d,", polar::made);
+    fprintf(o, "\"bearsNow\":%d,", (int)polar::bears.size());
+    fprintf(o, "\"bear0\":[%.1f,%.1f,%.1f],", polar::bears.empty() ? 0.0f : polar::bears[0].p.x, polar::bears.empty() ? 0.0f : polar::bears[0].p.y, polar::bears.empty() ? 0.0f : polar::bears[0].p.z);
+    fprintf(o, "\"cubesThrown\":%d,", polar::thrown);
+    fprintf(o, "\"cubeHits\":%d,", polar::hits);
+    fprintf(o, "\"cubeShieldSaves\":%d,", polar::shieldSaves);
+    fprintf(o, "\"bearsDowned\":%d,", polar::downed);
+    fprintf(o, "\"bearsRunOver\":%d,", polar::runOver);
+    fprintf(o, "\"swell\":%.3f,", swellNow());
+    fprintf(o, "\"waves\":%.2f,", trackWaves());
+    fprintf(o, "\"seaFar\":%.3f,", std::max(W.seaAmp(1500, 0), W.seaAmp(0, 1500)));
+    fprintf(o, "\"seaShore\":%.3f,", seaNearShore());
+    fprintf(o, "\"jetRunOver\":%d,", jetdrop::runOver);
+    fprintf(o, "\"jetRunOverAI\":%d,", jetdrop::runOverAI);
+    fprintf(o, "\"aiAtMinis\":%d,", tm.aiAtMinis);
+    fprintf(o, "\"aiAtWardens\":%d,", tm.aiAtWardens);
+    fprintf(o, "\"aiShieldsUp\":%d,", tm.aiShieldsUp);
+    fprintf(o, "\"aiMiniKills\":%d,", tm.aiMiniKills);
+    fprintf(o, "\"wardenShots\":%d,", director::randShots);
+    fprintf(o, "\"wardenFells\":%d,", director::randFells);
+    fprintf(o, "\"rocketWrecks\":%d,", tm.rocketWrecks);
+    fprintf(o, "\"rocketDmg\":%d,", tm.rocketDmg);
+    fprintf(o, "\"carHpNow\":%.0f,", player.hp);
+    fprintf(o, "\"rocketLock\":%d,", lockTgt);
+    fprintf(o, "\"wrecksLeft\":%d,", (int)wrecks.size());
+    fprintf(o, "\"wrecksMade\":%d,", wrecksMade);
+    fprintf(o, "\"mp3\":\"%s\",", mp3::playing.c_str());
+    fprintf(o, "\"mp3Want\":\"%s\",", mp3::wanted.c_str());
+    fprintf(o, "\"radio\":\"%s\",", radio::status.c_str());
+    fprintf(o, "\"radioUrl\":\"%s\",", radioUrlNow().c_str());
+    fprintf(o, "\"wreckX\":%.1f,", wrecks.empty() ? 0.0f : wrecks.back().pos.x);
+    fprintf(o, "\"wreckY\":%.1f,", wrecks.empty() ? 0.0f : wrecks.back().pos.y);
+    fprintf(o, "\"wreckZ\":%.1f,", wrecks.empty() ? 0.0f : wrecks.back().pos.z);
+    fprintf(o, "\"debris\":%d,", (int)debris.size());
+    fprintf(o, "\"roadDist\":%.1f,", W.RD(player.pos.x, player.pos.z));
+    fprintf(o, "\"maxDeck\":%.2f,", tm.maxDeck);
+    fprintf(o, "\"maxGap\":%.3f,", tm.maxGap);
+    fprintf(o, "\"intro\":%.2f,", introT);
+    fprintf(o, "\"gridDrift\":%.3f,", tm.gridDrift);
+    fprintf(o, "\"countdown\":%.2f,", std::max(countdown, 0.0f));
+    fprintf(o, "\"offroadT\":%.1f,", tm.offroadT);
+    fprintf(o, "\"bridges\":%d,", (int)W.cross.size());
+    fprintf(o, "\"dist\":%.1f,", tm.dist);
+    fprintf(o, "\"heading\":%.3f,", tm.heading);
+    fprintf(o, "\"simT\":%.2f,", tm.simT);
+    fprintf(o, "\"bright\":%d,", vidBright);
+    fprintf(o, "\"aa\":%d,", vidAA);
+    fprintf(o, "\"af\":%d,", vidAF);
+    fprintf(o, "\"full\":%d,", (int)vidFull);
+    fprintf(o, "\"resW\":%d,", vidW);
+    fprintf(o, "\"resH\":%d,", vidH);
+    fprintf(o, "\"vsync\":%d,", (int)vidVsync);
+    fprintf(o, "\"renderW\":%d,", lastRW);
+    fprintf(o, "\"renderH\":%d,", lastRH);
+    fprintf(o, "\"maxAF\":%d,", maxAF);
+    fprintf(o, "\"optPage\":%d,", optPage);
+    fprintf(o, "\"binds\":\"%s\",", bindStr.c_str());
+    fprintf(o, "\"servers\":\"%s\",", srvStr.c_str());
+    fprintf(o, "\"touch\":%d,", (int)touchOn);
+    fprintf(o, "\"touchBtns\":\"%s\",", tbStr.c_str());
+    fprintf(o, "\"hdr\":%d,", (int)hdrOK);
+    fprintf(o, "\"deskW\":%d,", deskW > 100000 ? 0 : deskW);
+    fprintf(o, "\"deskH\":%d,", deskH > 100000 ? 0 : deskH);
+    fprintf(o, "\"net\":%d,", (int)nc.connected);
+    fprintf(o, "\"netId\":%d,", nc.id);
+    fprintf(o, "\"netPhase\":%d,", (int)nc.phase);
+    fprintf(o, "\"netPlayers\":%d,", (int)nc.count);
+    fprintf(o, "\"netMaxPlayers\":%d,", nc.maxCount);
+    fprintf(o, "\"netPlace\":%d,", (int)nc.myPlace);
+    fprintf(o, "\"netPlaceFull\":%d,", (int)nc.placeFull);
+    fprintf(o, "\"netRace\":%d,", (int)netRace);
+    fprintf(o, "\"netRemoteMoved\":%.1f,", remoteMoved);
+    fprintf(o, "\"netError\":\"%s\",", nc.error);
+    fprintf(o, "\"champOn\":%d,", (int)champOn);
+    fprintf(o, "\"champRound\":%d,", champRound);
+    fprintf(o, "\"champDone\":%d,", (int)champDone);
+    fprintf(o, "\"champTotal\":%d,", champTotal());
+    fprintf(o, "\"champYou\":%d,", champPts[0]);
+    fprintf(o, "\"shdSiteX\":%.1f,", shdSite.x);
+    fprintf(o, "\"shdSiteZ\":%.1f,", shdSite.z);
+    fprintf(o, "\"shdPath\":%d,", (int)shdPath.size());
+    fprintf(o, "\"seeded\":%d}\n", (int)grngSeeded);
 }
 static void printDump(FILE* o) {
     fprintf(o, "{\"track\":%d,\"weather\":%d,\"name\":\"%s\",\"trackLen\":%d,\"start\":[%.1f,%.1f,%.1f],\"checkpoints\":[", W.id, weather, W.def->name, W.n, W.ts[0].x, W.ts[0].y, W.ts[0].z);
@@ -388,7 +964,7 @@ static void handleKey(SDL_Keycode k, int sc) {
     }
     if (k == SDLK_F1 && (state == TITLE || (state == PAUSED && !netRace))) { optReturn = state; state = OPTS; findSongs(); optRow = 0; optCapture = false; tone(700, 0.08f, 0.3f, 2); return; }
     if (state != RACE && state != NETJOIN && state != EVEDIT) { if (k == SDLK_a) k = SDLK_LEFT;   // (menus take WASD as arrows; the event editor wants its letters: CTRL+S, flying)
-        if (k == SDLK_d) k = SDLK_RIGHT; if (k == SDLK_w) k = SDLK_UP; if (k == SDLK_s) k = SDLK_DOWN; }
+        if (k == SDLK_d) k = SDLK_RIGHT; if (k == SDLK_w && state != EDIT) k = SDLK_UP; if (k == SDLK_s) k = SDLK_DOWN; }   // (3.6.10.67 not W in the track editor: W makes a water race there, the user found it only panned)
     onKey(k, sc);
 }
 // fingers (and, with --touch, the mouse) on the on-screen buttons. x, y in HUD units
@@ -396,6 +972,7 @@ static void touchPress(int b) {
     const TouchBtn t = tbtn[b];
     if (t.act == TA_RESET) { if (state == PAUSED) state = RACE; doReset(); } else if (t.act == TA_FIRE) { if (!me.on) fireRocket(); } else if (t.act == TA_ITEM) useItem(); else if (t.act == TA_ITEMSEL) switchItem(); else if (t.act == TA_CAM) camMode = (camMode + 1) % 3;
     else if (t.act == TA_EXIT) footToggle(); else if (t.act == TA_RELOAD) reloadMe();
+    else if (t.act == TA_AIM) { if (me.on && me.alive) { touchAds = !touchAds; tone(touchAds ? 760 : 520, 0.05f, 0.25f, 2); } } else if (t.act == TA_NADE) throwGrenade();   // (2.9.9.29)
     else if (t.act == TA_GUNSEL) { if (me.on && me.alive && haveGun(me, (int)t.key)) selectGun(me, (int)t.key); touchGunMenu = false; touchLaid = -1; tone(900, 0.05f, 0.25f, 2); }   // 2.9.1 a gun picked from the menu   // (TA_WEAPON acts when the finger lifts: touchUp)
     else if (t.key) handleKey(t.key, t.key == SDLK_RETURN ? SDL_SCANCODE_RETURN : 0);
 }
@@ -403,15 +980,15 @@ static int touchHit(float x, float y) { for (size_t i = 0; i < tbtn.size(); i++)
 static void touchDown(SDL_FingerID id, float x, float y) {
     if (!touchOn) { touchOn = true; touchLaid = -1; touchLayout(); return; }           // the first touch only brings the buttons up
     touchLayout(); int b = touchHit(x, y);
-    if (b < 0 && state == RACE && !me.on) for (size_t i = 0; i < tbtn.size(); i++) if (tbtn[i].hold == B_GAS) {   // 2.9.9.10 a thumb just off GAS's edge is on GAS
+    if (b < 0 && state == RACE && (!me.on || jet::isRiding())) for (size_t i = 0; i < tbtn.size(); i++) if (tbtn[i].hold == B_GAS) {   // 2.9.9.10 a thumb just off GAS's edge is on GAS
         float cx = tbtn[i].x + tbtn[i].w / 2, cy = tbtn[i].y + tbtn[i].h / 2, r = tbtn[i].w / 2 * 1.35f; if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) b = (int)i; }
     if (b < 0) {
 #ifdef FCF_EDITOR
         if (state == EDIT) { edTouchDown(id, x, y); return; }
 #endif
         if (touchGunMenu) { touchGunMenu = false; touchLaid = -1; return; }   // (a tap off the weapon menu closes it)
-        if (!me.on && state == RACE && optTouchSteer == 0 && !tsteer.on && x < uiW * 0.45f && y > 300) { tsteer.on = true; tsteer.id = id; tsteer.ox = tsteer.x = x; tsteer.y = y; }   // 2.9.5 the steering stick, where the thumb lands
-        else if (me.on && state == RACE && !tstick.on && x < uiW * 0.5f && y > 150) { tstick.on = true; tstick.id = id; tstick.ox = tstick.x = x; tstick.oy = tstick.y = y; }
+        if ((!me.on || jet::isRiding()) && state == RACE && optTouchSteer == 0 && !tsteer.on && x < uiW * 0.45f && y > 300) { tsteer.on = true; tsteer.id = id; tsteer.ox = tsteer.x = x; tsteer.oy = tsteer.y = y; }   // (3.6.10.65 and on the jetski)   // 2.9.5 the steering stick, where the thumb lands
+        else if (me.on && !jet::isRiding() && state == RACE && !tstick.on && x < uiW * 0.5f && y > 150) { tstick.on = true; tstick.id = id; tstick.ox = tstick.x = x; tstick.oy = tstick.y = y; }
         else if (me.on && state == RACE && !taim.on && x >= uiW * 0.5f && y > 110) { taim.on = true; taim.id = id; taim.x = x; taim.y = y; }   // 2.9.1 the crosshair and the trigger
         // lists: tap a row to pick it, tap the picked one again to choose it
         const float mx = x, Wd = uiW;   // (the menus are drawn in the same units)
@@ -429,9 +1006,10 @@ static void touchMove(SDL_FingerID id, float x, float y) {   // sliding a thumb 
 #ifdef FCF_EDITOR
     if (state == EDIT) { edTouchMove(id, x, y); return; }
 #endif
-    if (tsteer.on && tsteer.id == id) { float R = touchSteerR(); tsteer.x = x; if (x - tsteer.ox > R) tsteer.ox = x - R; if (tsteer.ox - x > R) tsteer.ox = x + R; return; }   // (past full lock the middle follows, so the way back is short)
+    if (tsteer.on && tsteer.id == id) { float R = touchSteerR(); tsteer.x = x; tsteer.y = y; if (x - tsteer.ox > R) tsteer.ox = x - R; if (tsteer.ox - x > R) tsteer.ox = x + R; return; }   // (past full lock the middle follows, so the way back is short)
     if (tstick.on && tstick.id == id) { tstick.x = x; tstick.y = y; return; }
-    if (taim.on && taim.id == id) { taim.x = x; taim.y = y; return; }
+    if (taim.on && taim.id == id) { if (touchAds && me.on) { float k = 0.0042f * (optAimSens / 100.0f) * (1 - 0.85f * scopeK()); footYaw -= (x - taim.x) * k; footPitch = clampf(footPitch + (y - taim.y) * k, FOOT_PITCH_UP, 0.9f); }   // (2.9.9.29 aiming: the finger turns the view)
+        taim.x = x; taim.y = y; return; }
     // 2.9.9.10 a thumb on GAS stays on GAS (it slid onto DRIFT or BRAKE and let go of the throttle: the flaky GAS); from GAS it
     // can still slide onto NITRO, which accelerates too
     for (auto& f : fingers) if (f.id == id && f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].hold >= 0) { int b = touchHit(x, y);
@@ -445,7 +1023,7 @@ static void touchUp(SDL_FingerID id) {
     if (tstick.on && tstick.id == id) tstick.on = false;
     if (tsteer.on && tsteer.id == id) tsteer.on = false;
     if (taim.on && taim.id == id) taim.on = false;
-    for (size_t i = 0; i < fingers.size();) if (fingers[i].id == id) { Finger f = fingers[i]; fingers.erase(fingers.begin() + i); if (f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].act == TA_WEAPON && !f.swiped) { touchGunMenu = !touchGunMenu; touchLaid = -1; } } else i++; }   // (2.9.1 a tap on GUN opens the weapon menu; a swipe still steps through)
+    for (size_t i = 0; i < fingers.size();) if (fingers[i].id == id) { Finger f = fingers[i]; fingers.erase(fingers.begin() + i); if (f.btn >= 0 && f.btn < (int)tbtn.size() && tbtn[f.btn].act == TA_WEAPON && !f.swiped) { if (jet::isRiding()) jet::holster(); else touchGunMenu = !touchGunMenu; touchLaid = -1; } } else i++; }   // (2.9.1 a tap on GUN opens the weapon menu; a swipe still steps through)
 static int touchFind(const std::string& label) { touchLayout(); for (size_t i = 0; i < tbtn.size(); i++) if (label == tbtn[i].label) return (int)i; return -1; }
 static std::vector<std::string> touchHoldLabels;   // --touchhold LABEL (tests): a finger that never lets go
 struct Press { float t; std::string name; }; static std::vector<Press> presses, taps, holdsAt; static float fixedT = 0;   // --press T:KEY, --tap T:LABEL

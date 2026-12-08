@@ -55,11 +55,109 @@ static void settleWeather() { wxMixK = 1; wxFrom = weather; }
 static float trackWaves();   // (below: the track's own swell size)
 static float swellNow() { return (0.55f + 1.7f * seaNow()) * trackWaves(); }   // (2.9.9.16 bigger, and each track its own)
 static float tideNow(float t) { return 0.22f * sinf(t * 6.2831853f / 180.0f); }
+// 3.6.10.26 waves on a lake for the jetski's course (jetski.h sets them, a new set each lap, like Wave Race): two long
+// crested trains inside an ellipse, full in its inner half and fading to nothing at its edge. VS_WATER and TES_WATER
+// add the same (uLakeA, uLakeB, uLakeC), so what the jetski rides is what is drawn
+// 3.6.10.52 four trains now: two swell sets (a0, a1: sines), the slow rolls (a2) and the fast rolls (a3), each roll a
+// sharp crest with flat water behind and, doubled (d2, d3), a second crest close behind it. How much of each a place
+// gets is the sea's kind there: the track's own (defK) and up to four zones (sea: x, z, radius, kind each), each full
+// inside 70% of its radius and blending out to its edge. Kinds: 0 calm, 1 swell, 2 slow rolls, 3 fast rolls, 4 mixed
+struct LakeWaves { float cx = 0, cz = 0, rx = 1, rz = 1, a0 = 0, kx0 = 0, kz0 = 0, w0 = 0, a1 = 0, kx1 = 0, kz1 = 0, w1 = 0;
+    float a2 = 0, kx2 = 0, kz2 = 0, w2 = 0, a3 = 0, kx3 = 0, kz3 = 0, w3 = 0, d2 = 0, d3 = 0, defK = 1; float sea[16] = {}; };
+static LakeWaves lakeW;
+static V3 seaKind(float k) { return V3(1 - std::min(fabsf(k - 1), 1.0f), 1 - std::min(std::min(fabsf(k - 2), fabsf(k - 4)), 1.0f), 1 - std::min(std::min(fabsf(k - 3), fabsf(k - 4)), 1.0f)); }
+static V3 seaWeights(float x, float z) {   // (VS_WATER seaZone: the same)
+    const LakeWaves& L = lakeW; V3 w = seaKind(L.defK);
+    for (int i = 0; i < 4; i++) { const float* s = L.sea + i * 4; float d = sqrtf((x - s[0]) * (x - s[0]) + (z - s[1]) * (z - s[1])), f = clampf((s[2] - d) / std::max(0.3f * s[2], 1.0f), 0, 1); f = f * f * (3 - 2 * f); if (f > 0) w = w + (seaKind(s[3]) - w) * f; }
+    return w;
+}
+static float seaRoll(float a, float l, float D) { float sl = sinf(l), cl = cosf(l), s = 0.5f + 0.5f * sl, t = 0.5f + 0.5f * (0.2675f * sl + 0.9636f * cl), q = s * s * s * s * s, p = t * t * t * t * t; return a * (2 * q * s - 0.3f + D * 0.85f * (2 * p * t - 0.3f)); }
+static float lakeMask(float x, float z) { const LakeWaves& L = lakeW; float dx = (x - L.cx) / L.rx, dz = (z - L.cz) / L.rz, q = dx * dx + dz * dz; if (q >= 1) return 0; float m = q < 0.5f ? 1.0f : 1 - (q - 0.5f) / 0.5f; return m * m * (3 - 2 * m); }
+static float lakeCalm(float x, float z, float kx, float kz); static float lakeDepthK(float x, float z);   // (3.6.10.68, after W)
+static float lakeH(float x, float z, float t) {
+    const LakeWaves& L = lakeW; if (L.a0 == 0 && L.a1 == 0 && L.a2 == 0 && L.a3 == 0) return 0; float m = lakeMask(x, z); if (m <= 0) return 0;
+    V3 k = seaWeights(x, z); float dk = lakeDepthK(x, z); k.x *= dk * lakeCalm(x, z, L.kx0, L.kz0); k.y *= dk * lakeCalm(x, z, L.kx2, L.kz2); k.z *= dk * lakeCalm(x, z, L.kx3, L.kz3);   // (3.6.10.68 the shallows and a shoal's lee: VS_WATER the same)
+    return m * (k.x * (L.a0 * sinf(L.kx0 * x + L.kz0 * z - L.w0 * t) + L.a1 * sinf(L.kx1 * x + L.kz1 * z - L.w1 * t + 1.3f))
+              + k.y * seaRoll(L.a2, L.kx2 * x + L.kz2 * z - L.w2 * t, L.d2) + k.z * seaRoll(L.a3, L.kx3 * x + L.kz3 * z - L.w3 * t, L.d3));
+}
 static float seaY(float x, float z, float t, float amp) {   // amp: how much swell there (world.h seaAmp: 0 at the shore)
     float a = swellNow() * amp, p0 = x * 0.0459f - z * 0.0337f - 0.744f * t + 0.6f, p1 = x * 0.0718f + z * 0.0539f - 0.938f * t, p2 = -x * 0.0459f + z * 0.1460f - 1.226f * t + 1.7f, p3 = x * 0.2594f - z * 0.0819f - 1.637f * t + 4.1f;
     float s = std::max(fabsf(x), fabsf(z)) < 800 ? 1.0f : 0.0f;   // (as VS_WATER: the short ones on the fine sheet only)
-    return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t);
+    return a * (0.50f * sinf(p0) + 0.32f * sinf(p1) + 0.13f * s * sinf(p2) + 0.05f * s * sinf(p3)) + tideNow(t) + lakeH(x, z, t);
 }
+// 3.6.10.34 a boat's wake, as a sum the game and every water shader work out alike, so what the jetski feels is what is
+// drawn, on every machine. Its stern drops a point every STEP seconds; each spreads as a ring, a crest with a trough just
+// inside it, at a third of the speed the ski had then (so the rings' edge is the classic V, about 19 degrees either side
+// at any speed), starting at the hull's sides (so it peels off the back at once), fading as it spreads. A white trail of
+// churned water runs from the stern along the points (FS_WATER: all 32 on a PC, every other on a phone or the web; the
+// 360's lean shader every fourth). The
+// shaders get the points newest first as (x, z, ring radius, height) and the stern as uWkHead
+namespace wake {
+static const int N = 32; static const float STEP = 0.2f, LIFE = 6.4f, R0 = 0.55f;   // (32 points a boat: 6.4 s of it, long enough to cross it again coming round)
+// 3.6.10.36 one trail a boat (trail 0: yours; a water race's other riders the rest), so every jetski feels every wake
+struct P { float x = 0, z = 0, t0 = -99, c = 0, a = 0; };
+struct Trail { P pts[N]; int head = 0, made = 0; float sternX = 0, sternZ = 0, sternA = 0; };   // (stern: where its churned trail starts, and how strong)
+static const int TRAILS = 12; static Trail trails[TRAILS]; static int made = 0;   // (made: points dropped by all, tests)
+static unsigned gen = 1;   // (3.6.10.42 changes when any trail does: h's worked-out rings are then out of date)
+static void drop(int t, float x, float z, float speed, float now) {
+    gen++; Trail& tr = trails[t]; P& p = tr.pts[tr.head]; tr.head = (tr.head + 1) % N; tr.made++; made++;
+    p.x = x; p.z = z; p.t0 = now; p.c = clampf(0.33f * speed, 1.2f, 7.0f); p.a = clampf(0.025f + 0.011f * speed, 0, 0.3f);
+}
+static void clear() { for (Trail& t : trails) t = Trail(); gen++; }
+// trail t's k-th newest point now (k = 0 the newest): its ring radius and height; false when it has faded
+static bool ring(int t, int k, float now, float& x, float& z, float& r, float& a, float* age = nullptr) {
+    const Trail& tr = trails[t]; const P& p = tr.pts[((tr.head - 1 - k) % N + N) % N]; float ag = now - p.t0;
+    if (ag < 0 || ag >= LIFE || p.a <= 0) return false;
+    r = R0 + p.c * ag; float f = 1 - ag / LIFE; a = p.a * f / (1 + 0.06f * r); x = p.x; z = p.z; if (age) *age = ag; return true;
+}
+static bool ring(int k, float now, float& x, float& z, float& r, float& a) { return ring(0, k, now, x, z, r, a); }   // (yours)
+// one ring's height at distance d (FS_WATER and lean_shaders' wk() are this)
+// 3.6.10.43 exp(-u*u) from a table (u to 8, 128 steps a unit, straight between them): expf is slow on the 360's in-order
+// cores and this is asked for every ring near every hull patch, many times a frame
+static float gTab[1026]; static bool gMade = false;
+static inline float gauss(float u) { if (!gMade) { for (int i = 0; i < 1026; i++) { float x = i / 128.0f; gTab[i] = expf(-x * x); } gMade = true; }
+    float x = fabsf(u) * 128.0f; if (x >= 1024.0f) return 0; int i = (int)x; float f = x - i; return gTab[i] + (gTab[i + 1] - gTab[i]) * f; }
+static float profile(float d, float r, float a) { float w = 0.5f + 0.08f * r, u = (d - r) / w, v = u + 1.4f; return a * (gauss(u) - 0.45f * gauss(v)); }
+// the wakes' height there: every trail, but trail `own`'s points only once they are minAge old (a boat leaves out its own
+// newest: it would ride on itself)
+// 3.6.10.42 every ring is worked out once a moment (h is asked for each patch of every hull, ten hulls, 120 times a
+// second: the 360 ran a water race at a few frames a second), with a box round each trail's rings, so a trail nowhere
+// near is passed over whole; a ring under 3 mm high (the old, wide, faded ones) is left out
+struct RC { float x, z, r, a, ag; };
+static RC rc[TRAILS][N]; static int rn[TRAILS]; static float bx0[TRAILS], bx1[TRAILS], bz0[TRAILS], bz1[TRAILS]; static float rcNow = -1e30f; static unsigned rcGen = 0;
+static void prepare(float now) {
+    if (now == rcNow && gen == rcGen) return; rcNow = now; rcGen = gen;
+    for (int t = 0; t < TRAILS; t++) { rn[t] = 0; if (!trails[t].made) continue; bx0[t] = bz0[t] = 1e30f; bx1[t] = bz1[t] = -1e30f;
+        for (int k = 0; k < N; k++) { RC& c = rc[t][rn[t]]; if (!ring(t, k, now, c.x, c.z, c.r, c.a, &c.ag)) break; if (c.a < 0.003f) continue; rn[t]++;   // (under 3 mm high: old, wide and flat; nothing to feel)
+            float e = c.r + 4; bx0[t] = std::min(bx0[t], c.x - e); bx1[t] = std::max(bx1[t], c.x + e); bz0[t] = std::min(bz0[t], c.z - e); bz1[t] = std::max(bz1[t], c.z + e); } }
+}
+// a hull's patches all lie within R of its middle: the rings whose crest can reach that circle are picked out once a
+// step (focus), and its patches sum only those, in the same order (a ring left out has nothing within 4 m of any of them)
+static const RC* cand[TRAILS * N]; static int candN = 0; static bool fOn = false; static float fX = 0, fZ = 0, fR = 0, fNow = 0; static int fOwn = -1;
+static void focus(float x, float z, float R, float now, int own, float minAge) {
+    prepare(now); candN = 0; fOn = true; fX = x; fZ = z; fR = R; fNow = now; fOwn = own;
+    for (int t = 0; t < TRAILS; t++) { if (!rn[t] || x < bx0[t] - R || x > bx1[t] + R || z < bz0[t] - R || z > bz1[t] + R) continue;
+        for (int k = 0; k < rn[t]; k++) { const RC& c = rc[t][k]; if (t == own && c.ag < minAge) continue;
+            float dx = x - c.x, dz = z - c.z, d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4 + R) cand[candN++] = &c; } }
+}
+static void unfocus() { fOn = false; }
+static float h(float x, float z, float now, int own = -1, float minAge = 0) {
+    if (fOn && now == fNow && own == fOwn && (x - fX) * (x - fX) + (z - fZ) * (z - fZ) <= fR * fR) { float s = 0;
+        for (int i = 0; i < candN; i++) { const RC& c = *cand[i]; float dx = x - c.x, dz = z - c.z; if (fabsf(dx) > c.r + 4 || fabsf(dz) > c.r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4) s += profile(d, c.r, c.a); }
+        return s; }
+    prepare(now); float s = 0;
+    for (int t = 0; t < TRAILS; t++) { if (!rn[t] || x < bx0[t] || x > bx1[t] || z < bz0[t] || z > bz1[t]) continue;
+        for (int k = 0; k < rn[t]; k++) { const RC& c = rc[t][k]; if (t == own && c.ag < minAge) continue;
+            float dx = x - c.x, dz = z - c.z; if (fabsf(dx) > c.r + 4 || fabsf(dz) > c.r + 4) continue; float d = sqrtf(dx * dx + dz * dz); if (fabsf(d - c.r) < 4) s += profile(d, c.r, c.a); } }
+    return s;
+}
+// --wakeline X0 Z0 X1 Z1 (tests): a boat passed from X0 Z0 to X1 Z1 at 18 m/s just before, its wake (the last trail) left in the water
+static float lineX0 = 0, lineZ0 = 0, lineX1 = 0, lineZ1 = 0; static bool cliLine = false;
+static void layLine(float now) {
+    float dx = lineX1 - lineX0, dz = lineZ1 - lineZ0, L = sqrtf(dx * dx + dz * dz), sp = 18; int n = std::min(N, (int)(L / (sp * STEP)) + 1);
+    for (int i = 0; i < n; i++) { float u = n > 1 ? (float)i / (n - 1) : 0; drop(TRAILS - 1, lineX0 + dx * u, lineZ0 + dz * u, sp, now - (n - 1 - i) * STEP); }
+}
+}   // namespace wake
 static float boltT = 4, boltFlash = 0;
 static const int LAPS = 3, NAI = 9, NPAINT = 8;   // nine opponents: ten cars on the grid
 
@@ -96,8 +194,9 @@ static void buildKey(MB& m) {
 struct Car {
     int type = 0, paint = 0; V3 pos, vel; float yaw = 0, pitch = 0, roll = 0, lean = 0, pitchV = 0, steer = 0, wheelRot = 0, vf = 0, slip = 0, yawRate = 0;
     float heave = 0, heaveV = 0, squat = 0, accS = 0, prevVf = 0, droop = 0, slipF = 0, slipR = 0, landT = 0, brakeS = 0, nitro = 1, boost = 0;
+    float squatV = 0, leanV = 0, hbK = 0, accB = 0;   // (accB: the push or brake the body feels, quicker than accS)   // 3.6.10.66 the body on springs (it rocks back as the brakes come off); the handbrake's hold on the rear, eased on and off
     bool nitroLock = false; float wy[4] = {}, ride = 0;   // each wheel's suspension travel to reach the ground under it, and the body's share of it (drawing only)
-    bool grounded = true, dead = false, sunk = false, braking = false, wheelspin = false, offroad = false, wet = false; float deadT = 0, airT = 0;
+    bool grounded = true, dead = false, sunk = false, braking = false, wheelspin = false, offroad = false, wet = false, afloat = false; float deadT = 0, airT = 0, floatT = 0;   // (3.6.10.23 afloat: the sea carries it; floatT: for how long)
     // AI / race bookkeeping
     float stot = 0, lat = 0, latT = 0, speed = 0, aiTop = 60, progress = 0, finishT = -1; int lap = 0, nextCp = 0;
     bool brOn = false; int brK = 0; float bu = 0, brBase = 0;   // a bot on an alternate route: which one, metres along it, and the lap's start in stot
@@ -109,7 +208,7 @@ struct Car {
     bool hardKnock = false;   // 2.9.4 a computer driver drifting from a hard knock (it may leave the road), not a nudge
     float hurtShow = 0, offT = 0;   // 2.9.2 a computer driver: seconds its health bar stays up after a knock; how long it has been off the road
 };
-struct Input { float steer = 0, gas = 0, brake = 0; bool hb = false, nitro = false, fire = false, pedal = false; };   // pedal: the throttle came from an analog trigger (part way holds a lower speed)
+struct Input { float steer = 0, gas = 0, brake = 0, lean = 0;   /* (3.6.10.32 lean: the jetski rider's weight, -1 back .. 1 forward: left stick up and down, I and K) */ bool hb = false, nitro = false, fire = false, pedal = false; };   // pedal: the throttle came from an analog trigger (part way holds a lower speed)
 
 // ------------------------------------------------------------------ particles
 #ifdef FCF_GFX_XSDK
@@ -127,9 +226,32 @@ static void spawn(V3 p, V3 v, float life, float size, float grow, V3 col, float 
 #include "audio.h"
 
 // ------------------------------------------------------------------ game state
-enum State { TITLE, CARSEL, TRACKSEL, RACE, PAUSED, RESULTS, NETJOIN, NETLOBBY, OPTS, EDIT, EVEDIT, GARAGE };   // GARAGE (2.9.8.3): a track's garage, its five races (career.h)   // EVEDIT: the event editor (fcfedit)   // OPTS: the options screens (controls, video)
+enum State { TITLE, CARSEL, TRACKSEL, RACE, PAUSED, RESULTS, NETJOIN, NETLOBBY, OPTS, EDIT, EVEDIT, GARAGE, CAMPMAP };   // CAMPMAP (3.6.10.40): the campaign's district map (campaign.h)   // GARAGE (2.9.8.3): a track's garage, its five races (career.h)   // EVEDIT: the event editor (fcfedit)   // OPTS: the options screens (controls, video)
 static State state = TITLE;
 static World W;
+// 3.6.10.68 the calm behind a shoal (shaders.h shelter(), the same sums). How much a shoal shelters: the shallower the more,
+// rocks and reefs a little more than sand. The four nearest you each frame are the ones the water shader is given, and these
+// sums use the same four, so what you see and what your jetski rides agree
+static float shoalSel[4][6] = {};   // middle x z, half its length along it x z, half-width, how much it shelters
+static float shoalStrength(const float* s) { return clampf((1.8f - s[5]) / 1.5f, 0.1f, 0.92f) * (s[6] < 0.5f ? 0.9f : 1.0f); }
+static void pickShoals(V3 at) {
+    for (auto& q : shoalSel) for (float& v : q) v = 0;
+    if (!W.def || W.def->shoals.empty()) return; const std::vector<float>& S = W.def->shoals; int n = (int)S.size() / 7, idx[8]; float dd[8];
+    for (int i = 0; i < n && i < 8; i++) { idx[i] = i; dd[i] = (S[i * 7] - at.x) * (S[i * 7] - at.x) + (S[i * 7 + 1] - at.z) * (S[i * 7 + 1] - at.z); }
+    for (int i = 0; i < n && i < 8; i++) for (int j = i + 1; j < n && j < 8; j++) if (dd[idx[j]] < dd[idx[i]]) std::swap(idx[i], idx[j]);
+    for (int i = 0; i < 4 && i < n; i++) { const float* s = &S[idx[i] * 7]; float h = s[2] * 0.5f; shoalSel[i][0] = s[0]; shoalSel[i][1] = s[1]; shoalSel[i][2] = sinf(s[3]) * h; shoalSel[i][3] = cosf(s[3]) * h; shoalSel[i][4] = s[4]; shoalSel[i][5] = shoalStrength(s); }
+}
+static float shoalCalm(const float* q, float x, float z, float ux, float uz) {
+    if (q[5] <= 0) return 1; float vx = -uz, vz = ux, rx = x - q[0], rz = z - q[1], t = rx * ux + rz * uz, b = fabsf(rx * vx + rz * vz), hs = fabsf(q[2] * vx + q[3] * vz) + q[4];
+    float al = smooth(-q[4], 0, t) * (1 - smooth(60, 250, t)), la = 1 - smooth(hs * 0.7f, hs + 0.25f * std::max(t, 0.0f) + 12, b); return 1 - q[5] * al * la;
+}
+static float lakeCalm(float x, float z, float kx, float kz) { float l = sqrtf(kx * kx + kz * kz); if (l < 1e-5f) return 1; float r = 1; for (auto& q : shoalSel) r *= shoalCalm(q, x, z, kx / l, kz / l); return r; }
+static float lakeDepthK(float x, float z) { return W.rollDepthK(x, z); }
+float World::swellShelter(float x, float z) const {   // (the swell's way, fixed: mostly +x. Every shoal, baked into the water's mesh)
+    if (!def || def->shoals.empty()) return 1; float r = 1;
+    for (size_t k = 0; k + 6 < def->shoals.size(); k += 7) { const float* s = &def->shoals[k]; float h = s[2] * 0.5f, q[6] = { s[0], s[1], sinf(s[3]) * h, cosf(s[3]) * h, s[4], shoalStrength(s) }; r *= shoalCalm(q, x, z, 0.988f, -0.156f); }
+    return r;
+}
 static float trackWaves() { return W.def ? W.def->waves : 1.0f; }
 static float seaNearShore() { float x = 1500; while (x > 0 && W.seaAmp(x, 0) > 0) x -= 5; return W.seaAmp(x + 60, 0); }   // (tests: the swell's weight 60 m off the shore, east of the middle)
 static Car player, ai[NAI];
@@ -137,8 +259,19 @@ static Mesh carMesh[NCARS], wheelMesh, keyMesh;
 static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] the +X side, [1] mirrored for -X
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
+static gfx::Target refrFBO = 0; static gfx::Tex refrTex = 0, refrDep = 0;   // 3.6.10.13 what is behind the sea, for its refraction (HIGH, OpenGL 4.x)
+static gfx::Target camDepFBO = 0; static gfx::Tex camDep = 0;   // 3.6.10.56 the scene's depth each frame, for motion blur and depth of field (OpenGL 4.x)
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+static bool depthCopyOK() { return gl4on; }
+#else
+static bool depthCopyOK() { return false; }
+#endif
+static Prog pCarT;     // 3.6.10.24 the cars' bodies tessellated (HIGH, OpenGL 4.x)
+static Prog pWaterT;   // 3.6.10.3 the sea tessellated, with the simulated ripples (HIGH, OpenGL 4.x)
 #ifdef FCF_XENOS_LEAN
-static Prog pGround, pRoad, pRoadWet, pWall, pMisc;   // the 360's own world shaders, one per kind of surface (xenon/lean_shaders.py)
+static Prog pGround, pRoad, pRoadWet, pWall, pMisc, pGroundN, pRoadN, pRoadWetN, pWallN, pMiscN;   // (3.3 ...N: the night programs, with the headlights)
+// (the 360's own world shaders, one per kind of surface: xenon/lean_shaders.py)
+static Prog pSkySpace;   // 3.3 the space sky
 static Prog pSlime, pPlanet;   // the space track's see-through road and its planet (xenon/lean_shaders.py)
 #endif
 static UI ui;
@@ -193,11 +326,13 @@ static const bool edApp =
 #else
     false;
 #endif
+static bool cliCacheFill = false, cliFromServer = false;   // 3.6.9 --cachefill, --fromserver
 static std::string cliTrackFile, cliEdScript; static bool cliEdit = false, cliEdNew = false, cliEdCopy = false; static int cliEdTool = 0;   // --trackfile, --edit, --edtool
 static bool champOn = false, champDone = false, cliChamp = false; static int champRound = 0; static int champPts[NAI + 1];   // championship: running, all four rounds done, round 0-3, points (0: you, 1 + k: ai[k])
 static const int CHAMP_TRACK[4] = { 0, 1, 2, 3 }, CHAMP_LAPS[4] = { 1, 2, 2, 3 }, CHAMP_PTS[10] = { 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
 static bool rampage = false, showdownOn = false;
 #include "fighter.h"
+static int cliCampD = -1, cliCampE = 0;   // (3.6.10.40 --camp D E)
 static bool exploreMode = false, timeUp = false, chromeUnlocked = false, quit = false, debugTop = false, autoDrive = false, hideUI = false;
 static float rpm = 0, camYaw = 0, topH = 900; static V3 camPos, camTgt; static float camFovNow = 62, camAspNow = 16.0f / 9; static bool camInit = false, fixedCam = false;
 static unsigned keysGot[MAXT] = {}; static float bestLap[MAXT] = {};
@@ -221,13 +356,27 @@ static_assert(net::TRACKS == NTRACKS, "server and client disagree on the number 
 #endif
 // feel: camera springs, screen effects, gear-shift cut, skid marks
 static float frameDt = 1 / 60.f, slowT = 0, flashT = 0, caT = 0, fovKick = 0, shiftCut = 0, camRoll = 0, camLag = 0, camDip = 0, camDipV = 0, gasHold = 0, whooshCD[NAI] = {};
+// 3.6.10.52 the landing thud (the user: a very subtle shake when a car or a jetski hits the surface): a stiff spring the
+// camera rides, about 9 Hz, so a landing knocks it down a few cm and rolls it a fraction of a degree, two or three
+// bounces gone in a third of a second (update.h steps it, hud.h adds it to the chase view and the rider's)
+static float camThud = 0, camThudV = 0, camThudR = 0, camThudRV = 0; static int camThuds = 0;
+// 3.6.10.60 the camera's moments (the user: make the camera add to the feel): a wreck near you is seen from the side for
+// a beat (crashCam, real seconds left; crashAt where; crashSide which side), a long jump eased back and up looking at
+// the landing (camAir), a slide shown from its outside (camSlide), a wall between camera and car pulled in front of
+// (camPull: how much nearer). Camera only: the race runs exactly as before (its slow motion is the wreck's own, as ever)
+static float crashCam = 0, crashSide = 1, camAir = 0, camSlide = 0, camPull = 0; static V3 crashAt; static int crashCams = 0, camPulls = 0;
+static void camKick(float imp, float side) { if (imp < 2.5f) return; camThuds++; camThudV -= clampf((imp - 2.5f) * 0.22f, 0, 2.2f); camThudRV += side * clampf((imp - 2.5f) * 0.045f, 0, 0.45f); }
 static V3 flashCol(1, 1, 1);
 static std::vector<float> marks; static bool marksDirty = false, markOn[2] = { false, false }; static V3 markLast[2]; static gfx::Buf markBuf = 0;
 static gfx::Target sceneFBO = 0, resFBO = 0, blFBO[2] = {}; static gfx::Tex sceneCol = 0, sceneDep = 0, resTex = 0, blTex[2] = {}; static int postW = 0, postH = 0;
 static Prog pMark, pPost, pGlass;   // pGlass: the undersea tunnel's glass
+static std::vector<float> cliGroundAt;   // (3.6.10.66 --groundat)
+static float facadeMs = 0;   // (3.6.10.66 how long drawing the façades took)
+static Prog pVol, pVolC; static bool volPass = false, volPassOff = false; static int volFrames = 0;   // 3.6.10.66 the volumetric fog pass (PC, HIGH): its programs, whether this frame's main view has it, --novolfog, frames drawn with it
 // test instrumentation (see docs/TESTING.md)
 static struct Metrics {
     float maxBeta = 0, maxSlipF = 0, maxSlipR = 0, maxSpeed = 0, dist = 0, heading = 0, maxYawRate = 0, simT = 0, boostT = 0, minNitro = 1;
+    float floatSecs = 0;   // (3.6.10.23 how long the player's car has floated)
     int wrecks = 0, sinks = 0, camOffAxis = 0, bigAirs = 0, boosts = 0, rocketsFired = 0, rocketHits = 0, rocketWrecks = 0, rocketDmg = 0, aiAtMinis = 0, aiAtWardens = 0, aiShieldsUp = 0, aiMiniKills = 0, pickups = 0, resets = 0, aiBranch = 0,
         shields = 0, shieldSaves = 0, aiShields = 0, aiShieldSaves = 0, aiCrates = 0, aiRocketsFired = 0, aiRocketHits = 0, rocketsAtMe = 0,
         bumps = 0, stomps = 0;
@@ -279,17 +428,21 @@ static std::string tracksDir() {
 }
 #include "serverlist.h"   // the server list on the online screen: lookups, asking each server what it runs, joining
 #include "settings.h"   // settings (key bindings, video and effects options, fogcityfury.cfg), the touch-screen layout, the save file
+#include "driveprobe.h"   // 3.6.8 can built tracks be kept on the drive, and how fast (the track cache's first step)
+#include "trackcache.h"   // 3.6.9 built tracks kept on the drive and read instead of built
 #include "radio.h"   // 2.9.9.6 internet radio in the races
 namespace director { static void reset(); static void placeWardens(); static void placePickups(); }
 namespace fall { static bool collapse(V3 at); static void reset(); static bool fallen(int lot); static int spare(); }   // (collapse.h)
 namespace dolphin { static bool spawn(V3 at, V3 to, float k); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void laugh(int idx, V3 at); static void blastAt(V3 p, float r); static bool firstAt(V3& p); }   // (dolphin.h)
 namespace polar { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }
 namespace sandel { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); }   // (elemental.h)
-namespace eyes { static void blastAt(V3 at, float rad); static int count(); static V3 posOf(int k); }   // (eyeball.h)   // (ice.h)
+namespace cactus { static void blastAt(V3 p, float rad); static int count(); static V3 posOf(int k); static bool hitLine(V3 o, V3 d, float maxT, float& t); static void shot(float dmg, V3 where); static void now(); }   // (3.6.10.52 cactus.h)
+namespace eyes { static void blastAt(V3 at, float rad); static int count(); static V3 posOf(int k); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& k, bool& pup); static void hurt(int k, float dmg, bool pup, bool mine); }   // (eyeball.h)   // (ice.h)
 namespace jetdrop { static void spawn(V3 roof, V3 land, int n, bool stay = false, int gun = 0); static void reset(); static bool hitLine(V3 o, V3 d, float maxT, float& t, int& idx); static void hurt(int idx, float dmg, V3 dir, bool mine = true); static void blastAt(V3 p, float r, float dmg, bool mine = true); static bool firstAt(V3& p); static V3 posOf(int idx); static int downedCount(); static int count(); }   // (jetdrop.h)   // (events.h, after combat.h: a race start resets the scripted events)
 static float aiDmgTaken = 0, aiOffT = 0; static int aiDmgWrecks = 0, aiCrashes = 0;   // test metrics
 static int cliKnockK = -1; static float cliKnockJ = 0;
 static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long aiHeadErrN = 0;   // (tests) overtakes; how far a driver's nose is off the way it moves; the fastest it crossed the road
+#include "watersim.h"   // 3.6.10.3 the sea's ripples simulated on the graphics card (HIGH, OpenGL 4.x)
 #include "combat.h"   // wreckage and debris, crates, shields, the multiplayer race start and leave, splashes, explosions, rockets
 #include "events.h"   // the race director: scripted events from a track's event file
 #include "collapse.h"   // buildings that come down (a rocket aimed at one, or an event's cue)
@@ -300,14 +453,21 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "nav.h"   // the way round things on foot (Recast & Detour)
 #include "bt.h"    // a very small behaviour tree
 #include "showdown.h"
+#include "grenade.h"   // 2.9.9.29 hand grenades; the other shoulder
 #include "jetdrop.h"   // mini Wardens that jetpack down off a rooftop (after foot.h: you can shoot them, they shoot you)
 #include "minis.h"
+#include "crafted.h"   // 3.6.10.25 ramps and jumps built in free roam with flowers
+#include "modelload.h"   // 3.6.10.27 licensed models read from a models folder on your machine (the jetski)
+#include "jetski.h"   // 3.6.10.25 a jetski on Bayside Breaker's lake in free roam
+#include "marine.h"   // 3.6.10.36 a race on the water: ten racers on jetskis (Marine Mayhem)
 #include "br.h"      // Pub Dick's BG: the battle royale (the plane, the drop, the loot, the fog, the bots)
 #include "ice.h"   // 2.9.9.19 the ice: snow, polar bears and their ice cubes
 #include "elemental.h"   // 2.9.9.20 the Sand Elemental
 #include "eyeball.h"   // 2.9.9.24 Eyeball Nate, up out of the sand in free roam
+#include "cactus.h"   // 3.6.10.52 the Giant Cactus: a desert track's last challenge before the portal
 #include "netshd.h"
 #include "netroam.h"
+#include "netbr.h"   // Pub Dick's BG online: the game's side of pubdicksbg-server (25 a match)
 // ---- the golden UFO and the space race ----
 // In free roam (offline, or on a roam server) a golden UFO hovers over a clearing on every track, its beam reaching up
 // into the sky. Park under it for two seconds: ten seconds later you (offline) or everyone (online: the server counts
@@ -387,6 +547,9 @@ static void hud(float Wd, float Hd) {
 }   // namespace secret
 #include "champ.h"
 #include "career.h"   // 2.9.8.3 the career: a track's five races, and where you start
+#include "campaign.h"   // 3.6.10.40 the campaign: six districts to take back from the Wardens, then the finale
+#include "objectives.h"   // 3.6.10.46 free roam's objectives: three a track; done, the portal opens
+#include "portal.h"   // 3.6.10.45 free roam's way out: a portal by the start, to the track screen
 // 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
 // and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
@@ -449,9 +612,24 @@ static bool edTesting() { return false; }
 static int edToolNow() { return -1; }
 #endif
 #include "update.h"   // one step of the game: update(dt)
+#include "facades.h"   // 3.6.10.57 the façades' layers (a texture array drawn at start-up)
 #include "scene.h"   // drawing the 3D scene: cars, wreckage, fish, the world cells, grass, drawScene()
 #include "hud.h"   // the 2D layer and the frame: map, logo, HUD and menus drawn, render()
 #include "input.h"   // menus and input: keys, touch, the --sim JSON report and dump, scripted test input, boot colours, branch scans
+// 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
+static void buildCarMeshes() {
+    carFine = detailHigh();
+    for (int t = 0; t < NCARS; t++) {
+        MB m;
+        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
+            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
+            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
+            if (!carTex[t]) modelTexture(carTex[t], *cm);
+        } else buildCar(t, m);
+        carMesh[t].upload(m);
+    }
+    { MB m; buildWheel(m); wheelMesh.upload(m); }
+}   // (3.6.10.54 out of the #else below: inside it the web build had none, and has not linked since 3.6.10.5)
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <unistd.h>
@@ -474,6 +652,17 @@ static int fcfMain(int argc, char** argv) {
 #else
 int main(int argc, char** argv) {
 #endif
+#ifdef FCF_GFX_XSDK
+    // 3.6.10.41 the 360 takes no command line: fcf-args.txt beside the XEX, if it is there, gives one (whitespace
+    // between the options), so Xenia can be started straight into a race to find what goes wrong there. E.g.
+    // "--campdone 7,7,7,7,7,0 --camp 5 0" for Marine Mayhem's first race
+    static std::vector<std::string> fileArgs; static std::vector<char*> fileArgv;
+    if (argc <= 1) if (FILE* af = fopen("fcf-args.txt", "r")) {
+        fileArgs.push_back("fogcityfury"); char tok[256]; while (fscanf(af, " %255s", tok) == 1) fileArgs.push_back(tok); fclose(af);
+        for (auto& x : fileArgs) fileArgv.push_back(&x[0]); fileArgv.push_back(nullptr); argc = (int)fileArgs.size(); argv = fileArgv.data();
+        xsdk_log_write("boot: %d options from fcf-args.txt", argc - 1);
+    }
+#endif
     std::vector<const char*> cliServers;
     bool netWanted = false, wxSet = false;
     int keyrun = -1;
@@ -481,6 +670,7 @@ int main(int argc, char** argv) {
     int shotEvery = 0;
     bool sim = false, dump = false, speedSet = false; bool cliBr = false; int cliBrTrack = -1;   // --br [--brtrack N] [--brplayers N]: straight into a match (tests, shots)
     float speed0 = 0;
+    int profFrames = 0;   // 3.6.10.3 --prof N: time N frames and print where the CPU time went
     int frames = 3, skip = 0, startState = 0, w = 1280, h = 720, cliAA = -1, cliAF = -1;
     bool sizeSet = false, fullSet = false;
     bool posSet = false;
@@ -551,7 +741,17 @@ int main(int argc, char** argv) {
         else if (a == "--mouselook") footLookMouse = true;   // (tests, 2.8: as if the mouse had been used to look)
         else if (a == "--pedal") { cliPedal = (float)atof(argv[++i]); }   // (tests, 2.7.1: the throttle held part way, as a trigger would)
         else if (a == "--hold") { const char* q = argv[++i]; const char* c = strchr(q, ':'); if (c) holdsAt.push_back({ (float)atof(q), std::string(c + 1) }); else { int sc = SDL_GetScancodeFromName(q); if (sc) heldKeys.push_back(sc); } }   // (T:KEY: from T seconds on)
+        else if (a == "--jetlean" && i + 1 < argc) jet::cliLeanAir = (float)atof(argv[++i]);   // 3.6.10.32 tests: the jetski autopilot's lean in the air held at this
+        else if (a == "--jetcfg") { jet::hull::dumpCfg(stdout); exit(0); }   // 3.6.10.32 print the jetski's settings as a jetski.cfg (docs/jetski.cfg is this) and stop
         else if (a == "--holdat") { std::string q = argv[++i]; size_t c = q.find(':'), c2 = q.find(':', c + 1); if (c != std::string::npos) { int sc = SDL_GetScancodeFromName(q.substr(c + 1, c2 == std::string::npos ? std::string::npos : c2 - c - 1).c_str()); if (sc) holdAts.push_back({ (float)atof(q.c_str()), c2 == std::string::npos ? 0.15f : (float)atof(q.c_str() + c2 + 1), sc }); } }
+        else if (a == "--campdone" && i + 1 < argc) { const char* q = argv[++i]; for (int d = 0; d < camp::ND && *q; d++) { camp::done[d] = atoi(q) & 7; while (*q && *q != ',') q++; if (*q) q++; } camp::noLoad = true; }   // (tests: progress as given, mask per district)
+        else if (a == "--objdone") obj::cliDone = 1;
+        else if (a == "--noscatter") World::noScatter = true;
+        else if (a == "--cactusnow") cactus::now(); else if (a == "--aimcactus") { cliAim = true; cliAimCactus = true; cliAimAt = V3(0, -100, 0); }   // (tests: the Giant Cactus up at once, roaming a desert track)
+        else if (a == "--roll" && i + 1 < argc) jet::lake::cliRoll = atoi(argv[++i]);   // (tests: a water race's rolls all of one kind: 0 slow, 1 slow double, 2 fast, 3 fast double)   // (tests: no rocks, plants or wrecks)   // (tests: free roam's objectives done)
+        else if (a == "--footto" && i + 3 < argc) { marine::cliFootT = (float)atof(argv[i + 1]); marine::cliFootX = (float)atof(argv[i + 2]); marine::cliFootZ = (float)atof(argv[i + 3]); i += 3; }
+        else if (a == "--campkills" && i + 1 < argc) camp::KILLS = atoi(argv[++i]);
+        else if (a == "--camp" && i + 2 < argc) { cliCampD = atoi(argv[i + 1]); cliCampE = atoi(argv[i + 2]); i += 2; }   // (tests: straight into district D's event E)
         else if (a == "--press") { const char* q = argv[++i]; const char* c = strchr(q, ':'); if (c) presses.push_back({ (float)atof(q), std::string(c + 1) });
         } else if (a == "--seed") {
             grng.s = (uint32_t)atoi(argv[++i]) * 2654435761u + 1u;
@@ -561,7 +761,7 @@ int main(int argc, char** argv) {
             initTracks();
             branchScan(atoi(argv[++i]));
             return 0;
-        } else if (a == "--sim") { sim = simMode = noSave = true; if (!aiSet) optAI = 2; }   // (the tests: the AI as it always drove, unless --ai)
+        } else if (a == "--sim") { sim = simMode = noSave = true; buildSumOn = true; if (!aiSet) optAI = 2; }   // (the tests: the AI as it always drove, unless --ai)
         else if (a == "--radio" && i + 1 < argc) radio::url = argv[++i];
         else if (a == "--song" && i + 1 < argc) optSong = argv[++i];   // 2.9.9.9 every race plays music/NAME.mp3 (the AUDIO page's RACE SONG)   // 2.9.9.6 a station for this run (else music/radio.txt)
         else if (a == "--ai" && i + 1 < argc) { optAI = std::max(0, std::min(2, atoi(argv[++i]))); aiSet = true; }   // 2.9.9.3 0 easy, 1 medium, 2 hard
@@ -571,6 +771,7 @@ int main(int argc, char** argv) {
         else if (a == "--connect") { snprintf(nc.host, sizeof nc.host, "%s", argv[++i]); netWanted = true; } else if (a == "--name") { snprintf(nc.name, sizeof nc.name, "%.16s", argv[++i]); for (char* c = nc.name; *c; c++) *c = (char)toupper((unsigned char)*c); }
         else if (a == "--ready") nc.autoReady = true;
         else if (a == "--minisnow") mini::now = true;
+        else if (a == "--roofnow") mini::roofNow = true;   // (2.9.9.28 tests: a free-roam roof sniper straight away)
         else if (a == "--minigroup") {
             mini::now = true;
             mini::group = atoi(argv[++i]);
@@ -579,7 +780,7 @@ int main(int argc, char** argv) {
         else if (a == "--onfoot") cliOnFoot = true; else if (a == "--aimmini") { cliAim = true; cliAimMini = true; } else if (a == "--aimhead") { cliAim = true; cliAimMini = true; cliAimHead = true; } else if (a == "--aimdolphin") { cliAim = true; cliAimDol = true; } else if (a == "--ads") cliAds = true; else if (a == "--hipfire") cliHip = true;
         else if (a == "--aimat" && i + 3 < argc) { cliAim = true; cliAimAt.x = (float)atof(argv[++i]); cliAimAt.y = (float)atof(argv[++i]); cliAimAt.z = (float)atof(argv[++i]); }
         else if (a == "--flowers")
-            mini::flowers = atoi(argv[++i]); // tests: a mini Warden straight away (40 m ahead, on the road); as if that many flowers were picked up
+            roamFlowersEver = mini::flowers = atoi(argv[++i]); // tests: a mini Warden straight away (40 m ahead, on the road); as if that many flowers were picked up
         else if (a == "--share") shareAuto = true;
         else if (a == "--sharewhen") shareWhen = std::max(1, atoi(argv[++i]));
         else if (a == "--nograss") grassOff = true;
@@ -643,10 +844,29 @@ int main(int argc, char** argv) {
             testStick = touchOn = true;
             sscanf(argv[++i], "%f,%f", &stickX, &stickY);
         } else if (a == "--footai") footAuto = true;
+        else if (a == "--brconnect" && i + 1 < argc) { brn::wanted = true; snprintf(brn::host, sizeof brn::host, "%s", argv[++i]); } else if (a == "--brready") brn::autoReady = true;   // (online: straight to a server's lobby)
         else if (a == "--br") cliBr = true; else if (a == "--brtrack" && i + 1 < argc) cliBrTrack = atoi(argv[++i]); else if (a == "--brplayers" && i + 1 < argc) br::players = std::max(1, std::min(NSLOT, atoi(argv[++i])));
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
-        else if (a == "--noskin") skin::on = false; else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
+        else if (a == "--driveprobe") driveprobe::cli = true;
+        else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
+        else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
+        else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
+        else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
+        else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
+        else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
+        else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
+        else if (a == "--noeyes") eyes::cliOff = true;
+        else if (a == "--groundat" && i + 2 < argc) { cliGroundAt.push_back((float)atof(argv[i + 1])); cliGroundAt.push_back((float)atof(argv[i + 2])); i += 2; }   // (3.6.10.66 tests: the ground's height at x z, reported)
+        else if (a == "--novolfog") volPassOff = true;   // (3.6.10.66 the volumetric fog pass off: the HIGH surfaces light the air themselves, as before)
+        else if (a == "--mb" && i + 2 < argc) { optMB = atoi(argv[++i]); optDof = atoi(argv[++i]); }   // (3.6.10.56 tests and pictures: motion blur 0-2, depth of field 0-1)   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
+        else if (a == "--viacache") cliViaCache = true;
+        else if (a == "--trackcache") tcache::cli = true;
+        else if (a == "--cachefill") { tcache::cli = true; cliCacheFill = true; }
+        else if (a == "--cachebudget") tcache::cliBudgetMB = atoi(argv[++i]);   // (tests: the cache's limit in MB)
+        else if (a == "--fromserver") cliFromServer = true;   // (tests: --trackfile's track treated as one a server sent)
+        else if (a == "--shotreload" && i + 1 < argc) shotReload = clampf((float)atof(argv[++i]), 0, 0.999f); else if (a == "--nogear") fGearOn = false; else if (a == "--nocartess") g_noCarTess = true; else if (a == "--onjet") { jet::cliOn = true; cliOnFoot = true; } else if (a == "--jetauto") jet::course::cliAuto = jet::course::on = true; else if (a == "--jetgrid") jet::course::cliGrid = jet::course::on = true; else if (a == "--jetcourse") jet::course::on = true; else if (a == "--nowakefeel") jet::cliNoWakeFeel = true; else if (a == "--calmlake") jet::cliCalmLake = true; else if (a == "--wakeline" && i + 4 < argc) { wake::cliLine = true; wake::lineX0 = (float)atof(argv[++i]); wake::lineZ0 = (float)atof(argv[++i]); wake::lineX1 = (float)atof(argv[++i]); wake::lineZ1 = (float)atof(argv[++i]); }   // (3.6.10.24 screenshots: held through a reload; without the belt's pouches)
+        else if (a == "--noskin") skin::on = false; else if (a == "--gunsounds" && i + 1 < argc) { gsfx::writeAll(argv[++i]); return 0; } else if (a == "--threads" && i + 1 < argc) jobs::want = atoi(argv[++i]); else if (a == "--nosimd") simdOn = false; else if (a == "--buildms") cliBuildMs = true; else if (a == "--nosum") buildSumOn = false; else if (a == "--loadlog") cliLoadLog = true; else if (a == "--prof" && i + 1 < argc) { profFrames = atoi(argv[++i]); prof::on = true; } else if (a == "--detail" && i + 1 < argc) { optDetail = atoi(argv[++i]) ? 1 : 0; cliDetail = true; } else if (a == "--cpuskin") skin::gpu = false; else if (a == "--nade") cliNades.push_back((float)atof(argv[++i])); else if (a == "--bearpose") polar::forceThrow = (float)atof(argv[++i]); else if (a == "--shoulder") optShoulder = atoi(argv[++i]) ? 1 : 0; else if (a == "--shotpose") { shotPose = atoi(argv[++i]); shotPoseU = (float)atof(argv[++i]); } else if (a == "--bothp") cliBotHp = clampf((float)atof(argv[++i]), 1, 100); else if (a == "--carhp") cliCarHp = clampf((float)atof(argv[++i]), 0, 100); else if (a == "--cardmg") carDmgK = (float)atof(argv[++i]);   // (tests: the race starts with the car that hurt; scale every knock)
         else if (a == "--cammode") camMode = ((atoi(argv[++i]) % 3) + 3) % 3;   // (tests: 0 chase, 1 far chase, 2 bonnet)
         else if (a == "--reset") resetAt.push_back((float)atof(argv[++i]));
         else if (a == "--script") { const char* p = argv[++i]; while (*p) { ScriptKey k = {}; int hb = 0, nos = 0, used = 0, u2 = 0; if (sscanf(p, "%f:%f,%f,%f,%d%n", &k.t, &k.steer, &k.gas, &k.brake, &hb, &used) < 5) break; k.hb = hb;
@@ -673,22 +893,27 @@ int main(int argc, char** argv) {
     if (cliAA >= 0) vidAA = nearestOpt(AA_OPT, 4, cliAA); if (cliAF >= 0) vidAF = nearestOpt(AF_OPT, 5, cliAF); if (fullSet) vidFull = true; if (!sizeSet) { w = vidW; h = vidH; } windowed = !vidFull;
     auto startGame = [&] {
         if (cliXp < 0) career::loadOnce(); else xp = cliXp;   // 2.9.8.3 your level and the career's places
-        initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
+        initTracks(); stockKeep(); if (!noSave || !tracksDirOverride.empty()) stockLoadAll(); loadSave(); chromeUnlocked = allKeys();
+        driveprobe::start();   // (3.6.8 the 360: always, on its own thread; a PC: with --driveprobe)
+        tcache::init(noSave);   // (3.6.9 where built tracks are kept: everywhere but the web; a test run that saves nothing only with --trackcache)
+        if (cliCacheFill) bgbuild::fillNow();   // (2.9.8.4 built-in tracks edited in place: events/trackN.fcft)
         if ((int)TRACKS.size() == NTRACKS) {   // custom tracks: the folder's, then one named on the command line
             if (!noSave || !tracksDirOverride.empty()) { std::string dir = tracksDir(); trackMkdir(dir); if (!noSave && tracksDirOverride.empty()) tracksInstallBundled(dir); tracksLoadDir(dir);
 #ifdef FCF_EDITOR
                 ed::dir = dir;
 #endif
             }
-            if (!cliTrackFile.empty()) { TrackDef d; if (trackLoad(cliTrackFile.c_str(), d, TRACKS[0])) { int t = trackAdd(d); if (t >= 0) selTrack = t; } else { fprintf(stderr, "cannot read track file %s\n", cliTrackFile.c_str()); exit(1); } }
+            if (!cliTrackFile.empty()) { TrackDef d; if (trackLoad(cliTrackFile.c_str(), d, TRACKS[0])) { d.fromServer = cliFromServer; int t = trackAdd(d); if (t >= 0) selTrack = t; } else { fprintf(stderr, "cannot read track file %s\n", cliTrackFile.c_str()); exit(1); } }
             for (int t = NTRACKS; t < (int)TRACKS.size(); t++) weatherOf[t] = TRACKS[t].wx;
             for (int t = NTRACKS; t < (int)TRACKS.size(); t++) { std::string n = TRACKS[t].file; size_t sl = n.find_last_of("/\\"); if (sl != std::string::npos) n = n.substr(sl + 1); for (auto& ck : customKeysSaved) if (ck.first == n) keysGot[t] = ck.second; }
         }
         if (cliSpace) { selTrack = spaceTrack(); selMode = 0; }
-        W.build(selTrack); setupCars(true);
+        { uint64_t t0 = prof::now(); if (cliViaCache) buildViaCache(selTrack); else buildOrLoad(selTrack); uint64_t t1 = prof::now(); setupCars(true); logLoad(selTrack, t0, t1, prof::now(), true); }
         if (cliSurvey) { survey(); fflush(stdout); exit(0); }
         if (startState == 8) { state = OPTS; findSongs(); optReturn = TITLE; }
         if (startState == 1) { state = CARSEL; setupCars(false); } if (startState == 2) { state = TRACKSEL; setupCars(false); } if (startState == 3) { if (cliChamp) champBegin(); else startRace(); if (!fullCountdown) { countdown = 0.01f; introT = 0; } }
+        if (startState == 12) camp::open();   // (3.6.10.40 the district map)
+        if (cliCampD >= 0) { camp::loadOnce(); camp::start(cliCampD, cliCampE); if (state == RACE && !fullCountdown && countdown > 0) { countdown = 0.01f; introT = 0; } }
 #ifdef FCF_EDITOR
         if (cliEdit) {
             ed::open(cliEdNew ? -1 : selTrack, cliEdCopy);
@@ -711,11 +936,12 @@ int main(int argc, char** argv) {
         if (cliCareer >= 0) { if (cliQual > 0) career::qual[selTrack] = cliQual; career::enter(selTrack); if (cliCareer > 0) career::startRace_(std::min(cliCareer, 5) - 1); }
         if (cliBr) br::start(cliBrTrack);
         if (netWanted) { nc.skipMenus = true; player.type = selCar; player.paint = selPaint; state = NETJOIN; netConnect(); }   // --connect: straight to the server's lobby
+        if (brn::wanted) { char h[96]; snprintf(h, sizeof h, "%s", brn::host); state = NETJOIN; brn::connect(h); }   // --brconnect: the battle royale server
     };
     if (sim) {   // headless: no window, no GL, no audio device. Runs the simulation and prints one JSON line.
         g_noGL = true; startGame(); if (dump) { printDump(stdout); return 0; }
-        for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }   // online: the server runs in real time, so must we
-        if (cliBr) br::printJSON(stdout); else printJSON(stdout); netClose(""); return 0;
+        for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || brn::on || brn::wanted || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }   // online: the server runs in real time, so must we
+        if (brn::wanted) br::printJSONNet(stdout); else if (cliBr) br::printJSON(stdout); else printJSON(stdout); netClose(""); brn::close(""); return 0;
     }
 #ifdef FCF_GLES
     const bool useGles = true;
@@ -728,6 +954,9 @@ int main(int argc, char** argv) {
     const int winMsaa = shot ? 0 : 4;
 #endif
     if (!plat::openDisplay(display, "Pub Dick's BG", w, h, windowed, useGles, winMsaa)) { fprintf(stderr, "Could not open the display: %s\n", plat::displayError()); return 1; }
+#ifndef FCF_GFX_XSDK
+    { const char* ren = (const char*)glGetString(GL_RENDERER); fprintf(stderr, "gl: OpenGL %d.%d (%s)\n", plat::glVersion / 10, plat::glVersion % 10, ren ? ren : "?"); }
+#endif
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: game thread hardware_thread=%u", (unsigned)xsdk_thread_hardware_thread());
     xsdk_log_write("boot: openDisplay complete (%d x %d)", display.width, display.height);
@@ -754,9 +983,13 @@ int main(int argc, char** argv) {
         maxAF = fa >= 16 ? 16 : fa >= 8 ? 8 : fa >= 4 ? 4 : fa >= 2 ? 2 : 1; vidAA = std::min(vidAA, maxAA); vidAF = std::min(vidAF, maxAF);
         plat::displaySize(display, deskW, deskH);
     }
+    gsfx::build();   // (2.9.9.30 the guns' sounds, made before the sound starts)
     if (!shot) { bool ok = false; adev = plat::audioOpen(audioCB, ok); if (ok) plat::audioPause(adev, false); else adev = 0; }
     for (int i = 0; i < plat::padCount() && !pad; i++) if (plat::padIsController(i)) pad = plat::padOpen(i);
 
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK)
+    gl4on = plat::glVersion >= 45 && loadGL4();   // (3.6.10.3 tessellation and compute for HIGH)
+#endif
     gfx::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: gfx::init complete");
@@ -774,10 +1007,26 @@ int main(int argc, char** argv) {
 #ifndef FCF_GFX_XSDK
     FCF_MAKE_PROG(pGrass, "grass", VS_GRASS, FS_COMMON, FS_WORLD);
 #endif
+#ifdef FCF_TEX_LEAN
     FCF_MAKE_PROG(pCar, "car", VS_MESH, FS_COMMON, FS_CAR);
+#else
+    static const std::string FS_CAR_TEX = std::string("#define FCF_TEXMAT 1\n") + FS_CAR;   // (3.4: material 6, a model's own textures)
+    FCF_MAKE_PROG(pCar, "car", VS_MESH, FS_COMMON, FS_CAR_TEX.c_str());
+#if !defined(FCF_GLES) && !defined(__EMSCRIPTEN__)
+    if (gl4on) pCarT = makeProgTess(VS_CAR_T, TCS_CAR, TES_CAR, FS_COMMON, FS_CAR_TEX.c_str());
+#endif
+#endif
 #ifndef FCF_GFX_XSDK
+#if defined(FCF_GLES) || defined(__EMSCRIPTEN__)
+    static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n#define FCF_NOWAKE 1\n") + FS_WATER;   // (3.6.10.34 a phone or the web: the wake drawn as strips, scene.h, not worked out on every pixel)
+#else
     static const std::string FS_WATER_RIP = std::string("#define FCF_RIPPLE 1\n") + FS_WATER;
+#endif
     FCF_MAKE_PROG(pWater, "water", VS_WATER, FS_COMMON, FS_WATER_RIP.c_str());
+#ifndef FCF_GLES
+    static const std::string FS_WATER_SIM = std::string("#define FCF_WSIM 1\n") + FS_WATER;   // (3.6.10.3 the ripples simulated: no drawn rings)
+    if (gl4on) pWaterT = makeProgTess(VS_WATER_T, TCS_WATER, TES_WATER, FS_COMMON, FS_WATER_SIM.c_str());
+#endif
 #else
     FCF_MAKE_PROG(pWater, "water", VS_WATER, FS_COMMON, FS_WATER);
 #endif
@@ -789,12 +1038,21 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pRing, "ring", VS_PART, FS_COMMON, FS_RING);
     FCF_MAKE_PROG(pGlass, "glass", VS_PART, FS_COMMON, FS_GLASS);
     FCF_MAKE_PROG(pPost, "post", VS_SKY, "", FS_POST);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__) && !defined(FCF_MOBILE)
+    pVol = makeProg("volfog", VS_SKY, FS_COMMON, FS_VOLFOG); pVolC = makeProg("volcomp", VS_SKY, "", FS_VOLCOMP);   // (3.6.10.66 the PC alone: not FCF_MAKE_PROG, which every_xbox_program_gets_the_vertex_layout_of_its_vertex_shader reads as the 360's list)
+#endif
 #ifdef FCF_XENOS_LEAN
+    FCF_MAKE_PROG(pSkySpace, "skyspace", VS_SKY, FS_COMMON, FS_SKY);   // (3.3 the space track's sky, a program of its own on the 360)
     FCF_MAKE_PROG(pGround, "ground", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pRoad, "road", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pRoadWet, "roadwet", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pWall, "wall", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pMisc, "misc", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pGroundN, "ground_n", VS_MESH, FS_COMMON, FS_WORLD);   // (3.3 by night: the same with the headlights)
+    FCF_MAKE_PROG(pRoadN, "road_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pRoadWetN, "roadwet_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pWallN, "wall_n", VS_MESH, FS_COMMON, FS_WORLD);
+    FCF_MAKE_PROG(pMiscN, "misc_n", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pSlime, "slime", VS_MESH, FS_COMMON, FS_WORLD);
     FCF_MAKE_PROG(pPlanet, "planet", VS_MESH, FS_COMMON, FS_WORLD);
 #endif
@@ -824,10 +1082,10 @@ int main(int argc, char** argv) {
         auto lat = [](int x, int y, int per, int o) { unsigned h = (unsigned)((x % per + per) % per) * 374761393u + (unsigned)((y % per + per) % per) * 668265263u + (unsigned)o * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xFFFF) / 65535.0f; };
         auto pn = [&](float u, float v, int per, int o) { float x = u * per, y = v * per; int xi = (int)floorf(x), yi = (int)floorf(y); float fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
             return lerpf(lerpf(lat(xi, yi, per, o), lat(xi + 1, yi, per, o), fx), lerpf(lat(xi, yi + 1, per, o), lat(xi + 1, yi + 1, per, o), fx), fy); };
-        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        jobs::parallelFor(N, 16, [&](int yA, int yB) { for (int y = yA; y < yB; y++) for (int x = 0; x < N; x++) {   // (3.1 a band of rows a job)
             float u = x / (float)N, v = y / (float)N, g = 0.34f * pn(u, v, 24, 1) + 0.33f * pn(u, v, 64, 2) + 0.33f * pn(u, v, 170, 3), sp = pn(u, v, 128, 4);
             unsigned char* q = &px[(y * N + x) * 3]; q[0] = (unsigned char)(clampf(g, 0, 1) * 255); q[1] = (unsigned char)(clampf((sp - 0.72f) * 5, 0, 1) * 255); q[2] = 0;
-        }
+        } });
         { gfx::Sampler s; s.mips = true; s.repeat = true; gfx::tex2D(detailTex, gfx::RGB8, N, N, px.data(), s); } if (maxAF > 1) gfx::aniso(detailTex, std::max(1, vidAF)); gfx::bind(6, detailTex); gfx::bind(0, 0);
     }
 #ifdef FCF_PERF_NOISE
@@ -859,22 +1117,19 @@ int main(int argc, char** argv) {
 #endif
 
     { unsigned char w[4] = { 255, 255, 255, 255 }; gfx::Sampler s; gfx::tex2D(whiteTex, gfx::RGBA8, 1, 1, w, s); }
-    for (int t = 0; t < NCARS; t++) {
-        MB m;
-        if (const CarModel* cm = carModel(t)) {   // made in Blender: its body, its wheel (both sides) and its shading
-            modelMesh(m, cm->bodyV, cm->bodyNV, cm->bodyI, cm->bodyNI, cm->scale, false);
-            for (int s = 0; s < 2; s++) { MB w; modelMesh(w, cm->wheelV, cm->wheelNV, cm->wheelI, cm->wheelNI, 1.0f, s == 1); carWheel[t][s].upload(w); }
-            modelTexture(carTex[t], *cm);
-        } else buildCar(t, m);
-        carMesh[t].upload(m);
+    buildCarMeshes();   // (3.6.10.5 the cars and the wheel)
+    { uint64_t t0 = prof::now(); facade::build(); facadeMs = (float)((prof::now() - t0) / 1e6);   // (3.6.10.57 the façades' layers; 3.6.10.66 the 360 too, packed in one texture)
+#ifdef FCF_GFX_XSDK
+      xsdk_log_write("boot: facades %d ms", (int)facadeMs);
+#endif
     }
     dolphin::init();
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: car meshes complete");
     bootColor(0xFF0000FF);   // blue: car meshes returned
 #endif
-    { MB m; buildWheel(m); wheelMesh.upload(m); } { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes(); br::build();
-    { MB m; V3 c(0.5f, 0.5f, 0.5f); m.box(0, 0, 1, 1, 0, -1, 1, c, 0, c, 0); boxMesh.upload(m); } polar::build(); sandel::build();
+    { MB m; buildKey(m); keyMesh.upload(m); } buildShowdownMeshes(); br::build();
+    { MB m; V3 c(0.5f, 0.5f, 0.5f); m.box(0, 0, 1, 1, 0, -1, 1, c, 0, c, 0); boxMesh.upload(m); } polar::build(); sandel::build(); nade::build();
     { MB m; V3 g(0.16f, 0.30f, 0.14f), y(0.95f, 0.72f, 0.05f); m.box(0, 0, 1, 1, 0, -1, 1, g, 0, g, 0); m.box(0, 0, 1.04f, 0.16f, 0, -0.16f, 0.16f, y, 0, y, 0); m.box(0, 0, 0.16f, 1.04f, 0, -0.16f, 0.16f, y, 0, y, 0); crateMesh.upload(m); }
     { MB m; V3 w(0.85f, 0.85f, 0.88f), r(0.85f, 0.10f, 0.06f); m.box(0, 0, 0.085f, 0.42f, 0, -0.085f, 0.085f, w, 0, w, 0); m.box(0, 0.50f, 0.055f, 0.09f, 0, -0.055f, 0.055f, r, 0, r, 0);
       m.box(0, -0.36f, 0.22f, 0.08f, 0, -0.012f, 0.012f, r, 0, r, 0); m.box(0, -0.36f, 0.012f, 0.08f, 0, -0.22f, 0.22f, r, 0, r, 0); rocketMesh.upload(m); }
@@ -909,6 +1164,17 @@ int main(int argc, char** argv) {
         plat::beginFrame(display, fw, fh);
         render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout);
         plat::endFrame(display);
+        return 0;
+    }
+    if (profFrames > 0) {   // 3.6.10.3 --prof N: N frames, as played, then the table of where the game thread's time went
+        int fw, fh; for (int i = 0; i < skip; i++) stepFixed();
+        for (auto& s : prof::slot) { s.t = s.tAll = 0; s.n = s.nAll = 0; } prof::framesAll = prof::frames = 0;
+        uint64_t cpu = 0;
+        for (int i = 0; i < profFrames; i++) {
+            uint64_t t0 = plat::ticks(); stepFixed(); plat::beginFrame(display, fw, fh); render(fw, fh); cpu += plat::ticks() - t0;
+            plat::endFrame(display); prof::frameDone();
+        }
+        prof::print(cpu * 1000.0 / plat::tickFreq() / profFrames); printf("threads %d\n", jobs::threads());
         return 0;
     }
     if (!simMode && !grngSeeded) grng.s = (uint32_t)plat::ticks() * 2654435761u + 1u;
@@ -965,7 +1231,8 @@ int main(int argc, char** argv) {
                     if (state != RACE) onKey(SDLK_ESCAPE);
                     break;
                 case SDL_CONTROLLER_BUTTON_Y:
-                    if (state == RACE && me.on) lastGunToggle();   // (on foot Y swaps back to the last gun)
+                    if (state == RACE && jet::isRiding()) jet::holster();   // (3.6.10.33 on the jetski Y draws and holsters)
+                    else if (state == RACE && me.on) lastGunToggle();   // (on foot Y swaps back to the last gun)
                     else if (state == RACE) camMode = (camMode + 1) % 3;
                     else onKey(state == TITLE ? SDLK_o : state == NETLOBBY ? SDLK_t : SDLK_q);
                     break;
@@ -974,13 +1241,13 @@ int main(int argc, char** argv) {
                     doReset();
                     break;
                 case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: if (state == OPTS) onKey(SDLK_PAGEUP); else if (!me.on) fireRocket(); break;   // (2.7.1 on foot LB is held to aim down the sights: foot.h; RB and Y change guns)
-                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (state == OPTS) onKey(SDLK_TAB); else if (state == RACE && me.on) cycleGunDir(1); else if (state == PAUSED || state == TITLE) onKey(SDLK_m); break;   // (2.9.9.8 RB paused or on the title: the music, as M)
+                case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: if (state == OPTS) onKey(SDLK_TAB); else if (state == RACE && me.on && !jet::isRiding()) cycleGunDir(1); else if (state == PAUSED || state == TITLE) onKey(SDLK_m); break;   // (2.9.9.8 RB paused or on the title: the music, as M)
                 case SDL_CONTROLLER_BUTTON_X: if (state == TITLE || state == PAUSED) handleKey(SDLK_F1, SDL_SCANCODE_F1); else if (state == NETJOIN) onKey(SDLK_r); else if (state == RACE && me.on) reloadMe(); break;   // (on foot X reloads)
                 case SDL_CONTROLLER_BUTTON_DPAD_LEFT: if (state == RACE && !me.on) switchItem(); else onKey(SDLK_LEFT); break;   // (2.9.8.3 in the car the D-pad: left / right switch shield and ghost, up uses it)
-                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (state == RACE && !me.on) switchItem(); else onKey(SDLK_RIGHT); break;
+                case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (state == RACE && !me.on) switchItem(); else if (state == RACE && jet::isRiding()) cycleGunDir(1); else if (state == RACE && me.on) swapShoulder(); else onKey(SDLK_RIGHT); break;   // (2.9.9.29 on foot: the other shoulder)
                 case SDL_CONTROLLER_BUTTON_DPAD_UP:
                     if (state == RACE && !me.on) useItem();
-                    else if (state == RACE && me.on) cycleGun();
+                    else if (state == RACE && me.on) throwGrenade();   // (2.9.9.29 on foot: a grenade; RB still changes guns)
                     else onKey(SDLK_UP);
                     break;
                 case SDL_CONTROLLER_BUTTON_DPAD_DOWN:
@@ -1084,10 +1351,11 @@ int main(int argc, char** argv) {
                 runtimeFrames / elapsed,(unsigned)runtimeSlowFrames,(unsigned)runtimeFrames,
                 runtimeUpdateTicks * ms / n, runtimeMaxUpdate * ms, runtimeDrawTicks * ms / n, runtimeMaxDraw * ms,
                 runtimeBeginTicks * ms / n, runtimeEndTicks * ms / n, runtimeMaxFrame * ms, (int)state);
+            { char top[256]; prof::top(top, sizeof top, 6); xsdk_log_write("perf-top: %s", top); }   // (3.6.10.3 the game thread's slowest parts, ms a frame)
             if (adev) { XsdkAudioStats a; xsdk_audio_stats(&a); xsdk_log_write("audio: played=%u silent=%u",(unsigned)a.played,(unsigned)a.silent); }
             lastRuntimeLog = plat::ticks(); runtimeFrames = runtimeSlowFrames = runtimeUpdateTicks = runtimeDrawTicks = runtimeBeginTicks = runtimeEndTicks = runtimeMaxFrame = runtimeMaxUpdate = runtimeMaxDraw = 0;
         }
-        lastFrameDone = frameDone;
+        lastFrameDone = frameDone; prof::frameDone();
         static int bootFrames = 0;
         if (bootFrames < 3) xsdk_log_write("boot: frame %d complete", ++bootFrames);
 #endif

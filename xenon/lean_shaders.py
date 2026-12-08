@@ -34,7 +34,7 @@ void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.0-1.0; vNdc = p;
 '''
 
 SKY = COMMON + '''
-in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan; uniform float uSpace; uniform sampler2D uHash;
+in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan;
 void main(){
   vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
   vec3 c = mix(uSkyHor, uSkyTop, sqrt(clamp(d.y, 0.0, 1.0)));
@@ -44,22 +44,33 @@ void main(){
   float cl = clamp((cn - 0.48 + 0.36*uOvercast)*3.3, 0.0, 1.0)*clamp(d.y*10.0, 0.0, 1.0)*(0.85 + 0.13*uOvercast);
   c = mix(c, mix(uSkyHor, vec3(1.0 - 0.5*uNight), 0.55 - 0.41*uOvercast), cl);
   c = mix(c, uSkyHor*0.8, clamp(-d.y*4.0, 0.0, 1.0));                                                         // below the horizon
-  if (uSpace > 0.5) {   // the space track: black all round, stars, a faint band of nebula, the sun as a hard disc (shaders.h spaceSky)
-    vec3 ad = abs(d); float big = max(ad.x, max(ad.y, ad.z));
-    // (a cube round the eye, each face its own part of the texture; picked with step and mix, no branches)
-    float fx = step(big, ad.x), fy = step(big, ad.y)*(1.0 - fx), fz = 1.0 - fx - fy;
-    vec3 sg = step(vec3(0.0), d)*2.0 - 1.0;
-    vec2 p = (d.yz/max(ad.x, 0.001) + vec2(sg.x*3.0, 0.0))*fx + (d.xz/max(ad.y, 0.001) + vec2(0.0, sg.y*3.0))*fy + (d.xy/max(ad.z, 0.001) + vec2(sg.z*7.0, 5.0))*fz;
-    vec4 h1 = texture(uHash, (floor(p*330.0) + 0.5)*0.00390625), h2 = texture(uHash, (floor(p*120.0) + 0.5)*0.00390625 + 0.37);
-    vec3 sc = mix(vec3(1.0, 0.82, 0.65), vec3(0.65, 0.78, 1.0), h1.g);
-    c = vec3(0.003, 0.004, 0.010) + sc*(step(0.994, h1.b)*(0.35 + 1.2*h1.r)) + vec3(1.0, 0.95, 0.9)*(step(0.997, h2.b)*(1.0 + 2.5*h2.r));
-    float band = clamp(1.0 - abs(dot(d, vec3(0.26, 0.92, 0.29)))*2.2, 0.0, 1.0), neb = texture(uNoise, p*0.35).r;
-    c += mix(vec3(0.10, 0.025, 0.16), vec3(0.015, 0.07, 0.15), texture(uNoise, p*0.6 + 0.5).g)*band*band*clamp((neb - 0.45)*3.0, 0.0, 1.0)*0.8;
-    c += uSunCol*(clamp(sd*4000.0 - 3997.6, 0.0, 1.0)*30.0 + s16*s16*0.4 + s4*0.03);
-  }
   oCol = vec4(tone(c), 1.0);
 }
 '''
+
+# 3.3 the space track's sky is a program of its own ('skyspace'). It was a branch in SKY, and the 360's compiler runs
+# both sides of a branch on every pixel: every sky pixel on every track paid for the stars and nebula (215 instructions
+# and 5 texture reads; now the plain sky is far shorter).
+SKY_SPACE = COMMON + '''
+in vec2 vNdc; uniform vec3 uCamR, uCamU, uCamF; uniform vec2 uTan; uniform sampler2D uHash;
+void main(){   // the space track: black all round, stars, a faint band of nebula, the sun as a hard disc (shaders.h spaceSky)
+  vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.y);
+  float sd = max(dot(d, uSunDir), 0.0), s4 = sd*sd; s4 *= s4; float s16 = s4*s4; s16 *= s16;
+  vec3 ad = abs(d); float big = max(ad.x, max(ad.y, ad.z));
+  // (a cube round the eye, each face its own part of the texture; picked with step and mix, no branches)
+  float fx = step(big, ad.x), fy = step(big, ad.y)*(1.0 - fx), fz = 1.0 - fx - fy;
+  vec3 sg = step(vec3(0.0), d)*2.0 - 1.0;
+  vec2 p = (d.yz/max(ad.x, 0.001) + vec2(sg.x*3.0, 0.0))*fx + (d.xz/max(ad.y, 0.001) + vec2(0.0, sg.y*3.0))*fy + (d.xy/max(ad.z, 0.001) + vec2(sg.z*7.0, 5.0))*fz;
+  vec4 h1 = texture(uHash, (floor(p*330.0) + 0.5)*0.00390625), h2 = texture(uHash, (floor(p*120.0) + 0.5)*0.00390625 + 0.37);
+  vec3 sc = mix(vec3(1.0, 0.82, 0.65), vec3(0.65, 0.78, 1.0), h1.g);
+  vec3 c = vec3(0.003, 0.004, 0.010) + sc*(step(0.994, h1.b)*(0.35 + 1.2*h1.r)) + vec3(1.0, 0.95, 0.9)*(step(0.997, h2.b)*(1.0 + 2.5*h2.r));
+  float band = clamp(1.0 - abs(dot(d, vec3(0.26, 0.92, 0.29)))*2.2, 0.0, 1.0), neb = texture(uNoise, p*0.35).r;
+  c += mix(vec3(0.10, 0.025, 0.16), vec3(0.015, 0.07, 0.15), texture(uNoise, p*0.6 + 0.5).g)*band*band*clamp((neb - 0.45)*3.0, 0.0, 1.0)*0.8;
+  c += uSunCol*(clamp(sd*4000.0 - 3997.6, 0.0, 1.0)*30.0 + s16*s16*0.4 + s4*0.03);
+  oCol = vec4(tone(c), 1.0);
+}
+'''
+
 
 # The world is lit and fogged per vertex (the terrain is a 3 m grid and walls are flat), which leaves
 # the pixel shader only the surface pattern. vL: light on the surface. vFx: x = how much shows through
@@ -71,6 +82,7 @@ uniform mat4 uVP, uModel;
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos; uniform float uFogDen, uWet, uOvercast;
 uniform float uHideN; uniform vec4 uHide0, uHide1, uHide2, uHide3;   // fallen buildings (collapse.h): x, z, half sizes; ground in uHideY
 uniform vec4 uHideY;
+uniform float uSkin; uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5, uB6, uB7, uB8, uB9, uB10, uB11, uB12, uB13, uB14, uB15, uB16, uB17, uB18, uB19, uB20, uB21, uB22, uB23, uB24, uB25, uB26, uB27, uB28, uB29;   // (2.9.9.29 skin.h: ten bones, three rows each)
 out vec3 vP, vL, vC; out vec2 vUV; out float vMat; out vec2 vFx; out vec4 vFog;
 // a fallen building: whatever stood on its lot (above its ground) is flattened onto the ground; its rubble is drawn apart
 float hideAt(vec3 p, vec4 b, float gy){ vec2 d = abs(p.xz - b.xy); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
@@ -81,12 +93,29 @@ void hide(inout vec4 w){
   g = mix(g, uHideY.x + 0.05, h0); g = mix(g, uHideY.y + 0.05, h1); g = mix(g, uHideY.z + 0.05, h2); g = mix(g, uHideY.w + 0.05, h3);
   w.y = g;
 }
-void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vec3 n = normalize(mat3(uModel)*aN);
+void main(){
+  vec3 sP = aP, sN = aN; float sM = aM;   // 2.9.9.29 skinned (skin.h): aM = material + 8*bone0 + 128*bone1 + 0.9*weight1;
+  if(uSkin > 0.5){                        //  the bones matched by comparing, not indexing (the 360 has no uniform arrays)
+    float q = floor(aM + 0.00001), w = (aM - q)/0.9, b1 = floor(q/128.0), r = q - b1*128.0, b0 = floor(r/8.0); sM = r - b0*8.0;
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0); float k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 0.0))) + w*(1.0 - step(0.5, abs(b1 - 0.0))); r0 += uB0*k; r1 += uB1*k; r2 += uB2*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 1.0))) + w*(1.0 - step(0.5, abs(b1 - 1.0))); r0 += uB3*k; r1 += uB4*k; r2 += uB5*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 2.0))) + w*(1.0 - step(0.5, abs(b1 - 2.0))); r0 += uB6*k; r1 += uB7*k; r2 += uB8*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 3.0))) + w*(1.0 - step(0.5, abs(b1 - 3.0))); r0 += uB9*k; r1 += uB10*k; r2 += uB11*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 4.0))) + w*(1.0 - step(0.5, abs(b1 - 4.0))); r0 += uB12*k; r1 += uB13*k; r2 += uB14*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 5.0))) + w*(1.0 - step(0.5, abs(b1 - 5.0))); r0 += uB15*k; r1 += uB16*k; r2 += uB17*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 6.0))) + w*(1.0 - step(0.5, abs(b1 - 6.0))); r0 += uB18*k; r1 += uB19*k; r2 += uB20*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 7.0))) + w*(1.0 - step(0.5, abs(b1 - 7.0))); r0 += uB21*k; r1 += uB22*k; r2 += uB23*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 8.0))) + w*(1.0 - step(0.5, abs(b1 - 8.0))); r0 += uB24*k; r1 += uB25*k; r2 += uB26*k;
+    k = (1.0 - w)*(1.0 - step(0.5, abs(b0 - 9.0))) + w*(1.0 - step(0.5, abs(b1 - 9.0))); r0 += uB27*k; r1 += uB28*k; r2 += uB29*k;
+    vec4 p4 = vec4(aP, 1.0); sP = vec3(dot(r0, p4), dot(r1, p4), dot(r2, p4)); sN = vec3(dot(r0.xyz, aN), dot(r1.xyz, aN), dot(r2.xyz, aN));
+  }
+  vec4 w = uModel*vec4(sP,1.0); hide(w); vP = w.xyz; vec3 n = normalize(mat3(uModel)*sN);
   float clear = 1.0 - 0.92*uOvercast, up = max(uSunDir.y, 0.0);
   // sky light from above, the sun, and sunlight bounced warm off the ground onto whatever faces down or sideways
   vL = (mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5) + uSunCol*max(dot(n, uSunDir), 0.0)
         + uSunCol*vec3(0.10,0.085,0.06)*((0.5 - 0.5*n.y)*up))*(1.0 - 0.3*uWet);
-  float wall = step(1.5, aM)*step(aM, 2.5);
+  float wall = step(1.5, sM)*step(sM, 2.5);
   vL *= mix(1.0, clamp(0.66 + aUV.y*0.04, 0.66, 1.0), wall);                    // buildings darken towards the street
   vec3 toCam = uCamPos - w.xyz; float d = length(toCam); vec3 V = toCam/max(d, 0.001);
   vFx = vec2(exp(-d*uFogDen), clamp(1.0 - d*0.007, 0.0, 1.0));
@@ -94,7 +123,7 @@ void main(){ vec4 w = uModel*vec4(aP,1.0); hide(w); vP = w.xyz; vec3 n = normali
   float sd = max(-dot(V, uSunDir), 0.0), s4 = sd*sd; s4 *= s4;
   float nh = max(dot(n, normalize(V + uSunDir)), 0.0), g = nh*nh; g *= g; g *= g;
   vFog = vec4(uSkyHor + uSunCol*(s4*0.10*clear), g*wall*clear*up*dot(uSunCol, vec3(0.3)));
-  vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
+  vC = aC; vUV = aUV; vMat = sM; gl_Position = uVP*w; }
 '''
 WORLD_LOC = {'vP':0, 'vL':1, 'vC':2, 'vUV':3, 'vMat':4, 'vFx':5, 'vFog':6}
 
@@ -117,10 +146,17 @@ void main(){
   float nz = texture(uNoise, vP.xz*0.026).r;
   vec3 alb = vC, lit = vL; vec3 glow = vec3(0.0);
 '''
-_TAIL = '''  if (uNight*uHeadOn > 0.01) {   // the player's headlights at night: the PC's cone and fall-off, without the surface's angle (no normal here)
-    vec3 L = vP - uHeadPos; float d = length(L); float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir)/max(d, 0.001));
-    lit += vec3(1.0,0.93,0.78)*(uNight*uHeadOn*cone*13.0/(1.0 + 0.012*d*d)); }
+_TAIL = '''  {   // the player's headlights at night: the PC's cone and fall-off, without the surface's angle (no normal here). (3.3 no
+    // if: only night programs have this, and a branch the compiler flattens costs more than the sum it guards)
+    vec3 L = vP - uHeadPos; float d2 = dot(L, L), ri = inversesqrt(max(d2, 1e-6)); float c = clamp((dot(L, uHeadDir)*ri - 0.78)*5.263, 0.0, 1.0);
+    lit += vec3(1.0,0.93,0.78)*(uNight*uHeadOn*c*c*(3.0 - 2.0*c)*13.0/(1.0 + 0.012*d2)); }
   oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
+}
+'''
+# 3.3 by day the tail is just the fog and the tone map. The headlights' block costs about as much as everything else in
+# a world shader (xsc runs both sides of an if on every pixel: ground 113 instructions with it, 49 without), so only
+# the night programs (ground_n, road_n, ...: chosen in scene.h on a night track) carry it.
+_TAIL_DAY = '''  oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
 }
 '''
 _GROUND = '''  alb *= (0.72 + 0.56*nz)*(0.8 + 0.4*det);                    // grass, sand, rock; in town, paving with a backstreet every 27 m
@@ -141,7 +177,20 @@ _ROAD = '''  { float u = abs(vUV.x);                                        // t
 '''
 _WALL = '''  { vec2 q = vUV*vec2(0.2941, 0.3030), f = abs(fract(q) - vec2(0.5, 0.55));   // windows 3.4 m apart, a floor every 3.3 m; some lit at night
     float win = step(f.x, 0.3)*step(f.y, 0.27)*step(0.0, vUV.y);
-    alb = mix(alb*(0.8 + 0.4*nz), vec3(0.06,0.08,0.11) + uSkyHor*0.25, win);
+    // 3.6.10.50 a room behind each (the PC traces one; here, cheaper): its own tint and brightness, darker in from the frame
+    float rr = fract(dot(floor(q), vec2(0.6180, 0.4142))*7.0);
+    vec3 room = mix(vec3(0.20,0.17,0.13), vec3(0.12,0.16,0.20), rr)*(0.5 + rr) * (1.1 - 1.7*(f.x + f.y));   // (darker in from the frame)
+    alb = mix(alb*(0.8 + 0.4*nz), room, win);
+    // 3.6.10.66 the façades (facades.h) on the 360 too (the user): the PC's layers, packed four by four in one texture (no texture
+    // arrays here), fewer of them a bay. Grime on every wall; at street level a shop's sign (some shut behind a shutter by
+    // night) or posters; up the wall an air conditioner now and then; ivy up some buildings, over the glass too
+    {   // (one look a pixel: the bay's layer, picked by arithmetic, no branches: the 360 flattens them and pays for both sides)
+      float bid = fract(dot(floor(vC.xy*91.0), vec2(0.7548, 0.5698))*3.17), cid = fract(rr*5.31 + bid*3.7);
+      float low = step(vUV.y, 3.3)*step(0.0, vUV.y), shop = low*step(bid, 0.45);
+      float L = mix(mix(5.0, 2.0, low), 3.0 + step(cid, 0.2 + 0.4*uNight), shop), on = uFacadeOn*max(shop, mix(step(cid, 0.12), step(cid, 0.45), low));
+      vec4 b = fac(q, L); float a = b.a*on;
+      alb = mix(alb, b.rgb*mix(vec3(1.0), vec3(1.44, 0.24, 0.24), shop*step(b.r, 0.9)), a*mix(1.0 - win, 1.0, shop)); win *= 1.0 - shop*a*step(0.3, b.a);
+    }
     glow = vec3(2.0,1.56,0.9)*(uNight*win*step(0.55, fract(dot(floor(q), vec2(0.37, 0.71))))) + vec3(1.0,0.9,0.72)*(vFog.w*win); }
 '''
 _MISC = '''  { vec2 c = floor(vUV*1.4286);                                  // plain (3), checker (4), hazard stripes (5), lamps (6)
@@ -171,13 +220,22 @@ _ROAD_WET = '''  {
     alb *= 1.0 - (0.40 + 0.28*pud)*wk;
     glow = sky*wk*mix(0.03 + 0.30*F, 0.06 + 0.80*F, pud); }
 '''
-GROUND = _HEAD + _GROUND + _TAIL
-ROAD = _HEAD + _ROAD + _TAIL
-ROAD_WET = (_HEAD.replace('uniform vec3 uSkyHor, uHeadPos, uHeadDir;', 'uniform vec3 uSkyHor, uHeadPos, uHeadDir, uSkyTop, uCamPos; uniform float uRain, uTime; uniform sampler2D uHash;')
-            + _ROAD + _ROAD_WET + _TAIL)
-WALL = _HEAD + _WALL + _TAIL
-MISC = _HEAD + _MISC + _TAIL
-WORLD = (_HEAD + '  vec3 base = alb, g0 = glow;\n' + _ROAD + '  vec3 aRoad = alb, lRoad = lit; alb = base; lit = vL;\n' + _WALL
+# 3.6.10.66 the walls' head: the façades' texture (four layers by four, 256 texels each: facades.h) and a lookup into one layer,
+# kept a texel and a half off each layer's edge so its neighbours don't bleed in
+_HEAD_WALL = _HEAD.replace('uniform sampler2D uNoise;', '''uniform sampler2D uNoise, uFacade; uniform float uFacadeOn;
+vec4 fac(vec2 uv, float L){ float ty = floor(L*0.25); return texture(uFacade, (vec2(L - 4.0*ty, ty) + 0.006 + fract(uv)*0.988)*0.25); }''')
+_HEAD_WET = _HEAD.replace('uniform vec3 uSkyHor, uHeadPos, uHeadDir;', 'uniform vec3 uSkyHor, uHeadPos, uHeadDir, uSkyTop, uCamPos; uniform float uRain, uTime; uniform sampler2D uHash;')
+GROUND = _HEAD + _GROUND + _TAIL_DAY
+ROAD = _HEAD + _ROAD + _TAIL_DAY
+ROAD_WET = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL_DAY
+WALL = _HEAD_WALL + _WALL + _TAIL_DAY
+MISC = _HEAD + _MISC + _TAIL_DAY
+GROUND_N = _HEAD + _GROUND + _TAIL   # (3.3 the night programs: with the headlights)
+ROAD_N = _HEAD + _ROAD + _TAIL
+ROAD_WET_N = _HEAD_WET + _ROAD + _ROAD_WET + _TAIL
+WALL_N = _HEAD_WALL + _WALL + _TAIL
+MISC_N = _HEAD + _MISC + _TAIL
+WORLD = (_HEAD_WALL + '  vec3 base = alb, g0 = glow;\n' + _ROAD + '  vec3 aRoad = alb, lRoad = lit; alb = base; lit = vL;\n' + _WALL
          + '  vec3 aWall = alb, gWall = glow; alb = base; glow = g0;\n' + _MISC
          + '  alb = vMat < 1.5 ? aRoad : vMat < 2.5 ? aWall : alb; lit = vMat < 1.5 ? lRoad : vL; glow = vMat < 1.5 ? g0 : vMat < 2.5 ? gWall : glow;\n' + _TAIL)
 
@@ -268,14 +326,22 @@ void main(){
   vec3 toCam = uCamPos - vP; float dist = length(toCam); vec3 V = toCam/dist;
   float ts = uTime*(1.0 + 0.8*uSea);
   vec2 w = texture(uNoise, vP.xz*0.011 + vec2(ts*0.014, ts*0.009)).rg + texture(uNoise, vP.xz*0.07 + vec2(-ts*0.06, ts*0.04)).gr - 1.0;
+  // 3.6.10.66 (the user: better water on the 360) a third, fine ripple close by, fading out by 60 m
+  w += (texture(uNoise, vP.xz*0.23 + vec2(ts*0.11, -ts*0.08)).rg - 0.5)*0.6*clamp(1.0 - dist*0.0167, 0.0, 1.0);
   vec3 n = normalize(vec3(w.x*(1.0 + 1.6*uSea) + vN.x/vN.y*1.4, 1.4 + dist*0.02, w.y*(1.0 + 1.6*uSea) + vN.z/vN.y*1.4));   // (+ the swell's slope)
   float f1 = 1.0 - max(dot(n, V), 0.0), f2 = f1*f1, F = 0.03 + 0.97*f2*f2*f1;
   vec3 R = reflect(-V, n);
   vec3 sky = mix(uSkyHor, uSkyTop, sqrt(clamp(abs(R.y), 0.0, 1.0)));
   float sd = max(dot(R, uSunDir), 0.0), s = sd*sd; s *= s; s *= s; s *= s; s *= s; s *= s;
   vec3 body = mix(vec3(0.07,0.30,0.30), vec3(0.012,0.07,0.11), clamp(depth*0.2, 0.0, 1.0))*(ambient(n.y)*1.4 + uSunCol*0.35);
-  vec3 col = mix(body, sky, F) + uSunCol*s*(1.0 - uOvercast);
-  float foam = max(clamp(1.0 - depth*2.2, 0.0, 1.0)*step(0.45, w.x + 0.6), step(1.05 - uSea*0.35, w.x + 0.6)*clamp(uSea - 0.35, 0.0, 1.0)*1.4);
+  // (3.6.10.66) light through the crests: the side of a wave facing the sun glows green-blue, behind it; and a broad path of
+  // light on the water towards the sun under the sharp glint
+  body += vec3(0.04, 0.16, 0.14)*uSunCol*clamp(dot(n.xz, uSunDir.xz)*2.0 + 0.2, 0.0, 1.0)*clamp(dot(-V, uSunDir)*0.5 + 0.5, 0.0, 1.0);
+  float sp = sd*sd; sp *= sp; sp *= sp;
+  vec3 col = mix(body, sky, F) + uSunCol*(s + sp*0.12)*(1.0 - uOvercast);
+  // (3.6.10.66) foam in streaks that wander with the water rather than hard patches: at the shore and over shoals, whitecaps in a rough sea
+  float fn = texture(uNoise, vP.xz*0.045 + w*0.08 + vec2(ts*0.02, 0.0)).g;
+  float foam = max(clamp(1.0 - depth*1.8, 0.0, 1.0)*clamp((fn + w.x*0.4 - 0.35)*3.0, 0.0, 1.0), clamp((w.x + 0.6 - 1.05 + uSea*0.35)*4.0, 0.0, 1.0)*clamp(uSea - 0.35, 0.0, 1.0)*1.4);
   col = mix(col, vec3(0.9)*(ambient(1.0) + uSunCol*0.6), foam*0.8);
   col = mix(col, uSkyHor, 1.0 - exp(-dist*uFogDen));
   oCol = vec4(tone(col), clamp(depth*1.1 + 0.25, 0.0, 1.0));
@@ -349,8 +415,9 @@ void main(){
 }
 '''
 
-LEAN_VS = {n: (WORLD_VS, WORLD_LOC) for n in ('world', 'ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet')}
+LEAN_VS = {n: (WORLD_VS, WORLD_LOC) for n in ('world', 'ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet', 'ground_n', 'road_n', 'roadwet_n', 'wall_n', 'misc_n')}
 LEAN_VS['sky'] = (SKY_VS, {'vNdc': 0})
+LEAN_VS['skyspace'] = (SKY_VS, {'vNdc': 0})
 # The depth pre-pass must place every vertex exactly where the colour pass does, or the colour pass's depth test
 # (less-or-equal, depth writes off) fails on the ground and the road and leaves them black. So it runs the colour
 # pass's own vertex shader; its pixel shader writes nothing that is kept (colour writes are off).
@@ -359,21 +426,26 @@ DEPTH = '''#version 330 core
 out vec4 oCol;
 void main(){ oCol = vec4(1.0); }
 '''
-LEAN_EXTRA = ('ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet')   # programs only the lean build has
-# Text: the font texture holds, for the 5x7 pixel font, the signed distance to each glyph's edge in font pixels
+LEAN_EXTRA = ('ground', 'road', 'roadwet', 'wall', 'misc', 'slime', 'planet', 'ground_n', 'road_n', 'roadwet_n', 'wall_n', 'misc_n')   # programs only the lean build has
+# (Before 3.6.10.61) Text: the font texture held, for the 5x7 pixel font, the signed distance to each glyph's edge in font pixels
 # (base.h, UI::init under FCF_XENOS_LEAN), sampled linearly. Each font pixel comes out as a square with a smooth
 # one-screen-pixel edge at any text size, where point sampling at sizes like 1.8 or 3.2 gave pixels of uneven widths.
 # The edge is one screen pixel wide from the text's size, which UI::glyph carries in vUV.y's whole part (eighths of a
 # screen pixel per font pixel; the 720-line UI is drawn 1:1). No fwidth: on the console it drew a line down each letter.
 # vUV.x < -0.5 marks the solid quads (panels, bars).
+# 3.6.10.61 the font is Rajdhani Bold's distance field (font_sdf.h): the texel is 0.5 at the edge, 6 atlas pixels
+# (FNT_SPREAD) to either end; k is eighths of a screen pixel per atlas pixel (base.h UI::glyph). A letter gets a thin
+# dark outline as on the PC; its shadow (u past 1.5) is drawn wider and soft
 UI = '''#version 330 core
 in vec2 vUV; in vec4 vC; uniform sampler2D uFont; out vec4 oCol;
 void main(){
-  float k = floor(vUV.y + 0.25);
-  float d = (texture(uFont, vec2(vUV.x, (vUV.y - k)*2.0)).r - 0.5)*2.0;
-  float a = vUV.x < -0.5 ? 1.0 : clamp(d*k*0.125 + 0.5, 0.0, 1.0);
-  oCol = vec4(vC.rgb, vC.a*a);
+  float k = floor(vUV.y + 0.25), sh = step(1.5, vUV.x);
+  float d = (texture(uFont, vec2(vUV.x - 2.0*sh, (vUV.y - k)*2.0)).r - 0.5)*12.0*k*0.125;   // (screen pixels from the edge)
+  float fill = clamp(d + 0.5, 0.0, 1.0), edge = clamp(d + 0.5 + 1.1*max(k*0.125*0.6, 1.0), 0.0, 1.0), soft = clamp(d*0.25 + 0.9, 0.0, 1.0);
+  float a = mix(edge, soft*0.85, sh);
+  vec3 c = mix(mix(vec3(0.03, 0.03, 0.04), vC.rgb, fill), vC.rgb, sh);
+  oCol = vUV.x < -0.5 ? vC : vec4(c, vC.a*a);
 }
 '''
 
-LEAN = {'ui': UI, 'depth': DEPTH, 'sky': SKY, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}
+LEAN = {'ground_n': GROUND_N, 'road_n': ROAD_N, 'roadwet_n': ROAD_WET_N, 'wall_n': WALL_N, 'misc_n': MISC_N, 'ui': UI, 'depth': DEPTH, 'sky': SKY, 'skyspace': SKY_SPACE, 'world': WORLD, 'ground': GROUND, 'road': ROAD, 'roadwet': ROAD_WET, 'wall': WALL, 'misc': MISC, 'car': CAR, 'slime': SLIME, 'planet': PLANET, 'water': WATER, 'part': PART, 'mark': MARK, 'ring': RING, 'glass': GLASS}

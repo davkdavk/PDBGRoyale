@@ -305,12 +305,107 @@ def hazard_wall_at_speed_wrecks_then_respawns():
 @test
 def hazard_deep_water_sinks_then_respawns():
     t, k = find_key("pier")
-    d = keyrun(t, k, "--gas", seconds=11)
-    check(d["sinks"] == 1, "driving off the end of the pier sinks the car", d["sinks"])
+    d = keyrun(t, k, "--gas", seconds=8)   # (3.6.10.23 it floats first: a plunge off the pier dips it under, it bobs up and rides the swell)
+    check(d["sinks"] == 0 and d["floatT"] > 1.0 and -1.2 < d["y"] < 0.3, "off the end of the pier the car floats on the sea", (d["sinks"], d["floatT"], d["y"]))
+    d = keyrun(t, k, "--gas", seconds=13)
+    check(d["sinks"] == 1 and 2.5 < d["floatT"] < 4.5, "it takes water and after about three seconds sinks", (d["sinks"], d["floatT"]))
     check(d["dead"] == 0 and d["y"] > 1.5, "car respawns on the road", (d["dead"], d["y"]))
 
 
 # ----------------------------------------------------------------------------- handling (flat plane)
+@test
+def the_car_has_weight_and_its_tyres_have_a_voice():
+    """3.6.10.66 (the user: make the car's feel and sound stand out): the body on springs dives on the brakes and rocks
+    back as they come off; the handbrake eases on and lets go over a third of a second, so a drift can be held; the
+    tyres roll with a sound for the ground (road, gravel, grass, sand or snow, water) and squeal in a skid, a tone."""
+    d = flat(0, 35, "0:0,0,1,0;0.8:0,0,0,0", seconds=2.5)
+    check(d["carBody"][0] < -0.08 and d["carBody"][1] > 0.004, "a dive on the brakes, and a rock back past level after (rad)", d["carBody"])
+    h = flat(0, 25, "0:0.5,1,0,1;1:0.5,1,0,0", seconds=1.12)
+    check(0.4 < h["carBody"][2] < 0.9, "the handbrake lets go over a third of a second, not at once", h["carBody"][2])
+    check(h["tyreSnd"][2] > 0.5 and d["tyreSnd"][1] > 0.4 and d["tyreSnd"][0] == 0, "the road rolls loud at speed, and a slide squeals", (d["tyreSnd"], h["tyreSnd"]))
+    import wave
+    def bands(env):
+        f = os.path.join(tempfile.gettempdir(), "fcf_tyre.wav"); subprocess.run([BIN, "--wav", f, "2"], env=dict(os.environ, **env), capture_output=True, timeout=60)
+        w = wave.open(f); n = w.getnframes(); x = struct.unpack("<%dh" % (n * 2), w.readframes(n))[::2][n // 2:]
+        rms = (sum(v * v for v in x) / len(x)) ** 0.5 / 32768
+        low = sum(abs(x[i] + x[i - 1]) for i in range(1, len(x))) / max(1, sum(abs(x[i] - x[i - 1]) for i in range(1, len(x))))   # (high when the sound is low)
+        return rms, low
+    import struct
+    road, grass, sand, water, sq = bands({"FCF_TYRE": "0"}), bands({"FCF_TYRE": "2"}), bands({"FCF_TYRE": "3"}), bands({"FCF_TYRE": "4"}), bands({"FCF_SQUEAL": "1"})
+    check(all(b[0] > 0.01 for b in (road, grass, sand, water, sq)), "every ground rolls, and the squeal sounds", [round(b[0], 3) for b in (road, grass, sand, water, sq)])
+    check(road[1] > grass[1] * 1.2 and road[1] > sand[1] * 1.5, "the road a low roar; grass and sand brighter", [round(b[1], 2) for b in (road, grass, sand, water)])
+
+
+@test
+def render_the_fog_has_banks_and_light_in_it():
+    """3.6.10.66: on HIGH (the PC) the volumetric fog pass draws every frame (half size, from the depth: 24 steps through
+    the haze and banks of fog drifting down the streets, the sun's shafts, the lamps at night); --novolfog turns it off
+    (the surfaces light the air as before). Phones, the web and the 360 have fog that thins with height."""
+    _shot("volfog_on", "--track", 2, "--state", 3, "--weather", 2, "--frames", 30); a = _shot.last[1]
+    _shot("volfog_off", "--track", 2, "--state", 3, "--weather", 2, "--novolfog", "--frames", 30); b = _shot.last[1]
+    check(a["volPassFrames"] >= 25 and b["volPassFrames"] == 0, "the pass draws (and not with --novolfog)", (a["volPassFrames"], b["volPassFrames"]))
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("FS_VOLFOG" in src and "float f = 1.0-exp(-fogDepth(" in src, "the pass, and fog by height everywhere", None)
+
+
+@test
+def water_races_are_made_in_the_editor_with_channels_and_shoals():
+    """3.6.10.66 (the user: how do I make a marine event; channels through land; sandbars): W in the editor makes the
+    track a water race; on one, the ROAD tool's 9 and 0 widen or narrow the channel the course is dug into at a point;
+    the SHOALS tool (F9) lays sandbars, reefs and rocks at a depth. A jetski scrapes and slows over shallows."""
+    tmp = tempfile.mkdtemp()
+    try:
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "key w;tool 0;down -380 -60;up;key 0;key 0;key 0;tool 8;down 0 0;up;down 0 -650;up;key plus;key r;key 0;key rb;key period;wait", seconds=1)
+        text = open(os.path.join(tmp, "my-track.fcft")).read() if os.path.exists(os.path.join(tmp, "my-track.fcft")) else ""
+        lines = text.splitlines()
+        check("water" in lines, "W made it a water race", text[-200:])
+        check(any(l.startswith("channel 0") and "16.5" in l for l in lines), "the channel at the first point 33 m wide", [l for l in lines if l.startswith("channel")])
+        sh = [l for l in lines if l.startswith("shoal")]
+        check(len(sh) == 1 and "depth 0.4" in sh[0] and sh[0].rstrip().endswith("reef") and "width 12" in sh[0] and "length 50" in sh[0] and "angle 15" in sh[0], "one shoal (the click on land refused): shallower, a reef, wider, longer, turned", sh)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    tmp = tempfile.mkdtemp()   # (3.6.10.67 the user: W only panned the map. The script above calls the editor's keys directly; a real key went
+    try:                       # through the menus' WASD-as-arrows first and became UP. --press takes the real way)
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--press", "0.5:W", "--edscript", "wait", seconds=1.5)
+        p = os.path.join(tmp, "my-track.fcft"); check(os.path.exists(p) and "water" in open(p).read().splitlines(), "a real W key makes a water race", None)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read().splitlines()
+    head = "\n".join(l for l in mm if l.split()[:1] and l.split()[0] in ("fcft", "name", "sub", "seed", "land", "sky", "sun", "night", "song", "weather", "waves", "water"))
+    body = head + "\nroad    -200 -200  0 -260  200 -200  260 0  200 200  0 260  -200 200  -260 0\nisland  0 0 330\n"
+    def tr(extra):
+        p = os.path.join(tempfile.gettempdir(), "fcf_chan_%d.fcft" % (abs(hash(extra)) % 100000)); open(p, "w").write(body + extra); return p
+    P = ("--groundat", 0, -242, "--groundat", 0, -228, "--groundat", 0, -380)
+    a = sim("--trackfile", tr(""), "--state", 3, *P, seconds=0.1)["groundAt"]
+    b = sim("--trackfile", tr("channel 0 34\nchannel 1 34\nchannel 2 34\n"), "--state", 3, *P, seconds=0.1)["groundAt"]
+    c = sim("--trackfile", tr("shoal 0 -380 length 60 angle 90 width 12 depth 0.4 sandbar\n"), "--state", 3, *P, seconds=0.1)["groundAt"]
+    check(a[1] > 1 and b[0] <= -2.5 and b[1] <= -2.5, "across an island the course is a channel; widened, the land beside it is dug out too", (a, b))
+    check(a[2] < -3 and abs(c[2] + 0.4) < 0.05, "a sandbar raises the sea floor to 40 cm under the calm water", (a[2], c[2]))
+    r = sim("--trackfile", tr("shoal -100 -230 length 30 angle 0 width 14 depth 0.3 sandbar\n"), "--state", 3, "--auto", seconds=25)
+    check(r["skimT"] > 0.2, "racing over a shoal across the course, the jetski scrapes over it (s)", r["skimT"])
+
+
+@test
+def waves_die_away_over_a_shoal_and_behind_it():
+    """3.6.10.68 (the user: once the rolling waves pass over a sandbar or rocks they need to reduce or go): the rolls (and
+    the lake's swell) die in water under 1.6 m deep, and behind a shoal, the way they travel, the water is calm, the waves
+    coming back over 250 m; the sea's long swell has its lee too (its way is fixed). The shader and the jetski's water the
+    same sums (shaders.h shelter, game.cpp lakeCalm), for the four shoals nearest you."""
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read().splitlines()
+    head = "\n".join(l for l in mm if l.split()[:1] and l.split()[0] in ("fcft", "name", "sub", "seed", "land", "sky", "sun", "night", "song", "weather", "waves", "water"))
+    p = os.path.join(tempfile.gettempdir(), "fcf_shoal_lee.fcft")
+    open(p, "w").write(head + "\nroad    -200 -200  0 -260  200 -200  260 0  200 200  0 260  -200 200  -260 0\nisland  0 0 60\nshoal 0 -150 length 80 angle 90 width 10 depth 0.4 sandbar\n")
+    P = []
+    for x, z in ((0, -150), (0, -200), (0, -100), (130, -150), (-130, -150)): P += ["--groundat", x, z]
+    d = sim("--trackfile", p, "--state", 3, "--auto", "--roll", 0, *P, seconds=30)
+    kx, kz = d["rollDir"]; c = d["calmAt"]
+    lee, up = (c[1][0], c[2][0]) if kz < 0 else (c[2][0], c[1][0])   # (the rolls going -z: the lee is at z -200)
+    check(abs(kx) + abs(kz) > 0.01, "the rolls are running", d["rollDir"])
+    check(c[0][0] < 0.1, "over the bar the rolls die (left of them)", c[0][0])
+    check(lee < 0.35, "behind it, the way they travel, the water is calm", (lee, d["rollDir"]))
+    check(c[3][1] < 0.7 and c[4][1] > 0.95, "the swell's lee on its far side (+x), none before it", (c[3][1], c[4][1]))
+
+
 @test
 def handling_straight_line_is_stable():
     tops = []
@@ -761,7 +856,7 @@ def ammo_and_medkits_lie_about_the_town():
         d = sim("--track", t, "--state", 3, seconds=0.3)
         check(d["townDrops"] >= 20, "track %d has its pick-ups" % t, d["townDrops"])
     d = sim("--track", 0, "--state", 3, seconds=0.3); x, z, kind = d["drop0"]
-    check(kind == 8, "the first is a box of rounds", kind)
+    check(kind == 9, "the first is a box of rounds", kind)   # (D_AMMO: NGUNS + 2; 9 since 2.9.9.29's sniper)
     far = sim("--track", 0, "--state", 3, "--pos", x - 4.2, z, 0, "--onfoot", "--keys", 6, seconds=4)
     on = sim("--track", 0, "--state", 3, "--pos", x - 2.2, z, 0, "--onfoot", "--keys", 6, seconds=4)
     check(far["footPickups"] == 0 and on["footPickups"] == 1 and on["meAmmoTotal"] > far["meAmmoTotal"], "walk over it: more rounds", (far["meAmmoTotal"], on["meAmmoTotal"], on["footPickups"]))
@@ -808,8 +903,9 @@ def headshots_numbers_bloom_and_recoil():
     open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
     body = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimmini", "--gun", 2, "--events", f, seconds=20)
     head = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimhead", "--gun", 2, "--events", f, seconds=20)
-    check(body["jetDowned"] == 2 and body["headshots"] == 0 and body["dmgNums"] == 4, "body shots: two each, a number each", (body["jetDowned"], body["headshots"], body["dmgNums"]))
-    check(head["jetDowned"] == 2 and head["headshots"] == 2 and head["dmgNums"] == 2, "headshots: one each", (head["jetDowned"], head["headshots"], head["dmgNums"]))
+    # (2.9.9.30 the AK is automatic: its quick hits run together into fewer numbers, so it's the rounds it took that tell)
+    check(body["jetDowned"] == 2 and body["headshots"] == 0 and body["dmgNums"] >= 2, "body shots: both down, numbers up", (body["jetDowned"], body["headshots"], body["dmgNums"]))
+    check(head["jetDowned"] == 2 and head["headshots"] >= 2, "headshots: both down by the head", (head["jetDowned"], head["headshots"]))
     smg = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimat", -400, 30, -100, "--gun", 3, seconds=6)
     check(smg["meBloom"] > 0.3, "holding the SMG's trigger opens the crosshair", smg["meBloom"])
 
@@ -825,6 +921,20 @@ def net_roam_server_shares_mini_wardens():
     check(h["netPhase"] == 5 and g["netPhase"] == 5 and h["state"] == 3 and g["state"] == 3, "both are in online roam", (h["netPhase"], g["netPhase"]))
     check(h["miniSpawned"] == 1 and g["miniSpawned"] == 0, "only the host's game lands them", (h["miniSpawned"], g["miniSpawned"]))
     check(h["miniKilled"] == 1 and g["roamFlowers"] >= 2, "the guest's fists beat it, and the guest gets the flowers", (h["miniKilled"], g["roamFlowers"]))
+
+
+@test
+def net_race_shows_a_player_out_of_the_car():
+    """3.6.10.13: in an online race (not only on a --roam server) a player who gets out of the car is passed on: the
+    other game has them on foot."""
+    with Server("--countdown", 1, "--track", 1) as srv:
+        def client(name, secs, *extra):
+            return subprocess.Popen([BIN, "--sim", "--nosave", "--connect", "127.0.0.1:%d" % srv.port, "--name", name, "--ready", "--seconds", str(secs)] + [str(x) for x in extra], stdout=subprocess.PIPE, text=True)
+        walker = client("walker", 16, "--onfoot"); time.sleep(0.5); watcher = client("watcher", 14)
+        w, o = [json.loads(p.communicate(timeout=120)[0].strip().splitlines()[-1]) for p in (walker, watcher)]
+    check(w["netPhase"] == 2 and o["netPhase"] == 2, "both are in the online race", (w["netPhase"], o["netPhase"]))
+    check(w["onFoot"] == 1, "one is out of the car", w["onFoot"])
+    check(o["roamFeet"] == 1, "and the other's game has them on foot", o["roamFeet"])
 
 
 @test
@@ -1113,7 +1223,7 @@ def rockets_come_from_pickups_two_at_a_time():
     d = sim(*here, seconds=4.5)
     check(d["pickups"] == 2 and d["rockets"] == 4, "2.9.9.15 three seconds later it is back: two more", (d["pickups"], d["rockets"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--pos", crates[0]["x"], crates[0]["z"], 0, seconds=2)
-    check(d["pickups"] == 0 and d["rockets"] == 0, "2.9.8.3 roaming: no rockets to pick up (they're for races)", (d["pickups"], d["rockets"]))
+    check(d["pickups"] == 1 and d["rockets"] == 2, "3.6.10.53 roaming too (2.9.8.3 had them for races only, and nothing in roam could bring the Sand Elemental down from the car)", (d["pickups"], d["rockets"]))
     for xp, cap in ((0, 5), (10, 6), (35, 8), (99, 10)):
         d = sim(*here, "--rockets", 12, "--xp", xp, seconds=1)
         check(d["rocketCap"] == cap and d["rockets"] == cap and d["pickups"] == 0, "2.9.8.3 level %d holds %d rockets; a full rack leaves the crate" % (xp // 10, cap), (d["rocketCap"], d["rockets"], d["pickups"]))
@@ -1510,7 +1620,7 @@ def net_showdown_game_client_fights_a_remote_fighter():
             else:   # still "driving": reported as in the ring, but not out of the car yet
                 f.sock.sendto(f.hdr(C_FOOT) + struct.pack("<I", 1) + struct.pack(FOOTSTATE, 0, 0, 0, 0, 0, 0, 100, 0, 0, FF_ALIVE | FF_ARRIVED, 0, NOBODY, NOBODY, 0, 0, 0, 0, 0, 0, 0), f.addr)
         check(m is not None and m["fighter"][0] != f.id and m["fighter"][1] == f.id and m["fighter"][2] == NOBODY, "two finishers: a two-way showdown, the game in slot 0", m and m["fighter"])
-        check(len(m["drops"]) == 11 and took, "the game laid out eleven pick-ups and took at least one through the server", (len(m["drops"]), took))
+        check(len(m["drops"]) == 12 and took, "the game laid out twelve pick-ups (2.9.9.29 with the sniper) and took at least one through the server", (len(m["drops"]), took))
         check(hp <= 0 and m["winner"] == 0 and m["place"][:2] == [1, 2] and m["kills"][0] == 1, "its shots brought the other fighter down and the server gave it the win", (hp, m["winner"], m["place"], m["kills"]))
         d = json.loads(game.communicate(timeout=60)[0].strip().splitlines()[-1])
     fs = fighters(d)
@@ -1554,17 +1664,23 @@ def options_video_settings_change_and_are_remembered():
     d = run(*_presses("F1", "TAB", "RIGHT", "ESCAPE"))
     check(d["full"] == 1, "display toggles to full screen", d["full"])
     check(d["bright"] == 85, "brightness starts at 85%", d["bright"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.4: DETAIL; 3.6.10.56 MOTION BLUR and DEPTH OF FIELD after it, the last rows)
     check(d["bright"] == 75, "brightness: two steps down is 75%", d["bright"])
     d = run()
     check(d["bright"] == 75, "and it is remembered", d["bright"])
     check(d["fx"] == [100, 100, 100], "water rings, splash mist and grass start at 100%", d["fx"])
-    d = run(*_presses("F1", "TAB", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
     check(d["fx"] == [0, 125, 50], "grass two steps down, mist one up, rings off", d["fx"])
     d = run()
     check(d["fx"] == [0, 125, 50], "and they are remembered", d["fx"])
     d = run("--state", 3, "--mode", 1, *_presses("ESCAPE", "F1", "ESCAPE"))
     check(d["state"] == 4, "from the pause menu, options return to the pause menu", d["state"])
+    check(d["detail"] == 1 and d["gunTexVerts"] > 3000, "3.4 DETAIL starts at HIGH on a desktop: the AK, sniper and grenade wear their textures", (d["detail"], d["gunTexVerts"]))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "RIGHT", "ESCAPE"))
+    check(d["detail"] == 0 and d["gunTexVerts"] == 0, "DETAIL to LEAN: the plain models (what the 360, phones and the web always use)", (d["detail"], d["gunTexVerts"]))
+    d = run()
+    check(d["detail"] == 0, "and it is remembered", d["detail"])
+    check(run("--detail", 1)["detail"] == 1, "--detail 1 asks for HIGH whatever the file says", None)
 
 
 @test
@@ -1575,7 +1691,7 @@ def options_controls_can_be_rebound():
     check(run(*drive, "--hold", "V")["dist"] < 1, "default: V does nothing", None)
     d = run(*_presses("F1", "DOWN", "DOWN", "RETURN", "V", "ESCAPE"))     # third row is ACCELERATE, first slot
     binds = [tuple(int(v) for v in b.split(",")) for b in d["binds"].split(";")]
-    check(len(binds) == 14 and binds[2] == (25, 26), "accelerate is now V, with W still as the second key", binds[2])
+    check(len(binds) == 15 and binds[2] == (25, 26), "accelerate is now V, with W still as the second key", binds[2])
     check(run(*drive, "--hold", "V")["dist"] > 10, "V accelerates after rebinding (and after a restart)", None)
     check(run(*drive, "--hold", "Up")["dist"] < 1, "Up no longer does", None)
     check(run(*drive, "--hold", "W")["dist"] > 10, "the second key still works", None)
@@ -1590,7 +1706,7 @@ def options_controls_can_be_rebound():
     d = run("--state", 3, "--mode", 1, "--rockets", 1, *_presses("G"), seconds=2)
     check(d["rocketsFired"] == 1, "after rebinding FIRE ROCKET to G, G fires", d["rocketsFired"])
     d = run(*_presses("F1", "F5", "ESCAPE"))
-    check(d["binds"] == "80,4;79,7;82,26;81,22;44,0;225,229;9,8;21,42;6,0;10,0;20,0;21,0;27,0;29,0", "F5 restores the defaults (2.9.8.3 with X and Z for the shield / ghost)", d["binds"])
+    check(d["binds"] == "80,4;79,7;82,26;81,22;44,0;225,229;9,8;21,42;6,0;10,0;20,0;21,0;27,0;29,0;25,0", "F5 restores the defaults (2.9.8.3 with X and Z for the shield / ghost; 3.6.10.25 V builds a ramp)", d["binds"])
 
 
 # ----------------------------------------------------------------------------- touch screen
@@ -1613,12 +1729,15 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--rockets", 1, "--tap", "0.5:ROCKET", "--tap", "1.0:II", seconds=2)
     check(d["rocketsFired"] == 1 and d["state"] == 4, "ROCKET fires and II pauses", (d["rocketsFired"], d["state"]))
     check(d["touchBtns"] == "RESUME,RESET,OPTIONS,QUIT", "the pause screen has its own buttons", d["touchBtns"])
-    d = sim("--touch", "--tap", "0.3:RACE", "--tap", "0.6:>", "--tap", "0.9:OK", "--tap", "1.2:>", "--tap", "1.5:START", seconds=2.5)
-    check(d["state"] == 3 and d["car"] == 1 and d["track"] == 1, "title, car select and track select can be worked by tapping alone", (d["state"], d["car"], d["track"]))
+    # (3.6.10.40 PLAY opens the campaign's map: GO starts its first event; FREE PLAY, its last row, the car and track screens)
+    d = sim("--touch", "--tap", "0.3:PLAY", "--tap", "0.6:GO", seconds=1.5)
+    check(d["state"] == 3 and d["campAt"][2] == 0 and d["track"] == 0, "title and the campaign map by tapping: its first race", (d["state"], d["campAt"], d["track"]))
+    d = sim("--touch", "--tap", "0.3:PLAY", "--tap", "0.5:UP", "--tap", "0.7:GO", "--tap", "0.9:>", "--tap", "1.2:OK", "--tap", "1.5:>", "--tap", "1.8:START", seconds=2.8)
+    check(d["state"] == 3 and d["car"] == 1 and d["track"] == 1, "title, free play, car select and track select can be worked by tapping alone", (d["state"], d["car"], d["track"]))
     d = sim("--touch", "--tap", "0.3:OPTIONS", "--tap", "0.6:VIDEO", "--tap", "0.9:DOWN", "--tap", "1.2:DOWN", "--tap", "1.5:<", seconds=2)
     check(d["state"] == 8 and d["aa"] == 2, "so can the options", (d["state"], d["aa"]))
     d = sim("--touch", "--state", 3, "--mode", 0, "--track", 0, "--faceai", "--tap", "0.2:OUT", "--touchhold", "FIRE", seconds=2)
-    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "CAR", "II", "JUMP", "CROUCH"}, "OUT gets out of the car, and the buttons change to the fighter's", d["touchBtns"])
+    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "CAR", "II", "JUMP", "CROUCH", "AIM", "NADE"}, "OUT gets out of the car, and the buttons change to the fighter's (2.9.9.29 AIM and NADE)", d["touchBtns"])
     check(d["footShots"] >= 3, "a thumb held on FIRE shoots", d["footShots"])
     out = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", seconds=1)
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", "--stick", "0,1", seconds=3)
@@ -1626,7 +1745,7 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 0, "--tap", "0.2:OUT", "--tap", "0.8:CAR", seconds=1.2)
     check(d["onFoot"] == 0 and "GAS" in d["touchBtns"].split(","), "CAR gets back in", (d["onFoot"], d["touchBtns"]))
     d = sim("--touch", *SHOW, seconds=prep_at() + 2)
-    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "II", "SKIP", "JUMP", "CROUCH"}, "in the showdown there is no car to go back to", d["touchBtns"])
+    check(d["onFoot"] == 1 and set(d["touchBtns"].split(",")) == {"FIRE", "ROLL", "RUN", "GUN", "RELOAD", "II", "SKIP", "JUMP", "CROUCH", "AIM", "NADE"}, "in the showdown there is no car to go back to", d["touchBtns"])
 
 
 # ----------------------------------------------------------------------------- nitro
@@ -1750,6 +1869,250 @@ def _shot(name, *args, dark_ok=False, binary=None):
     check(var > 300, "%s: image has detail (variance)" % name, round(var))
 
 
+def render_the_sea_ripples_are_simulated():
+    """3.6.10.3: on HIGH with OpenGL 4.x the sea's ripples are simulated on the graphics card and the sea is tessellated.
+    Something dropped in the water (--wsplash) changes the picture; on LEAN, with --nowsim and on --gl33 nothing is
+    simulated and the game draws the sea as before."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--frames", "50",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam", "712", "9", "694", "712", "0", "712"] + [str(a) for a in args], capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return p.stdout + p.stderr, data, json.loads(rep[-1]) if rep else {}
+    o, a, da = run("--detail", 1, "--wsplash", 712, 712)
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o, "the tessellation and compute shaders are accepted", o[-300:])
+    check(da.get("wsimSteps", 0) >= 20 and da.get("wsimHits", 0) >= 1, "the simulation steps and takes the splash", (da.get("wsimSteps"), da.get("wsimHits")))
+    _, b, db = run("--detail", 1)
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 25) / max(1, n / 3)
+    check(n > 0 and diff > 0.004, "the splash is seen on the water (share of pixels changed)", round(diff, 5))
+    # 3.6.10.13 refraction and fish: over the shallows off Twin Isles' town a shoal is drawn and the sea bed shows through;
+    # with --norefr neither (the sea solid as before)
+    def shallows(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea2.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--detail", "1", "--cam", "600", "12", "20", "590", "-3", "64"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}
+    ra, ja = shallows(); rb, jb = shallows("--norefr")
+    check(ja.get("seaFish", 0) >= 1 and jb.get("seaFish", 0) == 0, "shoals in the shallows with refraction, none without", (ja.get("seaFish"), jb.get("seaFish")))
+    n = min(len(ra), len(rb)); diff = sum(1 for i in range(0, n, 3) if abs(ra[i] - rb[i]) > 25 or abs(ra[i + 1] - rb[i + 1]) > 25) / max(1, n / 3)
+    check(n > 0 and diff > 0.02, "the sea bed shows through the shallows (share of pixels changed)", round(diff, 4))
+    blue = sum(1 for i in range(0, n, 3) if ra[i] > ra[i + 2] + 15) / max(1, n / 3)   # (BMP is B G R: bluer than red)
+    check(blue > 0.3, "and the sea is still sea (share of pixels bluer than red)", round(blue, 3))
+    # 3.6.10.20 the view from under the sea: with the camera below the surface the picture is the water's blue-green, the
+    # game knows it is under; above the surface, and on LEAN, it is not
+    def under(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_sea3.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x180x24", BIN, "--nosave", "--shot", out, "--size", "320", "180", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam", "600", "-2.2", "30", "592", "-1.6", "60"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    ru, ju, ou = under("--detail", "1"); _, jl, _ = under("--detail", "0")
+    check(ju.get("underSea") == 1 and ja.get("underSea") == 0 and jl.get("underSea") == 0, "under the sea below the surface on HIGH; not above it, not on LEAN", (ju.get("underSea"), ja.get("underSea"), jl.get("underSea")))
+    n = len(ru); teal = sum(1 for i in range(0, n, 3) if ru[i] > ru[i + 2] + 10 and ru[i + 1] > ru[i + 2]) / max(1, n / 3)
+    check("ERROR" not in ou and n > 0 and teal > 0.6, "from below everything is the water's blue-green (share of pixels)", round(teal, 3))
+    rl, _ = shallows("--detail", "0"); n = len(rl)   # (LEAN's sea too: a slip while writing this left every sea undrawn, and no test saw it)
+    blue = sum(1 for i in range(0, n, 3) if rl[i] > rl[i + 2] + 15) / max(1, n / 3)
+    check(n > 0 and blue > 0.3, "LEAN's sea is drawn (share of pixels bluer than red)", round(blue, 3))
+    for args, what in ((("--detail", 0), "LEAN"), (("--detail", 1, "--nowsim"), "--nowsim"), (("--detail", 1, "--gl33"), "--gl33")):
+        o, c, dc = run(*args)
+        check(dc.get("wsimSteps", -1) == 0 and len(c) > 0 and "ERROR" not in o, "nothing simulated on %s, and the sea is drawn" % what, dc.get("wsimSteps"))
+
+
+def render_high_detail_walls_are_brick_stone_concrete_and_steel():
+    """3.6.10.21: on HIGH a building's walls show what they are made of (brick, cut stone, cast concrete or steel cladding,
+    picked by the building's colour). Seen close, the wall has courses and joints that the plain wall (--nowalls) has not;
+    LEAN draws the plain wall, the same with and without the flag."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_wall.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 960x540x24", BIN, "--nosave", "--shot", out, "--size", "960", "540", "--skip", "300", "--frames", "4",
+                            "--track", "6", "--state", "3", "--mode", "1", "--weather", "0", "--cam", "432", "12.5", "164", "420", "14.5", "170"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return data, p.stdout + p.stderr
+    hi, o = run("--detail", "1"); plain, _ = run("--detail", "1", "--nowalls")
+    check("ERROR" not in o and len(hi) == 960 * 540 * 3 and len(plain) == len(hi), "the pictures are drawn", o[-300:])
+    n = len(hi); ch = sum(1 for i in range(0, n, 3) if abs(hi[i + 1] - plain[i + 1]) > 10) / max(1, n / 3)
+    check(ch > 0.015, "HIGH's wall has courses and joints the plain wall has not (share of pixels changed)", round(ch, 4))
+    l0, _ = run("--detail", "0"); l1, _ = run("--detail", "0", "--nowalls")
+    n = min(len(l0), len(l1)); diff = sum(1 for i in range(0, n, 3) if abs(l0[i + 1] - l1[i + 1]) > 12) / max(1, n / 3)
+    check(n > 0 and diff < 0.002, "LEAN's wall is the plain one (share of pixels the flag changes)", round(diff, 5))
+
+def render_high_reflections_show_the_world():
+    """3.6.10.22: on HIGH with OpenGL 4.x the sea and the wet road mirror the world, not only the sky (the mirrored ray is
+    walked through the picture already drawn). With --nossr they show the sky and the blurred cube as before; LEAN is
+    the same with and without the flag."""
+    def run(cam, *args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_ssr.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 480x270x24", BIN, "--nosave", "--shot", out, "--size", "480", "270", "--skip", "300", "--frames", "6",
+                            "--track", "6", "--state", "3", "--mode", "1", "--cam"] + cam.split() + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return data, p.stdout + p.stderr
+    def changed(a, b):
+        n = min(len(a), len(b)); return sum(1 for i in range(0, n, 3) if abs(a[i + 1] - b[i + 1]) > 10) / max(1, n / 3) if n else 0
+    road, sea = "497 11.2 158 515 12 165", "600 3 20 560 6 110"
+    a, o = run(road, "--detail", "1", "--weather", "1")
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o and len(a) == 480 * 270 * 3, "the wet road is drawn", o[-300:])
+    b, _ = run(road, "--detail", "1", "--weather", "1", "--nossr"); d = changed(a, b)
+    check(d > 0.02, "the wet road mirrors the world (share of pixels the reflections change)", round(d, 4))
+    a, o = run(sea, "--detail", "1", "--weather", "0"); b, _ = run(sea, "--detail", "1", "--weather", "0", "--nossr"); d = changed(a, b)
+    check("ERROR" not in o and d > 0.03, "the sea mirrors the town on its shore (share of pixels changed)", round(d, 4))
+    a, _ = run(road, "--detail", "0", "--weather", "1"); b, _ = run(road, "--detail", "0", "--weather", "1", "--nossr"); d = changed(a, b)
+    check(len(a) > 0 and d < 0.002, "LEAN is as it was (share of pixels the flag changes)", round(d, 5))
+    a, o = run(road, "--detail", "1", "--weather", "1", "--gl33"); check("ERROR" not in o and len(a) > 0, "and OpenGL 3.3 draws without them", o[-200:])
+
+
+def render_a_reload_is_seen():
+    """3.6.10.24: the AK's, the Suomi's and the sniper rifle's magazines are their own pieces (on HIGH and LEAN), and a
+    reload shows: held part way through one (--shotreload) the picture is not the one of the gun at rest."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_reload.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 320x300x24", BIN, "--nosave", "--shot", out, "--size", "320", "300", "--skip", "120", "--frames", "3", "--track", "1", "--state", "3", "--mode", "1",
+                            "--onfoot", "--cam", "-513.4", "3.3", "-356.6", "-514.2", "3.15", "-354.9"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    for det in ("1", "0"):
+        rest, j, o = run("--detail", det, "--gun", "2")
+        check("ERROR" not in o and j.get("magsApart") == 3, "detail %s: three guns' magazines are their own pieces" % det, j.get("magsApart"))
+        for gun, u in (("2", "0.2"), ("2", "0.53"), ("1", "0.7"), ("4", "0.3")):
+            base = rest if gun == "2" else run("--detail", det, "--gun", gun)[0]
+            mid, _, o = run("--detail", det, "--gun", gun, "--shotreload", u); n = min(len(base), len(mid))
+            ch = sum(1 for i in range(0, n, 3) if abs(base[i + 1] - mid[i + 1]) > 20) / max(1, n / 3)
+            check("ERROR" not in o and n > 0 and ch > 0.004, "detail %s gun %s: %s of the way through its reload the arm and magazine have moved (share of pixels)" % (det, gun, u), round(ch, 4))
+
+
+def render_high_car_bodies_are_tessellated():
+    """3.6.10.24: on HIGH with OpenGL 4.x the cars near the camera go through the tessellator (their curved panels cut
+    finer and pushed onto the curve). The picture differs a little from --nocartess, nothing errs; on LEAN, with
+    --gl33 and with --nocartess no car is tessellated."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_ctess.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 480x270x24", BIN, "--nosave", "--shot", out, "--size", "480", "270", "--skip", "60", "--frames", "4",
+                            "--track", "0", "--state", "3", "--mode", "1", "--car", "0", "--cam", "-464.9", "10.6", "-237.9", "-463.8", "10.4", "-235.4"] + list(args), capture_output=True, text=True, timeout=600)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        rep = [l for l in p.stdout.splitlines() if l.startswith("{")]
+        return data, json.loads(rep[-1]) if rep else {}, p.stdout + p.stderr
+    a, ja, o = run("--detail", "1")
+    if "gl: OpenGL 4." not in o: return "SKIP: no OpenGL 4.x here"
+    check("ERROR" not in o and ja.get("carTess", 0) >= 1, "the player's car goes through the tessellator on HIGH", (ja.get("carTess"), o[-200:]))
+    b, jb, _ = run("--detail", "1", "--nocartess"); n = min(len(a), len(b))
+    ch = sum(1 for i in range(0, n, 3) if abs(a[i + 1] - b[i + 1]) > 12) / max(1, n / 3)
+    check(jb.get("carTess", -1) == 0 and n > 0 and 0.0005 < ch < 0.1, "with --nocartess it is not; the body's curves change a little, nothing else (share of pixels)", (jb.get("carTess"), round(ch, 4)))
+    for args, what in ((("--detail", "0"), "LEAN"), (("--detail", "1", "--gl33"), "--gl33")):
+        c, jc, oc = run(*args)
+        check("ERROR" not in oc and len(c) > 0 and jc.get("carTess", -1) == 0, "no car tessellated on %s, and the car is drawn" % what, jc.get("carTess"))
+
+
+def render_high_detail_cars_have_glass_lamps_and_round_tyres():
+    """3.6.10.5: on HIGH the cars are built finer (the body three times finer from its curves, round-shouldered tyres
+    with tread) and their lamps are glass lenses with reflectors drawn behind them. Close up, the car looks different on
+    HIGH and LEAN; LEAN is drawn as it was (the shot is the same as before this release's change, a car near the lens)."""
+    cam = ("--cam", -505.83, 10.29, -176.72, -505.12, 10.10, -174.38)   # (track 0's start: the player's car's nose, a headlight)
+    _shot("cars_high", "--track", 0, "--state", 3, "--skip", 2, "--detail", 1, *cam); a = _shot.last[0]
+    _shot("cars_lean", "--track", 0, "--state", 3, "--skip", 2, "--detail", 0, *cam); b = _shot.last[0]
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+    check(diff > 0.01, "close up, the car on HIGH (glass lamps, tyres, finer body) is not the LEAN one (share of pixels apart)", round(diff, 4))
+
+
+def render_opengl_4_draws_the_same_as_3_3():
+    """3.6.10.2: the PC asks for OpenGL 4.6, then 4.5, then 3.3, and compiles its shaders for what it got. On 4.x the picture
+    is the same as on the old 3.3 path (--gl33)."""
+    def run(*args):
+        out = os.path.join(tempfile.gettempdir(), "fcf_gl4.bmp")
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x360x24", BIN, "--nosave", "--shot", out, "--size", "640", "360", "--frames", "2",
+                            "--track", "1", "--state", "3", "--skip", "60"] + list(args), capture_output=True, text=True, timeout=300)
+        data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+        if os.path.exists(out): os.remove(out)
+        return p.stdout + p.stderr, data
+    o4, a = run(); o3, b = run("--gl33")
+    check("gl: OpenGL 4." in o4, "OpenGL 4.x by default where the driver has it", [l for l in o4.splitlines() if l.startswith("gl:")])
+    check("gl: OpenGL 3.3" in o3, "--gl33 gives the old path", [l for l in o3.splitlines() if l.startswith("gl:")])
+    check("SHADER ERROR" not in o4 and "SHADER ERROR" not in o3, "no shader rejected")
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+    check(n > 0 and diff < 0.002, "the same picture on both (share of pixels apart)", round(diff, 5))
+
+
+def render_the_track_cache_keeps_reads_and_rebuilds():
+    """3.6.9: the track cache. --cachefill builds and keeps each built-in track's preview and full map; a game started on
+    a track then reads it from the drive, and it looks just as built; a damaged file is built again instead."""
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        def run(*args):
+            out = os.path.join(tempfile.gettempdir(), "fcf_cache.bmp")
+            p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x360x24", BIN, "--nosave", "--shot", out, "--size", "640", "360", "--frames", "2"] + [str(a) for a in args],
+                               capture_output=True, text=True, timeout=600)
+            data = open(out, "rb").read()[54:] if os.path.exists(out) else b""
+            if os.path.exists(out): os.remove(out)
+            p.stderr = p.stdout + p.stderr   # (xvfb-run sends the game's stderr to stdout)
+            return p, data
+        p, _ = run("--cachefill", "--skip", 10)
+        kept = sorted(f for _, _, fs in os.walk(home) for f in fs if f.endswith(".trk"))
+        check(len(kept) == 14 and p.stderr.count("built and kept") == 14, "each built-in track's preview and full map kept", (len(kept), p.stderr[-300:]))
+        check(not any(f.endswith(".part") for _, _, fs in os.walk(home) for f in fs), "no half-written files left")
+        shot = ("--track", 3, "--state", 3, "--skip", 30, "--loadlog")
+        p, a = run("--trackcache", *shot)
+        check("track 3 read from the drive at once" in p.stderr, "the race's track read from the drive", p.stderr[-400:])
+        _, b = run(*shot)   # (built the usual way)
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / max(1, n / 3)
+        check(n > 0 and diff < 0.002, "it looks just as built (share of pixels apart)", round(diff, 5))
+        f = os.path.join(home, "fcfcache", "stock", "track3-full.trk"); size = os.path.getsize(f)
+        with open(f, "r+b") as h: h.truncate(size // 2)
+        p, c = run("--trackcache", *shot)
+        check("could not be read back: built instead" in p.stderr, "a damaged file is built again instead", p.stderr[-400:])
+        n = min(len(c), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(c[i] - b[i]) > 40) / max(1, n / 3)
+        check(n > 0 and diff < 0.002, "and the track is right", round(diff, 5))
+        # 3.6.10.6 with every file there, a "build" for the cache builds nothing: it must never become the game's world (it
+        # did, when its track was the one last looked at: an empty world swapped in; the 360's first cache run crashed).
+        # The track select, back out to the car select (the cache is seen to there), wait, then look at the world
+        p, _ = run("--trackcache", "--state", 2, "--press", "0.5:RIGHT", "--press", "3:ESCAPE", "--skip", 418)   # (3.6.10.25 simulated, not drawn: 420 drawn menu frames took 7 minutes on the software renderer)
+        rep = [l for l in p.stderr.splitlines() if l.startswith("{")]; j = json.loads(rep[-1]) if rep else {}
+        check(j.get("propTris", 0) > 1000 and j.get("track") == 1, "the world is still the track you looked at, whole", (j.get("track"), j.get("propTris"), j.get("state")))
+        # 3.6.10.25 flicking: a preview read once is kept packed in memory, so going back to it reads nothing (drawn, small,
+        # in real time: the background reads run on the clock; where the race ends up is render_the_track_select_...'s)
+        p = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 160x90x24", BIN, "--nosave", "--shot", os.path.join(tempfile.gettempdir(), "fcf_flick.bmp"), "--size", "160", "90",
+                            "--trackcache", "--state", "2", "--loadlog", "--frames", "200", "--press", "0.3:RIGHT", "--press", "1.3:RIGHT", "--press", "2.3:LEFT"], capture_output=True, text=True, timeout=600)
+        out = p.stdout + p.stderr; rep = [l for l in out.splitlines() if l.startswith("{")]; j = json.loads(rep[-1]) if rep else {}
+        check(j.get("cacheRamHits", 0) >= 1 and "from memory" in out and j.get("track") == 1, "a preview flicked back to comes from memory, not the drive", (j.get("cacheRamHits"), j.get("cacheRamMB"), j.get("track"), [l[6:90] for l in out.splitlines() if "cache:" in l][-3:]))
+        # a server's tracks: kept in remix by their contents, the least recently used dropped over the limit (here 1 MB
+        # over the seven tracks: room for one file), and a new build of the game drops the old build's
+        stock = sum(os.path.getsize(os.path.join(home, "fcfcache", "stock", f)) for f in os.listdir(os.path.join(home, "fcfcache", "stock")))
+        budget = stock // (1 << 20) + 12
+        remix = os.path.join(home, "fcfcache", "remix")
+        for tf in ("tracks/dust-bowl.fcft", "tracks/frostbite.fcft"):
+            p, _ = run("--cachefill", "--cachebudget", budget, "--trackfile", tf, "--fromserver", "--skip", 10)
+        files = sorted(f for f in os.listdir(remix) if f.endswith(".trk"))
+        index = open(os.path.join(remix, "index.txt")).read().split("\n")
+        check(1 <= len(files) <= 2 and len([l for l in index if l and not l.startswith("build")]) == len(files), "over the limit the least recently used server files go (files, index)", (files, index))
+        check("dropped the server track least recently used" in p.stderr, "and the log says so", p.stderr[-300:])
+        with open(os.path.join(remix, "index.txt"), "w") as h: h.write("build an older one\n" + "\n".join(l for l in index if l and not l.startswith("build")) + "\n")
+        run("--trackcache", "--skip", 10)
+        check(not [f for f in os.listdir(remix) if f.endswith(".trk")], "a new build of the game drops the old build's server files", os.listdir(remix))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+
+
+def render_skinned_on_the_gpu_matches_the_cpu():
+    """2.9.9.29: someone on foot, bent on the graphics card, looks as they did bent on the CPU (a few edge pixels apart)."""
+    args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -512.9, 3.55, -355.0, -514.0, 3.0, -355.45, "--shotpose", 3, 0.4, "--skip", 120)
+    _shot("skin_gpu", *args); a = _shot.last[0]
+    _shot("skin_cpu", *(args + ("--cpuskin",))); b = _shot.last[0]
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    check(diff < 0.01, "GPU and CPU skinning: the same picture (share of pixels apart)", round(diff, 4))
+
+
 def render_title_and_race():
     _shot("title", "--state", 0, "--skip", 120)
     _shot("carsel", "--state", 1)
@@ -1833,6 +2196,77 @@ def windows_build_matches_linux():
     check(dw["netRemoteMoved"] > 150, "Windows client sees the Linux player move", dw["netRemoteMoved"])
     check(dl["netRemoteMoved"] > 150, "Linux client sees the Windows player move", dl["netRemoteMoved"])
 
+def render_high_detail_puts_textures_on_the_guns():
+    """3.4: on HIGH the AK in your hands is drawn from its own textures (3.6.7: and the Makarov, the Suomi and the shotgun) (colour, normal, metal and roughness); on LEAN it is
+    the plain model, and nothing else in the picture changes."""
+    args = ("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--cam", -513.75, 3.5, -354.75, -514.45, 3.3, -355.3, "--skip", 120)
+    _shot("detail_high", *(args + ("--detail", 1))); a, ja = _shot.last
+    _shot("detail_lean", *(args + ("--detail", 0))); b, jb = _shot.last
+    check(ja["gunTexMade"] >= 18 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for all six guns of the pack: 3.6.7); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
+    for g, name in ((1, "Makarov"), (3, "Suomi"), (4, "shotgun")):   # (3.6.7 the other three in your hands)
+        ga = args[:args.index("--gun") + 1] + (g,) + args[args.index("--gun") + 2:]
+        _shot("detail_high_%d" % g, *(ga + ("--detail", 1))); a = _shot.last[0]
+        _shot("detail_lean_%d" % g, *(ga + ("--detail", 0))); b = _shot.last[0]
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+        between(diff, 0.002, 0.12, "the %s looks different on HIGH, the rest of the picture does not" % name)
+
+
+def render_high_detail_fog_carries_light():
+    """3.5: on HIGH the fog lies in the streets and the sun lights it (more where it is foggier; shadowed air stays dark);
+    at night the headlights' cone lights the air. LEAN draws the fog as before."""
+    sun = ("--cam", -512.04, 3.6, -354.36, -520.4, 4.7, -349.1)
+    _shot("vol_fog_high", "--track", 1, "--weather", 2, "--state", 3, "--mode", 1, "--detail", 1, *sun, "--skip", 120); a, ja = _shot.last
+    _shot("vol_fog_lean", "--track", 1, "--weather", 2, "--state", 3, "--mode", 1, "--detail", 0, *sun, "--skip", 120); b, jb = _shot.last
+    check(ja["volFog"] == 1 and jb["volFog"] == 0, "HIGH lights the fog, LEAN doesn't", (ja["volFog"], jb["volFog"]))
+    n = min(len(a), len(b)); m = lambda x: sum(x[i] for i in range(0, n, 3)) / (n / 3)
+    check(m(a) > m(b) + 4, "looking into the sun through fog, HIGH is brighter: the sunlit air (mean brightness)", (round(m(a), 1), round(m(b), 1)))
+    night = ("--track", 3, "--state", 3, "--mode", 1, "--skip", 120)
+    _shot("vol_night_high", *night, "--detail", 1, dark_ok=True); c = _shot.last[0]
+    _shot("vol_night_lean", *night, "--detail", 0, dark_ok=True); d = _shot.last[0]
+    n = min(len(c), len(d)); diff = sum(1 for i in range(0, n, 3) if c[i] > d[i] + 6) / (n / 3)
+    check(diff > 0.02, "at night the headlights light the air ahead on HIGH (share of pixels brighter)", round(diff, 4))
+
+
+def render_high_detail_lights_the_night_town():
+    """3.6 HIGH: at night the street lamps light the streets and the air under them, and leave long reflections on wet
+    ground; the other cars' headlights light the road. By day, ambient occlusion darkens the feet of the walls."""
+    al = lambda k: -660 + 27 * (k + 0.5)
+    street = ("--track", 3, "--state", 3, "--mode", 1, "--cam", al(8) + 1, 10.2, al(20) - 20, al(8) + 1, 8.6, al(20) + 20, "--skip", 120)
+    def pair(name, *args, dark=True):
+        _shot(name + "_high", *args, "--detail", 1, dark_ok=dark); a = _shot.last[0]
+        _shot(name + "_lean", *args, "--detail", 0, dark_ok=dark); b = _shot.last[0]
+        n = min(len(a), len(b)); return a, b, n
+    a, b, n = pair("night_street", *street, "--weather", 0)
+    lit = sum(1 for i in range(0, n, 3) if a[i] > b[i] + 10) / (n / 3)
+    check(lit > 0.03, "night: the lamps light the street and the air round them on HIGH (share of pixels brighter)", round(lit, 4))
+    a2, b2, n2 = pair("wet_street", *street, "--weather", 1)
+    hot = sum(1 for i in range(0, n2, 3) if a2[i] > 200) / (n2 / 3); hot0 = sum(1 for i in range(0, n2, 3) if b2[i] > 200) / (n2 / 3)
+    check(hot > hot0 + 0.003, "night rain: the lamps' reflections streak the wet ground (share of bright pixels, HIGH vs LEAN)", (round(hot, 4), round(hot0, 4)))
+    day = ("--track", 0, "--state", 3, "--mode", 1, "--weather", 0, "--cam", al(9) + 1, 12.5, al(10) - 15, al(9) + 1, 10, al(10) + 25, "--skip", 120)
+    a3, b3, n3 = pair("ao_street", *day, dark=False)
+    darker = sum(1 for i in range(0, n3, 3) if a3[i] + 6 < b3[i]) / (n3 / 3)
+    check(darker > 0.01, "by day: ambient occlusion darkens the walls' feet and the pavement along them (share of pixels darker)", round(darker, 4))
+
+
+def render_the_track_select_builds_in_the_background():
+    """3.6.4: on the track select the track you rest on is built in the background as a preview (the whole map's plan,
+    meshes only round the start line), so the menu never freezes; moving on stops it. Picking it starts the race on the
+    preview and the full map comes in during the fly-in. Whatever the flicking, the race ends up on the track picked,
+    and on its full map."""
+    full = {t: sim("--track", t, seconds=0.05)["propTris"] for t in (1, 5)}
+    for name, presses, want in (("rest", ("0.3:RIGHT", "3.0:RETURN"), 1),
+                                ("flick", ("0.3:RIGHT", "0.5:RIGHT", "0.7:RIGHT", "0.9:RIGHT", "1.1:RIGHT", "1.3:LEFT", "4.0:RETURN"), 5),
+                                ("at-once", ("0.3:RIGHT", "0.4:RETURN"), 1)):
+        args = ["--state", 2]
+        for p in presses: args += ["--press", p]
+        _shot("bg_" + name, *args, "--skip", 6000, dark_ok=True); d = _shot.last[1]
+        check(d["track"] == want and d["worldPreview"] == 0 and d["fullPending"] == 0 and d["propTris"] == full[want],
+              "%s: the race is on track %d, on its full map (%d triangles, as built at once)" % (name, want, full[want]), (d["track"], d["worldPreview"], d["fullPending"], d["propTris"]))
+        check(d["state"] in (3, 5) and d["raceT"] > 5, "%s: and the race went on (the fly-in waited for the map, then the countdown)" % name, (d["state"], d["raceT"]))
+
+
 
 def main():
     if not os.path.exists(BIN):
@@ -1844,6 +2278,19 @@ def main():
             tests.append(render_title_and_race)
             tests.append(render_video_settings_change_the_picture)
             tests.append(render_gles_build_draws_everything)
+            tests.append(render_skinned_on_the_gpu_matches_the_cpu)
+            tests.append(render_high_detail_puts_textures_on_the_guns)
+            tests.append(render_high_detail_fog_carries_light)
+            tests.append(render_high_detail_lights_the_night_town)
+            tests.append(render_the_track_select_builds_in_the_background)
+            tests.append(render_the_track_cache_keeps_reads_and_rebuilds)
+            tests.append(render_high_detail_cars_have_glass_lamps_and_round_tyres)
+            tests.append(render_high_detail_walls_are_brick_stone_concrete_and_steel)
+            tests.append(render_high_reflections_show_the_world)
+            tests.append(render_a_reload_is_seen)
+            tests.append(render_high_car_bodies_are_tessellated)
+            tests.append(render_opengl_4_draws_the_same_as_3_3)
+            tests.append(render_the_sea_ripples_are_simulated)
         else:
             results.append(("render_title_and_race", "SKIP", "xvfb-run not installed"))
     if WINDOWS:
@@ -2007,11 +2454,45 @@ def foot_mantle_onto_a_car():
 
 
 @test
+def on_foot_you_move_like_a_person():
+    """3.6.10.64 (the user: the player feels super clanky around the world now that everything else is good): a run-up to
+    speed and a stop that takes a step (were a seventh and a sixth of a second), a change of way that arcs round, a plant
+    when you turn right round at a run, the body leaning into a turn, feet set on the ground under them, and footsteps
+    that sound like the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground."""
+    d = sim(*FOOT, "--holdat", "0.8:W:2.0", seconds=4.5)
+    t90, stop = d["footFeel"][0], d["footFeel"][1]
+    between(t90, 0.18, 0.40, "a run-up to nine-tenths of running speed (s)")
+    between(stop, 0.15, 0.40, "and a stop that takes a step or two (s)")
+    check(d["footSteps"][0] >= 5 and sum(d["footSteps"][1:]) == 0, "footsteps on the road: hard ground", d["footSteps"])
+    r = sim(*FOOT, "--holdat", "0.8:W:2.0", "--holdat", "2.8:S:1.0", seconds=4.5)
+    check(r["footFeel"][4] >= 1, "turned right round at a run: a plant and a push back", r["footFeel"])
+    t = sim(*FOOT, "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
+    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "a turn at a run arcs round, the body leaning in (not over)", t["footFeel"])
+    g = sim("--track", 1, "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
+    check(g["footSteps"][1] >= 2 and g["footDust"] >= 1, "off the road: grass underfoot, and a sprint kicks up a little dust", (g["footSteps"], g["footDust"]))
+    check(g["footPlant"][0] > 20 and g["footPlant"][1] < 0.46, "the feet are set on the ground under them", g["footPlant"])
+    dust = sim("--trackfile", os.path.join(ROOT, "tracks", "dust-bowl.fcft"), "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
+    check(dust["footSteps"][2] >= 2, "the desert is sand underfoot off the road", dust["footSteps"])
+    c = sim(*FOOT, "--holdat", "0.5:D:1.0", "--holdat", "1.0:Space", "--holdat", "1.6:W:1.0", seconds=3)
+    check(c["fMantles"] == 1 and c["footSteps"][4] >= 1, "up on a car: its roof rings underfoot", (c["fMantles"], c["footSteps"]))
+    import tempfile, wave, struct
+    w = tempfile.mkdtemp(); subprocess.run([BIN, "--gunsounds", w], capture_output=True, timeout=60)
+    for n in ("hard", "grass", "sand", "water", "metal"):
+        for v in ("", "2"):
+            f = os.path.join(w, "step_%s%s.wav" % (n, v)); ok = os.path.exists(f)
+            if ok: x = wave.open(f); ok = x.getnframes() > 1000 and max(abs(q) for q in struct.unpack("<%dh" % x.getnframes(), x.readframes(x.getnframes()))) > 8000
+            check(ok, "a footstep on %s (%s), made and heard" % (n, v or "1"), None)
+
+
+@test
 def character_model_poses_are_sound():
     d = sim(*FOOT, seconds=0.5)
     check(d["poseParts"] == 6 and d["poseTris"] < 4000, "the body: six rigid parts, well inside the 360's budget", (d["poseParts"], d["poseTris"]))
     check(d["poseChecked"] >= 1000 and d["poseBad"] == 0, "every pose (each gun; stand, run, sprint, crouch, air, land, slide, mantle, roll, down, cheer, ADS) has sound numbers", (d["poseChecked"], d["poseBad"]))
     check(d["poseHandErr"] < 0.05, "the hands are on the gun in every two-handed pose (m)", d["poseHandErr"])
+    # 3.6.10.24 a reload you can watch: the left hand's way from the fore-end to the magazine, the belt and back
+    check(d["reloadPoses"] >= 300 and d["reloadReach"] < 0.09, "in every gun's reload (standing, crouched, running) the left hand reaches where it is going (m short at most)", (d["reloadPoses"], d["reloadReach"]))
+    check(d["reloadBelt"] < 0.03 and d["reloadWell"] < 0.04, "it comes to the pouches on the belt, and to the magazine in the gun (m, the worst gun)", (d["reloadBelt"], d["reloadWell"]))
     check(d["poseLegTurn"] < 3.2, "2.9.9.26 no leg turned more than half round (a crouch swung one a whole turn)", d["poseLegTurn"])
 
 
@@ -2039,9 +2520,9 @@ def reloads_take_their_time_and_refill_the_magazine():
     aim = ("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimat", -400, 30, -100, "--gun", 2)
     d = sim(*aim, "--press", "1.5:R", seconds=3.4)
     check(d["reloadsDone"] == 1 and d["dryClicks"] == 0, "R reloads a rifle before it is empty", (d["reloadsDone"], d["dryClicks"]))
-    between(d["reloadTook"], 1.45, 1.5, "a rifle's reload")
+    between(d["reloadTook"], 1.6, 1.65, "a rifle's reload (2.9.9.30 the AK's, 1.6 s)")
     d = sim(*aim, seconds=1.0)
-    check(d["meMag"] < 8, "firing takes rounds out of the magazine", d["meMag"])
+    check(d["meMag"] < 30, "firing takes rounds out of the AK's 30-round magazine", d["meMag"])
     full = sim(*aim, "--press", "1.5:R", seconds=3.4)
     check(full["meMag"] + full["meReserve"] == d["meMag"] + d["meReserve"] - (full["footShots"] - d["footShots"]), "a reload moves rounds from what you carry into the gun, none lost", (full["meMag"], full["meReserve"], d["meMag"], d["meReserve"]))
     d = sim("--track", 0, "--state", 3, "--mode", 0, "--press", "0.05:G", "--hold", "F", "--faceai", "--gun", 4, seconds=9)
@@ -2081,14 +2562,14 @@ def rarity_tiers_on_the_guns_lying_about():
     check(all(spread[i] > spread[i + 1] for i in range(4)) and all(rel[i] > rel[i + 1] for i in range(4)), "and is steadier and quicker to reload", (spread, rel))
     a = sim(*SHOW, "--seed", 7, seconds=3); b = sim(*SHOW, "--seed", 7, seconds=3); c = sim(*SHOW, "--seed", 8, seconds=3)
     tiers = lambda d: [tuple(int(v) for v in x.split(":")) for x in d["dropRar"].split(";")]
-    check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 11, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
+    check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 12, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
     check(all(r == 0 for k, r in tiers(a) if k >= 6), "medkits and armour have no tier", a["dropRar"])
     check(a["x"] == b["x"] and a["z"] == b["z"], "and the same drive", (a["x"], b["x"]))
     allt = set()
     for t in range(4):
         d = sim("--track", t, "--state", 3, seconds=0.2)
         guns = [(k, r) for k, r in tiers(d) if k < 6]
-        check(len(guns) == 0 and len(tiers(d)) > 10, "track %d: 2.9.1 the town has ammunition and medkits, no guns (those are the showdown's)" % t, d["dropRar"])
+        check(3 <= len(guns) <= 6 and len(tiers(d)) > 10, "track %d: ammunition and medkits, and (3.6.10.53) a few guns among them" % t, d["dropRar"])
     for sd in range(7, 15):
         allt |= {r for k, r in tiers(sim(*SHOW, "--seed", sd, seconds=0.5)) if k < 6}
     check(len(allt) >= 4, "the tiers turn up", sorted(allt))
@@ -2134,7 +2615,7 @@ def showdown_without_you_is_fought_by_the_five_who_beat_you():
 def showdown_drive_to_the_ring_then_countdown_then_fight():
     t = prep_at()
     d = sim(*SHOW, seconds=3)
-    check(d["shdPhase"] == 1 and d["onFoot"] == 0 and d["drops"] == 11 and d["aiDead"] == 5, "over the line: still driving, the pick-ups are down, the five who missed the cut are gone", (d["shdPhase"], d["onFoot"], d["drops"], d["aiDead"]))
+    check(d["shdPhase"] == 1 and d["onFoot"] == 0 and d["drops"] == 12 and d["aiDead"] == 5, "over the line: still driving, the pick-ups are down, the five who missed the cut are gone", (d["shdPhase"], d["onFoot"], d["drops"], d["aiDead"]))
     start = (d["x"], d["z"])
     d = sim(*SHOW, "--hold", "F", "--faceai", seconds=t + 19)
     fs = fighters(d)
@@ -2212,21 +2693,21 @@ def mini_wardens_in_free_roam():
     """Free roam: mini Wardens land near you (now and then, one to three at a time), jet at you, fight you hand to hand
     on foot and shoot at your car. Every weapon beats them (2.6.3); they leave flowers that add up to levels, each unlocking an
     attribute. Run one down and the flowers towards your next level are lost, and a Warden fires a rocket at you."""
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", seconds=40)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", seconds=40)
     check(d["miniSpawned"] == 1 and d["minis"] == 1, "one lands near you", (d["miniSpawned"], d["minis"]))
     check(d["carHp"] < 90 and d["miniJets"] >= 1, "it jets in and shoots your parked car", (d["carHp"], d["miniJets"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", 2, seconds=20)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", 2, seconds=20)
     check(d["miniKilled"] == 1 and d["minis"] == 0, "rifle rounds take it down (2.6.3: every weapon does)", (d["miniKilled"], d["minis"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--outcar", "--footai", seconds=45)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--outcar", "--footai", "--objdone", seconds=45)   # (3.6.10.48 --objdone: the usual pace, not the objectives' hurry)
     check(d["miniKilled"] == 1 and d["roamFlowers"] >= 2 and d["footHp"] > 0, "your fists beat it, and you pick up its flowers", (d["miniKilled"], d["roamFlowers"], d["footHp"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--auto", "--flowers", 30, seconds=12)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--auto", "--flowers", 30, seconds=12)
     check(d["miniRams"] == 1 and d["miniKilled"] == 1, "driving into it takes it down", (d["miniRams"], d["miniKilled"]))
     check(d["roamFlowers"] == 25 and d["miniRockets"] == 1, "but the flowers towards the next level are gone, and a Warden fires on you", (d["roamFlowers"], d["miniRockets"]))
-    d = sim("--track", 1, "--state", 3, "--mode", 1, "--flowers", 300, seconds=1)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--flowers", 300, seconds=1)
     check(d["level"] == 8 and d["footMaxHp"] == 125, "300 flowers: every level, and 125 health on foot", (d["level"], d["footMaxHp"]))
-    d = sim("--track", 2, "--state", 3, "--mode", 1, "--auto", seconds=360)
+    d = sim("--noeyes", "--track", 2, "--state", 3, "--mode", 1, "--auto", "--objdone", seconds=360)
     check(9 <= d["miniSpawned"] <= 24 and d["miniSpawned"] % 3 == 0, "they land on their own, in threes, every minute or so", d["miniSpawned"])
-    d = sim("--track", 1, "--state", 3, "--auto", "--minisnow", seconds=60)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--auto", "--minisnow", seconds=60)
     check(d["miniSpawned"] == 0, "never in a race", d["miniSpawned"])
 
 @test
@@ -2294,6 +2775,500 @@ def track_files_cannot_crash_the_game():
 
 
 @test
+def free_roam_builds_ramps_with_flowers():
+    """3.6.10.25: in free roam BUILD RAMP (V) puts a ramp ahead for 12 flowers; held, a big jump for 30. Nothing is spent
+    when it can't go there or you haven't the flowers; spending them never costs a level; driving over one is a jump."""
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.1", seconds=3)
+    check(d["craftMade"] == 1 and d["craftPieces"] == 1 and d["roamFlowers"] == 38 and d["flowersEver"] == 50, "a tap: a ramp, 12 flowers spent, the 50 picked up still counted", (d["craftMade"], d["roamFlowers"], d["flowersEver"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.8", seconds=3)
+    check(d["craftMade"] == 1 and d["roamFlowers"] == 20, "held: a big jump, 30 spent", (d["craftMade"], d["roamFlowers"]))
+    lv = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, seconds=1)
+    check(d["level"] == lv["level"] and lv["level"] >= 2, "and the level is what 50 flowers give (not 20)", (d["level"], lv["level"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 5, "--holdat", "1.5:V:0.1", seconds=3)
+    check(d["craftMade"] == 0 and d["craftRefused"] == 1 and d["roamFlowers"] == 5, "5 flowers: refused, nothing spent", (d["craftMade"], d["craftRefused"], d["roamFlowers"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--flowers", 50, "--holdat", "1.5:V:0.1", "--holdat", "2.2:V:0.1", seconds=3)
+    check(d["craftMade"] == 1 and d["craftRefused"] == 1, "a second in the same place: refused", (d["craftMade"], d["craftRefused"]))
+    a = sim("--track", 0, "--state", 3, "--mode", 1, "--gas", "--flowers", 50, "--holdat", "2.5:V:0.1", seconds=6)
+    b = sim("--track", 0, "--state", 3, "--mode", 1, "--gas", "--flowers", 50, seconds=6)
+    check(a["maxAir"] > 0.4 and b["maxAir"] < 0.1, "driving over it: airborne (s in the air, with and without)", (a["maxAir"], b["maxAir"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--flowers", 50, "--holdat", "4:V:0.1", seconds=6)
+    check(d["craftMade"] == 0 and d["roamFlowers"] == 50, "not in a race", (d["craftMade"], d["roamFlowers"]))
+
+
+@test
+def a_phone_rides_the_jetski():
+    """3.6.10.65 (the user: on Android the controls are all screwy on a jetski): sat on it, a phone had the on-foot buttons
+    (RUN, JUMP, ROLL, a walking stick), none of which ride it. Now the car's: GAS, BRAKE, BOOST, the steering stick (pushed
+    up it leans forward), GUN to draw it (then FIRE), and OFF."""
+    J = ("--noeyes", "--touch", "--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*J, seconds=2)
+    btns = d["touchBtns"].split(",")
+    check(d["jskiRiding"] == 1 and all(b in btns for b in ("GAS", "BRAKE", "BOOST", "GUN", "OFF")) and not any(b in btns for b in ("RUN", "JUMP", "ROLL", "CROUCH")),
+          "on the jetski: its own buttons, none of the on-foot ones", d["touchBtns"])
+    g = sim(*J, "--touchhold", "GAS", seconds=8)
+    check(g["jskiTravel"] > 60 and g["jskiTop"] > 12, "GAS rides it across the lake (m, m/s)", (g["jskiTravel"], g["jskiTop"]))
+    t = sim(*J, "--touchhold", "GAS", "--touchsteer", 1, seconds=8)
+    check(abs(math.remainder(t["jskiYaw"] - g["jskiYaw"], 2 * math.pi)) > 0.8, "and the steering stick turns it", (t["jskiYaw"], g["jskiYaw"]))
+    b = sim(*J, "--touchhold", "BOOST", "--touchhold", "GAS", seconds=8)
+    check(b["jskiTop"] > g["jskiTop"] + 1, "BOOST goes faster", (b["jskiTop"], g["jskiTop"]))
+
+
+@test
+def a_jetski_waits_on_bayside_breakers_lake():
+    """3.6.10.25: in free roam on Bayside Breaker a jetski is moored at the edge of the lake; GET OUT / IN (G) near it puts
+    you on it; the throttle takes it across the lake on the water's surface, and it stops at the shore. Out on the lake
+    G is refused; near the shore it puts you on dry land. Not on other tracks, not in a race."""
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
+    x, y, z = d["jskiPos"]
+    check(d["jskiHere"] == 1 and 150 < x < 260 and abs(y) < 1.0, "moored on the lake, at the water's edge, afloat", (d["jskiHere"], d["jskiPos"]))
+    check(sim("--noeyes", "--track", 0, "--state", 3, "--mode", 1, seconds=1)["jskiHere"] == 0, "none on Hilltop Heights")
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=8)
+    check(d["jskiRiding"] == 1 and d["jskiTravel"] > 80 and d["jskiTop"] > 15 and abs(d["jskiPos"][1]) < 1.0 and d["dead"] == 0,
+          "ridden: across the lake at speed, on the surface (m, m/s, height)", (d["jskiRiding"], d["jskiTravel"], d["jskiTop"], d["jskiPos"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", seconds=25)
+    check(d["jskiBeach"] >= 1 and d["jskiRiding"] == 1 and abs(d["jskiPos"][1]) < 1.0, "at the far shore it runs aground and stays on the water", (d["jskiBeach"], d["jskiPos"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--hold", "UP", "--press", "4:G", seconds=6)
+    check(d["jskiRiding"] == 1, "out on the lake you can't step off", d["jskiRiding"])
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    fy = float(d["fpos"].split(";")[0].split(",")[1])
+    check(d["jskiRiding"] == 0 and d["meOn"] == 1 and fy > 0.2, "at its mooring: off, standing on dry land (height)", (d["jskiRiding"], d["meOn"], fy))
+    # 3.6.10.33 the course is off for now: getting on is just a ride; 3.6.10.35 on the lake's roaming sets, as big as the
+    # course's last laps had, there whether you ride or not, a new one every 25 to 50 s, the water never jumping
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=12)
+    check(d["jcShown"] == 0 and d["jcCounts"] == 0 and d["lakeAmp"] > 0.05, "on the jetski: no course, the roaming sets (shown, countdowns, m)", (d["jcShown"], d["jcCounts"], d["lakeAmp"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=12)
+    check(d["lakeAmp"] > 0.05, "roaming on foot: the sets are there too (m)", d["lakeAmp"])
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=150)
+    check(d["lakeSets"] >= 4 and 0.05 < d["lakeAmp"] < 0.9, "they change as you roam (sets made, m now)", (d["lakeSets"], d["lakeAmp"]))
+    # the buoy course (--jetcourse): there once you are on it, round the lake on the water; ridden round its line, three laps finish
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=2)
+    check(d["jcShown"] == 1 and d["jcBuoys"] > 60 and 400 < d["jcLen"] < 3000 and d["jcRunning"] == 0, "on the jetski: a buoy course (buoys, m round), waiting at the line", (d["jcShown"], d["jcBuoys"], d["jcLen"]))
+    # 3.6.10.26 the start: stopped behind the gate in the lane, facing it: 3, 2, 1, GO; away early: a false start
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetcourse", seconds=6)
+    check(d["jcCounts"] == 0 and d["jcRunning"] == 0, "at the mooring (not in the lane): no countdown", (d["jcCounts"], d["jcRunning"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", seconds=6)
+    check(d["jcCounts"] == 1 and d["jcRunning"] == 1 and d["jcFalse"] == 0, "on the grid, stopped: the countdown, then the race is on", (d["jcCounts"], d["jcRunning"], d["jcFalse"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--holdat", "1.5:UP:3", seconds=6)
+    check(d["jcFalse"] == 1 and d["jcRunning"] == 0, "away during the countdown: a false start", (d["jcFalse"], d["jcRunning"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", seconds=150)
+    check(d["jcFinishes"] == 1 and d["jcLaps"] >= 3 and d["jcOuts"] == 0 and d["jskiBeach"] == 0 and 60 < d["jcBest"] < 200,
+          "round its line: three laps and a time, never outside the buoys or aground (s)", (d["jcFinishes"], d["jcLaps"], d["jcOuts"], d["jskiBeach"], d["jcBest"]))
+    check(d["lakeSets"] >= 4 and d["jskiAirs"] >= 1, "new waves each lap (sets of waves), and air off them", (d["lakeSets"], d["jskiAirs"], d["jskiMaxAir"]))
+    check(d["jskiLean"] >= 0.85 and d["jskiLeanErr"] <= 0.07, "3.6.10.30 its roll is the lean the turn asks for, not the waves' (rad off on average)", (d["jskiLean"], d["jskiLeanErr"]))
+    check(d["jskiLandings"] >= 10 and d["jskiClean"] >= 0.75 * d["jskiLandings"] and d["jskiWipeouts"] == 0,
+          "3.6.10.32 setting up its landings with its weight, most are clean and none a wipeout (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
+    check(d["jskiFollow"] >= 0.4, "3.6.10.28 at racing speed the hull's pitch follows the water's slope under it (0.16 before: rocking to its own beat)", d["jskiFollow"])
+    setup = d["jskiClean"] / max(1, d["jskiLandings"])
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--jetlean", 1, seconds=150)
+    # (3.6.10.34 against setting them up: its own wake adds short hops, where the lean has no time to matter)
+    check(d["jskiWipeouts"] >= 2 and d["jskiClean"] / max(1, d["jskiLandings"]) < setup - 0.1, "3.6.10.32 leaning forward in the air: nose in and wipeouts (landings, clean, nose in, wipeouts)", (d["jskiLandings"], d["jskiClean"], d["jskiStuffs"], d["jskiWipeouts"]))
+    turn = {}
+    for k in ("I", None, "K"):
+        hold = ["--holdat", "1:W:12", "--holdat", "4:A:8"] + (["--holdat", "4:%s:8" % k] if k else [])
+        turn[k] = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", *hold, seconds=12)
+    check(turn["I"]["jskiYawMax"] > turn[None]["jskiYawMax"] * 1.15 > turn["K"]["jskiYawMax"] * 1.15 and turn["K"]["jskiTop"] > turn["I"]["jskiTop"] - 1.5,
+          "3.6.10.32 leaning forward carves a tighter turn, back a wider one, no slower (rad/s; m/s; 3.6.10.38 on the calmer sets the speeds are close)", {k: (v["jskiYawMax"], v["jskiTop"]) for k, v in turn.items()})
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--jetgrid", "--jetauto", "--press", "20:G", seconds=24)
+    check(d["jcShown"] == 1 or d["jskiRiding"] == 1, "out on the course G is refused (the course stays)", (d["jcShown"], d["jskiRiding"]))
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", "--press", "2:G", seconds=4)
+    check(d["jcShown"] == 0, "off the jetski: the course is gone", d["jcShown"])
+    # 3.6.10.27 your own licensed jetski: the zip you bought, put in a "models" folder in the game folder, read when the
+    # game starts (a made-up one here, built like 3DLowPoly's: an .obj and a textures.zip inside, compressed); a broken
+    # one, the game's own
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        import zipfile, zlib, struct, io
+        mdir = os.path.join(home, ".fogcityfury", "models"); os.makedirs(mdir)
+        def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+        rows = b"".join(b"\0" + bytes([200, 40, 40] * 4) for _ in range(4))
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+        def kit(face):
+            tex = io.BytesIO(); zipfile.ZipFile(tex, "w", zipfile.ZIP_DEFLATED).writestr("FINAL_jetski_1001_BaseColor.png", png)
+            objtext = "v 0 0 0\nv 1 0 0\nv 0 0.4 0\nv 1 0.4 0\nvt 0.5 0.5\nvn 0 1 0\n" + face
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("Jet_Ski/Jet_Ski.obj", objtext * 1); z.writestr("Jet_Ski/textures.zip", tex.getvalue())
+            return out.getvalue()
+        open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\n"))
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiLicensed"] == 1 and d["jskiBaked"] == 0 and d["jskiHere"] == 1, "the zip in a models folder: it is the jetski", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
+        # 3.6.10.32 the tuning file beside it, read as you get on: a setting it knows is used, others skipped
+        open(os.path.join(mdir, "jetski.cfg"), "w").write("# notes\nMASS = 500   # heavier\nNOPE = 1\nK = abc\n\n")
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onjet", seconds=3)
+        check(d["jskiCfg"] == 1 and d["jskiCfgSkipped"] == 2 and d["jskiRiding"] == 1, "jetski.cfg: one setting used, the two bad lines skipped", (d["jskiCfg"], d["jskiCfgSkipped"]))
+        os.remove(os.path.join(mdir, "jetski.cfg"))
+        open(os.path.join(mdir, "Jet Ski by 3DLowPoly.zip"), "wb").write(kit("f 1/1/1 2/1/1 9/1/1\n"))   # (a corner that isn't there)
+        d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check((d["jskiLicensed"] == 0 or d["jskiBaked"] == 1) and d["jskiHere"] == 1, "a broken one: not used (the game's own, or one built in), and no harm done", (d["jskiLicensed"], d["jskiBaked"], d["jskiHere"]))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+        shutil.rmtree(home, ignore_errors=True)
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 0, "--onjet", seconds=3)
+    check(d["jskiRiding"] == 0 and d["jskiRides"] == 0, "not in a race", (d["jskiRiding"], d["jskiRides"]))
+
+
+@test
+def a_gun_on_the_jetski():
+    """3.6.10.33: on the jetski, Q (Y on a pad) draws whatever gun you have and puts it away. Out, it is held one-handed,
+    the left hand on the bars, pointing where you aim to either side (not behind) and firing; down the sights both hands
+    are on it, the bars let go, so it coasts. With no gun there is nothing to draw."""
+    base = ("--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*base, "--keys", 20, "--press", "1:Q", seconds=3)
+    check(d["jskiGunOut"] == 1 and d["jskiOneHand"] == 1 and d["jskiHandErr"] < 0.05, "Q: a gun out, in one hand, the hand on its grip (m off)", (d["jskiGunOut"], d["jskiOneHand"], d["jskiHandErr"]))
+    d = sim(*base, "--keys", 20, "--press", "1:Q", "--press", "2.5:Q", seconds=4)
+    check(d["jskiGunOut"] == 0 and d["jskiHolsters"] == 2, "Q again: put away", (d["jskiGunOut"], d["jskiHolsters"]))
+    d = sim(*base, "--press", "1:Q", seconds=3)
+    check(d["jskiGunOut"] == 0, "no gun yet: nothing to draw", d["jskiGunOut"])
+    d = sim(*base, "--keys", 20, seconds=2); yaw = d["jskiYaw"]; x0, _, z0 = d["jskiPos"]
+    for name, rel, shoots in (("ahead", 0.0, True), ("to the left", 1.2, True), ("to the right", -1.2, True), ("behind", 3.0, False)):
+        x, z = x0 + 30 * math.sin(yaw + rel), z0 + 30 * math.cos(yaw + rel)
+        d = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "2:F:3", "--aimat", x, 1.5, z, seconds=5)
+        if shoots:
+            check(d["jskiGunShots"] >= 1 and abs(d["jskiAimRel"] - rel) < 0.15 and d["jskiHandErr"] < 0.05, "one-handed, aimed %s: it points there and fires (rad, shots, m)" % name, (d["jskiAimRel"], d["jskiGunShots"], d["jskiHandErr"]))
+        else:
+            check(d["jskiGunShots"] == 0, "aimed behind: no shot", d["jskiGunShots"])
+    go = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "1:UP:6", seconds=7)
+    ads = sim(*base, "--keys", 20, "--press", "1:Q", "--holdat", "1:UP:6", "--ads", seconds=7)
+    check(ads["adsK"] > 0.9 and ads["jskiOneHand"] == 0 and ads["jskiHandErr"] < 0.05, "down the sights: both hands on it", (ads["adsK"], ads["jskiOneHand"], ads["jskiHandErr"]))
+    check(ads["jskiTop"] < 2 and go["jskiTop"] > 15, "down the sights the bars are let go: throttle held, it coasts (m/s, against without)", (ads["jskiTop"], go["jskiTop"]))
+
+
+@test
+def the_jetski_leaves_a_wake_it_can_feel():
+    """3.6.10.34: the jetski's wake starts at its stern as it moves (game.cpp wake::, the same water on every machine),
+    and the ski rides over wakes in the water: laid across its path, it rocks more crossing it than with the wake
+    left out of what it feels (--nowakefeel); still, it leaves none."""
+    base = ("--track", 1, "--state", 3, "--mode", 1, "--onjet")
+    d = sim(*base, seconds=4)
+    check(d["wakePts"] == 0, "sat still: no wake", d["wakePts"])
+    d = sim(*base, "--holdat", "1:W:5", seconds=5)
+    check(d["wakePts"] >= 15, "under way: a wake point every 0.2 s from the stern", d["wakePts"])
+    p = sim(*base, seconds=2); yaw = p["jskiYaw"]; x, _, z = p["jskiPos"]
+    fx, fz = math.sin(yaw), math.cos(yaw); cx, cz = x + fx * 45, z + fz * 45
+    line = ("--wakeline", cx - fz * 25, cz + fx * 25, cx + fz * 25, cz - fx * 25)
+    # (3.6.10.38 on a calm lake: the roaming sets now surge and lull, rocking it as much as the wake does)
+    feel = sim(*base, "--calmlake", "--holdat", "1:W:8", *line, seconds=8)
+    numb = sim(*base, "--calmlake", "--holdat", "1:W:8", *line, "--nowakefeel", seconds=8)
+    check(feel["jskiWakeFelt"] > 0.1, "a wake across its path is under it (m)", feel["jskiWakeFelt"])
+    check(feel["jskiWobble"] > numb["jskiWobble"] * 1.15, "crossing it, it rocks (rad turned through, against the wake not felt)", (feel["jskiWobble"], numb["jskiWobble"]))
+
+
+@test
+def marine_mayhem_is_a_jetski_race():
+    """3.6.10.36: Marine Mayhem (tracks/marine-mayhem.fcft, bundled): a race on the water, round a bay and through the
+    narrows between two islands, ten racers on jetskis. All its line is water; the race runs as any other (three laps,
+    places); every ski rides the jetski's own physics (the others jump, land and wipe out like yours) and leaves its own
+    wake; none is left stuck."""
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    d = sim("--trackfile", mm, "--state", 3, "--auto", seconds=330)
+    check(d["mmOn"] == 1 and 1300 < d["trackLen"] < 1700, "a water race, about a minute a lap (m)", (d["mmOn"], d["trackLen"]))
+    check(d["mmDry"] == 0, "its line, and its edges, all water at least a metre deep", d["mmDry"])
+    check(d["finished"] == 1 and d["lap"] >= 4 and 50 < d["bestLap"] < 95, "three laps raced, a lap about a minute (s)", (d["finished"], d["lap"], d["bestLap"]))
+    a, l, c, w, mx, top = d["mmAi"]
+    check(a >= 80 and c >= 0.5 * l and w < 40 and mx > 0.4, "(3.6.10.38 on sets half the size) the others ride the physics: jumps, landings mostly clean, a few wipeouts (airs, landings, clean, wipeouts, most air s)", (a, l, c, w, mx))
+    check(20 < top < 33, "at a jetski's speed (m/s)", top)
+    check(d["mmAiTrails"] == 9 and d["jskiAirs"] >= 10, "each of the others leaves its own wake; yours rides the swell", (d["mmAiTrails"], d["jskiAirs"]))
+    check(d["mmRespawns"] <= 2, "none stuck on a shore or lost", d["mmRespawns"])
+    check(d["lakeAmp"] > 0.05, "rolling sets over the course (m)", d["lakeAmp"])
+    # 3.6.10.38 your car: on the menus, on the shore by the start (it was on the seabed under the grid); in the race,
+    # parked there while you ride
+    for st in (1, 2):
+        d = sim("--trackfile", mm, "--state", st, seconds=1)
+        check(d["mmPark"][0] == 1 and d["mmPark"][2] > 0.5 and d["carY"] > 0.5 and abs(d["carX"] - d["mmPark"][1]) < 0.5, "menu %d: your car on dry land by the water, not under it" % st, (d["mmPark"], d["carX"], d["carY"]))
+    check(d["mmPark"][4] < 160, "near the start (m)", d["mmPark"][4])
+    check(d["mmParkGap"] < 0.05 and d["mmMenuGap"] < 0.05, "3.6.10.39 all four wheels on the ground, in the race and on the menus (worst gap, m)", (d["mmParkGap"], d["mmMenuGap"]))
+    # off the jetski at a shore, as on the lake (the race goes on), and back on from the water's edge; your rider not
+    # drawn while you're off it
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", seconds=8)
+    fy = float(d["fpos"].split(";")[0].split(",")[1])
+    check(d["onFoot"] == 1 and fy > 0.3 and d["mmOn"] == 1 and d["mmRiders"] == 9, "at the shore: off, standing on the beach; the others still riding", (d["onFoot"], fy, d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", "--press", "9:G", seconds=11)
+    check(d["onFoot"] == 0 and d["mmRiders"] == 10, "and back on", (d["onFoot"], d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--hold", "UP", "--press", "9:G", seconds=11)
+    check(d["onFoot"] == 0, "out on the water you can't step off", d["onFoot"])
+    # 3.6.10.44 roaming its track: off the ski at the shore, walk to your car, drive it; out, and back to the ski (left
+    # floating where it was). In a race, only the ski
+    road = ("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254)
+    d = sim(*road, "--press", "8:G", "--hold", "UP", seconds=12)
+    check(d["mmInCar"] == 1 and d["onFoot"] == 0 and abs(d["carX"] - d["mmSkiAt"][0]) + abs(d["carZ"] - d["mmSkiAt"][1]) > 15 and d["mmRiders"] == 0,
+          "roaming: in your car, driving it away; the ski left behind, no one on it", (d["mmInCar"], d["carX"], d["carZ"], d["mmSkiAt"], d["mmRiders"]))
+    d = sim(*road, "--press", "8:G", "--press", "10:G", "--footto", 11, 58, -250, "--press", "12:G", seconds=13)
+    check(d["mmInCar"] == 0 and d["onFoot"] == 0 and d["mmRiders"] == 1, "out of it and back on the ski", (d["mmInCar"], d["onFoot"], d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254, "--press", "8:G", seconds=9)
+    check(d["mmInCar"] == 0 and d["onFoot"] == 1, "in a race: the car stays parked", (d["mmInCar"], d["onFoot"]))
+    # 3.6.10.52 driven into the sea: it sinks once and is back on the beach at its spot (it came back on the racing line,
+    # which is the sea, and sank and blew up again and again)
+    d = sim(*road, "--press", "8:G", "--holdat", "9:UP:5", seconds=40)
+    check(d["sinks"] == 1 and d["mmInCar"] == 1 and d["carY"] > 0.5 and abs(d["carX"] - d["mmPark"][1]) < 3, "into the sea: once, then back on the beach (sinks, car x y, its spot)", (d["sinks"], d["carX"], d["carY"], d["mmPark"]))
+    # roaming on after the race: the field goes, and their riders with it (they were left sat in the air)
+    d = sim("--trackfile", mm, "--state", 3, "--auto", "--laps", 1, "--press", "95:RETURN", seconds=100)
+    check(d["state"] == 3 and d["explore"] == 1 and d["mmOn"] == 1 and d["mmRiders"] == 1, "roam on: only you, still on your jetski", (d["state"], d["explore"], d["mmRiders"]))
+    d = sim("--trackfile", mm, "--state", 3, seconds=330)
+    check(d["finished"] == 0 or d["finalPlace"] >= 1, "(no autopilot: still a race)", d["finished"])
+
+
+@test
+def marine_mayhems_races_roll_and_air_pays_flowers():
+    """3.6.10.51: on a water race the sea sends rolls across the racing line: sharp crests with flat water behind, slow
+    or fast, one crest or two, with calm between. Landing a jetski after half a second or more of air earns flowers."""
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    for k in range(4):
+        d = sim("--trackfile", mm, "--state", 3, "--roll", k, seconds=12)
+        n, kind, slow, fast, d2, d3 = d["rolls"]
+        check(n >= 1 and kind == k and (fast if k & 2 else slow) > 0.3 and (slow if k & 2 else fast) == 0, "kind %d: a %s roll on its way" % (k, "fast" if k & 2 else "slow"), d["rolls"])
+        check((d3 if k & 2 else d2) == (k & 1), "kind %d: %s" % (k, "two crests" if k & 1 else "one crest"), d["rolls"])
+    d = sim("--trackfile", mm, "--state", 3, "--auto", seconds=90)
+    check(d["rolls"][0] >= 3, "set after set over a race", d["rolls"])
+    check(d["airFlowers"] >= 3 and d["flowersEver"] >= d["airFlowers"], "air off the rolls pays flowers, and they count towards your levels", (d["airFlowers"], d["flowersEver"]))
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--auto", seconds=40)
+    check(d["rolls"][0] >= 1, "3.6.10.53 roaming rolls too (on the swell alone its jetski jump objective was out of reach)", d["rolls"])
+
+
+@test
+def the_sea_has_its_kinds_and_jumps_sit_under_it():
+    """3.6.10.52: the editor's SEA tool lays stretches of sea of their own kind (calm, swell, slow rolls, fast rolls,
+    mixed), and the rest of the sea has a kind too; a jump on a water track can stand in the sea at a depth, ridden up
+    and launched off when the water bares it, skimmed over when the water covers it. A landing thuds the camera."""
+    tmp = tempfile.mkdtemp()
+    try:
+        sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "tool 7;down 0 0;up;down 0 -650;up;key plus;key plus;key r;wait", seconds=1)
+        f = os.path.join(tmp, "my-track.fcft"); text = open(f).read() if os.path.exists(f) else ""
+        sea = [l for l in text.splitlines() if l.startswith("sea")]
+        check(len(sea) == 1 and "radius 80" in sea[0] and sea[0].rstrip().endswith("calm"), "one stretch in the file (the click on land refused), bigger, its kind changed (mixed, then calm)", sea)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read()
+    def track(extra, calm=False):
+        p = os.path.join(tempfile.gettempdir(), "fcf_sea_%d.fcft" % (abs(hash(extra + str(calm))) % 100000))
+        open(p, "w").write((mm.replace("waves   0.8", "waves 0") if calm else mm) + extra + "\n"); return p
+    # the kinds: the rest of the sea calm, one stretch of fast rolls: only fast sets come, aimed there
+    d = sim("--trackfile", track("sea default calm\nsea 180 -50 radius 90 fast"), "--state", 3, seconds=14)
+    check(d["seaKinds"][0] == 0 and d["seaKinds"][1] == 1, "the rest of the sea calm, one stretch", d["seaKinds"])
+    check(d["rolls"][0] >= 1 and d["rolls"][1] >= 2 and d["rolls"][3] > 0.3 and d["rolls"][2] == 0, "fast rolls only", d["rolls"])
+    d = sim("--trackfile", track("sea default calm"), "--state", 3, seconds=14)
+    check(d["rolls"][0] == 0 and d["seaKinds"][2] == 0 and d["seaKinds"][3] == 0, "all calm: no rolls, no swell", (d["rolls"], d["seaKinds"]))
+    d = sim("--trackfile", track("sea default swell"), "--state", 3, seconds=14)
+    check(d["rolls"][0] == 0 and d["seaKinds"][2] > 0.05, "all swell: the demo's sets, no rolls", (d["rolls"], d["seaKinds"]))
+    # a jump in the sea, ridden straight at on calm water: out of the water it throws you; deep under it, nothing
+    at = ("--state", 3, "--calmlake", "--pos", 120, -44.6, 1.5708, "--hold", "UP")
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3", True), *at, seconds=9)
+    check(d["seaJumps"][0] == 1 and d["seaJumps"][1] > 0 and d["jskiMaxAir"] > 0.3, "lip out of the water: up it and into the air (s)", (d["seaJumps"], d["jskiMaxAir"]))
+    check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
+    check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
+    # the swell bares a shallow one now and then: some runs at it fly, some skim
+    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
+    check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
+    # a car's landing thuds the camera too (it once came down a frame early and none of the landing ran)
+    d = sim("--track", 0, "--state", 3, "--auto", seconds=150)
+    check(d["camThuds"] >= 1 and d["bigAirs"] >= 1, "a car landing: the thud, and BIG AIR again", (d["camThuds"], d["bigAirs"]))
+
+
+@test
+def roam_has_weapons_and_a_giant_cactus_to_finish_dust_bowl():
+    """3.6.10.53: roaming, every track has guns among its pick-ups and the rocket crates work, so every objective can be
+    done; Wardens are announced and lit while the objectives want them. Dust Bowl's last objective is the Giant Cactus:
+    it rises once the rest are done, fires spines, and falls to gunfire, rockets or blasts. Your own launcher and
+    grenades hurt the Sand Elemental too."""
+    for t in (0, 3):
+        d = sim("--track", t, "--state", 3, "--mode", 1, seconds=0.3)
+        check(d["townDrops"] >= 20 and d["townGuns"] >= 4, "track %d: guns among its pick-ups" % t, (d["townDrops"], d["townGuns"]))
+    dust = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, seconds=2)
+    check(d["objKinds"][-1] == 9 and len(d["objKinds"]) == 4, "Dust Bowl: the Giant Cactus last", d["objKinds"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, seconds=40)
+    check(d["cactus"][0] == 0, "not up while the rest are still to do", d["cactus"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", seconds=20)
+    check(d["cactus"][0] == 2 and d["cactus"][3] >= 2 and d["cactus"][5] >= 1, "up: spine volleys, and they hit", d["cactus"])
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", "--onfoot", "--ads", "--aimcactus", "--gun", 6, "--keys", 6, seconds=40)
+    check(d["cactus"][1] == 1 and d["cactus"][6] >= 5, "a sniper rifle brings it down", d["cactus"])
+    f = []
+    for t in range(5, 17): f += ["--fire", t]
+    d = sim("--trackfile", dust, "--state", 3, "--mode", 1, "--cactusnow", "--rockets", 20, *f, seconds=20)
+    check(d["cactus"][7] >= 3 and d["cactus"][2] < 1000, "rockets bite deep", d["cactus"])
+    # Wardens: landing, announced and lit; the rocket crates out while roaming
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=40)
+    check(d["minis"] >= 1, "Hilltop: Wardens land while roaming", d["minis"])
+
+
+@test
+def every_city_has_its_eye():
+    """3.6.10.55 (the user: each city needs an eye): the Eye comes up through any open ground on every track, sand,
+    grass, snow, an empty lot, not just the desert's sand; never on the road, in the water, or in or on a building."""
+    for t in (0, 1, 3, 6):
+        d = sim("--track", t, "--state", 3, "--mode", 1, seconds=120)
+        check(d["eyesMade"] >= 2, "track %d: Eyes come up while you roam" % t, d["eyesMade"])
+    d = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--mode", 1, seconds=120)
+    check(d["eyesMade"] >= 2, "Frostbite: up through the snow", d["eyesMade"])
+
+
+@test
+def motion_blur_and_depth_of_field_are_settings_that_keep():
+    """3.6.10.56: MOTION BLUR (off, low, high) and DEPTH OF FIELD (off, on) on the video page, saved with the rest. Motion
+    blur is in the final pass on every platform (from the camera's turning alone where there's no depth copy: the 360,
+    phones, the web); depth of field needs the PC's depth copy (OpenGL 4)."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2)
+    check(d["camfx"] == [1, 1], "on by default: motion blur low, depth of field on", d["camfx"])
+    d = sim("--track", 0, "--state", 3, "--mb", 2, 0, seconds=0.2)
+    check(d["camfx"] == [2, 0], "--mb sets them", d["camfx"])
+    run = _home()
+    d = run(*_presses("F1", "TAB", "UP", "UP", "RIGHT", "UP", "LEFT", "ESCAPE"))   # (the last two rows: MOTION BLUR up to HIGH; DEPTH OF FIELD can't change without OpenGL 4, as in these headless runs)
+    check(d["camfx"] == [2, 1], "MOTION BLUR to HIGH on the video page; DEPTH OF FIELD stays (no OpenGL 4 here)", d["camfx"])
+    d = run()
+    check(d["camfx"] == [2, 1], "and remembered", d["camfx"])
+
+
+@test
+def render_the_facades_are_drawn_at_start():
+    """3.6.10.57: the buildings' façade layers (facades.h: grime, graffiti, posters, shop signs and awnings, roller
+    shutters, air conditioners, ivy, cracked plaster, drainpipes, window boxes, an old painted advert, rising damp), a
+    texture array made at start-up and laid over the walls by the world's shader (PC, phones, web; not the 360)."""
+    _shot("facades", "--track", 0, "--state", 3)
+    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 12, "twelve layers made", _shot.last[1]["facadeLayers"])
+
+
+@test
+def the_camera_has_its_moments():
+    """3.6.10.60: a wreck near you (yours too) is seen from the side for a beat; a long jump eased back and up looking at
+    the landing; a slide shown from its outside; a wall between camera and car pulled in front of. All camera: the race
+    runs as before. (Headless runs don't draw, so the jump, slide and wall are seen in pictures; the wreck counts here.)"""
+    t, k = find_key("courtyard")
+    d = keyrun(t, k, "--gas", seconds=10)
+    check(d["wrecks"] == 1 and d["camMoments"][0] == 1, "your wreck: the crash cam, once", (d["wrecks"], d["camMoments"]))
+    d = sim("--seed", 5, "--track", 1, "--state", 3, "--auto", seconds=60)
+    check(d["camMoments"][0] <= d["wrecks"] + 1, "no crash cam without a wreck", (d["camMoments"], d["wrecks"]))
+
+
+@test
+def the_text_is_rajdhani():
+    """3.6.10.61 (the user: clean fonts, a bit edgy, instead of the old blocky text): every word the game draws is in
+    Rajdhani Bold (SIL Open Font License, assets/fonts), from a distance-field atlas (tools/bake_font.py, font_sdf.h):
+    letters their own widths now, sharp at any size, an outline and a soft shadow on every platform."""
+    d = sim("--track", 0, "--state", 3, seconds=0.1)
+    W, I, pad = d["fontW"]
+    check(W > I * 1.8, "letters their own widths (WWW wider than III; the old font made them the same)", (W, I))
+    check(14 < W < 30 and pad > 8, "a W about one and a half old letters wide (a real W is wide), controller buttons still inline", d["fontW"])
+    hdr = open(os.path.join(ROOT, "src", "font_sdf.h")).read(1000)
+    check("Open Font License" in hdr and os.path.exists(os.path.join(ROOT, "assets", "fonts", "Rajdhani-OFL.txt")), "the font's licence travels with it", None)
+
+
+@test
+def the_buildings_have_architecture():
+    """3.6.10.62 (the user: the buildings need to look a lot better architecturally, on the 360 and the PC): stone bases,
+    a band over the shops, bands and corner pilasters on older blocks, cornices with a shadow line under them, mansard
+    roofs with dormers, crowns on towers (pyramid, lantern and spire, stepped), fins and spandrels on glass, L-shaped
+    flats. All geometry (world.h cityBuilding), so the 360 gets it too, thinner. The cost stays moderate: the city's
+    building triangles before were 199036 / 121260 / 72780 on Hilltop, Bayside and Downtown."""
+    for t, before in ((0, 199036), (1, 121260), (2, 72780)):
+        n = sim("--track", t, "--state", 3, seconds=0.1)["bldTris"]
+        check(before * 1.15 < n < before * 1.8, "track %d: the buildings have more to them, and not too much more" % t, (n, before))
+    src = open(os.path.join(ROOT, "src", "world.h")).read()
+    check(all(k in src for k in ("auto relief", "auto mansard", "auto crown", "auto glassSkin")), "the parts are there", None)
+    led = src[src.index("auto ledge"):src.index("auto relief")]
+    check(".box(" not in led and "top + 0.06f" not in src, "3.6.10.63 (the user: roof tops flickering on the 360): a ledge is a ring outside the wall, never a lid over the roof, and crowns sink into the roof instead of hovering over it", None)
+
+
+@test
+def bundled_tracks_reach_players_who_had_them_before():
+    """3.6.10.36: a track that comes with a newer game reaches a player who had the older bundled ones (the old marker
+    said all were in); one they delete stays deleted; a new player gets them all."""
+    def run(home): subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x480x24", BIN, "--size", "320", "200", "--frames", "3", "--shot", os.path.join(home, "x.bmp")], env=dict(os.environ, HOME=home), capture_output=True, timeout=120)
+    home = tempfile.mkdtemp(); tdir = os.path.join(home, ".fogcityfury", "tracks"); os.makedirs(tdir); open(os.path.join(tdir, ".bundled-2.9.9.21"), "w").close()
+    run(home); have = sorted(f for f in os.listdir(tdir) if f.endswith(".fcft"))
+    check(have == ["marine-mayhem.fcft"], "a player from before: only the new one put in", have)
+    os.remove(os.path.join(tdir, "marine-mayhem.fcft")); run(home)
+    check(not os.path.exists(os.path.join(tdir, "marine-mayhem.fcft")), "deleted: it stays deleted")
+    home = tempfile.mkdtemp(); run(home); tdir = os.path.join(home, ".fogcityfury", "tracks")
+    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"], "a new player: all of them")
+
+
+@test
+def a_licensed_model_is_baked_not_shipped():
+    """3.6.10.37: tools/bake_models.py turns a model zip you own into src/private/model_jetski.h, which git ignores and
+    the game compiles in (never the web build). What it writes is the game's own triangles, scrambled: no OBJ, PNG or
+    zip in it, the same triangles the game makes from the zip itself."""
+    import zipfile, zlib, struct, io
+    tmp = tempfile.mkdtemp()
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    rows = b"".join(b"\0" + bytes([30, 160, 220] * 4) for _ in range(4))
+    pngb = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    tex = io.BytesIO(); zipfile.ZipFile(tex, "w", zipfile.ZIP_DEFLATED).writestr("FINAL_jetski_1001_BaseColor.png", pngb)
+    objtext = "v 0 0 0\nv 1 0 0\nv 0 0.4 0\nv 1 0.4 0\nv 0.5 0.6 0.2\nvt 0.5 0.5\nvn 0 1 0\nf 1/1/1 2/1/1 3/1/1\nf 2/1/1 4/1/1 3/1/1\nf 3/1/1 4/1/1 5/1/1\n"
+    zp = os.path.join(tmp, "Jet Ski.zip")
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Jet_Ski/Jet_Ski.obj", objtext); z.writestr("Jet_Ski/textures.zip", tex.getvalue())
+    out = os.path.join(tmp, "model_jetski.h")
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "bake_models.py"), zp, out], capture_output=True, text=True, timeout=120)
+    check(r.returncode == 0 and os.path.exists(out), "baked", r.stdout + r.stderr)
+    h = open(out).read()
+    check("namespace baked_jetski" in h and "NV = 5, NI = 9" in h, "the game's triangles: 3 of them, 5 corners", h[:400])
+    check("v 0 0 0" not in h and "PNG" not in h and "IHDR" not in h and "Jet_Ski" not in h, "nothing of the zip, the OBJ or the PNG in it")
+    home = tempfile.mkdtemp(); old = os.environ.get("HOME"); os.environ["HOME"] = home
+    try:
+        md = os.path.join(home, ".fogcityfury", "models"); os.makedirs(md); shutil.copy(zp, md)
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiTris"] == 3 and d["jskiBaked"] == 0, "and the game makes the same 3 from the zip (triangles, built in)", (d["jskiTris"], d["jskiBaked"]))
+    finally:
+        if old is None: os.environ.pop("HOME", None)
+        else: os.environ["HOME"] = old
+    ign = open(os.path.join(ROOT, ".gitignore")).read()
+    check("/src/private/" in ign, "git ignores src/private/")
+    js = open(os.path.join(ROOT, "src", "jetski.h")).read()
+    check('!defined(__EMSCRIPTEN__)' in js and '__has_include("private/model_jetski.h")' in js, "the web build never takes it in")
+    # (a build made with one: the model when there is no models folder)
+    if os.path.exists(os.path.join(ROOT, "src", "private", "model_jetski.h")):
+        d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=1)
+        check(d["jskiLicensed"] == 1 and d["jskiBaked"] == 1, "this build has one built in: used with no models folder", (d["jskiLicensed"], d["jskiBaked"]))
+
+
+@test
+def the_jetski_settings_file_is_documented():
+    """3.6.10.32: docs/jetski.cfg (the file you copy beside your model to tune the jetski) has every setting the game
+    has, at the value it is built with, so loading it changes nothing."""
+    out = subprocess.run([BIN, "--jetcfg"], capture_output=True, text=True, timeout=30).stdout
+    built = dict(l.split(" = ") for l in out.splitlines() if " = " in l)
+    doc = {}
+    for l in open(os.path.join(ROOT, "docs", "jetski.cfg")):
+        l = l.split("#")[0].strip()
+        if l: k, v = [x.strip() for x in l.split("=")]; doc[k] = v
+    check(len(built) >= 40 and set(built) == set(doc), "every setting, and only those", (sorted(set(built) - set(doc)), sorted(set(doc) - set(built))))
+    check(all(float(built[k]) == float(doc[k]) for k in built if k in doc), "at the built-in values", [k for k in built if k in doc and float(built[k]) != float(doc[k])])
+
+
+@test
+def the_editor_places_islets_with_a_sandbar():
+    """3.6.10.23: the ISLETS tool. A click on land is refused; a click in the sea puts an islet there with a sandbar of
+    shallow water from the nearest shore; + makes it bigger, R gives it a lighthouse. A key hidden on it is reached by
+    driving along the bar, without sinking. The file says so and loads back."""
+    tmp = tempfile.mkdtemp()
+    try:
+        d = sim("--state", 2, "--tracksdir", tmp, "--ednew", "--edscript", "tool 6;down 0 0;up;down 0 -650;up;key plus;key r;wait;tool 5;down 0 -650;up;wait", seconds=1)
+        f = os.path.join(tmp, "my-track.fcft"); text = open(f).read() if os.path.exists(f) else ""
+        isl = [l for l in text.splitlines() if l.startswith("islet")]
+        check(len(isl) == 1 and "radius 15" in isl[0] and "lighthouse" in isl[0], "one islet in the file (the click on land refused), bigger, with a lighthouse", isl)
+        r = sim("--trackfile", f, "--state", 3, "--mode", 1, "--keyrun", 0, seconds=30)
+        check(r["keys"] & 1 and r["sinks"] == 0 and 1.5 < r["y"] < 4, "its key is reached over the sandbar: collected, not sunk, standing on the islet", (r["keys"], r["sinks"], r["y"]))
+        open(f, "w").write(text.replace(isl[0], "islet 0 0 radius 1e9 lighthouse\nislet nan nan\n" + isl[0]))
+        r = sim("--trackfile", f, "--state", 3, "--mode", 1, "--keyrun", 0, seconds=30)
+        check(r["keys"] & 1 and r["sinks"] == 0, "an islet on land and one of rubbish numbers are left out; the real one still stands", (r["keys"], r["sinks"]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test
+def a_car_floats_before_it_sinks():
+    """3.6.10.23: water physics. Deep water carries a car on the real surface for about three seconds (it does not
+    sink at once); the shallows only drag at it."""
+    t, k = find_key("pier")
+    d = keyrun(t, k, "--gas", seconds=8.5)
+    check(d["dead"] == 0 and d["sinks"] == 0 and d["floatT"] > 1.0, "off the pier: afloat, not sunk", (d["dead"], d["sinks"], d["floatT"]))
+    t, k = find_key("island")
+    d = keyrun(t, k)
+    check(d["keys"] & (1 << k) and d["floatT"] < 0.3 and d["sinks"] == 0, "over a sandbar the car keeps its wheels on the bed", (d["keys"], d["floatT"], d["sinks"]))
+
+
+@test
 def the_editor_makes_a_track_you_can_race():
     """The editor, driven by its test script: a new track, a point moved, a point added, a lagoon dug, a tunnel under
     it, a shortcut. It saves the track as a file; the file loads; a race on it finishes, through the tunnel."""
@@ -2350,7 +3325,7 @@ def bundled_tracks_match():
     """2.9.9.21: the desert and ice tracks are baked into the game (src/tracks_bundled.h) and put into the player's
     own tracks folder the first time it runs; the copies must match tracks/. A game run with a fresh HOME gets them."""
     h = open(os.path.join(ROOT, "src", "tracks_bundled.h")).read()
-    for f in ("dust-bowl.fcft", "frostbite.fcft"):
+    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"):
         t = open(os.path.join(ROOT, "tracks", f)).read()
         check(('{ "%s", R"FCFT(' % f) + t + ')FCFT" }' in h, "%s baked in, the same as tracks/%s" % (f, f))
     home = tempfile.mkdtemp(); env = dict(os.environ, HOME=home)
@@ -2378,7 +3353,8 @@ def people_on_foot_bend_like_skin():
 @test
 def eyeball_nate_comes_up_out_of_the_sand():
     """2.9.9.24: in free roam, every so often Eyeball Nate heaves up out of the sand in front of you (desert sand, or a
-    beach) with a puff of sand and a growl, watches you a while and sinks back. A rocket pops it. Not in races."""
+    beach) with a puff of sand and a growl, watches you a while and sinks back. A rocket pops it. Not in races.
+    3.6.10: it stares; a full stare marks you and sends the mini Wardens; shooting it (the pupil x3) blinds it."""
     f = os.path.join(ROOT, "tracks", "dust-bowl.fcft")
     d = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=11)
     check(d["eyesMade"] == 1 and d["eyesNow"] == 1 and d["eyesGrowls"] >= 1, "one comes up, growling", (d["eyesMade"], d["eyesNow"], d["eyesGrowls"]))
@@ -2390,6 +3366,153 @@ def eyeball_nate_comes_up_out_of_the_sand():
     check(l["eyesMade"] >= 2, "they keep coming up", l["eyesMade"])
     r = sim("--trackfile", f, "--state", 3, "--auto", seconds=60)
     check(r["eyesMade"] == 0, "not in a race", r["eyesMade"])
+    # 3.6.10 it stares while it can see you; the stare filled, it marks you and the minis come; shot, it's blinded
+    check(d["eyesStareMax"] > 0.5 and d["eyesMarks"] == 0, "it stares at you once it's up", (d["eyesStareMax"], d["eyesMarks"]))
+    m = sim("--trackfile", f, "--state", 3, "--mode", 1, seconds=30)
+    check(m["eyesMarks"] == 1 and m["eyesSent"] >= 2, "left alone it marks you, and two or more mini Wardens are sent", (m["eyesMarks"], m["eyesSent"]))
+    b = sim("--trackfile", f, "--state", 3, "--mode", 1, "--onfoot", "--eyeshots", 12, seconds=14)
+    check(b["eyesBlinded"] == 1 and b["eyesMarks"] == 0 and b["eyesSent"] == 0, "shot in the eye (the game's own bullets) it's blinded before it marks you", (b["eyesBlinded"], b["eyesMarks"], b["eyesSent"]))
+
+
+@test
+def the_drive_probe_writes_reads_and_replaces():
+    """3.6.8: the drive probe (the track cache's first step) makes its folder in the save folder, writes 16 MB, reads it back
+    with every byte right, and a file renamed over another replaces it. It leaves no files behind."""
+    home = tempfile.mkdtemp()
+    p = subprocess.run([BIN, "--driveprobe", "--sim", "--seconds", "1", "--track", "0"], capture_output=True, text=True, timeout=120, env=dict(os.environ, HOME=home))
+    lines = [l for l in p.stderr.splitlines() if l.startswith("probe:")]
+    check(any("folder made" in l for l in lines), "the cache folder is made", lines[:1])
+    check(any("every byte right: yes" in l for l in lines), "16 MB written and read back intact", lines)
+    check(any("rename over an existing file: yes" in l for l in lines), "a file renamed over another replaces it", lines)
+    left = [f for _, _, fs in os.walk(home) for f in fs if f.startswith("probe")]
+    check(not left, "nothing left behind", left)
+
+
+@test
+def the_world_is_the_same_on_any_number_of_threads():
+    """3.1 and 3.2: the world is built on all the machine's cores (jobs.h) with wide maths (simd.h): the ground, the road
+    stamped into it (four squares at a time), every building and tree (their random numbers drawn in order, their
+    meshes made on the workers and joined in order), the lamps, the sea. Whatever the threads, and with the plain maths
+    (--nosimd), it comes out the same bytes, by checksum: heights, the distance-to-road map, the terrain mesh, every
+    prop mesh and collision box. On every kind of track, the desert and the ice included. (3.6.2: the props, the 360's
+    layout and the sea were also checked byte for byte against the build before, with the 360's cell layout built on
+    the PC.) The walking mesh (Recast, in 4 x 4 tiles on the workers) comes out the same on any number of threads too."""
+    for tr in (0, 1, 6, os.path.join(ROOT, "tracks", "dust-bowl.fcft"), os.path.join(ROOT, "tracks", "frostbite.fcft")):
+        trk = ("--trackfile", tr) if isinstance(tr, str) else ("--track", tr); tr = os.path.basename(tr) if isinstance(tr, str) else tr
+        one = sim(*trk, "--threads", 1, "--nosimd", seconds=0.5)
+        check(one["threads"] == 1 and one["jobRuns"] == 0, "track %s, --threads 1: no workers" % tr, (one["threads"], one["jobRuns"]))
+        for args in (("--threads", 1), ("--threads", 4), ("--threads", 8), ("--threads", 3, "--nosimd")):
+            d = sim(*trk, *args, seconds=0.5)
+            check(d["worldSum"] == one["worldSum"] and d["worldSum"] != 0, "track %s %s: the same world" % (tr, " ".join(map(str, args))), (d["worldSum"], one["worldSum"]))
+        many = sim(*trk, "--threads", 4, seconds=0.5)
+        check(many["threads"] == 4 and many["jobRuns"] >= 3, "track %s, --threads 4: the build ran as jobs" % tr, (many["threads"], many["jobRuns"]))
+    a = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 1, "--nosimd", seconds=20)
+    b = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", "--threads", 4, seconds=20)
+    ka = tuple(a[k] for k in ("x", "z", "dist", "heading", "maxSpeed")); kb = tuple(b[k] for k in ("x", "z", "dist", "heading", "maxSpeed"))
+    check(ka == kb, "and a race on it runs the same", (ka, kb))
+    walk = [sim("--track", 3, "--state", 3, "--mode", 2, "--sdnow", "--auto", "--keys", 5, "--footai", "--threads", n, seconds=40) for n in (1, 2, 8)]
+    kw = [(w["navOk"], w["navPolys"], w["walkX"], w["walkZ"], w["aiDead"], w["navQueries"]) for w in walk]
+    check(kw[0][0] == 1 and kw[0][1] > 50 and kw[0] == kw[1] == kw[2], "the showdown's walking mesh, and the fight on foot, the same on 1, 2 and 8 threads", kw)
+
+
+@test
+def no_ai_rockets_in_free_roam():
+    """2.9.9.31: in free roam the AI cars carry no rockets (bunched on the grid at the start, they fired at each other
+    and the rockets flew on into empty buildings). In a race they still do, only with a clear line to the car."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, seconds=20)
+    check(d["aiRocketsFired"] == 0, "free roam: no AI rockets", d["aiRocketsFired"])
+    r = sim("--track", 1, "--state", 3, "--mode", 0, "--auto", seconds=60)
+    check(r["aiRocketsFired"] >= 3 and r["aiRocketHits"] >= 1, "a race: they still fire, and hit", (r["aiRocketsFired"], r["aiRocketHits"]))
+
+
+@test
+def every_gun_has_its_own_sound():
+    """2.9.9.30: each gun's shot is a real recording (Snake's Authentic Gun Sounds, in the game as 4-bit ADPCM): loud at
+    once, then dying away; the sniper's rolls on longest, the SMG's is shortest. And each gun's reload and rack, the dry
+    click, a grenade's pin. --gunsounds dir writes them out (as the game unpacks them) as WAVs to listen to."""
+    import tempfile, wave, struct
+    d = tempfile.mkdtemp(); p = subprocess.run([BIN, "--gunsounds", d], capture_output=True, text=True, timeout=60)
+    check(p.returncode == 0, "--gunsounds runs", p.stderr[-200:])
+    lens = {}
+    for n in ("fists", "pistol", "rifle", "smg", "shotgun", "launcher", "sniper", "dry", "pin", "pistol_out", "pistol_in", "ak_out", "ak_in", "308_out", "308_in", "shell", "ak_rack", "pistol_rack", "pump", "bolt"):
+        f = os.path.join(d, n + ".wav")
+        if not os.path.exists(f): check(False, "%s.wav written" % n); continue
+        w = wave.open(f); sr = w.getframerate(); x = struct.unpack("<%dh" % w.getnframes(), w.readframes(w.getnframes())); lens[n] = len(x) / sr
+        pk = max(abs(v) for v in x) / 32000.0
+        check(pk > 0.4, "%s: loud" % n, round(pk, 2))
+        if n in ("pistol", "rifle", "smg", "shotgun", "sniper"):
+            at = max(range(len(x)), key=lambda i: abs(x[i])) / sr
+            q = len(x) // 10; head = sum(v * v for v in x[:q]) / q; tail = sum(v * v for v in x[-q:]) / q
+            check(at < 0.03 and tail < head * 0.05, "%s: a shot's shape (loudest at once, then dying away)" % n, (round(at, 3), round(tail / max(head, 1), 4)))
+    check(lens.get("sniper", 0) > lens.get("rifle", 9) > lens.get("smg", 9), "the sniper's rolls on longest, the SMG's is shortest", lens)
+
+
+@test
+def harbour_deep_is_off_the_track_screen():
+    """2.9.9.30: Harbour Deep left the track screen (Dust Bowl, the desert, races its roads). It stays in the list,
+    hidden as Space Ring is, so no other track moves: saved keys, laps and event files stay with their tracks."""
+    d = sim("--track", 0, seconds=0.5)
+    hid = d["hiddenTracks"].split(",")
+    check("HARBOUR DEEP" in hid, "hidden: Harbour Deep", d["hiddenTracks"])
+    check(not any(n in hid for n in ("LAGOON LOOP", "TWIN ISLES", "HILLTOP HEIGHTS")), "the others are all there", d["hiddenTracks"])
+
+
+@test
+def the_sniper_rifle():
+    """2.9.9.29: a sniper rifle (the CC0 pack's), weapon 6: its own scope, twice the AK's power, a big round. Through it
+    you can take a rooftop sniper off its roof from the street."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 6, "--ads", seconds=1.5)
+    check(d["scopeK"] > 0.95, "down its sights: through its scope", d["scopeK"])
+    check(d["poseHandErr"] < 0.05 and d["poseBad"] == 0, "both hands on it, in every pose", (d["poseHandErr"], d["poseBad"]))
+    k = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--roofnow", "--gun", 6, "--ads", "--aimmini", *sum([["--fire", t] for t in (5, 7, 9, 11)], []), seconds=14)
+    check(k["jetDowned"] == 1 and k["meHp"] > 0, "a rooftop sniper dropped from the street", (k["jetDowned"], k["meHp"]))
+
+
+@test
+def hand_grenades():
+    """2.9.9.29: G (the D-pad's up) throws a grenade where you look. It bounces and goes off 2.4 s later with the
+    launcher's blast. Free roam hands you two once you've a gun; you carry three at most."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--nade", 2, seconds=6)
+    check(d["nadesThrown"] == 1 and d["nadeBooms"] == 1, "thrown, and it goes off", (d["nadesThrown"], d["nadeBooms"]))
+    check(d["nadeBounces"] >= 1, "it bounces on the ground", d["nadeBounces"])
+    e = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--keys", 9, seconds=2)
+    check(e["meNades"] == 2, "free roam: two to start with", e["meNades"])
+    n = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--keys", 0, seconds=2)
+    check(n["meNades"] == 0, "none before your first gun", n["meNades"])
+
+
+@test
+def skinning_on_the_graphics_card():
+    """2.9.9.29: bodies are bent on the graphics card (one mesh sent once, only the bones each frame): the people on
+    foot, the Sand Elemental and now the polar bear, a skinned body of its own. --cpuskin is the old way."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=1)
+    check(d["gpuSkin"] == 1, "on the graphics card by default", d["gpuSkin"])
+    c = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--cpuskin", seconds=1)
+    check(c["gpuSkin"] == 0, "--cpuskin: the old way", c["gpuSkin"])
+    check(d["bearVerts"] > 1500, "the polar bear is one skinned body", d["bearVerts"])
+
+
+@test
+def free_roam_puts_snipers_on_the_roofs():
+    """2.9.9.28: in free roam (offline, in town) a sniper or two turns up on a roof near you now and then: the first
+    after about half a minute, then a minute or so apart, three at most. On foot, its red laser finds you before each
+    shot. It leaves you alone in the car, and jets off after a minute of that."""
+    d = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--onfoot", seconds=45)
+    check(d["roofSnipers"] >= 1 and d["jetNow"] >= 1, "one turns up by itself within 45 s", (d["roofSnipers"], d["jetNow"]))
+    check(d["lasers"] >= 1, "and paints you with its laser", d["lasers"])
+    j = d["jetPos"]; m = d["mePos"]
+    check(j[1] - m[1] > 6, "up on a roof", j[1] - m[1])
+    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
+    check(c["roofSnipers"] == 1 and c["jetNow"] == 0 and c["snipes"] == 0, "you in the car: no shots, and it leaves", (c["roofSnipers"], c["jetNow"], c["snipes"]))
+
+
+@test
+def on_foot_you_can_look_nearly_straight_up():
+    """2.9.9.28: on foot you can look up to about 83 degrees (a stick could only look 9 degrees up before, a mouse 60).
+    The camera moves out to the side as you look up, so it stays over the ground."""
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--onfoot", "--gun", 2, "--aimat", -514, 200, -350, seconds=1.5)
+    check(d["footPitch"] < -1.40, "looking almost straight up", d["footPitch"])
+    check(d["footCamAbove"] > 0.3, "the camera stays above the ground", d["footCamAbove"])
 
 
 @test
@@ -2760,6 +3883,75 @@ def every_xbox_program_gets_the_vertex_layout_of_its_vertex_shader():
     check("switch(p.meta->layout)" in src and 'strcmp(name,"world")||!strcmp(name,"car")' not in src, "makeProg sets the layout from the table", None)
 
 
+def find_xsdk():
+    """xsdk (xenosworks/xsdk, the 360's SDK), with its shader compiler built for this PC: $XSDK, ~/xsdk or /tmp/xsdk_dl/xsdk.
+    Setting it up here: bash xenon/get_xsdk.sh"""
+    import os
+    for d in (os.environ.get("XSDK"), os.path.expanduser("~/xsdk"), "/tmp/xsdk_dl/xsdk"):
+        if d and os.path.isdir(os.path.join(d, "xenos-toolchain")) and os.path.exists(os.path.join(d, "build", "host", "libxsc.so")): return d
+    return None
+
+
+@test
+def no_code_is_swallowed_by_a_comment():
+    """3.6.10.20: twice a note written at the end of a statement took the rest of the line with it (calls that set shader
+    values, silently gone; once every sea undrawn, once every picture without its brightness and shadows). No line of the
+    sources may have calls after a comment has begun: `...);   // (note) p.f1("uHDR", hdr); ...`."""
+    import glob, re
+    bad = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "src", "*.h")) + glob.glob(os.path.join(ROOT, "src", "*.cpp"))):
+        for k, l in enumerate(open(f, errors="replace"), 1):
+            i = l.find("//")
+            if i < 0 or not l[:i].strip(): continue
+            c = l[i:]
+            if re.search(r'\)\s+\w[\w.:]*\.\w+\(.*\);\s*$', c) or re.search(r'\)\s+(p|pw|P)\.\w+\("u\w+"', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.6.10.66 also an if, a for, a return, or a plain call after a note's closing bracket (the landing's rumble and a sea
+            # jump's clearing had gone that way, unseen since 3.6.10.52)
+            elif re.search(r'\)\s+(if \(|for \(|while \(|return\b[^.]*;|[A-Za-z_][\w:]*\([^()]*(\([^()]*\))?[^()]*\);)\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+    check(not bad, "no calls inside a trailing comment", bad[:5])
+
+
+@test
+def every_360_shader_compiles_with_the_real_xsc():
+    """Every 360 shader, through the 360's own compiler (xsdk's xsc, exactly as the 360 build does it): any instruction it
+    can't lower, or a shader over its 64 registers (2.9.9.27's scope was 70), fails here, not on the 360 build. Each
+    stage's register use is printed, with a warning when one has 4 or fewer to spare."""
+    import os, re, subprocess, tempfile
+    x = find_xsdk()
+    if not x:
+        print("      (no xsdk with libxsc.so here: see find_xsdk in tests/run_tests.py; the 360 shaders were NOT checked)"); return
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); out = tempfile.mkdtemp()
+    env = dict(os.environ, XSDK=x, FCF_SHADER_OUT=out)
+    r = subprocess.run(["bash", os.path.join(root, "xenon", "build_shaders.sh")], env=env, capture_output=True, text=True, timeout=1200)
+    fails = [l for l in r.stdout.splitlines() if "FAIL" in l]
+    check(not fails and "ALL STAGES COMPILED" in r.stdout, "every 360 shader stage compiles with xsc", fails[:4] or r.stdout[-300:])
+    tight = []
+    for p in open(os.path.join(out, "programs.txt")).read().split():
+        for st in ("vert", "frag"):
+            log = os.path.join(out, "%s.%s.xsc.log" % (p, st))
+            if not os.path.exists(log): continue
+            regs = [int(n) for n in re.findall(r"\br(\d+)\b", open(log).read())]
+            used = max(regs) + 1 if regs else 0
+            print("      %-8s %s  %2d of 64 registers" % (p, st, used))
+            if used > 60: tight.append("%s.%s %d" % (p, st, used))
+    if tight: print("      WARNING, near the 64-register limit: " + ", ".join(tight))
+    # 3.3 the plain sky covers the whole screen every frame: it must stay short (it was 215 instructions and 5 texture
+    # reads while the space track's stars were a branch in it; the 360 runs both sides of a branch)
+    sky = open(os.path.join(out, "sky.frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", sky)); tf = sky.count("tfetch")
+    print("      sky frag: %d instructions, %d texture reads" % (n, tf))
+    check(0 < n <= 70 and tf <= 1, "the 360's plain sky stays short", (n, tf))
+    # 3.3 the world by day: no headlights in its pixel shaders (the block, inside an if that xsc flattens, cost as much
+    # again: ground 113 with it, 49 without). The night programs (..._n) carry them without the if (ground 64)
+    # 3.6.10.66 the wall 100: the façades (one look into their texture a pixel, its layer picked by arithmetic) cost 48 more,
+    # about 4% of the GPU at 720p with the depth pre-pass (each wall pixel shaded once). Two looks and branches were 130
+    for prog, cap in (("ground", 60), ("road", 64), ("wall", 100), ("misc", 46), ("roadwet", 120)):
+        src = open(os.path.join(out, prog + ".frag.xsc.log")).read(); n = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", src))
+        night = os.path.join(out, prog + "_n.frag.xsc.log"); nn = len(re.findall(r"(?m)^/\*\s+\d+\s+\*/", open(night).read())) if os.path.exists(night) else 0
+        print("      %-8s frag: %d instructions by day, %d by night" % (prog, n, nn))
+        check(0 < n <= cap, "the 360's %s shader by day stays short (no headlight branch)" % prog, n)
+        check(n < nn <= n + 20, "its night program (%s_n) has the headlights, and no branch round them (a few instructions more)" % prog, (n, nn))
+
+
 @test
 def the_360_post_shader_uses_only_what_its_compiler_takes():
     """The 360 compiles the game's own post shader (FS_POST). Its compiler lowers only some GLSL.std.450 instructions;
@@ -2781,8 +3973,9 @@ def the_360_post_shader_uses_only_what_its_compiler_takes():
 @test
 def the_town_has_all_kinds_of_buildings():
     """Every lot that had a building still has one, the same size: only the look changed. A city track has every kind
-    (plain, stepped, podium, glass, round, flats, warehouse), and the props stay within budget."""
-    d = sim("--track", 3, "--state", 3, seconds=0.1)
+    (plain, stepped, podium, glass, round, flats, warehouse), and the props stay within budget. (3.6.10.49 Midnight
+    Mile is all art deco now: Harbour Deep's town keeps the usual kinds.)"""
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
     check(all(k > 0 for k in d["buildingKinds"][:6]), "towers, podiums, glass, round, flats and plain blocks", d["buildingKinds"])
     n = 0
     for t in range(NTRACKS):
@@ -2837,10 +4030,11 @@ def the_throttle_is_a_pedal():
 def strafing_is_a_pure_sidestep_when_something_else_looks():
     """2.8: with the mouse (or a pad's right stick) to look, sideways only sidesteps and he faces where you look, so
     you can circle someone. With keys alone the view still swings round as you sidestep, as before."""
-    keys = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", seconds=6)
+    keys = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", seconds=3)   # (3.6.10.64 at 3 s: by 6 s it had swung right round, back to where it began)
     look = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "D", "--mouselook", seconds=6)
     still = sim("--track", 0, "--state", 3, "--onfoot", "--mouselook", seconds=6)
-    check(keys["strafeOnly"] == 0 and abs(keys["footYaw"] - still["footYaw"]) > 0.5, "keys alone: the view swings round", (keys["footYaw"], still["footYaw"]))
+    swing = abs(math.remainder(keys["footYaw"] - still["footYaw"], 2 * math.pi))
+    check(keys["strafeOnly"] == 0 and swing > 0.5, "keys alone: the view swings round", (keys["footYaw"], still["footYaw"]))
     check(look["strafeOnly"] == 1 and abs(look["footYaw"] - still["footYaw"]) < 0.01, "mouse look: the view holds while he sidesteps", (look["footYaw"], still["footYaw"]))
     check(abs(look["meYaw"] - look["footYaw"]) < 0.15, "and he faces where you look", (look["meYaw"], look["footYaw"]))
 
@@ -2889,6 +4083,116 @@ def the_racers_cars_take_damage_and_get_knocked_off():
         check(calm["aiOffT"] < 25 and calm["aiDmgWrecks"] == 0 and calm["wrecks"] == 0, "a race without guns: off the road only briefly after a hard knock, nobody wrecked", (seed, calm["aiOffT"], calm["aiDmgWrecks"], calm["wrecks"]))
     m = sim("--track", 1, "--state", 3, "--mode", 4, "--auto", seconds=20)
     check(m["aiDmgTaken"] == 0, "not in MANIC", m["aiDmgTaken"])
+
+
+@test
+def the_campaign_takes_fog_city_back():
+    """3.6.10.40 (campaign.h): ENTER on the title opens the district map. Six districts, each three events opened in
+    turn (a race: top three; roam: six Wardens down; rampage: win the showdown, or on the water the race), then the
+    finale on the Space Ring once all six are taken. The results, or quitting from the pause menu, go back to the map;
+    its last row is FREE PLAY, the old menus."""
+    d = sim("--state", 0, "--press", "0.5:RETURN", seconds=1.5)
+    check(d["state"] == 12 and d["campOn"] == 1 and d["campAt"][0] == 0, "ENTER on the title: the map, at the first district", (d["state"], d["campAt"]))
+    check(all(t >= 0 for t in d["campTracks"][:6]), "every district's track is there (the bundled ones from the game itself, with no tracks folder)", d["campTracks"])
+    d = sim("--state", 12, "--press", "0.5:RIGHT", "--press", "0.7:RIGHT", seconds=1)
+    check(d["campAt"][0] == 0, "the others locked: the map stays on the first", d["campAt"])
+    d = sim("--state", 12, "--press", "0.5:UP", "--press", "0.8:RETURN", seconds=1.2)
+    check(d["state"] == 1 and d["campOn"] == 0, "its last row, FREE PLAY: the car screen, as before", (d["state"], d["campOn"]))
+    d = sim("--camp", 0, 1, seconds=1)
+    check(d["state"] != 3 and d["campAt"][2] == -1, "an event not yet open doesn't start", (d["state"], d["campAt"]))
+    d = sim("--campdone", "1", "--camp", 0, 1, "--campkills", 0, seconds=8)
+    check(d["state"] == 3 and d["campDone"][0] == 3 and d["objOpen"] == 1, "roam: the Wardens down, the event done and the portal open (3.6.10.46: through it, the map)", (d["state"], d["campDone"], d["objOpen"]))
+    d = sim("--campdone", "1", "--camp", 0, 1, seconds=6)
+    check(d["state"] == 3 and d["explore"] == 1 and d["campDone"][0] == 1, "(until then: roaming, not done)", (d["state"], d["explore"], d["campDone"]))
+    d = sim("--seed", 1, "--ai", 0, "--campdone", "7", "--camp", 1, 0, "--auto", seconds=260)
+    check(d["state"] == 5 and 1 <= d["finalPlace"] <= 3 and d["campDone"][1] == 1 and d["campEvents"] == 1, "a race in the top three: done", (d["finalPlace"], d["campDone"]))
+    d = sim("--seed", 1, "--ai", 0, "--camp", 0, 0, "--auto", seconds=260)
+    check(d["state"] == 5 and d["finalPlace"] > 3 and d["campDone"][0] == 0, "lower down: not done, try again", (d["finalPlace"], d["campDone"]))
+    # (3.6.10.66 the auto-you wins about one showdown in six, so the seeds are tried until one wins and one loses: any change
+    # to the races before them (3.6.10.64's movement, 3.6.10.66's cars) shifts which seeds those are)
+    win = lost = None
+    for sd in (6, 10, 1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16):
+        r = sim("--seed", sd, "--campdone", "3", "--camp", 0, 2, "--sdnow", "--auto", "--footai", "--keys", 5, "--press", "199:RETURN", seconds=201)
+        if r["campTaken"] == 1 and win is None: win = r   # (the results left with RETURN: shdWinner is reset by then, so the district says who won)
+        if r["campTaken"] == 0 and lost is None: lost = r
+        if win and lost: break
+    check(win is not None and win["campDone"][0] == 7 and win["state"] == 12, "the showdown won: the district taken, the map again", win and (win["campDone"], win["campTaken"], win["state"]))
+    check(lost is not None and lost["campDone"][0] == 3 and lost["state"] == 12, "lost: still to take; the results go back to the map", lost and (lost["campDone"], lost["state"]))
+    d = sim("--campdone", "7,7,7,7,7,7,0", "--state", 12, seconds=1)
+    check(d["campAt"][0] == 6, "all six taken: the finale open, and picked", d["campAt"])
+    d = sim("--campdone", "7,7,7,7,7,7,0", "--camp", 6, 0, seconds=3)
+    check(d["state"] == 3 and d["campAt"][2] == 6 and d["space"] == 1, "the finale: a race on the Space Ring", (d["state"], d["campAt"], d.get("space")))
+    d = sim("--campdone", "7,7,7,7,7,3,0", "--camp", 6, 0, seconds=2)
+    check(d["state"] != 3, "(not before)", d["state"])
+
+
+@test
+def districts_build_their_own_way():
+    """3.6.10.49 (world.h districtStyle, styledBuilding, scatter): each district's buildings in its own style (report
+    styled: Victorian, deco, docks, cold, adobe), and rocks, plants and wrecks by the roads on every land (scattered)."""
+    want = {"0": 0, "3": 1, "1": 2}
+    for t, i in want.items():
+        d = sim("--track", int(t), "--state", 3, "--mode", 1, seconds=1)
+        check(d["styled"][i] > 50 and sum(d["styled"]) == d["styled"][i], "track %s: its own style" % t, d["styled"])
+        check(d["scattered"][0] > 100 and d["scattered"][1] > 100 and d["scattered"][2] >= 3, "track %s: rocks, plants, wrecks" % t, d["scattered"])
+    for f, i in (("frostbite", 3), ("dust-bowl", 4)):
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--mode", 1, seconds=1)
+        check(d["styled"][i] > 10, f + ": its own", d["styled"])
+        check(d["scattered"][0] > 100, f + ": its rocks", d["scattered"])
+
+
+@test
+def free_roams_objectives_open_the_portal():
+    """3.6.10.46 (objectives.h): three objectives a track, made from what it has (kinds: 0 keys, 1 Wardens, 2 a jump,
+    3 a top speed, 4 a jetski jump, 5 jetski speed, 6 drive your car, 7 polar bears, 8 the Sand Elemental); counted from
+    the start of the visit; all done, the portal opens."""
+    lists = {"0": [0, 1, 2], "1": [0, 1, 5], "3": [0, 1, 3]}
+    for t, want in lists.items():
+        d = sim("--track", int(t), "--state", 3, "--mode", 1, seconds=1)
+        check(d["objKinds"] == want and d["objOpen"] == 0, "track %s's list, none done yet" % t, d["objKinds"])
+    for f, want in (("dust-bowl", [8, 1, 3, 9]), ("frostbite", [7, 1, 3]), ("marine-mayhem", [5, 4, 6])):   # (3.6.10.53 Dust Bowl: top speed (no ramps), and the Giant Cactus last)
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--mode", 1, seconds=1)
+        check(d["objKinds"] == want, f + "'s own", d["objKinds"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--nobotguns", "--rockets", 2, "--fire", 6, seconds=12)
+    check(d["objHave"][1] == 1, "3.6.10.48 a Warden taken down counts", d["objHave"])
+    d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--nobotguns", "--rockets", 2, "--fire", 6, seconds=40)
+    check(d["miniSpawned"] >= 4, "none left and more wanted: the next lot within 20 s", d["miniSpawned"])
+    d = sim("--track", 3, "--state", 3, "--mode", 1, "--auto", seconds=120)
+    check(d["objHave"][2] >= 190, "Midnight Mile's top speed reached on its straights (km/h)", d["objHave"])
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--hold", "UP", seconds=14)
+    check(d["objHave"][0] >= 75 and d["jskiPos"][1] > -1.5, "the jetski's speed, from the water (it started on the beach, stuck)", (d["objHave"], d["jskiPos"]))
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", 56, -250, 1.57, "--press", "6:G", "--footto", 7, 70, -254, "--press", "8:G", "--hold", "UP", seconds=20)
+    check(d["objHave"][2] > 20, "driving your car counts (m)", d["objHave"])
+
+
+@test
+def a_portal_out_of_free_roam():
+    """3.6.10.45 (portal.h): in free roam a portal stands beside the road near the start line on every track, facing it.
+    Through it (driving, on foot, on a jetski) you're on the track screen; a campaign district's roam event goes back to
+    the map. Not until you've been 15 m away; never in a race."""
+    import math
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=1)
+    p = d["portal"]; y = p[4]; bx, bz, y = p[1] + math.sin(y) * 18, p[3] + math.cos(y) * 18, y + math.pi   # (from the road side, turned to it)
+    check(p[0] == 1 and 20 < math.hypot(p[1] - d["carX"], p[3] - d["carZ"]) < 90, "roaming: a portal near the start (m)", (p, d["carX"], d["carZ"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 3 and d["objOpen"] == 0 and d["portal"][5] == 0, "3.6.10.46 closed until the objectives are done: driven through, still roaming", (d["state"], d["objOpen"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--pos", bx, bz, y, "--hold", "UP", "--objdone", seconds=6)
+    check(d["state"] == 2 and d["explore"] == 0 and d["portal"][5] == 1, "driven through: the track screen", (d["state"], d["portal"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, seconds=6)
+    check(d["state"] == 3 and d["portal"][5] == 0, "not by standing near it", d["state"])
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--auto", seconds=150)
+    check(d["state"] == 3 and d["explore"] == 1 and d["portal"][5] == 0, "nor by lapping the track: it's off the road", (d["state"], d["portal"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 1, "--press", "2:G", "--footto", 4, p[1], p[3], "--objdone", seconds=5)
+    check(d["state"] == 2, "walked through, too", d["state"])
+    d = sim("--campdone", "1", "--camp", 0, 1, "--campkills", 0, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 12 and d["campDone"][0] == 3, "a campaign roam event: its Wardens down, through it to the district map", (d["state"], d["campDone"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--pos", bx, bz, y, "--hold", "UP", seconds=6)
+    check(d["state"] == 3 and d["portal"][5] == 0, "a race: no portal", d["state"])
+    mm = os.path.join(ROOT, "tracks", "marine-mayhem.fcft")
+    w = sim("--trackfile", mm, "--state", 3, "--mode", 1, seconds=1)["portal"]
+    d = sim("--trackfile", mm, "--state", 3, "--mode", 1, "--pos", w[1] + math.sin(w[4]) * 25, w[3] + math.cos(w[4]) * 25, w[4] + math.pi, "--hold", "UP", "--objdone", seconds=8)
+    check(d["state"] == 2, "on the water, ridden through on the jetski", d["state"])
 
 
 @test
@@ -3083,12 +4387,12 @@ def every_weapon_hurts_mini_wardens():
     """2.6.3: fists, every gun, grenades and the car's rockets all take mini Wardens down: free roam's, and those that
     jetpack off a roof, hip fire (lock-on) and down the sights."""
     for g in range(6):
-        d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", g, seconds=25)
+        d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--outcar", "--footai", "--gun", g, "--objdone", seconds=25)   # (3.6.10.48 --objdone: no hurried next group)
         check(d["miniKilled"] == 1 and d["minis"] == 0, "free roam, gun %d: it goes down" % g, (d["miniKilled"], d["minis"]))
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 3, seconds=8)
     check(d["rocketsFired"] == 1 and d["miniKilled"] == 1, "a rocket from the car takes it down", (d["rocketsFired"], d["miniKilled"]))
     f = os.path.join(tempfile.mkdtemp(), "ev.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -170 0 -110  k 3  on time 1\n")
+    open(f, "w").write("event m1 minis  at -147 30 -93  to -165 0 -120  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line)
     for g in range(1, 6):
         h = sim("--track", 0, "--state", 3, "--pos", -160, -98, 3.9, "--onfoot", "--hipfire", "--gun", g, "--events", f, seconds=20)
         check(h["jetDowned"] >= 2, "jetted down, gun %d from the hip: they go down" % g, h["jetDowned"])

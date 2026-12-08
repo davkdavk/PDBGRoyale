@@ -22,7 +22,11 @@ gles: fogcityfury-gles
 fogcityfury-gles: src/game.cpp $(wildcard src/*.h)
 	$(CXX) $(CXXFLAGS) -DFCF_GLES -DFCF_MOBILE $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGLESv2 -lm
 
-# dedicated multiplayer server: no SDL or OpenGL needed
+# Pub Dick's BG's dedicated server (the battle royale online, 25 a match): no SDL or OpenGL needed
+pubdicksbg-server: src/brserver.cpp src/net.h
+	$(CXX) -O2 -std=c++17 -Wall -static -o $@ src/brserver.cpp
+
+# Fog City Fury's racing lobby server (kept for the engine's tests)
 fogcityfury-server: src/server.cpp src/net.h
 	$(CXX) $(CXXFLAGS) -o $@ src/server.cpp
 
@@ -30,7 +34,7 @@ fogcityfury-server: src/server.cpp src/net.h
 fcfedit: src/game.cpp $(wildcard src/*.h)
 	$(CXX) $(CXXFLAGS) -DFCF_EVEDIT_APP $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGL -lm
 
-all: pubdicksbg
+all: pubdicksbg pubdicksbg-server
 
 # browser players into the lobbies: WebSocket <-> the lobbies' UDP (3.0; see docs/WEB.md)
 fogcityfury-wsbridge: src/wsbridge.cpp
@@ -72,11 +76,19 @@ test-render: fogcityfury fogcityfury-server
 clean:
 	rm -f web/fcf.js web/fcf.wasm fogcityfury-wsbridge fogcityfury-wsbridge-arm64 fogcityfury fogcityfury-server fogcityfury.exe fogcityfury-server.exe fogcityfury-server-arm64 fogcityfury-server-armhf fogcityfury-gles
 
-.PHONY: all windows run test test-render clean web
+.PHONY: all windows run test test-render clean web arm arm-fcf servers
 
 # ARM Linux builds of the dedicated server (Raspberry Pi and other ARM boards), statically linked.
 #   sudo apt install g++-aarch64-linux-gnu g++-arm-linux-gnueabihf      (qemu-user-static to test them here)
-arm: fogcityfury-server-arm64 fogcityfury-server-armhf fogcityfury-wsbridge-arm64 fogcityfury-gles
+arm: pubdicksbg-server-arm64 pubdicksbg-server-armhf
+pubdicksbg-server-arm64: src/brserver.cpp src/net.h
+	aarch64-linux-gnu-g++ -O2 -std=c++17 -Wall -static -o $@ src/brserver.cpp
+	aarch64-linux-gnu-strip $@
+pubdicksbg-server-armhf: src/brserver.cpp src/net.h
+	arm-linux-gnueabihf-g++ -O2 -std=c++17 -Wall -static -o $@ src/brserver.cpp
+	arm-linux-gnueabihf-strip $@
+servers: pubdicksbg-server pubdicksbg-server-arm64 pubdicksbg-server-armhf
+arm-fcf: fogcityfury-server-arm64 fogcityfury-server-armhf fogcityfury-wsbridge-arm64 fogcityfury-gles
 fogcityfury-wsbridge-arm64: src/wsbridge.cpp
 	aarch64-linux-gnu-g++ -O2 -std=c++17 -Wall -static -o $@ src/wsbridge.cpp
 	aarch64-linux-gnu-strip $@

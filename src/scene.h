@@ -4,8 +4,21 @@
 #pragma once
 // ------------------------------------------------------------------ rendering
 static bool envPass = false;
+static bool showAI();
+// 3.6.10.22 wet roads mirror the world: last frame's picture and depth (the copy the sea's refraction uses), and the
+// view it was taken with. ssrHave: there is one from the frame before; ssrPass: this pass is the main picture
+static M4 ssrVP, ssrVPnext; static bool ssrHave = false, ssrCopied = false, ssrPass = false;
+static bool g_noCarTess = false, carTessPass = false; static int carTessDrawn = 0;   // --nocartess: the cars as their meshes are (to compare); this pass tessellates them; how many were (tests)
+static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
+static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
+static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
+#ifdef FCF_GFX_XSDK
+    if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
+#else
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);
+#endif   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers
     V3 grey(lum * 0.85f, lum * 0.88f, lum * 0.95f), sunC = d.sunCol * w.sun + V3(1.0f, 1.0f, 1.1f) * bolt * 3.5f;
@@ -13,6 +26,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.v3("uSunDir", d.sun); p.v3("uSunCol", sunC * (1 - 0.35f * w.grey)); p.v3("uSkyTop", skyT + V3(0.25f, 0.25f, 0.32f) * bolt); p.v3("uSkyHor", skyH + V3(0.25f, 0.25f, 0.32f) * bolt);
     p.f1("uWet", w.wet); p.f1("uRain", w.rain); p.f1("uOvercast", w.grey); p.f1("uFogNoise", weather == W_FOG ? 1.0f : w.rain > 0 ? 0.4f : 0.0f); p.f1("uBoltI", bolt); p.v3("uBoltDir", boltDir);
     p.i1("uDetail", 6); if (p.has("uCarTex")) p.i1("uCarTex", 9);
+    if (p.has("uBase")) { p.i1("uBase", 11); p.i1("uNrm", 12); p.i1("uMR", 13); }   // (3.4 a HIGH-detail model's textures)
     // fallen buildings: the world's vertex shaders flatten what stood on their lots. Only the town: the car program
     // draws things that move over them (cars, the golden UFO, dolphins, Wardens), and those keep their shape (2.4)
     if (&p == &pCar || &p == &pGlass || &p == &pPart) { if (p.has("uHideN")) p.f1("uHideN", 0); } else fall::setHide(p);
@@ -27,11 +41,72 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.i1("uEnv", 1);
     p.f1("uUseEnv", envPass ? 0.0f : 1.0f);
     p.v3("uEnvPos", player.pos + V3(0, 1.0f, 0)); // the cubemap cannot be read while it is being drawn
-    p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : d.fogDen * w.fog); p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
+    p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : underSea ? 0.014f : d.fogDen * w.fog);
+    if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
+    p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);
 #endif
     p.f1("uSpace", W.space ? 1.0f : 0.0f);
+    if (p.has("uHiMat")) p.f1("uHiMat", detailHigh() && !g_noWalls ? 1.0f : 0.0f);   // (3.6.10.21 walls of brick, stone, concrete and steel)
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (p.has("uSsrOn")) {   // (the two pictures always have their own units: a sampler left on unit 0 would clash with the shadow map's)
+        bool on = ssrPass && !envPass && ssrHave && detailHigh() && refrFBO && !g_noSSR && w.wet > 0.01f && hdr > 0.5f;
+        p.f1("uSsrOn", on ? 1.0f : 0.0f); p.i1("uSsrTex", 11); p.i1("uSsrDep", 12);
+        if (on) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); p.m4("uSsrVP", ssrVP); }
+    }
+#endif
+    if (p.has("uVol")) {   // 3.5 HIGH: fog in the streets and light in it (needs this frame's shadow map; not in the cube's pass)
+        p.f1("uVol", detailHigh() && xsdkPasses >= 2 && !envPass && !debugTop ? 1.0f : 0.0f);
+        p.f1("uVolPass", volPass && !envPass ? 1.0f : 0.0f);   // (3.6.10.66 the volumetric pass lights the air instead)
+    }
+    if (p.has("uFogBase")) { const Fighter& w = fighters[shdSpectate ? shdWatch : 0]; float fb = footView() ? w.pos.y : player.pos.y;
+        if (footView() && br::air(w.id)) fb = std::max(W.H(w.pos.x, w.pos.z), 0.0f);   // (Pub Dick's BG: in the plane or falling, the fog lies on the island below, not up here)
+        p.f1("uFogBase", fb); }   // (3.6.10.66 every platform: the fog thins upwards from here)
+    if (p.has("uAO")) {   // 3.6 HIGH: where buildings stand, blurred (ambient occlusion); made once a track
+        static gfx::Tex aoTex = 0; static unsigned aoGen = ~0u;
+        if (aoGen != W.gen && !g_noGL && detailHigh()) {   // (made when HIGH first needs it)
+            const int N = 768; std::vector<float> occ(N * N, 0.0f), foot(N * N, 0.0f), tmp(N * N);
+            for (const Box& b : W.boxes) {
+                if (b.top - b.y0 < 2.5f || b.hx < 1.0f || b.hz < 1.0f) continue;   // (buildings and walls, not posts or kerbs)
+                float r = sqrtf(b.hx * b.hx + b.hz * b.hz);
+                int i0 = std::max(0, (int)((b.cx - r + HALF) / 2)), i1 = std::min(N - 1, (int)((b.cx + r + HALF) / 2)), j0 = std::max(0, (int)((b.cz - r + HALF) / 2)), j1 = std::min(N - 1, (int)((b.cz + r + HALF) / 2));
+                for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+                    float x = i * 2 + 1 - HALF - b.cx, z = j * 2 + 1 - HALF - b.cz, lx = x * b.ca - z * b.sa, lz = x * b.sa + z * b.ca;
+                    if (fabsf(lx) <= b.hx && fabsf(lz) <= b.hz) { occ[j * N + i] = 1; foot[j * N + i] = b.y0 + 0.6f; }
+                }
+            }
+            auto blur = [&](std::vector<float>& v) {   // two box blurs, 5 texels (10 m) across, along x then z
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float s = 0; for (int k = -2; k <= 2; k++) s += v[j * N + std::min(N - 1, std::max(0, i + k))]; tmp[j * N + i] = s / 5; }
+                    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float s = 0; for (int k = -2; k <= 2; k++) s += tmp[std::min(N - 1, std::max(0, j + k)) * N + i]; v[j * N + i] = s / 5; }
+                }
+            };
+            blur(occ); blur(foot);
+            std::vector<float> t(N * N * 4, 0.0f); for (int k = 0; k < N * N; k++) { t[k * 4] = occ[k]; t[k * 4 + 1] = foot[k]; }
+            gfx::Sampler sm; gfx::tex2D(aoTex, gfx::RGBA16F, N, N, t.data(), sm); aoGen = W.gen;
+        }
+        if (!g_noGL) gfx::bind(15, aoTex);
+        p.i1("uAO", 15);
+    }
+    if (p.has("uLamps")) {   // 3.6 HIGH at night: the street lamps (a little table of where they are) and the nearest cars' headlights
+        static gfx::Tex lampTex = 0; static unsigned lampGen = ~0u;
+        if (lampGen != W.gen && !g_noGL) {
+            std::vector<float> t(49 * 49 * 4, 0.0f);
+            for (int k = 0; k < 49 * 49 && k < (int)W.lampY.size(); k++) if (!std::isnan(W.lampY[k])) { t[k * 4] = 1; t[k * 4 + 1] = W.lampY[k]; }
+            gfx::Sampler sm; sm.linear = false; gfx::tex2D(lampTex, gfx::RGBA16F, 49, 49, t.data(), sm); lampGen = W.gen;
+        }
+        if (!g_noGL) gfx::bind(14, lampTex);
+        p.i1("uLamps", 14); p.f1("uLampA", World::GRID0 + 3.6f + World::GRID * 0.5f);
+        int idx[NAI]; int n = 0; for (int k = 0; k < NAI; k++) if (!ai[k].dead && !ai[k].sunk) idx[n++] = k;
+        std::sort(idx, idx + n, [&](int a, int b) { return len(ai[a].pos - cam) < len(ai[b].pos - cam); });
+        for (int s = 0; s < 4; s++) {
+            char nm[16], nd[16]; snprintf(nm, sizeof nm, "uCarL[%d]", s); snprintf(nd, sizeof nd, "uCarLD[%d]", s);
+            if (s < n && showAI()) { const Car& c = ai[idx[s]]; V3 f(sinf(c.yaw), 0, cosf(c.yaw)); V3 o = c.pos + V3(0, 0.75f, 0) + f * 1.6f;
+                p.v4(nm, o.x, o.y, o.z, 1); p.v3(nd, norm(f + V3(0, -0.07f, 0))); }
+            else p.v4(nm, 0, 0, 0, 0);
+        }
+    }
     p.f1("uNight", d.night); V3 hf(sinf(player.yaw), 0, cosf(player.yaw)); p.v3("uHeadPos", player.pos + V3(0, 0.75f, 0) + hf * 1.6f); p.v3("uHeadDir", norm(hf + V3(0, -0.07f + sinf(player.pitch), 0))); p.f1("uHeadOn", player.dead ? 0.0f : 1.0f);
 }
 // the nitro jets: glowing cones from both exhaust tips, flickering in length, added onto what is behind them.
@@ -49,12 +124,19 @@ static void drawJets(const Car& c, Prog& p) {
     gfx::depthWrite(true); gfx::blend(gfx::B_OFF);
 }
 static void drawCar(const Car& c, Prog& p, bool lit) {
+    if (marine::on() && !marine::drawingParked && !(marine::inCar && &c == &player)) { marine::drawSki(c, p, lit); return; }   // (3.6.10.36 a water race: the racers are jetskis)
     if (c.dead) return; const CarSpec& S = SPECS[c.type];
     M4 M = mul(translate(c.pos + V3(0, 0.03f + c.heave + c.ride, 0)), mul(rotY(c.yaw), mul(rotX(-c.pitch - c.squat), rotZ(c.roll + c.lean))));
     p.m4("uModel", M);
     if (lit) { p.v3("uPaint", PAINTS[c.paint]); p.f1("uChrome", c.paint == 7 ? 1.0f : 0.0f); p.f1("uBrake", c.braking ? 1.0f : 0.0f); }
     const CarModel* cm = carModel(c.type);
     if (lit) gfx::bind(9, carTex[c.type] ? carTex[c.type] : whiteTex);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+    if (lit && carTessPass && len(c.pos - camPos) < 40.0f) {   // (3.6.10.24 near the camera, in the main picture: its body through the tessellator)
+        pCarT.use(); pCarT.m4("uModel", M); pCarT.v3("uPaint", PAINTS[c.paint]); pCarT.f1("uChrome", c.paint == 7 ? 1.0f : 0.0f); pCarT.f1("uBrake", c.braking ? 1.0f : 0.0f);
+        drawMeshPatches(carMesh[c.type].buf, carMesh[c.type].n); carTessDrawn++; p.use();
+    } else
+#endif
     carMesh[c.type].draw();
     if (lit && carTex[c.type]) gfx::bind(9, whiteTex);   // (the wheels have no baked shading)
     for (int w = 0; w < 4; w++) {
@@ -90,6 +172,28 @@ static void buildFish() {
         m.tri(V3(0.5f, -0.2f, 0.9f), V3(1.8f, -0.6f, 0.1f), V3(0.5f, -0.2f, 0.0f), GREY, 0); m.tri(V3(-0.5f, -0.2f, 0.9f), V3(-0.5f, -0.2f, 0.0f), V3(-1.8f, -0.6f, 0.1f), GREY, 0);
         sharkMesh.upload(m, "fish"); }
 }
+// 3.6.10.13 fish in the open sea's shallows (HIGH with the sea's refraction: drawn before the sea, seen through it). The
+// sea is cut into squares of 40 m; a square near the camera whose middle is 1.5 to 9 m deep has a shoal circling in it,
+// the same one every time (its place, size, colour and pace come from the square's number)
+static int seaFishDrawn = 0;
+static void drawSeaFish(Prog& p, V3 cam) {
+    static const V3 COL[4] = { V3(0.20f, 0.45f, 0.75f), V3(0.95f, 0.50f, 0.10f), V3(0.75f, 0.78f, 0.82f), V3(0.85f, 0.75f, 0.15f) };
+    const float C = 40; int cx = (int)floorf(cam.x / C), cz = (int)floorf(cam.z / C); seaFishDrawn = 0;
+    p.f1("uChrome", 0); p.f1("uBurnt", 0); p.f1("uGone", 0); p.f1("uBrake", 0);
+    for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) {
+        int gx = cx + i, gz = cz + j; uint32_t hsh = (uint32_t)(gx * 73856093) ^ (uint32_t)(gz * 19349663); hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15;
+        if (hsh % 3 == 0) continue;   // (not every square)
+        float fx = (gx + 0.3f + 0.4f * ((hsh >> 4) % 100) / 100.0f) * C, fz = (gz + 0.3f + 0.4f * ((hsh >> 12) % 100) / 100.0f) * C;
+        if (fabsf(fx) > 760 || fabsf(fz) > 760) continue;
+        float d = -W.HW(fx, fz); if (d < 1.5f || d > 9) continue;
+        float rad = 3.5f + ((hsh >> 20) % 100) / 100.0f * 4.0f, sp = (0.25f + 0.2f * ((hsh >> 8) % 10) / 10.0f) * ((hsh & 1) ? 1.0f : -1.0f), a = T * sp + (hsh % 628) / 100.0f;
+        V3 q(fx + cosf(a) * rad, -std::min(d * 0.55f, 3.0f) + 0.15f * sinf(T * 0.8f + hsh % 7), fz + sinf(a) * rad);
+        if (-W.HW(q.x, q.z) < 1.0f) continue;   // (its circle runs up the beach here)
+        float yaw = atan2f(-sinf(a) * sp, cosf(a) * sp);
+        int k = (hsh >> 16) % 3; p.v3("uPaint", COL[(hsh >> 24) % 4]);
+        p.m4("uModel", mul(translate(q), mul(rotY(yaw), scale(0.55f, 0.55f, 0.55f)))); shoalMesh[k].draw(); seaFishDrawn++;
+    }
+}
 static void drawFish(Prog& p) {
     if (len(camPos - glassMid()) > 260 || W.glassA < 0) return;
     static const V3 COL[3] = { V3(0.20f, 0.45f, 0.75f), V3(0.95f, 0.50f, 0.10f), V3(0.75f, 0.78f, 0.82f) };
@@ -118,7 +222,11 @@ static void keepInTube(V3& c) {
 // is our own car drawn in the main pass? Always, driven or parked, in every camera: only not from the bonnet while we
 // sit in it, and not when it is off the road for a spectator (carHidden). 2.6.3: on foot in the bonnet camera it vanished
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
-static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
+static void drawCars(Prog& p, bool lit, bool withPlayer) {
+    marine::drawMine(p, lit);   // (3.6.10.44 in your car: your ski where you left it)
+    { V3 pp; float py; if (marine::on() && !marine::inCar && state != TITLE && marine::carSpot(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start (3.6.10.44 or where you left it)
+        static Car pc; pc = player; placeOnGrid(pc, 0, 0); pc.type = player.type; pc.paint = player.paint; if (marine::carLeft) pc = marine::leftCar; else marine::parkCar(pc);
+        marine::drawingParked = true; drawCar(pc, p, lit); marine::drawingParked = false; } } if (withPlayer && !carHidden) { bool gh = ghosting() && lit; if (gh) p.f1("uGone", ghostT < 1.5f && fmodf(T, 0.3f) < 0.15f ? 0.2f : 0.55f); drawCar(player, p, lit); if (gh) p.f1("uGone", 0); if (lit) drawJets(player, p); }   // (2.9.8.3 a ghost: see-through, flickering as it wears off)
     if (showAI()) for (auto& a : ai) drawCar(a, p, lit);
     if (trialMode && lit && !ghostBest.empty() && player.lap > 0 && (state == RACE || state == PAUSED)) {   // manic: your best lap's ghost, see-through, in step with this lap
         float u = (raceT - lapStart) * 20; int k = (int)u; if (k + 1 < (int)ghostBest.size()) { float f = u - k; const GhostS &a = ghostBest[k], &b = ghostBest[k + 1];
@@ -131,7 +239,7 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !ca
                 if (lit) drawJets(r.car, p);
             }
     drawShowdown(p, lit);
-    mini::drawBlooms(p, lit, T);
+    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit); marine::drawCourse(p, lit); portal::draw(p, lit);
     netRoamDraw(p, lit);
     for (int u = 0; u < mech::count(); u++)
         if (!lit || len(mech::unit[u].at - camPos) < 900) mech::draw(mech::unit[u], u, p, lit, mechT);
@@ -143,9 +251,9 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) { if (withPlayer && !ca
 
 #ifdef FCF_GFX_XSDK
 static bool traceDrawGroups = false;
-static void traceDraw(const char* group) { if (traceDrawGroups) xsdk_log_write("draw: %s queued", group); }
+static void traceDraw(const char* group) { prof::mark(group); if (traceDrawGroups) xsdk_log_write("draw: %s queued", group); }
 #else
-static void traceDraw(const char*) {}
+static void traceDraw(const char* group) { prof::mark(group); }
 #endif
 
 // burnt shells, loose parts, rockets in flight and the pick-up crates
@@ -162,10 +270,11 @@ static void drawWreckage(Prog& p, bool lit) {
     for (auto& d : debris) { float gone = goneOf(d.age); if (!lit && gone > 0.5f) continue; if (lit) { p.f1("uGone", gone); p.f1("uBurnt", d.kind == 2 ? 0.0f : 1.0f); }   // (kind 2: a fallen building's concrete)
         p.m4("uModel", mul(translate(d.p), mul(rotY(d.rot.y), mul(rotX(d.rot.x), mul(rotZ(d.rot.z), scale(d.sc.x, d.sc.y, d.sc.z)))))); (d.kind == 0 ? wheelMesh : boxMesh).draw(); }
     if (lit) { p.f1("uBurnt", 0); p.f1("uGone", 0); p.f1("uBrake", 0); p.f1("uChrome", 0); }
-    polar::draw(p); sandel::draw(p); eyes::draw(p);   // (2.9.9.19 polar bears and their ice cubes; 2.9.9.20 sand minis, the Sand Elemental)
+    polar::draw(p); sandel::draw(p); eyes::draw(p); cactus::draw(p);   // (2.9.9.19 polar bears and their ice cubes; 2.9.9.20 sand minis, the Sand Elemental)
     for (auto& r : rockets) { float hl = sqrtf(r.v.x * r.v.x + r.v.z * r.v.z); p.m4("uModel", mul(translate(r.p), mul(rotY(atan2f(r.v.x, r.v.z)), mul(rotX(-atan2f(r.v.y, hl)), scale(1.7f, 1.7f, 1.7f))))); rocketMesh.draw(); }
     bool racingPU = state != TITLE && !showdownOn && !exploreMode;   // (2.9.8.3 pick-ups are for races: none while roaming)
-    if (racingPU) for (size_t k = 0; k < crates.size(); k++) {
+    bool cratesPU = state != TITLE && !showdownOn && !(exploreMode && (netRace || nc.on));   // (3.6.10.52 the rocket crates roaming too, offline)
+    if (cratesPU) for (size_t k = 0; k < crates.size(); k++) {
         if (crates[k].cd > 0 || std::max(player.lap, 1) < crates[k].fromLap) continue;   // (2.9.9.15 taken: gone for 3 s)   // (2.9.8.4 or not out yet)   // (2.9.8.3 taken this lap: gone until your next)
         V3 q = crates[k].p + V3(0, 0.18f * sinf(T * 2.4f + k), 0);
         p.m4("uModel", mul(translate(q), mul(rotY(T * 1.3f + k), scale(0.62f, 0.62f, 0.62f)))); crateMesh.draw();
@@ -287,7 +396,16 @@ static int grassTufts() { return grass::tufts; }
 #else
 static int grassTufts() { return 0; }
 #endif
-static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
+static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass);
+static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3.6.10.3 the profiler's marks name its parts; scene.h traceDraw)
+    prof::mark("scene: cells, sky"); drawSceneBody(V, P, cam, mainPass); prof::mark(nullptr);
+}
+static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
+    // 3.6.10.20 the view from under the sea (HIGH with the simulated sea; the last part of the author's Quake 3 water mod):
+    // the camera below the surface in the main picture
+    underSea = mainPass && wsim::can() && !W.space && W.HW(cam.x, cam.z) < -0.3f && cam.y < seaY(cam.x, cam.z, T, W.seaAmp(cam.x, cam.z));
+    if (mainPass) underSeaSeen = underSea;
+    ssrPass = mainPass; if (mainPass) { ssrHave = ssrCopied; ssrVP = ssrVPnext; ssrCopied = false; }
     M4 VP = mul(P, V); float hdr = 1;
 #ifdef FCF_XENOS_CULL
     selectWorldCells(VP, cam);
@@ -297,8 +415,13 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
     if (DRAW_MASK & DM_SKY) {
         traceDraw("sky");
         gfx::depthWrite(false); gfx::depthTest(false);
-        setCommon(pSky, VP, cam, hdr);
-        pSky.v3("uCamR", V3(V.m[0], V.m[4], V.m[8])); pSky.v3("uCamU", V3(V.m[1], V.m[5], V.m[9])); pSky.v3("uCamF", V3(-V.m[2], -V.m[6], -V.m[10])); pSky.f2("uTan", 1 / P.m[0], 1 / P.m[5]);
+#ifdef FCF_XENOS_LEAN
+        Prog& sky = W.space ? pSkySpace : pSky;   // (3.3 the 360: the space sky is its own program, so the plain sky doesn't carry its stars)
+#else
+        Prog& sky = pSky;
+#endif
+        setCommon(sky, VP, cam, hdr);
+        sky.v3("uCamR", V3(V.m[0], V.m[4], V.m[8])); sky.v3("uCamU", V3(V.m[1], V.m[5], V.m[9])); sky.v3("uCamF", V3(-V.m[2], -V.m[6], -V.m[10])); sky.f2("uTan", 1 / P.m[0], 1 / P.m[5]);
         gfx::drawFull(); gfx::depthTest(true); gfx::depthWrite(true);
     }
     if (DRAW_MASK & (DM_TERRAIN|DM_PROPS)) {
@@ -323,11 +446,12 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
         int terrainIndices = 0, propIndices = 0;
 #ifdef FCF_XENOS_LEAN
         // back faces are dropped on the terrain and on building walls (both wound one way throughout; the road and the other props are not)
-        if (DRAW_MASK & DM_TERRAIN) { setCommon(pGround, VP, cam, hdr); gfx::cull(true); drawWorldCells(true, false, cam, &terrainIndices, nullptr); gfx::cull(false); }
+        const bool nightP = W.def->night > 0.5f;   // (3.3 by day, the programs without the headlights: half the cost a pixel)
+        if (DRAW_MASK & DM_TERRAIN) { setCommon(nightP ? pGroundN : pGround, VP, cam, hdr); gfx::cull(true); drawWorldCells(true, false, cam, &terrainIndices, nullptr); gfx::cull(false); }
         if (DRAW_MASK & DM_PROPS) {   // a program per material class: each pixel pays only for its own material (pWorld paid for all three)
-            setCommon(wx().wet > 0.01f ? pRoadWet : pRoad, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 0);
-            setCommon(pWall, VP, cam, hdr); gfx::cull(true); drawWorldCells(false, true, cam, nullptr, &propIndices, 1); gfx::cull(false);
-            setCommon(pMisc, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 2);
+            setCommon(wx().wet > 0.01f ? (nightP ? pRoadWetN : pRoadWet) : (nightP ? pRoadN : pRoad), VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 0);
+            setCommon(nightP ? pWallN : pWall, VP, cam, hdr); gfx::cull(true); drawWorldCells(false, true, cam, nullptr, &propIndices, 1); gfx::cull(false);
+            setCommon(nightP ? pMiscN : pMisc, VP, cam, hdr); drawWorldCells(false, true, cam, nullptr, &propIndices, 2);
         }
 #else
         setCommon(pWorld, VP, cam, hdr);
@@ -376,7 +500,7 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
     if ((DRAW_MASK & DM_PROPS) && fall::n) {   // fallen buildings (collapse.h): the block sinking into its dust, then the rubble
         traceDraw("fallen buildings"); gfx::depthWrite(true);
 #ifdef FCF_XENOS_LEAN
-        setCommon(pWall, VP, cam, hdr); setCommon(pMisc, VP, cam, hdr); fall::draw(pWall, pMisc);
+        { Prog& fw = W.def->night > 0.5f ? pWallN : pWall; Prog& fm = W.def->night > 0.5f ? pMiscN : pMisc; setCommon(fw, VP, cam, hdr); setCommon(fm, VP, cam, hdr); fall::draw(fw, fm); }
 #else
         setCommon(pWorld, VP, cam, hdr); fall::draw(pWorld, pWorld);
 #endif
@@ -408,9 +532,14 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
     }
     if (mainPass && (DRAW_MASK & DM_CARS)) {
         traceDraw((DRAW_MASK & DM_SINGLE_CAR) ? "car" : "cars");
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        carTessPass = gl4on && pCarT.id && detailHigh() && !g_noCarTess && !envPass;
+        if (carTessPass) { setCommon(pCarT, VP, cam, hdr); pCarT.i1("uEnv", 1); pCarT.f1("uTessK", 1.0f); pCarT.f1("uBurnt", 0); pCarT.f1("uGone", 0); }
+#endif
         setCommon(pCar, VP, cam, hdr); pCar.i1("uEnv", 1);
         if (DRAW_MASK & DM_SINGLE_CAR) drawCar(player, pCar, true);
         else drawCars(pCar, true, playerCarDrawn());
+        carTessPass = false;
     }
     if (mainPass && (DRAW_MASK & DM_WRECKAGE)) {
         traceDraw("wreckage+pickups");
@@ -418,19 +547,119 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
         pCar.v3("uPaint", PAINTS[7]); pCar.f1("uChrome", 1); pCar.f1("uBrake", 0);
         for (size_t k = 0; k < W.keys.size(); k++) if (!(keysGot[W.id] >> k & 1)) { pCar.m4("uModel", mul(translate(W.keys[k] + V3(0, 0.25f * sinf(T * 2 + k), 0)), mul(rotY(T * 2.2f + k), scale(1.9f, 1.9f, 1.9f)))); keyMesh.draw(); }
     }
-    if(DRAW_MASK & DM_WATER) { traceDraw("water"); gfx::blend(gfx::B_ALPHA); setCommon(pWater, VP, cam, hdr); pWater.i1("uHeight", 2); pWater.f1("uSea", seaNow()); pWater.f1("uSwell", W.space ? 0.0f : swellNow()); pWater.f1("uTide", W.space ? 0.0f : tideNow(T));
+    if(DRAW_MASK & DM_WATER) { traceDraw("water");
+        // 3.6.10.3 HIGH on OpenGL 4.x: the ripples simulated and the sea tessellated (watersim.h); not in the reflection cube's passes
+        bool sim = wsim::can() && !envPass && !W.space;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) {   // wakes: a car or a person moving through the water pushes it
+            auto wake = [](V3 p, V3 v, float r) { float sp = sqrtf(v.x * v.x + v.z * v.z); if (sp > 1.5f && W.HW(p.x, p.z) < -0.05f && p.y < 1.2f) wsim::splash(p.x, p.z, r, std::min(0.05f, sp * 0.004f)); };
+            if (me.on) { if (!jet::isRiding()) wake(me.pos, me.vel, 0.9f); } else wake(player.pos, player.vel, 1.8f);   // (3.6.10.34 the jetski's wake is wake::)
+            if (showAI()) for (int i = 0; i < NAI; i++) if (!ai[i].dead) wake(ai[i].pos, ai[i].vel, 1.8f);   // (3.6.10.44 only while they're there: hidden after the race, they kept pushing the water down where they stopped)
+            for (int i = 1; i < NSLOT; i++) if (fighters[i].on && fighters[i].alive) wake(fighters[i].pos, fighters[i].vel, 0.9f);   // (3.6.10.20 the mini Wardens and anyone else on foot)
+            wsim::step(cam, T, W.htex, W.space ? 0.0f : tideNow(T));
+        }
+#endif
+        // 3.6.10.13 refraction: what has been drawn so far (the sea bed, the fish, anything in the water) and its depth are
+        // copied, and the sea's shader looks through the surface at them, bent by its slope and dimmed by the water between
+        bool refr = false;
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        refr = sim && mainPass && refrFBO && hdr > 0.5f && !wsim::cliNoRefr;
+        if (refr) {
+            setCommon(pCar, VP, cam, hdr); pCar.i1("uEnv", 1); drawSeaFish(pCar, cam);
+            copyTarget(sceneFBO, refrFBO, lastRW, lastRH); gfx::use(sceneFBO, lastRW, lastRH);
+        }
+        else if (mainPass && !envPass && refrFBO && hdr > 0.5f && detailHigh() && !g_noSSR && wx().wet > 0.01f) { copyTarget(sceneFBO, refrFBO, lastRW, lastRH); gfx::use(sceneFBO, lastRW, lastRH); }   // (3.6.10.22 no sea to look through here, but the wet road wants the picture next frame)
+        if (mainPass && refrFBO && (refr || (detailHigh() && wx().wet > 0.01f))) { ssrCopied = true; ssrVPnext = VP; }
+#endif
+        Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+#endif
+        setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
+        {   // 3.6.10.34 a boat's wake: its points newest first (the 360's lean shader takes every other one, 8) and the stern
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)   // (a PC: worked out on every pixel; elsewhere strips, below)
+            for (int i = 0; i < wake::N; i++) { float x = 0, z = 0, r = 0, a = 0; char nm[8]; snprintf(nm, sizeof nm, "uWk%d", i);
+                if (!wake::ring(i, T, x, z, r, a)) x = z = r = a = 0; pw.v4(nm, x, z, r, a); }
+            pw.v4("uWkHead", wake::trails[0].sternX, wake::trails[0].sternZ, wake::trails[0].sternA, 0);
+#endif
+        }
+        { const LakeWaves& L = lakeW; pw.v4("uLakeA", L.cx, L.cz, L.rx, L.rz); pw.v4("uLakeB", L.a0, L.kx0, L.kz0, L.w0); pw.v4("uLakeC", L.a1, L.kx1, L.kz1, L.w1);
+          pw.v4("uLakeD", L.a2, L.kx2, L.kz2, L.w2); pw.v4("uLakeE", L.a3, L.kx3, L.kz3, L.w3); pw.v4("uLakeF", L.d2, L.d3, L.defK, 0);   // (3.6.10.52 the rolls; the sea's zones)
+          { static const char* NN[4] = { "uShN0", "uShN1", "uShN2", "uShN3" }; static const char* WW[4] = { "uShW0", "uShW1", "uShW2", "uShW3" };   // (3.6.10.68 the shoals' lee)
+            for (int i = 0; i < 4; i++) { pw.v4(NN[i], shoalSel[i][0], shoalSel[i][1], shoalSel[i][2], shoalSel[i][3]); pw.v4(WW[i], shoalSel[i][4], shoalSel[i][5], 0, 0); } }
+          pw.v4("uSea0", L.sea[0], L.sea[1], L.sea[2], L.sea[3]); pw.v4("uSea1", L.sea[4], L.sea[5], L.sea[6], L.sea[7]); pw.v4("uSea2", L.sea[8], L.sea[9], L.sea[10], L.sea[11]); pw.v4("uSea3", L.sea[12], L.sea[13], L.sea[14], L.sea[15]); }   // (3.6.10.26 the jetski course's waves)
 #ifndef FCF_GFX_XSDK
-        pWater.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pWater.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
+        pw.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pw.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);
         for (int i = 0; i < 8; i++) {
             const ripple::R& r = ripple::rs[i];
             float age = T - r.t0;
             bool on = age >= 0 && age < ripple::LIFE && optRings > 0;
             char nm[8];
             snprintf(nm, sizeof nm, "uRip%d", i);
-            pWater.v4(nm, r.x, r.z, on ? age : 0.0f, on ? r.amp : 0.0f);
+            pw.v4(nm, r.x, r.z, on ? age : 0.0f, on ? r.amp : 0.0f);
         }
 #endif
-        W.water.draw(); }
+#if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
+        if (sim) { wsim::bindTo(pw, 9); drawMeshPatches(W.water.buf, W.water.n); } else
+#endif
+        W.water.draw();
+        // 3.6.10.34 a boat's wake on the 360, a phone or the web: strips of foam laid on the water (as skid marks are), only
+        // where the wake is: the churned trail from the stern along its points, and the V's two arms where each ring's
+        // edge piles up (70 degrees off the way it went: the rings' speed is a third of the boat's). A PC works yours out
+        // on every pixel (FS_WATER wk()) and moves the surface; 3.6.10.36 every other boat's (a water race's riders) is
+        // strips there too. A few triangles a boat, anywhere
+#if defined(FCF_GLES) || defined(FCF_GFX_XSDK) || defined(__EMSCRIPTEN__)
+        const int firstStrip = 0;
+#else
+        const int firstStrip = 1;
+#endif
+        if (!envPass && wake::made > 0) {
+            static std::vector<float> st; st.clear(); const V3 foam(0.92f, 0.95f, 1.0f);
+            auto y = [](float x, float z) { return seaY(x, z, T, W.seaAmp(x, z)) + 0.07f; };
+            auto quad1 = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {   // (one flat piece: 3.6.10.43 the water's height once a point)
+                V3 p[4] = { a - na * wa, a + na * wa, b - nb * wb, b + nb * wb }; float u[4] = { -1, 1, -1, 1 }, al[4] = { aa, aa, ab, ab }, hy[4] = { ya, ya, yb, yb }; static const int ix[6] = { 0, 1, 3, 0, 3, 2 };
+                for (int k : ix) { float d[11] = { p[k].x, hy[k], p[k].z, u[k], 0, foam.x, foam.y, foam.z, al[k], 0, 0 }; st.insert(st.end(), d, d + 11); } };
+            // (a piece of strip from a to b, half-widths wa wb across na nb, alpha aa ab; the water's height at a and b. 3.6.10.65 the user: square bands
+            // over the water on Android. A piece ran straight from one wake point to the next, metres apart at speed, so it cut through the swell: under
+            // the crests, over the troughs, slabs of foam with straight edges. Now cut every 2 m, each cut at the sea's height there)
+            auto quad = [&](V3 a, V3 b, V3 na, V3 nb, float wa, float wb, float aa, float ab, float ya, float yb) {
+                int m = std::min(12, std::max(1, (int)ceilf(flatDist(a, b) / 1.5f))); V3 pa = a, pn = na; float pw = wa, pal = aa, py = ya;
+                for (int j = 1; j <= m; j++) { float t = (float)j / m; V3 q = a + (b - a) * t, qn = na + (nb - na) * t; float ql = len(qn); qn = ql > 0.01f ? qn * (1 / ql) : nb;
+                    float qw = wa + (wb - wa) * t, qa = aa + (ab - aa) * t, qy = j == m ? yb : y(q.x, q.z);
+                    if (j < m) { uint32_t hh = (uint32_t)(int)floorf(q.x * 0.7f) * 73856093u ^ (uint32_t)(int)floorf(q.z * 0.7f) * 19349663u; hh ^= hh >> 13; hh *= 0x5bd1e995u; hh ^= hh >> 15; qa *= 0.35f + 0.65f * (float)(hh & 1023) / 1023.0f; }   // (foam comes in patches: fixed to the water, so it doesn't shimmer)
+                    quad1(pa, q, pn, qn, pw, qw, pal, qa, py, qy);
+                    pa = q; pn = qn; pw = qw; pal = qa; py = qy; } };
+            for (int tr = firstStrip; tr < wake::TRAILS; tr++) {
+                if (tr >= 1 && tr <= NAI && !showAI()) continue;   // (3.6.10.44 the others' wakes go with them after the race)
+            const wake::Trail& TR = wake::trails[tr]; if (!TR.made) continue;
+            if (flatDist(V3(TR.sternX, 0, TR.sternZ), cam) > 350 && TR.sternA > 0) continue;   // (far off: not worth its triangles)
+            struct K { V3 p, dir; float r, a; bool on; float y; }; K ks[wake::N + 1]; int n = 0;   // (3.6.10.65 a: also faded by how far back along the wake it is)
+            ks[n++] = { V3(TR.sternX, 0, TR.sternZ), V3(), wake::R0, TR.sternA, TR.sternA > 0, y(TR.sternX, TR.sternZ) };
+            for (int k = 0; k < wake::N; k++) { float x, z, r, a; if (!wake::ring(tr, k, T, x, z, r, a)) break; ks[n++] = { V3(x, 0, z), V3(), r, a, true, y(x, z) }; }
+            for (int i = 1; i < n; i++) { V3 d = ks[i - 1].p - ks[i].p; float l = len(d); ks[i].dir = l > 0.01f ? d * (1 / l) : (i > 1 ? ks[i - 1].dir : V3(0, 0, 1)); }
+            if (n > 1) ks[0].dir = ks[1].dir;
+            { float back = 0; for (int i = 1; i < n; i++) { back += flatDist(ks[i].p, ks[i - 1].p); ks[i].a *= clampf(1 - back / 14.0f, 0, 1); } }   // (3.6.10.65 square bands, the user: at a race's speed the points lie far apart and the strips ran 40 m back, straight; now none past 14 m)
+            for (int i = 0; i + 1 < n; i++) {
+                const K& A = ks[i]; const K& B = ks[i + 1]; if (!A.on && i > 0) continue;
+                V3 na(A.dir.z, 0, -A.dir.x), nb(B.dir.z, 0, -B.dir.x);
+                auto trailA = [](const K& k) { return clampf(1.4f * k.a * clampf(1 - k.r * 0.11f, 0, 1), 0, 0.30f); };   // (3.6.10.65 fainter, and gone by 9 m out, not 18: at a race's speed it lay 35 m behind a rider, a pale slab 4 m wide)
+                quad(A.p, B.p, na, nb, std::min(1.1f, 0.35f + 0.06f * A.r), std::min(1.1f, 0.35f + 0.06f * B.r), i == 0 ? trailA(B) : trailA(A), trailA(B), A.y, B.y);   // the churned trail (3.6.10.65 at most 2.2 m across, not 4.4: square bands, the user)
+                for (int s = -1; s <= 1; s += 2) {   // the V's arms: each ring's edge 70 degrees off its way, joined to the next one's
+                    auto arm = [&](const K& k) { V3 nn(k.dir.z, 0, -k.dir.x); return k.p + (k.dir * 0.33f + nn * (0.943f * s)) * k.r; };
+                    auto armA = [](const K& k) { return clampf(1.1f * k.a * clampf(1 - k.r * 0.10f, 0, 1) * clampf((k.r - 1.0f) / 2.0f, 0, 1), 0, 0.24f); };   // (fading in off the hull)
+                    if (i == 0) continue; V3 pa = arm(A), pb = arm(B), dd = pb - pa; float l = len(dd); if (l < 0.01f) continue; V3 ac = dd * (1 / l), across(ac.z, 0, -ac.x);
+                    float aa = armA(A), ab = armA(B); if (aa < 0.004f && ab < 0.004f) continue;   // (3.6.10.43 faded to nothing: no triangles, no heights)
+                    quad(pa, pb, across, across, std::min(0.55f, 0.18f + 0.03f * A.r), std::min(0.55f, 0.18f + 0.03f * B.r), aa, ab, y(pa.x, pa.z), y(pb.x, pb.z));   // (3.6.10.65 a line of foam, not a band)
+                }
+            }
+            }
+#ifdef FCF_GFX_XSDK
+            { static bool said = false; if (!said && !st.empty()) { said = true; xsdk_log_write("marine: wake strips, %u vertices", (unsigned)(st.size() / 11)); } }
+#endif
+            if (!st.empty()) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); gfx::offset(-2, -2); setCommon(pMark, VP, cam, hdr);
+                gfx::data(partBuf, st.data(), st.size() * 4, true); gfx::draw(partBuf, 0, (int)(st.size() / 11)); gfx::offset(0, 0); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }
+        }
+    }
     if (W.space && W.hasSlime && (DRAW_MASK & DM_PROPS)) {   // the see-through road, over the planet and the stars
         traceDraw("slime"); gfx::depthWrite(false);
 #ifdef FCF_XENOS_LEAN
@@ -448,7 +677,7 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
         setCommon(pCar, VP, cam, hdr); pCar.v3("uSkyHor", V3(0.03f, 0.20f, 0.27f)); pCar.f1("uFogDen", 0.03f); drawFish(pCar); setCommon(pCar, VP, cam, hdr);
         gfx::blend(gfx::B_ALPHA);
     }
-    if ((DRAW_MASK & DM_EFFECTS) && mainPass && (!parts.empty() || jetdrop::fxOn())) {
+    if ((DRAW_MASK & DM_EFFECTS) && mainPass && (!parts.empty() || jetdrop::fxOn() || portal::fxOn())) {
         traceDraw("particles");
         V3 R(V.m[0], V.m[4], V.m[8]), U(V.m[1], V.m[5], V.m[9]), F(-V.m[2], -V.m[6], -V.m[10]); static std::vector<float> pv; pv.clear();
         for (auto& p : parts) {
@@ -466,7 +695,7 @@ static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {
             float vs = p.stretch > 0 ? RAIN_V : 1.0f;
             for (int k = 0; k < 6; k++) { V3 q = p.p + pr * cu[k] + pu * (cv[k] + off); float d[11] = { q.x, q.y, q.z, cu[k], cv[k] * vs, p.col.x, p.col.y, p.col.z, a, p.seed, p.add }; pv.insert(pv.end(), d, d + 11); }
         }
-        jetdrop::fxQuads(pv, R, U, cam);   // (2.9: the snipers' lasers, the charge at a mini Warden's muzzle)
+        jetdrop::fxQuads(pv, R, U, cam); portal::fxQuads(pv, R, U, cam);   // (3.6.10.45 free roam's portal: its vortex)   // (2.9: the snipers' lasers, the charge at a mini Warden's muzzle)
         setCommon(pPart, VP, cam, hdr); gfx::blend(gfx::B_PREMUL); gfx::depthWrite(false);
         gfx::data(partBuf, pv.data(), pv.size() * 4, true);
         gfx::draw(partBuf, 0, (int)(pv.size() / 11)); gfx::depthWrite(true);

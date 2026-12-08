@@ -72,3 +72,14 @@ game elsewhere with `Module.fcfLobbyUrl = 'wss://{host}/path/{port}'` in its ind
   layer unbinds such a texture for that pass (`gfx_gl.h`).
 
 Players need a browser with WebGL2: a current Chrome, Firefox or Edge, or Safari 15 or later.
+
+## If Emscripten's SDL2 download fails its hash (3.6.10.54)
+
+Older Emscripten (3.1.6 here) fetches GitHub's zip of SDL `release-2.0.20`, and GitHub has since regenerated that zip,
+so its hash no longer matches. Use SDL from its git tag instead, as a local port:
+
+    git clone --depth 1 --branch release-2.0.20 https://github.com/libsdl-org/SDL.git /tmp/SDL
+    EMCC_LOCAL_PORTS="sdl2=/tmp/SDL" make web
+
+(With a system Emscripten whose cache is frozen, also point `EM_CONFIG` at a copy of its config with
+`FROZEN_CACHE = False` and a writable `CACHE`.) Build from a copy without `src/private/` (AGENTS.md rule 9).

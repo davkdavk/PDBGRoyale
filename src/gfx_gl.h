@@ -80,6 +80,13 @@ static void tex2D(Tex& t, Fmt f, int w, int h, const void* px, Sampler s) {
     if (s.mips && px) glGenerateMipmap(GL_TEXTURE_2D);
     gl::sampler(GL_TEXTURE_2D, s); glBindTexture(GL_TEXTURE_2D, 0);
 }
+static void tex2DArray(Tex& t, int w, int h, int layers, const void* rgba8, Sampler s) {   // 3.6.10.57 the façades (facades.h): RGBA8, layer after layer
+    if (!t) t = gl::newTex(GL_TEXTURE_2D_ARRAY);
+    glActiveTexture(gl::SCRATCH); glBindTexture(GL_TEXTURE_2D_ARRAY, gl::tex[t].name);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba8);
+    if (s.mips) glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    gl::sampler(GL_TEXTURE_2D_ARRAY, s); glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+}
 static void texCube(Tex& t, Fmt f, int size, Sampler s) {
     if (!t) t = gl::newTex(GL_TEXTURE_CUBE_MAP);
     gl::FmtGL g = gl::fmtGL(f); glActiveTexture(gl::SCRATCH); glBindTexture(GL_TEXTURE_CUBE_MAP, gl::tex[t].name);
@@ -143,6 +150,13 @@ static void mesh(Buf& b, const void* v, int nv, const uint32_t* idx, int ni) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, o.ebo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, (size_t)ni * 4, idx, GL_STATIC_DRAW);
     gl::attribs(L_MESH); glBindVertexArray(0);
 }
+// 3.6.5 a mesh in two steps, as on the 360 (its chunk cutting is CPU work the background build does off the game
+// thread). Here preparing is just keeping a copy; committing is the upload
+struct MeshPrep { std::vector<uint8_t> v; std::vector<uint32_t> i; int nv = 0, ni = 0; };
+static void meshPrepare(MeshPrep& out, const void* v, int nv, const uint32_t* idx, int ni) { out.nv = nv; out.ni = ni; out.v.assign((const uint8_t*)v, (const uint8_t*)v + (size_t)nv * 48); out.i.assign(idx, idx + ni); }
+static void meshCommit(Buf& b, MeshPrep& p) { mesh(b, p.v.data(), p.nv, p.i.data(), p.ni); p = MeshPrep(); }
+static bool tex2DSome(Tex& t, Fmt f, int w, int h, const void* px, Sampler s, int& row, int) { tex2D(t, f, w, h, px, s); row = h; return true; }   // (3.6.10.6 the 360 does it a few rows a call)
+static bool meshCommitSome(Buf& b, MeshPrep& p, int) { meshCommit(b, p); return true; }   // (3.6.6 one mesh a call is small enough here)
 static void drawMeshRange(Buf b, int first, int ni) { if (ni <= 0) return; glBindVertexArray(gl::buf[b].vao); glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_INT, (void*)((size_t)first * sizeof(uint32_t))); }
 static void drawMesh(Buf b, int ni) { drawMeshRange(b, 0, ni); }
 static void drawFull() { glBindVertexArray(gl::emptyVAO); glDrawArrays(GL_TRIANGLES, 0, 3); }
@@ -152,7 +166,7 @@ static void depthTest(bool on) { if (on) glEnable(GL_DEPTH_TEST); else glDisable
 static void depthWrite(bool on) { glDepthMask(on ? GL_TRUE : GL_FALSE); }
 static void blend(Blend m) {
     if (m == B_OFF) { glDisable(GL_BLEND); return; }
-    glEnable(GL_BLEND); glBlendFunc(m == B_ALPHA ? GL_SRC_ALPHA : GL_ONE, m == B_ADD ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_BLEND); glBlendFunc(m == B_ALPHA ? GL_SRC_ALPHA : GL_ONE, m == B_ADD ? GL_ONE : m == B_FOG ? GL_SRC_ALPHA : GL_ONE_MINUS_SRC_ALPHA);
 }
 static void offset(float factor, float units) { if (factor == 0 && units == 0) { glDisable(GL_POLYGON_OFFSET_FILL); return; } glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(factor, units); }
 static void cull(bool on) { if (on) { glEnable(GL_CULL_FACE); glCullFace(GL_BACK); glFrontFace(GL_CCW); } else glDisable(GL_CULL_FACE); }
@@ -179,8 +193,17 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
     GLuint s = glCreateShader(type); const char* head = "";
 #ifdef FCF_GLES
     static const char V330[] = "#version 330 core";
-    head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\n";
+    head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp samplerCube;\nprecision highp sampler2DShadow;\nprecision highp sampler2DArray;\n";
     if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
+#endif
+#ifndef FCF_GLES
+    // 3.6.10.2 on OpenGL 4.x the shaders are compiled as GLSL 4.60 / 4.50: the 3.30 bodies are valid there unchanged, and
+    // what HIGH adds later (tessellation, compute) can be used. #define FCF_GL4 lets a shader tell
+    static const char V330[] = "#version 330 core";
+    if (plat::glVersion >= 45) {
+        head = plat::glVersion >= 46 ? "#version 460 core\n#define FCF_GL4 1\n" : "#version 450 core\n#define FCF_GL4 1\n";
+        if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
+    }
 #endif
     const char* src[3] = { head, a, b };
     glShaderSource(s, 3, src, nullptr); glCompileShader(s);
@@ -192,11 +215,40 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
     if (!ok) { char log[4096]; glGetShaderInfoLog(s, 4096, nullptr, log); fprintf(stderr, "SHADER ERROR:\n%s\n", log); fatal("This graphics driver rejected one of the game's shaders:", log); }
     return s;
 }
+#ifndef FCF_GLES
+// 3.6.10.3 OpenGL 4.x (gl4 true): a program with tessellation stages, a compute program, a mesh drawn as patches
+static bool gl4on = false;
+static GLuint linkOf(std::initializer_list<GLuint> sh) {
+    GLuint id = glCreateProgram(); for (GLuint s : sh) glAttachShader(id, s); glLinkProgram(id);
+    GLint ok; glGetProgramiv(id, GL_LINK_STATUS, &ok);
+    if (!ok) { char log[4096]; glGetProgramInfoLog(id, 4096, nullptr, log); fprintf(stderr, "LINK ERROR:\n%s\n", log); fatal("This graphics driver could not link one of the game's shaders:", log); }
+    return id;
+}
+static Prog makeProgTess(const char* vs, const char* tcs, const char* tes, const char* fsCommon, const char* fs) {
+    Prog p; p.id = linkOf({ compile(GL_VERTEX_SHADER, vs, ""), compile(GL_TESS_CONTROL_SHADER, tcs, ""), compile(GL_TESS_EVALUATION_SHADER, tes, ""), compile(GL_FRAGMENT_SHADER, fsCommon, fs) });
+    return p;
+}
+static Prog makeCompute(const char* src) { Prog p; p.id = linkOf({ compile(GL_COMPUTE_SHADER, src, "") }); return p; }
+// 3.6.10.13 the picture and its depth so far, copied to textures (a multisampled target resolved as it goes)
+static void copyDepth(gfx::Target from, gfx::Target to, int w, int h) {   // 3.6.10.56 the scene's depth, for motion blur and depth of field
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gfx::gl::fbo[from]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gfx::gl::fbo[to]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+}
+static void copyTarget(gfx::Target from, gfx::Target to, int w, int h) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gfx::gl::fbo[from]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gfx::gl::fbo[to]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+}
+static void drawMeshPatches(gfx::Buf b, int ni) { if (ni <= 0) return; glBindVertexArray(gfx::gl::buf[b].vao); glPatchParameteri(GL_PATCH_VERTICES, 3); glDrawElements(GL_PATCHES, ni, GL_UNSIGNED_INT, nullptr); }
+#endif
 static Prog makeProg(const char* name, const char* vs, const char* fsCommon, const char* fs) {
     (void)name; Prog p; p.id = glCreateProgram();
     GLuint v = compile(GL_VERTEX_SHADER, vs, ""), f = compile(GL_FRAGMENT_SHADER, fsCommon, fs);
     glAttachShader(p.id, v); glAttachShader(p.id, f); glLinkProgram(p.id);
     GLint ok; glGetProgramiv(p.id, GL_LINK_STATUS, &ok);
     if (!ok) { char log[4096]; glGetProgramInfoLog(p.id, 4096, nullptr, log); fprintf(stderr, "LINK ERROR:\n%s\n", log); fatal("This graphics driver could not link one of the game's shaders:", log); }
+    // 3.6.10.57 samplers whose unit no draw sets for every program: theirs from the start. Left at 0, a sampler2DArray
+    // shares the shadow map's unit with a sampler of another type, and the driver refuses every draw (the world vanished)
+    { GLint loc = glGetUniformLocation(p.id, "uFacade"); if (loc >= 0) { glUseProgram(p.id); glUniform1i(loc, 10); glUseProgram(0); } }
+    { GLint loc = glGetUniformLocation(p.id, "uSim"); if (loc >= 0) { glUseProgram(p.id); glUniform1i(loc, 15); glUseProgram(0); } }   // (3.6.10.65 the water's ripple sampler: off unit 0, the shadow map's (another sampler type) where nothing sets it: a phone)
     return p;
 }

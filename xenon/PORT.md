@@ -355,6 +355,15 @@ Each program's vertex layout now comes from the shader table (transform.py -> pa
   white and black once per second for 5 s before normal rendering.
 
 
+## Starting the XEX somewhere other than the title (3.6.10.41)
+- The 360 has no command line. Put `fcf-args.txt` beside the XEX (whitespace between options) and the game reads
+  it as one; the log says `boot: N options from fcf-args.txt`. Remove the file for a normal start.
+- Marine Mayhem's first race: `--campdone 7,7,7,7,7,0 --camp 5 0`. Any campaign district D's event E: `--camp D E`
+  with `--campdone` opening it (one mask per district, bits 1, 2, 4 for its three events).
+- A water race logs `marine: ...` once at each step the first time it is taken: the last one in the log is where it
+  stopped.
+
+
 ## Later (don't start unless asked)
 - Big-endian data: save files, network packets, anything read from disk.
 - Saves on the 360.
@@ -364,3 +373,33 @@ Each program's vertex layout now comes from the shader table (transform.py -> pa
 ## Rules
 - Desktop tests must stay green: `make all && python3 tests/run_tests.py --render`.
 - Commit small, push xenon-port often.
+
+## Shaders and models on the 360: the standard (2.9.9.28)
+
+**Models.** A new model (a gun, a monster, a car part) needs no shader work. It is converted to a C header by a
+`tools/blender/fcf_*.py` script (textures baked to vertex colours, quantised arrays) and drawn with the existing
+mesh programs (`misc` on the 360), which every platform already compiles. Moving parts are skinned on the
+graphics card (2.9.9.29, `src/skin.h`): up to ten bones, each vertex's two bones and weight packed into its material
+number, the bones' rows as uniforms `uB0`..`uB29` read by `VS_MESH` and the 360's `WORLD_VS` with `uSkin` on. A new
+skinned model uses `skin::Body` and needs no shader work either. Keep to that and a model can't break the 360 build.
+
+**Shaders.** The 360 compiles `xenon/lean_shaders.py` (its own lean programs) and the game's `FS_POST` (through
+`fix_post` in `xenon/transform.py`) with xsdk's xsc. Its limits, which the PC's compiler doesn't have:
+
+- 64 registers per pixel or vertex shader. `post.frag` is the tight one: 58 in 2.9.9.25 and 2.9.9.28.
+- Only some GLSL.std.450 instructions lower: no `atan(y, x)` (#25), no `cos`, no integer `==`. Stick to what
+  the other 360 shaders already use (pow, exp, sin, sqrt, length, normalize, mix, step, smoothstep, clamp,
+  min/max/abs, floor, fract).
+- No early `return` from `main`. No extra texture fetches late in `FS_POST` (each one held 4 or 5 registers).
+
+**Adding to `FS_POST`.** A PC-only feature that would push the 360 over goes between `// @name-begin` and
+`// @name-end` marker comments in `src/shaders.h`. `fix_post` swaps the block for a plainer 360 version (for
+example the AK scope: `@scope-begin`/`@scope-end` → `SCOPE_360`, with the bend done up front in
+`SCOPE_360_BEND` so it needs no second fetch). Put it last in `main`, after the blur loop, so nothing in it
+stays live through the heavy part.
+
+**The check.** `python3 tests/run_tests.py every_360_shader` runs `xenon/build_shaders.sh` with the real xsc and
+prints every stage's registers. It warns at more than 60. It needs xsdk with its PC shader library built:
+`bash xenon/get_xsdk.sh` sets one up in `/tmp/xsdk_dl/xsdk` (or use `~/xsdk`, or set `XSDK`). Without one, the test
+says the 360 shaders were NOT checked. `the_360_post_shader_uses_only_what_its_compiler_takes` is a quicker
+instruction check that needs only glslang.

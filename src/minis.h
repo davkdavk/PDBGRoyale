@@ -5,6 +5,7 @@
 // They are fighters (fighter.h) in slots 1..4, with mini set: they walk, aim, shoot and die like the showdown's bots.
 #pragma once
 static bool netRoamNearest(V3 from, int& id, V3& pos, bool& onFoot); static V3 netRoamAnchor();   // (netroam.h) online roam: other players
+static bool objNeedWardens();   // (3.6.10.48 objectives.h)
 namespace mini {
 static const int MAXN = 3;                                     // at most this many about at once
 static const float JET_CD = 12;                                // a jetpack burst, then this long to recharge
@@ -25,8 +26,9 @@ struct Bloom { V3 p; int n; float age, yaw; int col; };
 static std::vector<Bloom> blooms;
 static int& flowers = roamFlowers; static int spawned = 0, killed = 0, picked = 0, rams = 0; static float spawnT = FIRST; static bool rammed[NSLOT] = {}; static int penalties = 0;   // rammed: this one was run down (no flowers; the Wardens fire on you)
 static int jets = 0, group = 0; static bool outcar = false, hold = false, now = false, counted[NSLOT] = {};   // now: --minisnow (tests)
+static float roofT = 35; static bool roofNow = false; static int roofSnipers = 0;   // 2.9.9.28 the next roof sniper; roofNow: --roofnow (tests)
 
-static int level() { int l = 0; for (const Perk& p : PERKS) if (flowers >= p.need) l++; return l; }
+static int level() { int l = 0; for (const Perk& p : PERKS) if (roamFlowersEver >= p.need) l++; return l; }   // (3.6.10.25 by the flowers ever picked: spending them on ramps never costs a level)
 static bool has(int k) { return !netRace && level() > k; }
 static uint16_t uid[NSLOT] = {}, uidNext = 1; static int remoteTgt[NSLOT] = { -1, -1, -1, -1, -1, -1, -1 };   // online roam: each one's id on the wire; the other player it is after (-1: you)
 static bool active() { return state == RACE && exploreMode && !showdownOn && countdown <= 0 && (netRace ? nc.phase == net::ROAM : !nc.on); }   // offline free roam, or a roam server
@@ -72,6 +74,7 @@ static bool spawnOne(V3& where, bool next) {
 static void land(int want) {
     want = std::min(want, MAXN - alive()); V3 at; int n = 0;
     for (int j = 0; j < want; j++) if (spawnOne(at, j > 0)) n++;
+    if (n > 0 && objNeedWardens()) say(n > 1 ? "MINI WARDENS LANDED NEARBY: FOLLOW THE RED LIGHTS" : "A MINI WARDEN LANDED NEARBY: FOLLOW THE RED LIGHT", SAY_WARN, 2.4f);   // (3.6.10.52 they landed unseen among the hills: the user found none on Hilltop)
 }
 
 // you ran one down. The flowers towards your next level are gone, and the nearest Warden fires a rocket at your car
@@ -79,7 +82,7 @@ static void land(int want) {
 static int rocketsFired = 0;
 static void penalty() {
     if (trialMode) return;   // (time trial: no rockets)
-    penalties++; int l = level(), floorN = l ? PERKS[l - 1].need : 0, lost = flowers - floorN; flowers = floorN; saveCfg();
+    penalties++; int l = level(), floorN = l ? PERKS[l - 1].need : 0, lost = roamFlowersEver - floorN; roamFlowersEver = floorN; flowers = std::max(0, flowers - lost); saveCfg();
     char s[80]; snprintf(s, sizeof s, lost > 0 ? "RAN IT DOWN  -%d FLOWERS" : "RAN IT DOWN", lost); say(s, SAY_WARN, 2.5f);   // (the Wardens fire on you: INCOMING! says so)
     V3 at = player.pos + V3(0, 140, 0), dir(0, -1, 0); float best = 1e9f;
     for (int u = 0; u < mech::count(); u++) { V3 a, d; mech::muzzle(mech::unit[u], mechT, a, d); float L = len(a - player.pos); if (L < best) { best = L; at = a; dir = norm(player.pos + V3(0, 1, 0) - a); } }
@@ -152,7 +155,7 @@ static void pickUp(float dt) {
     for (size_t k = 0; k < blooms.size(); ) {
         Bloom& b = blooms[k]; b.age += dt;
         if (flatDist(a, b.p) < reach && fabsf(a.y - b.p.y) < 3) {
-            int before = level(); flowers += b.n; picked++; char s[64]; snprintf(s, sizeof s, "+%d FLOWERS", b.n); say(s, SAY_GOOD, 1.4f); tone(1320, 0.08f, 0.3f, 2); tone(1760, 0.1f, 0.3f, 2, 0, 0.06f);
+            int before = level(); flowers += b.n; roamFlowersEver += b.n; picked++; char s[64]; snprintf(s, sizeof s, "+%d FLOWERS", b.n); say(s, SAY_GOOD, 1.4f); tone(1320, 0.08f, 0.3f, 2); tone(1760, 0.1f, 0.3f, 2, 0, 0.06f);
             int after = level(); if (after > before) { const Perk& p = PERKS[after - 1]; snprintf(s, sizeof s, "LEVEL %d: %s - %s", after, p.name, p.what); say(s, SAY_GOOD, 4.0f); tone(880, 0.15f, 0.4f, 2); tone(1320, 0.25f, 0.4f, 2, 0, 0.12f); }
             saveCfg(); blooms.erase(blooms.begin() + k); continue;
         }
@@ -166,7 +169,13 @@ static void step(float dt) {
         V3 hood = player.pos + yawDir(player.yaw) * 1.4f + V3(0, 0.9f, 0); float k = (50 - player.hp) / 50;
         spawn(hood, V3(grng.r(-0.6f, 0.6f), grng.r(1.5f, 3.0f), grng.r(-0.6f, 0.6f)) + player.vel * 0.3f, grng.r(0.9f, 1.6f), 0.35f + 0.4f * k, 1.6f + k, V3(0.30f, 0.30f, 0.32f) * (1 - 0.6f * k), 0.5f, 0, 0.4f);
     }
-    if (!active()) { if (state != RACE || !exploreMode) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !showdownOn) { fighters[i] = Fighter(); fighters[i].id = i; } return; }
+    if (!active()) { roofT = 35; if (state != RACE || !exploreMode) for (int i = 1; i < NSLOT; i++) if (fighters[i].mini && !showdownOn) { fighters[i] = Fighter(); fighters[i].id = i; } return; }
+    if (!netRace && !nc.on && director::roamMinis) {   // 2.9.9.28 (not where the track's event file turned roaming minis off) now and then (a minute or so apart, the first after half a minute) a sniper or two on a roof near you; three at most
+        roofT -= dt; if (roofNow) { roofNow = false; roofT = 0; }
+        if (roofT <= 0) { roofT = 55 + jetdrop::hf(jetdrop::roamSpawned, 5) * 40;
+            if (jetdrop::roamCount() < 3) { V3 at = me.on ? me.pos : player.pos; float look = me.on ? footYaw : player.yaw; int n = jetdrop::spawnRoam(at, look);
+                if (n > 0) { roofSnipers += n; say(n > 1 ? "SNIPERS ON A ROOF" : "SNIPER ON A ROOF", SAY_WARN, 2.2f); } } }
+    }
     roamCarTarget = true; if (outcar && !me.on) { footLeaveCar(); outcar = false; }   // (--outcar, tests: on foot from the start)
     if (!authority()) {   // online, not the host: the host runs them; here only our bumper (reported to the host) and their jet flames
         for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.remote) continue;
@@ -181,6 +190,7 @@ static void step(float dt) {
     // a group of three now and then, even with others still about, up to six at once (two groups); online, the protocol
     // carries four, so one group at a time there
     if (spawnT <= 0 && !director::roamMinis) spawnT = GAP_MIN;   // (2.9.7 the track's event file turned them off)
+    if (spawned > 0 && alive() == 0 && objNeedWardens() && spawnT > 20) spawnT = 20;   // 3.6.10.48 none left and your objectives want more: the next lot within 20 s
     if (spawnT <= 0) { int cap = netRace ? 4 : NSLOT - 1; if (alive() + GROUP <= cap) land(GROUP); spawnT = grng.r(GAP_MIN, GAP_MAX); }
     for (int i = 1; i < NSLOT; i++) {
         Fighter& f = fighters[i]; if (!f.on || !f.mini) continue;
@@ -198,6 +208,7 @@ static void step(float dt) {
             V3 q = f.pos; q.y = W.ground(q.x, q.z, q.y + 0.6f); blooms.push_back({ q, n, 0, grng.r(0, 6.28f), (int)grng.r(0, 5.99f) });
             for (int j = 0; j < 30; j++) spawn(f.pos + V3(0, 1, 0), V3(grng.r(-5, 5), grng.r(1, 6), grng.r(-5, 5)), 0.5f, 0.08f, 0, V3(4, 2.6f, 0.8f), 1, 1, -9);   // sparks
         }
+        if (f.alive && objNeedWardens() && grng.f() < dt * 30) spawn(f.pos + V3(grng.r(-0.3f, 0.3f), 3 + grng.r(0, 40), grng.r(-0.3f, 0.3f)), V3(0, 6, 0), 0.8f, 0.45f, 0, V3(4, 0.5f, 0.3f), 0.9f, 1, 0);   // (3.6.10.52 a red light over each while your objectives want them, seen from across the town)
         if (!f.alive && f.deadT > 9) { f = Fighter(); f.id = i; }
         if (f.alive && flatDist(f.pos, avatarPos()) > 420) { f = Fighter(); f.id = i; }   // left far behind: it gives up
     }
@@ -232,7 +243,7 @@ static void hud(float x, float y) {
     { float h = clampf(player.hp / 100, 0, 1), yy = y + (l < NPERK ? 80 : 50); V3 c = h > 0.5f ? V3(0.45f, 1, 0.5f) : h > 0.25f ? V3(1, 0.8f, 0.2f) : V3(1, 0.3f, 0.2f);   // your car's health (it smokes under half, and blows up at none)
       ui.text(x + 14, yy - 2, 1.9f, V3(0.75f, 0.8f, 0.9f), "CAR"); ui.rect(x + 64, yy, 222, 10, V3(0.15f, 0.2f, 0.3f), 0.9f); ui.rect(x + 64, yy, 222 * h, 10, c, 1); }
     snprintf(b, sizeof b, "FLOWERS %d   LEVEL %d", flowers, l); ui.text(x + 14, y + 10, 2.3f, V3(0.5f, 1, 0.55f), b);
-    if (l < NPERK) { int lo = l ? PERKS[l - 1].need : 0, hi = PERKS[l].need; float u = clampf((flowers - lo) / (float)(hi - lo), 0, 1);
+    if (l < NPERK) { int lo = l ? PERKS[l - 1].need : 0, hi = PERKS[l].need; float u = clampf((roamFlowersEver - lo) / (float)(hi - lo), 0, 1);
         ui.rect(x + 14, y + 38, 272, 10, V3(0.15f, 0.2f, 0.3f), 0.9f); ui.rect(x + 14, y + 38, 272 * u, 10, V3(0.45f, 1, 0.5f), 1);
         snprintf(b, sizeof b, "NEXT: %s", PERKS[l].name); ui.text(x + 286, y + 52, 1.8f, V3(0.75f, 0.8f, 0.9f), b, 2); }
 }
@@ -246,12 +257,13 @@ static bool miniNear(V3 p, float r) {
     for (int k = 0; k < polar::count(); k++) if (len(polar::posOf(k) + V3(0, 1.3f, 0) - p) < r + 1.0f) return true;   // (2.9.9.19 a polar bear)
     for (int k = 0; k < sandel::count(); k++) if (len(sandel::posOf(k) - p) < r + 5.0f) return true;   // (2.9.9.20 the Sand Elemental: a big target)
     for (int k = 0; k < eyes::count(); k++) if (len(eyes::posOf(k) - p) < r + 2.0f) return true;   // (2.9.9.24 an eyeball)
+    for (int k = 0; k < cactus::count(); k++) { V3 q = cactus::posOf(k) - p; q.y *= 0.35f; if (len(q) < r + 4.0f) return true; }   // (3.6.10.52 the Giant Cactus, tall)
     return false;
 }
 static void blastMinis(V3 p, float r, float dmg, int by) {   // (by: 0 ours, -1 a bot's: 2.9.9.15)
     for (int i = 1; i < NSLOT; i++) { Fighter& f = fighters[i]; if (!f.on || !f.mini || !f.alive || (f.remote && by != 0)) continue; V3 d = f.pos + V3(0, 1.0f, 0) - p; float L = len(d); if (L > r) continue;
         V3 dir = L > 0.05f ? d * (1 / L) : V3(0, 1, 0); bool was = f.alive; damageFighter(f, dmg * (1 - 0.6f * L / r), by, dir); if (was && !f.alive && by != 0) tm.aiMiniKills++; if (!f.alive && !f.remote && L < r * 0.5f) gibFighter(f, p); }
-    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r); sandel::blastAt(p, r); eyes::blastAt(p, r);
+    jetdrop::blastAt(p, r, dmg * 0.7f, by == 0); polar::blastAt(p, r); sandel::blastAt(p, r); eyes::blastAt(p, r); if (by == 0) cactus::blastAt(p, r);
 }
 // 2.9.9.12 the nearest mini Warden within range of p (a rocket locked on to minis), and the nearest in the half ahead of
 // `from` facing f (what a rocket of ours locks on to first)
@@ -262,6 +274,7 @@ static bool miniNearest(V3 p, float range, V3& at) {
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }
 static bool miniInFront(V3 from, V3 f, float range, V3& at) {
@@ -271,6 +284,7 @@ static bool miniInFront(V3 from, V3 f, float range, V3& at) {
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }
 static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden within 120 m and 35 degrees of where a rocket of ours is heading
@@ -280,5 +294,6 @@ static bool miniAhead(V3 p, V3 dir, V3& at) {   // the nearest mini Warden withi
     for (int k = 0; k < polar::count(); k++) look(polar::posOf(k) + V3(0, 1.3f, 0));   // (2.9.9.19 and polar bears)
     for (int k = 0; k < sandel::count(); k++) look(sandel::posOf(k));   // (2.9.9.20 and the Sand Elemental)
     for (int k = 0; k < eyes::count(); k++) look(eyes::posOf(k));   // (2.9.9.24 and Eyeball Nate)
+    for (int k = 0; k < cactus::count(); k++) look(cactus::posOf(k));   // (3.6.10.52 and the Giant Cactus)
     return any;
 }

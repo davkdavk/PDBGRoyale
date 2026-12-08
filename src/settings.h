@@ -3,13 +3,13 @@
 // above its #include there, and what follows the #include can use what is declared here.
 #pragma once
 // ---- settings: key bindings and video options, kept in fogcityfury.cfg beside the save file ----
-enum Bind { B_LEFT, B_RIGHT, B_GAS, B_BRAKE, B_HB, B_NITRO, B_FIRE, B_RESET, B_CAM, B_EXIT, B_WEAPON, B_RELOAD, B_ITEM, B_ITEMSEL, NBIND };   // (2.9.8.3 B_ITEM uses the shield or ghost you hold, B_ITEMSEL switches between them)
-static const char* BIND_NAME[NBIND] = { "STEER LEFT", "STEER RIGHT", "ACCELERATE", "BRAKE / REVERSE", "HANDBRAKE", "NITRO", "FIRE ROCKET / GUN", "BACK ON TRACK", "CHANGE CAMERA", "GET OUT / IN", "LAST WEAPON", "RELOAD (ON FOOT)", "USE SHIELD / GHOST", "SWITCH SHIELD / GHOST" };
+enum Bind { B_LEFT, B_RIGHT, B_GAS, B_BRAKE, B_HB, B_NITRO, B_FIRE, B_RESET, B_CAM, B_EXIT, B_WEAPON, B_RELOAD, B_ITEM, B_ITEMSEL, B_CRAFT, NBIND };   /* (3.6.10.25 B_CRAFT: free roam, a ramp from your flowers; held, a big jump) */   // (2.9.8.3 B_ITEM uses the shield or ghost you hold, B_ITEMSEL switches between them)
+static const char* BIND_NAME[NBIND] = { "STEER LEFT", "STEER RIGHT", "ACCELERATE", "BRAKE / REVERSE", "HANDBRAKE", "NITRO", "FIRE ROCKET / GUN", "BACK ON TRACK", "CHANGE CAMERA", "GET OUT / IN", "LAST WEAPON", "RELOAD (ON FOOT)", "USE SHIELD / GHOST", "SWITCH SHIELD / GHOST", "BUILD RAMP (HOLD: JUMP)" };
 static const int BIND_DEF[NBIND][2] = { { SDL_SCANCODE_LEFT, SDL_SCANCODE_A }, { SDL_SCANCODE_RIGHT, SDL_SCANCODE_D }, { SDL_SCANCODE_UP, SDL_SCANCODE_W }, { SDL_SCANCODE_DOWN, SDL_SCANCODE_S }, { SDL_SCANCODE_SPACE, 0 },
-    { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT }, { SDL_SCANCODE_F, SDL_SCANCODE_E }, { SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE }, { SDL_SCANCODE_C, 0 }, { SDL_SCANCODE_G, 0 }, { SDL_SCANCODE_Q, 0 }, { SDL_SCANCODE_R, 0 }, { SDL_SCANCODE_X, 0 }, { SDL_SCANCODE_Z, 0 } };   // (R: on foot it reloads, in the car it is BACK ON TRACK)
+    { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT }, { SDL_SCANCODE_F, SDL_SCANCODE_E }, { SDL_SCANCODE_R, SDL_SCANCODE_BACKSPACE }, { SDL_SCANCODE_C, 0 }, { SDL_SCANCODE_G, 0 }, { SDL_SCANCODE_Q, 0 }, { SDL_SCANCODE_R, 0 }, { SDL_SCANCODE_X, 0 }, { SDL_SCANCODE_Z, 0 }, { SDL_SCANCODE_V, 0 } };   // (R: on foot it reloads, in the car it is BACK ON TRACK)
 static std::vector<int> heldKeys; static int binds[NBIND][2];
 // ---- touch screens: on-screen buttons. Shown once a finger touches the screen (always on Android), or with --touch ----
-enum TouchAct { TA_KEY, TA_RESET, TA_FIRE, TA_CAM, TA_EXIT, TA_WEAPON, TA_RELOAD, TA_GUNSEL, TA_ITEM, TA_ITEMSEL };   // (2.9.8.3 TA_ITEM uses the shield or ghost you hold, TA_ITEMSEL switches)   // TA_GUNSEL: a gun in the weapon menu (key = which)
+enum TouchAct { TA_KEY, TA_RESET, TA_FIRE, TA_CAM, TA_EXIT, TA_WEAPON, TA_RELOAD, TA_GUNSEL, TA_ITEM, TA_ITEMSEL, TA_AIM, TA_NADE };   // (2.9.9.29 TA_AIM toggles aiming down the sights, TA_NADE throws a grenade)   // (2.9.8.3 TA_ITEM uses the shield or ghost you hold, TA_ITEMSEL switches)   // TA_GUNSEL: a gun in the weapon menu (key = which)
 // hold: a Bind held while a finger is on it (-1: a tap button). Drawn round (pill false: x, y, w, h is the circle's box) or as a pill;
 // icon: a symbol instead of the label (the label still names it, for tests); style: its colour
 enum TouchIcon { IC_NONE, IC_LEFT, IC_RIGHT, IC_UP, IC_DOWN, IC_PAUSE, IC_CAM, IC_RESET, IC_GUN };   // IC_GUN: the gun in hand (GUN) or the one in key (the menu)
@@ -37,7 +37,8 @@ static const int H_ROLL = 100, H_DUCK = 101;   // 2.8 touch buttons held for som
 // (2.9.9.10 the touch NITRO button accelerates too: one thumb for both)
 static bool touchHolds(int b) { for (auto& f : fingers) if (f.btn >= 0 && f.btn < (int)tbtn.size() && (tbtn[f.btn].hold == b || (b == B_GAS && tbtn[f.btn].hold == B_NITRO && tbtn[f.btn].style == TS_NITRO && strcmp(tbtn[f.btn].label, "RUN") != 0))) return true; return false; }                                                   // two keys per action (SDL scancodes, 0 = none)
 static const int RES[][2] = { { 854, 480 }, { 1024, 576 }, { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } }; static const int NRES = 8;
-static const int AA_OPT[4] = { 0, 2, 4, 8 }, AF_OPT[5] = { 1, 2, 4, 8, 16 }, NVIDROWS = 9;
+static const int AA_OPT[4] = { 0, 2, 4, 8 }, AF_OPT[5] = { 1, 2, 4, 8, 16 }, NVIDROWS = 12;   // (3.4 the tenth: DETAIL; 3.6.10.56 MOTION BLUR, DEPTH OF FIELD)
+static int optMB = 1, optDof = 1;   // 3.6.10.56 motion blur 0 off, 1 low, 2 high; depth of field 0 off, 1 on (where there is a depth copy: OpenGL 4)
 // (2.29.1) the water sliders do three times what they did: the rings' waves stand 3x higher, a splash throws 3x the spray;
 // the 360 draws its spray at 1.5x (overlapping see-through puffs are what its GPU likes least)
 static const float RINGS_GAIN = 3.0f;
@@ -47,6 +48,16 @@ static const float MIST_GAIN = 1.5f;
 static const float MIST_GAIN = 3.0f;
 #endif
 static int optRadio = 1;   // 2.9.9.6 the races' music: 0 your own (songs, mp3s), 1 the radio (music/radio.txt) when there is one
+// 3.4 detail: 0 LEAN (models' colours baked into their vertices: the Xbox 360, phones, the web) or 1 HIGH (real textures:
+// base colour, normal and roughness/metal maps). The video page's DETAIL row; "detail N" in the settings file.
+#if defined(FCF_GFX_XSDK) || defined(FCF_MOBILE) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#define FCF_TEX_LEAN 1   // (these builds leave the texture data out altogether: model_guns_tex.h)
+static int optDetail = 0; static const bool detailCanHigh = false;
+#else
+static int optDetail = 1; static const bool detailCanHigh = true;
+#endif
+static bool cliDetail = false;   // (--detail N: the settings file doesn't change it back)
+static bool detailHigh() { return detailCanHigh && optDetail > 0; }
 static int optShoulder = 0;   // 2.9.9.26 on foot, the camera over your right shoulder (0: you on the left of the screen) or your left (1: you on the right)
 static int optAI = 1;   // 2.9.9.3 the AI drivers: 0 easy, 1 medium, 2 hard (how they drove before); their speed x AI_PACE
 static const float AI_PACE[3] = { 0.84f, 0.92f, 1.0f }; static const char* AI_NAME[3] = { "EASY", "MEDIUM", "HARD" };
@@ -66,7 +77,8 @@ static void findSongs() {
 }   // (2.9.9.3: and the AI drivers' speed)
 static float touchSteerR() { static const float R[3] = { 100, 140, 190 }; return R[optTouchWide < 0 ? 0 : optTouchWide > 2 ? 2 : optTouchWide]; }   // half the touch stick's travel, in UI pixels (720 high)
 static float steerCurve(float a) { return powf(std::max(0.0f, std::min(1.0f, a)), 100.0f / std::max(50, std::min(200, optSteerSens))); }   // a: 0..1 past the dead zone; 100 %: straight, more: quicker off the centre, less: finer
-static struct TouchSteer { bool on = false; SDL_FingerID id = 0; float ox = 0, x = 0, y = 0; } tsteer;   // 2.9.5 the car's touch steering stick: where the thumb went down (it follows past full lock) and where it is
+namespace jet { static bool isRiding(); static bool gunOut(); }   // (jetski.h)
+static struct TouchSteer { bool on = false; SDL_FingerID id = 0; float ox = 0, x = 0, y = 0, oy = 0; } tsteer;   // (3.6.10.65 oy: on the jetski, up or down from where the thumb went down leans)   // 2.9.5 the car's touch steering stick: where the thumb went down (it follows past full lock) and where it is
 // 2.9.8.3 levelling up: experience from each race you finish (more the higher you place), a level every 10, up to 5.
 // Each level holds one more rocket: 5 to start, 10 at level 5. Kept with the career (fogcityfury.career)
 static int xp = 0, cliXp = -1, cliHeld = -1; static bool cliOverlap = false;   // (--overlap, tests: the race starts with your car inside the pole sitter's)   // (--held N, tests: start each race holding N shields and N ghosts)
@@ -98,7 +110,7 @@ static bool roamAfterOk();   // (showdown.h)
 static bool haveGun(const Fighter& f, int g); static bool usesMag(const Fighter& f);   // (foot.h)
 static bool touchHasAmmo(); static int touchItems(); static bool careerToGrid(); static bool edTesting(); static int edToolNow(); static bool selIsCustom();
 static void touchLayout() {
-    long long sig = (long long)state * 100 + srvMode * 10 + optPage + (me.on ? 2 : 0) + (showdownOn ? 4 : 0) + (nc.on ? 5000 : 0) + (long long)uiW * 10000
+    long long sig = (long long)state * 100 + srvMode * 10 + optPage + (me.on ? (jet::isRiding() ? (jet::gunOut() ? 8 : 7) : 2) : 0) + (showdownOn ? 4 : 0) + (nc.on ? 5000 : 0) + (long long)uiW * 10000
                   + ((long long)touchHasAmmo() << 32) + ((long long)touchItems() << 59) + ((long long)careerToGrid() << 62) + ((long long)edTesting() << 36) + ((long long)edToolNow() << 37) + ((long long)selIsCustom() << 41) + ((long long)(voteOpen() && !voteMine()) << 33) + ((long long)shareOpen << 34) + ((long long)!shareList().empty() << 35)
                   + ((long long)optTouchSteer << 58) + ((long long)touchGunMenu << 42) + ((long long)(me.on ? me.gun : 0) << 43) + ((long long)[] { int m = 0; for (int g = 0; g < NGUNS; g++) if (haveGun(me, g)) m |= 1 << g; return m; }() << 47);
     static long long laidSig = -1; if (sig == laidSig && touchLaid >= 0) return;
@@ -124,19 +136,30 @@ static void touchLayout() {
     switch (state) {
 #ifdef FCF_EDITOR
     case EDIT: {   // the editor: tools along the bottom, actions down the right, the track's settings on the left. The map itself takes one finger for the tool and two to move and zoom (edTouch)
-        static const char* TN[6] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS" };
-        for (int t = 0; t < 6; t++) pKey(TN[t], 16 + t * 128.0f, H - 68, 120, (SDL_Keycode)(SDLK_1 + t), t == edToolNow() ? TS_FIRE : TS_PLAIN, 58);
+        static const char* TN[9] = { "ROAD", "HILLS", "TUNNEL", "CUTS", "JUMPS", "KEYS", "ISLETS", "SEA", "SHOALS" };   // (3.6.10.66 the sea's tools too)
+        for (int t = 0; t < 9; t++) pKey(TN[t], 16 + t * 104.0f, H - 68, 98, t < 8 ? (SDL_Keycode)(SDLK_1 + t) : SDLK_F9, t == edToolNow() ? TS_FIRE : TS_PLAIN, 58);
         float rx = W - 150; pKey("DRIVE", rx, 100, 136, SDLK_RETURN, TS_GO, 60); pKey("UNDO", rx, 170, 136, SDLK_z, TS_PLAIN, 54); pKey("DEL", rx, 232, 136, SDLK_DELETE, TS_STOP, 54);
         cKey("+", rx + 34, 326, 30, SDLK_EQUALS); cKey("-", rx + 102, 326, 30, SDLK_MINUS);
         if (edToolNow() == 1 || edToolNow() == 4) { pKey("WIDE", rx, 366, 136, SDLK_0, TS_PLAIN, 50); pKey("SLIM", rx, 422, 136, SDLK_9, TS_PLAIN, 50); }
         if (edToolNow() == 4) pKey("TURN", rx, 478, 136, SDLK_r, TS_PLAIN, 50);
         pKey("DONE", rx, H - 68, 136, SDLK_ESCAPE, TS_PLAIN, 58);
         pKey("NAME", 16, 272, 142, SDLK_F2, TS_PLAIN, 50); pKey("SKY", 166, 272, 142, SDLK_k, TS_PLAIN, 50); pKey("WEATHER", 16, 328, 142, SDLK_x, TS_PLAIN, 50); pKey("SONG", 166, 328, 142, SDLK_m, TS_PLAIN, 50);
-        pKey("CITY", 16, 384, 142, SDLK_c, TS_PLAIN, 50); pKey("LAYOUT", 166, 384, 142, SDLK_g, TS_PLAIN, 50);
+        pKey("CITY", 16, 384, 142, SDLK_c, TS_PLAIN, 50); pKey("LAYOUT", 166, 384, 142, SDLK_g, TS_PLAIN, 50); pKey("WATER", 16, 440, 142, SDLK_w, TS_PLAIN, 50);   // (3.6.10.66 a water race on and off)
         break; }
 #endif
     case RACE:
         cKey("II", 300, topY, 36, SDLK_ESCAPE, IC_PAUSE);
+        if (me.on && jet::isRiding()) {   // 3.6.10.65 on the jetski (the user: the controls are all screwy on a jetski, on Android): it had the on-foot
+            // buttons (RUN, JUMP, ROLL, a walking stick), none of which ride it. Now the car's: the steering stick on the left (pushed up it
+            // leans forward, down back: touchDown, readInput), GAS, BRAKE and BOOST on the right; GUN draws it, FIRE then shoots; OFF gets off
+            if (optTouchSteer == 1) { cHold("<", 115, H - 120, 86, B_LEFT, IC_LEFT); cHold(">", 305, H - 120, 86, B_RIGHT, IC_RIGHT); }
+            cHold("GAS", W - 125, H - 125, 95, B_GAS, IC_NONE, TS_GO); cHold("BRAKE", W - 305, H - 80, 62, B_BRAKE, IC_NONE, TS_STOP);
+            cHold("BOOST", W - 445, H - 92, 56, B_NITRO, IC_NONE, TS_NITRO);
+            cAct(jet::gunOut() ? "HOLSTER" : "GUN", W - 370, H - 236, 50, TA_WEAPON, IC_GUN);
+            if (jet::gunOut()) cHold("FIRE", W - 140, H - 300, 62, B_FIRE, IC_NONE, TS_FIRE);
+            cAct("OFF", W - 420, 56, 36, TA_EXIT);
+            break;
+        }
         if (me.on) {   // on foot: the left thumb gets a stick wherever it lands (see touchDown); the right thumb gets the gun
             if (touchGunMenu) {   // 2.9.1 the weapon menu: the guns you have, in an arc round GUN, and nothing else to land on by mistake
                 cAct("GUN", W - 465, H - 80, 52, TA_WEAPON, IC_GUN); int n = 0; for (int g = 0; g < NGUNS; g++) if (haveGun(me, g)) n++;
@@ -149,6 +172,8 @@ static void touchLayout() {
             cHold("JUMP", W - 150, H - 292, 50, B_HB); cHold("CROUCH", W - 296, H - 200, 44, H_DUCK);   // 2.8 (CROUCH toggles: tap it while running to slide)
             cAct("GUN", W - 465, H - 80, 52, TA_WEAPON, IC_GUN);   // 2.9.1 the gun in hand; a tap opens the weapon menu
             cAct("RELOAD", W - 270, H - 330, 44, TA_RELOAD); if (!showdownOn) cAct("CAR", W - 420, 56, 36, TA_EXIT);
+            { size_t a0 = tbtn.size(); cAct("AIM", W - 58, H - 300, 44, TA_AIM); if (touchAds && tbtn.size() > a0) tbtn.back().style = TS_FIRE; }   // 2.9.9.29 aim down the sights (a toggle: lit while on)
+            cAct("NADE", W - 400, H - 340, 40, TA_NADE);   // 2.9.9.29 a grenade
             if (showdownOn) pKey("SKIP", 390, topY - 30, 120, SDLK_RETURN, TS_PLAIN, 60);
             break;
         }
@@ -161,9 +186,10 @@ static void touchLayout() {
         if (careerToGrid()) pKey("TO THE GRID", W / 2 - 130, 120, 260, SDLK_RETURN, TS_GO, 60);   // 2.9.8.3 straight to your grid spot
         { int it = touchItems(); if (it & 3) { cAct((it & 4) ? "GHOST" : "SHIELD", W - 650, H - 250, 50, TA_ITEM, IC_NONE, TS_NITRO); if ((it & 3) == 3) cAct("SWAP", W - 650, H - 350, 34, TA_ITEMSEL); } }   // 2.9.8.3 the item you hold: tap to use; SWAP when you hold both
         break;
-    case TITLE: pKey("RACE", W - 250, H - 110, 220, SDLK_RETURN, TS_GO, 84); pKey("ONLINE", W - 490, H - 110, 220, SDLK_o, TS_PLAIN, 84); pKey("OPTIONS", 30, H - 110, 200, SDLK_F1); break;
+    case TITLE: pKey("PLAY", W - 250, H - 110, 220, SDLK_RETURN, TS_GO, 84); pKey("ONLINE", W - 490, H - 110, 220, SDLK_o, TS_PLAIN, 84); pKey("OPTIONS", 30, H - 110, 200, SDLK_F1); break;
     case CARSEL: dpad(true, true); okBack("OK", "BACK"); break;
     case GARAGE: dpad(true, false); okBack("DRIVE OUT", "TRACKS"); break;   // 2.9.8.3
+    case CAMPMAP: dpad(true, true); okBack("GO", "TITLE"); break;   // 3.6.10.40
     case TRACKSEL: dpad(true, true); okBack("START", "BACK");
 #ifdef FCF_EDITOR
         pKey("EDIT", W - 300, 20, 130, SDLK_F4, TS_PLAIN, 58); pKey("NEW", W - 160, 20, 140, SDLK_F6, TS_PLAIN, 58); if (selIsCustom()) pKey("DELETE", 20, 20, 170, SDLK_DELETE, TS_STOP, 58);   // the track editor
@@ -242,11 +268,12 @@ static void drawTouch() {
         V3 c = footAimHot ? V3(1, 0.3f, 0.25f) : V3(1, 1, 1); ring(taim.x, taim.y, 26, 3, c, 0.9f); ui.rect(taim.x - 40, taim.y - 1.5f, 24, 3, c, 0.9f); ui.rect(taim.x + 16, taim.y - 1.5f, 24, 3, c, 0.9f);
         ui.rect(taim.x - 1.5f, taim.y - 40, 3, 24, c, 0.9f); ui.rect(taim.x - 1.5f, taim.y + 16, 3, 24, c, 0.9f);
     }
-    if (!me.on && state == RACE && optTouchSteer == 0 && !(showdownOn && shdSpectate)) {   // 2.9.5 the steering stick: a wide track, the knob where the thumb is
-        float R = touchSteerR(), ox = tsteer.on ? tsteer.ox : std::max(R + 50, 230.0f), oy = tsteer.on ? tsteer.y : 720 - 120, kx = tsteer.on ? ox + clampf(tsteer.x - ox, -R, R) : ox;
+    if ((!me.on || jet::isRiding()) && state == RACE && optTouchSteer == 0 && !(showdownOn && shdSpectate)) {   // 2.9.5 the steering stick: a wide track, the knob where the thumb is (3.6.10.65 and on the jetski)
+        float R = touchSteerR(), ox = tsteer.on ? tsteer.ox : std::max(R + 50, 230.0f), oy = tsteer.on ? (jet::isRiding() ? tsteer.oy : tsteer.y) : 720 - 120, kx = tsteer.on ? ox + clampf(tsteer.x - ox, -R, R) : ox;
         oy = std::max(oy, 400.0f); ui.rect(ox - R - 40, oy - 34, 2 * R + 80, 68, V3(0.04f, 0.05f, 0.08f), tsteer.on ? 0.35f : 0.22f);
         ui.rect(ox - R, oy - 2, 2 * R, 4, V3(0.9f, 0.93f, 1), tsteer.on ? 0.5f : 0.3f); ui.rect(ox - 1.5f, oy - 14, 3, 28, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.35f);
-        ui.disc(kx, oy, 30, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.25f); if (!tsteer.on) ui.text(ox, oy - 62, 1.8f, V3(0.9f, 0.93f, 1), "STEER", 1, 0.45f);
+        { float ky = oy + (tsteer.on && jet::isRiding() ? clampf(tsteer.y - tsteer.oy, -R * 0.6f, R * 0.6f) : 0.0f);   // (on the jetski the knob rides up and down with the lean)
+          ui.disc(kx, ky, 30, V3(0.9f, 0.93f, 1), tsteer.on ? 0.6f : 0.25f); if (!tsteer.on) ui.text(ox, oy - 62, 1.8f, V3(0.9f, 0.93f, 1), jet::isRiding() ? "STEER  UP/DOWN LEAN" : "STEER", 1, 0.45f); }
     }
     if (me.on && state == RACE) {   // the thumb-stick: a ring where the thumb went down, a knob where it is now
         float ox = tstick.on ? tstick.ox : 190, oy = tstick.on ? tstick.oy : 560, kx = tstick.on ? ox + clampf(tstick.x - ox, -70, 70) : ox, ky = tstick.on ? oy + clampf(tstick.y - oy, -70, 70) : oy;
@@ -277,6 +304,7 @@ static void loadCfg() {
         if (fscanf(f, " name %16[^\n]", h) == 1 && h[0]) snprintf(nc.name, sizeof nc.name, "%.16s", h);
         int lp = 0; if (fscanf(f, " laps %d", &lp) == 1 && lp >= 1 && lp <= 9) selLaps = lp;
         int fl = 0; if (fscanf(f, " flowers %d", &fl) == 1 && fl >= 0) roamFlowers = fl;
+        roamFlowersEver = roamFlowers; if (fscanf(f, " flowersever %d", &fl) == 1 && fl >= roamFlowers) roamFlowersEver = fl; { float jb = 0; if (fscanf(f, " jetbest %f", &jb) == 1 && jb >= 0 && jb < 36000) jetBestSaved = jb; }   // (3.6.10.25 a save from before: all it had counts)
         char cn[200]; unsigned cm = 0; while (fscanf(f, " ckey %199s %u", cn, &cm) == 2) customKeysSaved.push_back({ cn, cm });
         { int a = 0, b = 0, c = 0, d = 0; if (fscanf(f, " sticks %d %d %d %d", &a, &b, &c, &d) == 4) { optSteerSens = std::max(50, std::min(200, a)); optAimSens = std::max(25, std::min(300, b)); optTouchSteer = c ? 1 : 0; optTouchWide = std::max(0, std::min(2, d)); } }
         int br = 0; if (fscanf(f, " bright %d", &br) == 1) vidBright = std::max(50, std::min(150, br));
@@ -288,10 +316,13 @@ static void loadCfg() {
         { int a = 0; if (fscanf(f, " gfunk %d", &a) == 1) mus::songsOn = a != 0; }
         { int v[6]; if (fscanf(f, " audio %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) { for (int q = 0; q < 5; q++) optVol[q] = std::max(0, std::min(150, v[q])); snd.musicOn = v[5] != 0; } }
         { char nm[200]; if (fscanf(f, " song %199s", nm) == 1) optSong = strcmp(nm, "-") ? nm : ""; }
-        { int a = 0; if (fscanf(f, " shoulder %d", &a) == 1) optShoulder = a ? 1 : 0; }   // (2.9.9.26, after the song line)   // (" CUBANO ...": the codes typed)
+        { int a = 0; if (fscanf(f, " shoulder %d", &a) == 1) optShoulder = a ? 1 : 0; }
+        { int a = 0; if (fscanf(f, " detail %d", &a) == 1 && !cliDetail) optDetail = a ? 1 : 0; }
+        { int a = 1, b2 = 1; if (fscanf(f, " camfx %d %d", &a, &b2) == 2) { optMB = std::max(0, std::min(2, a)); optDof = b2 ? 1 : 0; } }   // (3.6.10.56)   // (3.4, after the shoulder line)   // (2.9.9.26, after the song line)   // (" CUBANO ...": the codes typed)
     }
     fclose(f);
     if (lobbiesAdd) {   // the lobbies a list saved before them lacks, after what is there (the list holds MAX_SERVERS)
+        for (auto h : OLD_SERVERS) for (size_t i = 0; i < servers.size(); i++) if (servers[i].host == h) { servers.erase(servers.begin() + i); break; }   // (Fog City Fury's lobbies: not ours)
         for (auto h : DEFAULT_SERVERS) { bool have = false; for (auto& e : servers) have |= e.host == h; if (!have && servers.size() < MAX_SERVERS) srvAdd(h); }
         lobbiesAdd = false;
     }
@@ -327,7 +358,7 @@ static void saveCfg() {
 #endif
     if (noSave) return; FILE* f = fopen(cfgPath().c_str(), "w"); if (!f) return;
     fprintf(f, "v1\nvideo %d %d %d %d %d %d\n", (int)vidFull, vidW, vidH, vidAA, vidAF, (int)vidVsync); for (int i = 0; i < NBIND; i++) fprintf(f, "bind %d %d %d\n", i, binds[i][0], binds[i][1]);
-    fprintf(f, "servers %d\n", (int)servers.size()); for (auto& e : servers) fprintf(f, "server %s\n", e.host.c_str()); fprintf(f, "name %s\nlaps %d\nflowers %d\n", nc.name, selLaps, roamFlowers);
+    fprintf(f, "servers %d\n", (int)servers.size()); for (auto& e : servers) fprintf(f, "server %s\n", e.host.c_str()); fprintf(f, "name %s\nlaps %d\nflowers %d\nflowersever %d\njetbest %.3f\n", nc.name, selLaps, roamFlowers, roamFlowersEver, jetBestSaved);
     for (int t = NTRACKS; t < (int)TRACKS.size(); t++)
         if (keysGot[t] && !TRACKS[t].file.empty()) {
             std::string n = TRACKS[t].file;
@@ -343,7 +374,7 @@ static void saveCfg() {
     fprintf(f, "gfunk %d\n", mus::songsOn ? 1 : 0);
     fprintf(f, "audio %d %d %d %d %d %d\n", optVol[0], optVol[1], optVol[2], optVol[3], optVol[4], snd.musicOn ? 1 : 0);   // (2.9.9.9)
     fprintf(f, "song %s\n", optSong.empty() ? "-" : optSong.c_str());
-    fprintf(f, "shoulder %d\n", optShoulder);   // (2.9.9.26, after the song line)   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
+    fprintf(f, "shoulder %d\ndetail %d\ncamfx %d %d\n", optShoulder, optDetail, optMB, optDof);   // (2.9.9.26, after the song line)   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
     fclose(f);
 }
 // make the window, the swap interval and the texture filter match the settings. Anti-aliasing and the
