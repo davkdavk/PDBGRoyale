@@ -675,6 +675,7 @@ static void ride(Input in, float dt) { ride(mine, in, dt, riding || raceRide); }
 static void step(float dt) {
     JET_ONCE("step: first");
     if (W.gen != worldGen) { worldGen = W.gen; have = W.id == TRACK && !W.space && findHome(); if (have) loadLicensed(); reset(); }
+    pickShoals(riding ? mine.pos : me.on ? me.pos : player.pos);   // (3.6.10.68 the four shoals nearest you shelter the water: shaders.h shelter())
     lake::ease(dt);
     if (!have) {   // (3.6.10.36 a water race: the same rolling sets over its course, which is all water)
         bool wt = W.def && W.def->water && !W.space && (state == RACE || state == RESULTS || state == TITLE);

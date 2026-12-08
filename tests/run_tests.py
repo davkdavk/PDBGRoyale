@@ -386,6 +386,27 @@ def water_races_are_made_in_the_editor_with_channels_and_shoals():
 
 
 @test
+def waves_die_away_over_a_shoal_and_behind_it():
+    """3.6.10.68 (the user: once the rolling waves pass over a sandbar or rocks they need to reduce or go): the rolls (and
+    the lake's swell) die in water under 1.6 m deep, and behind a shoal, the way they travel, the water is calm, the waves
+    coming back over 250 m; the sea's long swell has its lee too (its way is fixed). The shader and the jetski's water the
+    same sums (shaders.h shelter, game.cpp lakeCalm), for the four shoals nearest you."""
+    mm = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read().splitlines()
+    head = "\n".join(l for l in mm if l.split()[:1] and l.split()[0] in ("fcft", "name", "sub", "seed", "land", "sky", "sun", "night", "song", "weather", "waves", "water"))
+    p = os.path.join(tempfile.gettempdir(), "fcf_shoal_lee.fcft")
+    open(p, "w").write(head + "\nroad    -200 -200  0 -260  200 -200  260 0  200 200  0 260  -200 200  -260 0\nisland  0 0 60\nshoal 0 -150 length 80 angle 90 width 10 depth 0.4 sandbar\n")
+    P = []
+    for x, z in ((0, -150), (0, -200), (0, -100), (130, -150), (-130, -150)): P += ["--groundat", x, z]
+    d = sim("--trackfile", p, "--state", 3, "--auto", "--roll", 0, *P, seconds=30)
+    kx, kz = d["rollDir"]; c = d["calmAt"]
+    lee, up = (c[1][0], c[2][0]) if kz < 0 else (c[2][0], c[1][0])   # (the rolls going -z: the lee is at z -200)
+    check(abs(kx) + abs(kz) > 0.01, "the rolls are running", d["rollDir"])
+    check(c[0][0] < 0.1, "over the bar the rolls die (left of them)", c[0][0])
+    check(lee < 0.35, "behind it, the way they travel, the water is calm", (lee, d["rollDir"]))
+    check(c[3][1] < 0.7 and c[4][1] > 0.95, "the swell's lee on its far side (+x), none before it", (c[3][1], c[4][1]))
+
+
+@test
 def handling_straight_line_is_stable():
     tops = []
     for car in range(3):

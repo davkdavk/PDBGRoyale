@@ -583,6 +583,8 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         }
         { const LakeWaves& L = lakeW; pw.v4("uLakeA", L.cx, L.cz, L.rx, L.rz); pw.v4("uLakeB", L.a0, L.kx0, L.kz0, L.w0); pw.v4("uLakeC", L.a1, L.kx1, L.kz1, L.w1);
           pw.v4("uLakeD", L.a2, L.kx2, L.kz2, L.w2); pw.v4("uLakeE", L.a3, L.kx3, L.kz3, L.w3); pw.v4("uLakeF", L.d2, L.d3, L.defK, 0);   // (3.6.10.52 the rolls; the sea's zones)
+          { static const char* NN[4] = { "uShN0", "uShN1", "uShN2", "uShN3" }; static const char* WW[4] = { "uShW0", "uShW1", "uShW2", "uShW3" };   // (3.6.10.68 the shoals' lee)
+            for (int i = 0; i < 4; i++) { pw.v4(NN[i], shoalSel[i][0], shoalSel[i][1], shoalSel[i][2], shoalSel[i][3]); pw.v4(WW[i], shoalSel[i][4], shoalSel[i][5], 0, 0); } }
           pw.v4("uSea0", L.sea[0], L.sea[1], L.sea[2], L.sea[3]); pw.v4("uSea1", L.sea[4], L.sea[5], L.sea[6], L.sea[7]); pw.v4("uSea2", L.sea[8], L.sea[9], L.sea[10], L.sea[11]); pw.v4("uSea3", L.sea[12], L.sea[13], L.sea[14], L.sea[15]); }   // (3.6.10.26 the jetski course's waves)
 #ifndef FCF_GFX_XSDK
         pw.f1("uRipScale", std::max(0.1f, optRings * 0.01f)); pw.f1("uRipAmp", optRings * 0.01f * RINGS_GAIN);

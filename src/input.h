@@ -445,6 +445,9 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"volPassFrames\":%d,", volFrames);
     { std::string g; char b[32]; for (size_t k = 0; k + 1 < cliGroundAt.size(); k += 2) { snprintf(b, sizeof b, "%s%.2f", g.empty() ? "" : ",", W.H(cliGroundAt[k], cliGroundAt[k + 1])); g += b; } fprintf(o, "\"groundAt\":[%s],", g.c_str()); }   // 3.6.10.66 the ground at each --groundat
     fprintf(o, "\"skimT\":%.2f,", jet::skimT);
+    { const LakeWaves& L = lakeW; bool fs = L.a3 > L.a2; float kx = fs ? L.kx3 : L.kx2, kz = fs ? L.kz3 : L.kz2; std::string g; char b[48];   // 3.6.10.68 at each --groundat: how much of the rolls (their way now) and the swell is left
+      for (size_t k = 0; k + 1 < cliGroundAt.size(); k += 2) { float x = cliGroundAt[k], z = cliGroundAt[k + 1]; snprintf(b, sizeof b, "%s[%.3f,%.3f]", g.empty() ? "" : ",", lakeDepthK(x, z) * lakeCalm(x, z, kx, kz), W.swellShelter(x, z)); g += b; }
+      fprintf(o, "\"calmAt\":[%s],", g.c_str()); fprintf(o, "\"rollDir\":[%.3f,%.3f],", kx, kz); }
     fprintf(o, "\"facadeMs\":%.1f,", facadeMs);   // 3.6.10.66 drawing the façades at start (ms)   // 3.6.10.66 seconds your jetski has scraped over shallows   // 3.6.10.66 frames drawn with the volumetric fog pass
     fprintf(o, "\"gunTexVerts\":%d,", detailHigh() ? gun_models_tex::rifle.nv + gun_models_tex::sniper.nv + gun_models_tex::grenade.nv : 0);
     fprintf(o, "\"gunTexMade\":%d,", gtex::made);

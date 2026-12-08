@@ -49,6 +49,14 @@ uniform mat4 uVP, uModel; uniform float uTime, uSwell, uTide; uniform vec4 uLake
 // 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
 vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
 vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+// 3.6.10.68 (the user: once rolling waves pass over a sandbar or rocks they need to die away). uShN: four shoals, the nearest
+// you (xy the middle, zw half its length along it), uShW: their half-widths (x) and how much each shelters (y). The rolls die
+// in water shallower than 1.6 m (aC.z: 0 under 30 cm), and behind a shoal, the way they travel, the water is calm: most
+// just behind it, the calm spreading a little to the sides and the waves coming back over 250 m. game.cpp lakeShelter the same
+uniform vec4 uShN0, uShN1, uShN2, uShN3, uShW0, uShW1, uShW2, uShW3;
+float shoalCalm(vec4 n, vec4 w, vec2 p, vec2 u){ vec2 v = vec2(-u.y, u.x), r = p - n.xy; float t = dot(r, u), b = abs(dot(r, v)), hs = abs(dot(n.zw, v)) + w.x;
+  float al = smoothstep(-w.x, 0.0, t)*(1.0 - smoothstep(60.0, 250.0, t)), la = 1.0 - smoothstep(hs*0.7, hs + 0.25*max(t, 0.0) + 12.0, b); return 1.0 - max(w.y, 0.0)*al*la; }   // (one return: the 360's compiler takes no other; an empty slot (y 0) leaves the water alone)
+float shelter(vec2 p, vec2 k){ vec2 u = k/max(length(k), 1e-5); return shoalCalm(uShN0, uShW0, p, u)*shoalCalm(uShN1, uShW1, p, u)*shoalCalm(uShN2, uShW2, p, u)*shoalCalm(uShN3, uShW3, p, u); }
 vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
   return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
 
@@ -71,6 +79,7 @@ void main(){
       // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
       vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
       vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      float dk = aC.z; kw *= dk*vec3(shelter(w.xz, uLakeB.yz), shelter(w.xz, uLakeD.yz), shelter(w.xz, uLakeE.yz));   // (3.6.10.68 shallows and the lee of a shoal: calm)
       w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
       g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
   vP = w.xyz; vN = normalize(vec3(-g.x, 1.0, -g.y)); vC = aC; vUV = aUV; vMat = aM; gl_Position = uVP*w; }
@@ -148,6 +157,14 @@ out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // 3.6.10.52 the sea's kinds (game.cpp seaKind, seaWeights, seaRoll: the same): 0 calm, 1 swell, 2 slow rolls, 3 fast, 4 both
 vec3 seaKind(float k){ return vec3(1.0 - min(abs(k - 1.0), 1.0), 1.0 - min(min(abs(k - 2.0), abs(k - 4.0)), 1.0), 1.0 - min(min(abs(k - 3.0), abs(k - 4.0)), 1.0)); }
 vec3 seaZone(vec3 kw, vec4 z, vec2 p){ float f = clamp((z.z - length(p - z.xy))/max(0.3*z.z, 1.0), 0.0, 1.0); f = f*f*(3.0 - 2.0*f); return mix(kw, seaKind(z.w), f); }
+// 3.6.10.68 (the user: once rolling waves pass over a sandbar or rocks they need to die away). uShN: four shoals, the nearest
+// you (xy the middle, zw half its length along it), uShW: their half-widths (x) and how much each shelters (y). The rolls die
+// in water shallower than 1.6 m (aC.z: 0 under 30 cm), and behind a shoal, the way they travel, the water is calm: most
+// just behind it, the calm spreading a little to the sides and the waves coming back over 250 m. game.cpp lakeShelter the same
+uniform vec4 uShN0, uShN1, uShN2, uShN3, uShW0, uShW1, uShW2, uShW3;
+float shoalCalm(vec4 n, vec4 w, vec2 p, vec2 u){ vec2 v = vec2(-u.y, u.x), r = p - n.xy; float t = dot(r, u), b = abs(dot(r, v)), hs = abs(dot(n.zw, v)) + w.x;
+  float al = smoothstep(-w.x, 0.0, t)*(1.0 - smoothstep(60.0, 250.0, t)), la = 1.0 - smoothstep(hs*0.7, hs + 0.25*max(t, 0.0) + 12.0, b); return 1.0 - max(w.y, 0.0)*al*la; }   // (one return: the 360's compiler takes no other; an empty slot (y 0) leaves the water alone)
+float shelter(vec2 p, vec2 k){ vec2 u = k/max(length(k), 1e-5); return shoalCalm(uShN0, uShW0, p, u)*shoalCalm(uShN1, uShW1, p, u)*shoalCalm(uShN2, uShW2, p, u)*shoalCalm(uShN3, uShW3, p, u); }
 vec2 seaRoll(float a, float l, float D){ float sl = sin(l), cl = cos(l), s = 0.5 + 0.5*sl, t = 0.5 + 0.5*(0.2675*sl + 0.9636*cl), q = s*s*s*s*s, p = t*t*t*t*t;
   return a*vec2(2.0*q*s - 0.3 + D*0.85*(2.0*p*t - 0.3), 6.0*q*cl + D*0.85*6.0*p*(0.2675*cl - 0.9636*sl)); }
 // 3.6.10.34 a boat's wake (game.cpp wake::): its points newest first (x, z, ring radius, height; 0: none) and the stern
@@ -185,6 +202,7 @@ void main(){
       // (3.6.10.52 the sea's kind here: its swell, slow rolls, fast rolls; each roll a sharp crest, flat water behind; game.cpp lakeH the same)
       vec3 kw = seaZone(seaZone(seaZone(seaZone(seaKind(uLakeF.z), uSea0, w.xz), uSea1, w.xz), uSea2, w.xz), uSea3, w.xz);
       vec2 r2 = seaRoll(uLakeD.x, l2, uLakeF.x), r3 = seaRoll(uLakeE.x, l3, uLakeF.y);
+      float dk = aC.z; kw *= dk*vec3(shelter(w.xz, uLakeB.yz), shelter(w.xz, uLakeD.yz), shelter(w.xz, uLakeE.yz));   // (3.6.10.68 shallows and the lee of a shoal: calm)
       w.y += m*(kw.x*(uLakeB.x*sin(l0) + uLakeC.x*sin(l1)) + kw.y*r2.x + kw.z*r3.x);
       g += m*(kw.x*(uLakeB.yz*(uLakeB.x*cos(l0)) + uLakeC.yz*(uLakeC.x*cos(l1))) + kw.y*uLakeD.yz*r2.y + kw.z*uLakeE.yz*r3.y); } }
   if(uSimWin.z > 0.0){ vec2 suv = (still - uSimWin.xy)/uSimWin.z; float ed = min(min(suv.x, 1.0-suv.x), min(suv.y, 1.0-suv.y));   // (3.6.10.65 only with the simulated ripples: without them (a phone, the web) the window was 0, the

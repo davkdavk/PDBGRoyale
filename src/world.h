@@ -1060,8 +1060,11 @@ struct World {
         if (i < 0 || j < 0 || i >= LD_N - 1 || j >= LD_N - 1) return 1e9f; float u = fx - i, v = fz - j; auto g = [&](int a, int b) { return std::min(landD[b * LD_N + a], 3000.0f); };
         return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
     }
+    float rollDepthK(float x, float z) const { return clampf((-H(x, z) - 0.3f) / 1.3f, 0, 1); }   // (3.6.10.68 the rolls and the lake's swell die in shallows: full at 1.6 m, none under 30 cm; the mesh's aC.z)
+    // 3.6.10.68 the swell's lee behind a shoal (the swell's way is fixed: the mesh bakes it, seaAmp)
+    float swellShelter(float x, float z) const;
     float seaAmp(float x, float z) const {
-        if (dry(x, z)) return 0; float a = clampf((-H(x, z) - 0.5f) / 9.5f, 0, 1);
+        if (dry(x, z)) return 0; float a = clampf((-H(x, z) - 0.5f) / 9.5f, 0, 1) * swellShelter(x, z);
         a *= 1 + 1.6f * clampf((landDist(x, z) - 60) / 640, 0, 1);
         a *= clampf((SEA_FAR - std::max(fabsf(x), fabsf(z))) / 250, 0, 1);
         for (size_t k = 0; k + 3 < patch.size(); k += 4) { float dx = std::max(std::max(patch[k] - x, x - patch[k + 1]), 0.0f), dz = std::max(std::max(patch[k + 2] - z, z - patch[k + 3]), 0.0f); a *= clampf(sqrtf(dx * dx + dz * dz) / 14, 0, 1); }
@@ -1111,7 +1114,7 @@ struct World {
             if (fabsf(cx) > SEA_FAR || fabsf(cz) > SEA_FAR) { W_.quad(V3(x0, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1), V3(x1, 0, z0), V3(0, 1, 1), 0); return; }
             bool fine = fabsf(cx) < 800 && fabsf(cz) < 800; float cell = fine ? 8.0f : 25.0f;   // (2.9.9.16 out past 800 m: a coarser grid for the long swells; aC.y 0 there drops the short ones)
             int nx = std::max(1, (int)ceilf((x1 - x0) / cell)), nz = std::max(1, (int)ceilf((z1 - z0) / cell)); unsigned base = (unsigned)W_.v.size();
-            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; W_.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), fine ? 1.0f : 0.0f, 1), 0, 0, 0); }
+            for (int b = 0; b <= nz; b++) for (int a = 0; a <= nx; a++) { float x = x0 + (x1 - x0) * a / nx, z = z0 + (z1 - z0) * b / nz; W_.add(V3(x, 0, z), V3(0, 1, 0), V3(seaAmp(x, z), fine ? 1.0f : 0.0f, rollDepthK(x, z)), 0, 0, 0); }
             for (int b = 0; b < nz; b++) for (int a = 0; a < nx; a++) {
                 unsigned i0 = base + b * (nx + 1) + a, i1 = i0 + 1, i2 = i0 + (nx + 1), i3 = i2 + 1;
                 W_.idx.push_back(i0); W_.idx.push_back(i2); W_.idx.push_back(i3); W_.idx.push_back(i0); W_.idx.push_back(i3); W_.idx.push_back(i1);
