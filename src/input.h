@@ -77,7 +77,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             applyVideo(); saveCfg();
         }
         break; }
-    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); br::start(); } if (k == SDLK_ESCAPE) {   // (Pub Dick's BG: straight into a match)
+    case TITLE: if (k == SDLK_RETURN || k == SDLK_SPACE) { ok(); br::start(); } if (k == SDLK_o) { ok(); brn::error[0] = 0; state = NETJOIN; srvOpen(); break; } if (k == SDLK_ESCAPE) {   // (O: online, the server list)   // (Pub Dick's BG: straight into a match)
 #ifndef __EMSCRIPTEN__
             quit = true;   // (in the browser there is nothing to quit to: the page stays)
 #endif
@@ -121,7 +121,8 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_ESCAPE) { state = PAUSED; break; }
         if (career::toGrid && k == SDLK_RETURN) { career::snapToGrid(); break; }   // 2.9.8.3 straight to your grid spot
         if (introT > 0 && (k == SDLK_RETURN || k == SDLK_SPACE || bindHit(B_GAS, sc))) introT = 0;   // skip the fly-in
-        if (bindHit(B_CAM, sc) && shdSpectate && showdownOn) { for (int k = 1; k <= NFIGHT; k++) { int i = (shdWatch + k) % NFIGHT; if (fighters[i].alive && (fighters[i].on || !fighters[shdWatch].on)) { shdWatch = i; camInit = false; break; } } }   // watching: on to the next fighter
+        if (bindHit(B_CAM, sc) && shdSpectate && br::net) brn::nextWatch();   // (online, watching: the next one standing)
+        else if (bindHit(B_CAM, sc) && shdSpectate && showdownOn) { for (int k = 1; k <= NFIGHT; k++) { int i = (shdWatch + k) % NFIGHT; if (fighters[i].alive && (fighters[i].on || !fighters[shdWatch].on)) { shdWatch = i; camInit = false; break; } } }   // watching: on to the next fighter
         else if (bindHit(B_CAM, sc) && !me.on) camMode = (camMode + 1) % 3;
         if (showdownOn && k == SDLK_RETURN) showdownSkip();
         static bool wasOnFoot; wasOnFoot = me.on;   // (Pub Dick's BG: the G that gets you out of the car does not also throw a grenade at your feet)
@@ -142,6 +143,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             state = RACE;
             doReset();
         }
+        if (k == SDLK_q && br::on && br::net) { writeSave(); brn::leave(""); break; }   // (online: off the server)
         if (k == SDLK_q && br::on) { writeSave(); br::stop(); footReset(); state = TITLE; setupCars(false); break; }   // (Pub Dick's BG: back to the title)
         if (k == SDLK_q) {
             writeSave();
@@ -160,6 +162,10 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         }
         break;
     case RESULTS:
+        if (br::on && br::net) {   // (online: back to the lobby for the next drop, or off the server)
+            if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::stop(); footReset(); shdSpectate = false; for (auto& f : fighters) f.remote = false; state = brn::on ? NETLOBBY : TITLE; if (!brn::on) setupCars(false); }
+            else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); brn::leave(""); }
+            break; }
         if (br::on) { if (resultsT > 1 && k == SDLK_RETURN) { ok(); br::start(); } else if (resultsT > 1 && k == SDLK_ESCAPE) { ok(); br::stop(); footReset(); state = TITLE; setupCars(false); } break; }
         if (netRace) {
             if (k == SDLK_ESCAPE) netLeave("");
@@ -179,7 +185,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         }
         break;
     case NETJOIN:
-        if (nc.on) { if (k == SDLK_ESCAPE) netClose(""); break; }                       // connecting: Esc gives up
+        if (brn::on) { if (k == SDLK_ESCAPE) brn::close(""); break; }                   // joining: Esc gives up
         if (srvMode != 0 && padUI && !touchOn) {                                        // with a controller: the letter grid
             if (k == SDLK_UP) { oskY = (oskY + 4) % 5; blip(); break; } if (k == SDLK_DOWN) { oskY = (oskY + 1) % 5; blip(); break; }
             int cols = oskY == 4 ? 3 : 10; oskX = std::min(oskX, cols - 1);
@@ -205,9 +211,10 @@ static void onKey(SDL_Keycode k, int sc = 0) {
         if (k == SDLK_n) { srvMode = 2; srvSkipText = true; oskX = oskY = 0; plat::textInput(true); blip(); }
         if (k == SDLK_r) { for (auto& e : servers) srvLookup(e); blip(); }
         if (k == SDLK_DELETE && !servers.empty()) { servers.erase(servers.begin() + srvSel); if (srvSel >= (int)servers.size()) srvSel = std::max(0, (int)servers.size() - 1); saveCfg(); blip(); }
-        if (k == SDLK_RETURN && !servers.empty()) { ok(); snprintf(nc.host, sizeof nc.host, "%s", servers[srvSel].host.c_str()); if (!nc.name[0]) snprintf(nc.name, sizeof nc.name, "PLAYER"); saveCfg(); netConnect(); }
+        if (k == SDLK_RETURN && !servers.empty()) { ok(); snprintf(nc.host, sizeof nc.host, "%s", servers[srvSel].host.c_str()); if (!nc.name[0]) snprintf(nc.name, sizeof nc.name, "PLAYER"); saveCfg(); brn::connect(servers[srvSel].host.c_str()); }
         break;
     case NETLOBBY: {
+        if (brn::on) { brn::lobbyKey(k); break; }   // (Pub Dick's BG online)
         if (voteOpen() && !voteMine()) {   // someone shared a track: yes (Y, Enter, pad A) or no (N, Esc, pad B)
             if (k == SDLK_y || k == SDLK_RETURN) { nc.voteAnswer = 1; ok(); } else if (k == SDLK_n || k == SDLK_ESCAPE) { nc.voteAnswer = 2; blip(); }
             break;

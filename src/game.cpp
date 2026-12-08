@@ -467,6 +467,7 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "cactus.h"   // 3.6.10.52 the Giant Cactus: a desert track's last challenge before the portal
 #include "netshd.h"
 #include "netroam.h"
+#include "netbr.h"   // Pub Dick's BG online: the game's side of pubdicksbg-server (25 a match)
 // ---- the golden UFO and the space race ----
 // In free roam (offline, or on a roam server) a golden UFO hovers over a clearing on every track, its beam reaching up
 // into the sky. Park under it for two seconds: ten seconds later you (offline) or everyone (online: the server counts
@@ -843,6 +844,7 @@ int main(int argc, char** argv) {
             testStick = touchOn = true;
             sscanf(argv[++i], "%f,%f", &stickX, &stickY);
         } else if (a == "--footai") footAuto = true;
+        else if (a == "--brconnect" && i + 1 < argc) { brn::wanted = true; snprintf(brn::host, sizeof brn::host, "%s", argv[++i]); } else if (a == "--brready") brn::autoReady = true;   // (online: straight to a server's lobby)
         else if (a == "--br") cliBr = true; else if (a == "--brtrack" && i + 1 < argc) cliBrTrack = atoi(argv[++i]); else if (a == "--brplayers" && i + 1 < argc) br::players = std::max(1, std::min(NSLOT, atoi(argv[++i])));
         else if (a == "--gun") forceGun = ((atoi(argv[++i]) % NGUNS) + NGUNS) % NGUNS;
         else if (a == "--fire") fireAt.push_back((float)atof(argv[++i]));
@@ -934,11 +936,12 @@ int main(int argc, char** argv) {
         if (cliCareer >= 0) { if (cliQual > 0) career::qual[selTrack] = cliQual; career::enter(selTrack); if (cliCareer > 0) career::startRace_(std::min(cliCareer, 5) - 1); }
         if (cliBr) br::start(cliBrTrack);
         if (netWanted) { nc.skipMenus = true; player.type = selCar; player.paint = selPaint; state = NETJOIN; netConnect(); }   // --connect: straight to the server's lobby
+        if (brn::wanted) { char h[96]; snprintf(h, sizeof h, "%s", brn::host); state = NETJOIN; brn::connect(h); }   // --brconnect: the battle royale server
     };
     if (sim) {   // headless: no window, no GL, no audio device. Runs the simulation and prints one JSON line.
         g_noGL = true; startGame(); if (dump) { printDump(stdout); return 0; }
-        for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }   // online: the server runs in real time, so must we
-        if (cliBr) br::printJSON(stdout); else printJSON(stdout); netClose(""); return 0;
+        for (int i = 0; i < skip; i++) { stepFixed(); if (netWanted || nc.on || brn::on || brn::wanted || state == NETJOIN || state == NETLOBBY) net::sleepMs(16); }   // online: the server runs in real time, so must we
+        if (brn::wanted) br::printJSONNet(stdout); else if (cliBr) br::printJSON(stdout); else printJSON(stdout); netClose(""); brn::close(""); return 0;
     }
 #ifdef FCF_GLES
     const bool useGles = true;

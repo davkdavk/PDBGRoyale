@@ -210,6 +210,7 @@ static void drawHUD() {
             snprintf(b, sizeof b, "DRAWING AT %d X %d", lastRW, lastRH); ui.text(Wd / 2, 574, 2, dim, b, 1);
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE (APPLIED AT ONCE)    TAB: STICKS    ESC: BACK", "{DPAD} PICK AND CHANGE (APPLIED AT ONCE)    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         }
+    } else if (state == NETLOBBY && brn::on) { brn::lobbyScreen();   // (Pub Dick's BG online: the battle royale's lobby)
     } else if (state == NETLOBBY) {
         // the ready-up screen: who is on the server and who has pressed READY (the server sends each player's flag)
         ui.text(Wd / 2, 30, 6, yel, "READY UP", 1, 1, 0.12f);
@@ -263,10 +264,10 @@ static void drawHUD() {
         else if (nc.phase == net::RESULTS) ui.text(Wd / 2, yy + 40, 3, V3(0.75f, 0.8f, 0.9f), "RACE OVER - NEXT TRACK COMING UP", 1);
         if (!touchOn && !(voteOpen() && !voteMine())) ui.text(Wd / 2, 640, 2.2f, white, nc.ready ? P("YOU ARE READY   ENTER: NOT READY    ESC: BACK", "YOU ARE READY   {A} NOT READY    {B} BACK") : P("ENTER: READY    ESC: BACK", "{A} READY    {B} BACK"), 1);
     } else if (state == NETJOIN) {
-        ui.text(Wd / 2, 30, 6, yel, "ONLINE RACE", 1, 1, 0.12f); V3 dim(0.55f, 0.58f, 0.65f), hi(0.10f, 0.32f, 0.55f), good(0.4f, 1, 0.6f), bad(1, 0.4f, 0.3f); bool blink = fmodf(T, 0.8f) < 0.5f;
+        ui.text(Wd / 2, 30, 6, yel, "PLAY ONLINE", 1, 1, 0.12f); V3 dim(0.55f, 0.58f, 0.65f), hi(0.10f, 0.32f, 0.55f), good(0.4f, 1, 0.6f), bad(1, 0.4f, 0.3f); bool blink = fmodf(T, 0.8f) < 0.5f;
         panel(Wd / 2 - 580, 110, 1160, 430, 0.72f); float x0 = Wd / 2 - 560;
-        ui.text(x0, 124, 2, dim, "SERVER"); ui.text(x0 + 330, 124, 2, dim, "NAME"); ui.text(x0 + 640, 124, 2, dim, "TRACK"); ui.text(x0 + 900, 124, 2, dim, "PLAYERS"); ui.text(x0 + 1120, 124, 2, dim, "PING", 2);
-        static const char* PH[6] = { "LOBBY", "STARTING", "RACING", "RESULTS", "SHOWDOWN", "ROAM" };
+        ui.text(x0, 124, 2, dim, "SERVER"); ui.text(x0 + 330, 124, 2, dim, "NAME"); ui.text(x0 + 640, 124, 2, dim, "ISLAND"); ui.text(x0 + 900, 124, 2, dim, "PLAYERS"); ui.text(x0 + 1120, 124, 2, dim, "PING", 2);
+        static const char* PH[6] = { "LOBBY", "IN A MATCH", "RESULTS", "", "", "" };   // (Pub Dick's BG: net::BrStage)
         for (size_t i = 0; i < servers.size() && !(srvMode != 0 && (touchOn || padUI)); i++) {
             const ServerEntry& e = servers[i]; float y = 150 + i * 40.0f; bool sel = (int)i == srvSel && srvMode == 0;
             ui.rect(x0 - 10, y - 5, 1140, 36, sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.95f : 0.5f);
@@ -302,7 +303,7 @@ static void drawHUD() {
             if (srvMode == 1) { ui.rect(x0 - 10, 496, 1140, 36, hi, 0.95f); snprintf(b, sizeof b, "NEW SERVER ADDRESS:  %s%s", srvNew, blink ? "_" : ""); for (char* c = b; *c; c++) *c = (char)toupper((unsigned char)*c); ui.text(x0, 506, 2.4f, white, b); }
             snprintf(b, sizeof b, "YOUR NAME:  %s%s", nc.name, srvMode == 2 && blink ? "_" : ""); ui.text(Wd / 2, 560, 3, srvMode == 2 ? yel : white, b, 1);
         }
-        if (nc.on) ui.text(Wd / 2, 600, 3, good, P("CONNECTING...   ESC: CANCEL", "CONNECTING...   {B} CANCEL"), 1); else if (nc.error[0]) ui.text(Wd / 2, 600, 3, bad, nc.error, 1);
+        if (brn::on) ui.text(Wd / 2, 600, 3, good, P("JOINING...   ESC: CANCEL", "JOINING...   {B} CANCEL"), 1); else if (brn::error[0]) ui.text(Wd / 2, 600, 3, bad, brn::error, 1);
         if (!touchOn && !typeTop)
             ui.text(Wd / 2, 640, 2.2f, white,
                     srvMode == 1   ? "TYPE THE ADDRESS (NAME OR IP, :PORT IS OPTIONAL)    ENTER: ADD    ESC: CANCEL"
@@ -310,7 +311,7 @@ static void drawHUD() {
                                    : P("UP/DOWN: PICK   ENTER: JOIN   A: ADD   DEL: REMOVE   N: YOUR NAME   R: REFRESH   ESC: BACK",
                                              "{DPAD} PICK   {A} JOIN   {X} REFRESH   {B} BACK"),
                     1);
-        if (!touchOn && !typeTop) ui.text(Wd / 2, 676, 2, V3(0.75f, 0.8f, 0.9f), "HOST A GAME WITH:  FOGCITYFURY-SERVER  (IT LISTENS ON UDP PORT 27015)", 1);
+        if (!touchOn && !typeTop) ui.text(Wd / 2, 676, 2, V3(0.75f, 0.8f, 0.9f), "HOST A GAME WITH:  PUBDICKSBG-SERVER  (IT LISTENS ON UDP PORT 27019)", 1);
     } else if (state == TITLE) {
         br::titleScreen(); if (false) {   // (Pub Dick's BG: its own title, br.h; Fog City Fury's below is kept out of the way)
         ui.text(Wd / 2, 110, 14, yel, "FOG CITY", 1, 1, 0.12f); ui.text(Wd / 2, 225, 22, org, "FURY", 1, 1, 0.12f);
@@ -610,7 +611,7 @@ static void render(int fbw, int fbh) {
             { V3 o = ct, dv = ce - o; float L = len(dv); if (L > 0.1f) { dv = dv * (1 / L); float t = rayWorld(o, dv, L, false); if (t < L) ce = o + dv * std::max(2.5f, t - 0.5f); } }
             eye = eye + (ce - eye) * k; camTgt = camTgt + (ct - camTgt) * k; upv = norm(upv + (V3(0, 1, 0) - upv) * k); fov += (52 - fov) * k;
         }   // (3.6.10.52 the landing thud: the look point moves a little less, so it nods)
-        if (state == TITLE) { br::titleCam(camPos, camTgt, fov); eye = camPos; upv = V3(0, 1, 0); }   // (Pub Dick's BG: the title's view over the island)
+        if (state == TITLE || ((state == NETJOIN || state == NETLOBBY) && !br::on)) { br::titleCam(camPos, camTgt, fov); eye = camPos; upv = V3(0, 1, 0); }   // (Pub Dick's BG: the title's view over the island)
         if (introT > 0 && state == RACE) {   // fly-in: hold the view from straight above the grid, then sweep down to the usual camera
             float t = 1 - introT / INTRO_LEN, e = clampf((t - 0.22f) / 0.78f, 0, 1); e = e * e * (3 - 2 * e);
             V3 topTgt = player.pos + f * 17, topEye = topTgt + V3(0, 44, 0) - f * 0.6f;

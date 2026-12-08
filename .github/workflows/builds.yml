@@ -1,4 +1,5 @@
-# Builds Pub Dick's BG for Linux, Windows and the Xbox 360 on every push to main (download them from the run's
+# Builds Pub Dick's BG for Linux, Windows and the Xbox 360, and its dedicated server (pubdicksbg-server) for Linux x64,
+# ARM64 and ARMv7, on every push to main (download them from the run's
 # Artifacts), and publishes them as a GitHub Release when a version tag (v1.0 or 1.0) is pushed.
 # The 360 build uses xsdk (never Microsoft's leaked XDK). Its compiler (GCC 15 for powerpc-xsdk-elf) takes the best part
 # of an hour to build, so it is cached: only the first run, or a new XSDK_REF, builds it.
@@ -24,10 +25,33 @@ jobs:
       - run: make pubdicksbg
       - name: Test (whole matches, headless)
         run: python3 tests/br_tests.py
+      - name: Test online (a server and two games, headless)
+        run: make pubdicksbg-server && python3 tests/br_net_tests.py
       - uses: actions/upload-artifact@v4
         with:
           name: PubDicksBG-Linux
           path: pubdicksbg
+
+  servers:
+    name: Dedicated server (Linux x64, ARM64, ARMv7)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++ make g++-aarch64-linux-gnu g++-arm-linux-gnueabihf qemu-user-static
+      - run: make servers && strip pubdicksbg-server
+      - name: Each one starts (the ARM ones under qemu)
+        run: ./pubdicksbg-server --help >/dev/null && qemu-aarch64-static ./pubdicksbg-server-arm64 --help >/dev/null && qemu-arm-static ./pubdicksbg-server-armhf --help >/dev/null
+      - name: Package (each server with the lobby scripts)
+        run: |
+          for a in x64:pubdicksbg-server arm64:pubdicksbg-server-arm64 armhf:pubdicksbg-server-armhf; do
+            n=PubDicksBG-Server-Linux-${a%%:*}; mkdir -p $n && cp ${a#*:} $n/pubdicksbg-server && cp deploy/pdbg-lobbies.sh "deploy/pubdicksbg-lobby@.service" $n/
+            tar czf $n.tar.gz $n
+          done
+          ls -la *.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PubDicksBG-Server
+          path: PubDicksBG-Server-Linux-*.tar.gz
 
   windows:
     name: Windows
@@ -105,8 +129,8 @@ jobs:
   release:
     name: Publish release
     runs-on: ubuntu-22.04
-    needs: [linux, windows, xbox360]
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.linux.result == 'success' && needs.windows.result == 'success'   # (the 360 build is added when it worked)
+    needs: [linux, windows, xbox360, servers]
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.servers.result == 'success'   # (the 360 build is added when it worked)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -118,6 +142,7 @@ jobs:
           cp artifacts/PubDicksBG-Linux/pubdicksbg       release/PubDicksBG-Linux
           cp artifacts/PubDicksBG-Windows/pubdicksbg.exe release/PubDicksBG-Windows.exe
           chmod +x release/PubDicksBG-Linux
+          cp artifacts/PubDicksBG-Server/PubDicksBG-Server-Linux-*.tar.gz release/
           if [ -f artifacts/PubDicksBG-Xbox360/PubDicksBG-Xbox360.zip ]; then cp artifacts/PubDicksBG-Xbox360/PubDicksBG-Xbox360.zip release/; else echo "::warning::no Xbox 360 build: the release goes out without it"; fi
           ls -la release/
       - name: Create or update the release for this tag
@@ -126,7 +151,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="$GITHUB_REF_NAME"
-          printf "Pub Dick's BG %s, built from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n- **Xbox 360 (RGH/JTAG):** PubDicksBG-Xbox360.zip, a PubDicksBG folder with default.xex: copy it to the console and launch it\n" "$TAG" "$GITHUB_SHA" > notes.md
+          printf "Pub Dick's BG %s, built from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n- **Xbox 360 (RGH/JTAG):** PubDicksBG-Xbox360.zip, a PubDicksBG folder with default.xex: copy it to the console and launch it\n- **Dedicated server (25 a match):** PubDicksBG-Server-Linux-x64 / -arm64 / -armhf .tar.gz, the server with pdbg-lobbies.sh: sudo ./pdbg-lobbies.sh install 4\n" "$TAG" "$GITHUB_SHA" > notes.md
           gh release view "$TAG" >/dev/null 2>&1 \
             && gh release upload "$TAG" release/* --clobber \
             || gh release create "$TAG" release/* --title "Pub Dick's BG $TAG" --notes-file notes.md

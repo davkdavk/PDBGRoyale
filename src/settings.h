@@ -322,6 +322,7 @@ static void loadCfg() {
     }
     fclose(f);
     if (lobbiesAdd) {   // the lobbies a list saved before them lacks, after what is there (the list holds MAX_SERVERS)
+        for (auto h : OLD_SERVERS) for (size_t i = 0; i < servers.size(); i++) if (servers[i].host == h) { servers.erase(servers.begin() + i); break; }   // (Fog City Fury's lobbies: not ours)
         for (auto h : DEFAULT_SERVERS) { bool have = false; for (auto& e : servers) have |= e.host == h; if (!have && servers.size() < MAX_SERVERS) srvAdd(h); }
         lobbiesAdd = false;
     }

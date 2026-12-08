@@ -80,7 +80,7 @@ struct Fighter {
     int kills = 0, shots = 0, hits = 0, place = 0, heads = 0;   // heads: headshots landed
     float bloom = 0, sinceShot = 9;   // 2.6 (sinceShot: seconds since it last fired; the bloom only settles once it stops): how far the crosshair has opened from firing fast (0 settled .. 1 wide): the spread grows with it
     // online: remote if somebody else's game simulates this fighter. Health belongs to the victim's game: ours only reports what it dealt
-    bool remote = false; float dealtTo[5] = {}; uint16_t claim = 0; size_t pathI = 0;   // dealtTo[i]: the damage this (locally run) fighter has done to remote fighter i so far; claim: the pick-ups it stands on
+    bool remote = false; float dealtTo[NSLOT] = {}; uint16_t claim = 0; size_t pathI = 0;   // dealtTo[i]: the damage this (locally run) fighter has done to remote fighter i so far; claim: the pick-ups it stands on
     // the showdown, before the fight: the car has reached the ring; where along the track a bot's car is to stop
     bool gibbed = false;   // blown apart by a grenade: there is no body left to draw
     bool arrived = false, leftRoad = false; V3 park, drvAim; float stopS = 0, lockT = 0, drvT = 0;   // (a bot: leftRoad once it has turned off the road for the ring; park: where its car is to stop)   // lockT: seconds until "you cannot use that yet" may be said again
@@ -89,7 +89,7 @@ static Fighter fighters[NSLOT]; static Fighter& me = fighters[0];   // fighters[
 // Pub Dick's BG (br.h): the battle royale. hidden: still in the plane (not drawn, not a target); air: in the plane,
 // falling or under the canopy (br.h moves them, not stepFighter); killed: the kill feed and the placing
 namespace br { static bool on = false; static bool hidden(int i); static bool air(int i); static void killed(int victim, int by); static bool over(); static FootIn think(Fighter& f, float dt);
-               static void stepAir(Fighter& f, const FootIn& in, float dt); }
+               static void stepAir(Fighter& f, const FootIn& in, float dt); static bool net = false; static void netStepRemote(Fighter& f, float dt); }
 // your attributes, from the levels earned in free roam (minis.h sets them every frame; online they stay at these)
 static float footMaxHp = 100, footLungs = 4.5f, footAimMul = 1, footStartArmour = 0, footDmgMul = 1, carArmourMul = 1, nitroMul = 1;
 static void netRoamHit(int slot, int kind, float dmg);   // (netroam.h) our punch or bumper on a mini Warden another game runs

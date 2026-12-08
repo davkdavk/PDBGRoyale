@@ -18,7 +18,13 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
-## What's new (not released yet)
+## What's new in 0.6
+
+**Online: 25 a match.** Press **O** on the title (pad: **Y**) for the server list, and join one of the four lobbies at
+thadav.com (UDP 27019-27022). The drop starts once you are in, after a short countdown (sooner when everyone is
+ready); the places nobody has are bots. Come in during a match and you watch it, then drop in with the next one. Host
+your own with **pubdicksbg-server** (Linux x64, ARM64 and ARMv7 in the release; `sudo ./pdbg-lobbies.sh install 4`
+sets up four lobbies as services, beside Fog City Fury's if that machine runs them too).
 
 The engine is brought up to **Fog City Fury 3.6.10.68** (it was on 2.9.9.27), so the islands look and sound as they
 do there:

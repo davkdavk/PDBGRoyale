@@ -53,6 +53,11 @@ static V3 planePos() { return planeA + planeDir * planeS + V3(0, planeY, 0); }
 static bool overMap(V3 p) { return fabsf(p.x) < HALF - 60 && fabsf(p.z) < HALF - 60; }
 static bool planeOverMap() { return overMap(planePos()); }
 
+// online (netbr.h): the server's match. Every game builds the same plane line, crates, circles and supply drops from its
+// seed (grng seeded afresh before each, by what it is for), and the match's clock is the server's
+static uint32_t netSeed = 0;   // (net: fighter.h)
+static void reseed(uint32_t salt) { if (net) grng.s = (netSeed ^ (salt * 0x9E3779B9u)) * 2654435761u + salt * 7919u + 1u; }
+static float netClock(float dt); static void netClaim(int i, int crate); static void netJSON(FILE* o); static void netHud();   // (netbr.h)
 static bool hidden(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph == P_PLANE; }
 static bool air(int i) { return on && i >= 0 && i < NSLOT && air_[i].ph != P_GROUND; }
 static bool over() { return on && stage == S_OVER; }   // the match is decided: nobody is hurt any more (a shell still in the air cannot take the win away)
@@ -71,8 +76,10 @@ static void killed(int v, int by) {
 
 // ---- the loot ----
 // a crate's contents: a gun (the better crate, the better the odds of a good one), a box of rounds, maybe a medkit or armour
-static void openCrate(Crate& c) {
+// (online, to: the fighter the server gave the crate, if this game runs them: the contents go straight to them; others see it burst)
+static void openCrate(Crate& c, Fighter* to = nullptr) {
     c.openT = T; cratesOpened++; sfx(c.p, 330, 0.12f, 0.5f, 2); sfx(c.p, 660, 0.18f, 0.4f, 2, 0, 0.07f);
+    reseed(1000 + (uint32_t)(&c - crates.data()));   // (online: the same contents whoever opens it)
     std::vector<int> kinds; int r = (int)(grng.f() * 100);
     float s = grng.f();   // (the sniper rifle, from Fog City Fury 2.9.9.29: rare in a crate, likelier in a supply drop)
     int gun = c.supply ? (s < 0.40f ? G_RIFLE : s < 0.65f ? G_SNIPER : s < 0.85f ? G_SMG : G_LAUNCHER)
@@ -85,6 +92,7 @@ static void openCrate(Crate& c) {
         if (fabsf(p.y - c.p.y) > 1.5f || solidAt(p + V3(0, 0.8f, 0), false)) { p = c.p; }
         Drop d = { p, kinds[k] }; d.rar = dropRar(d);
         if (kinds[k] < NGUNS) { if (c.supply) d.rar = grng.f() < 0.5f ? R_LEGEND : R_EPIC; else if (c.tier) d.rar = std::max(d.rar, (int)R_RARE); }
+        if (net) { if (to) { d.p = to->pos; takeDrop(*to, d); } continue; }
         drops.push_back(d);
     }
     for (int k = 0; k < 18; k++) { V3 dd = norm(V3(grng.r(-1, 1), grng.r(0.3f, 1), grng.r(-1, 1))); spawn(c.p + V3(0, 0.8f, 0), dd * grng.r(2, 6), grng.r(0.4f, 0.8f), 0.12f, 0, c.supply ? V3(4, 1, 0.6f) : V3(3.5f, 2.8f, 0.8f), 1, 1, -4); }
@@ -95,7 +103,7 @@ static bool crateFree(V3 p, float gap) {
     return true;
 }
 static void layCrates() {
-    crates.clear(); int nb = (int)W.boxes.size();
+    reseed(1); crates.clear(); int nb = (int)W.boxes.size();
     // beside the buildings: one side of most of them, on the ground (a better crate now and then)
     for (int k = 0; k < nb && (int)crates.size() < 230; k++) {
         const Box& b = W.boxes[k]; if (b.top - b.y0 < 3.0f || grng.f() < 0.35f) continue;   // (not walls and kerbs: buildings)
@@ -131,9 +139,9 @@ static V3 pickNext(V3 c, float R, float r) {   // a centre for the next circle: 
     return c;
 }
 static void beginPhase() {
-    const Phase& PH = PHASES[std::min(phase, NPHASE - 1)]; zoneFromC = zoneC; zoneFromR = zoneR; nextR = PH.r; nextC = pickNext(zoneC, zoneR, nextR); phaseT = 0; shrinking = false;
+    reseed(100 + (uint32_t)phase); const Phase& PH = PHASES[std::min(phase, NPHASE - 1)]; zoneFromC = zoneC; zoneFromR = zoneR; nextR = PH.r; nextC = pickNext(zoneC, zoneR, nextR); phaseT = 0; shrinking = false;
     if (nextR <= 120) nav::build(V3(nextC.x, W.ground(nextC.x, nextC.z, W.H(nextC.x, nextC.z) + 1.0f), nextC.z));   // the last circles: the bots find their way round things
-    if (phase == 1 || phase == 3) supplyDrop();
+    if (phase == 1 || phase == 3) { reseed(200 + (uint32_t)phase); supplyDrop(); }
 }
 static void stepZone(float dt) {
     const Phase& PH = PHASES[std::min(phase, NPHASE - 1)]; phaseT += dt;
@@ -144,7 +152,7 @@ static void stepZone(float dt) {
     }
     fogTick += dt; bool tick = fogTick >= 0.5f; if (tick) fogTick = 0;
     for (int i = 0; i < players; i++) {
-        Fighter& f = fighters[i]; if (!f.on || !f.alive || hidden(i) || flatDist(f.pos, zoneC) <= zoneR) { f.ringT = 0; continue; }
+        Fighter& f = fighters[i]; if (!f.on || !f.alive || f.remote || hidden(i) || flatDist(f.pos, zoneC) <= zoneR) { f.ringT = 0; continue; }   // (online: each game burns its own)
         f.ringT += dt; if (tick) damageFighter(f, PH.dmg, -1, V3(), true);
     }
     shdSite = zoneC; shdRing = zoneR; shdRingTgt = shrinking ? nextR : zoneR;   // (the ring's wall and the map draw these)
@@ -152,7 +160,7 @@ static void stepZone(float dt) {
 
 // ---- the plane and the drop ----
 static void startPlane() {
-    float maxH = 0; for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) maxH = std::max(maxH, W.H(i * 60.0f, j * 60.0f));
+    reseed(2); float maxH = 0; for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) maxH = std::max(maxH, W.H(i * 60.0f, j * 60.0f));
     planeY = std::max(320.0f, maxH + 230);
     float a = grng.r(0, 6.2832f), off = grng.r(-260, 260); planeDir = V3(sinf(a), 0, cosf(a)); V3 side(planeDir.z, 0, -planeDir.x);
     planeA = side * off - planeDir * 1180; planeLen = 2360; planeS = 0;
@@ -304,13 +312,15 @@ static FootIn think(Fighter& f, float dt) {
 }
 
 // ---- the match ----
-static void stop() { on = false; stage = S_OFF; crates.clear(); feed.clear(); for (auto& a : air_) a = Air(); }
-static void start(int t = -1) {
+static void stop() { on = false; net = false; stage = S_OFF; crates.clear(); feed.clear(); for (auto& a : air_) a = Air(); }
+// (online, netbr.h: the server's island, weather and seed; players is already its count)
+static void start(int t = -1, int wx = -1, uint32_t seed = 0) {
     static const int POOL[4] = { 0, 1, 5, 4 };   // day tracks with towns: Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour Deep
+    net = seed != 0; netSeed = seed;
     track = t >= 0 ? t : POOL[(int)(grng.f() * 4) % 4];
     selMode = 0; exploreMode = false; rampage = trialMode = champOn = false; netRace = false;
     loadTrack(track);   // (builds the world if it is a new one; setupCars: everything reset, footReset among it)
-    weather = grng.f() < 0.75f ? W_CLEAR : (int)(grng.f() * NWX) % NWX; settleWeather();
+    weather = wx >= 0 ? wx % NWX : grng.f() < 0.75f ? W_CLEAR : (int)(grng.f() * NWX) % NWX; settleWeather();
     raceT = 0; countdown = 0; introT = 0; timeUp = false; wrongT = 0; sayClear(); state = RACE; mech::on = false;
     for (auto& a : ai) { a.dead = true; a.deadT = 1e9f; }   // (no racers: an island of people)
     player.pos = V3(HALF + 400, -50, HALF + 400); player.vel = V3(); carHidden = true;   // (your car is out of the way, out of sight)
@@ -332,28 +342,30 @@ static void finish() { if (state != RACE) return; finished = true; shdResult = t
 static void skip() { if ((stage == S_OVER && overT > 1.5f) || (!me.alive && me.deadT > 1.5f)) finish(); }
 static void step(float dt) {
     if (!on || state != RACE) return;
-    matchT += dt;
-    if (stage == S_PLANE) { planeS += PLANE_V * dt; bool any = false; for (int i = 0; i < players; i++) if (air_[i].ph == P_PLANE) any = true; if (!any) stage = S_FIGHT; }
-    else planeS += PLANE_V * dt;   // (it flies on out of sight)
-    if (stage != S_OVER) stepZone(dt);   // (the winner is not burned while they cheer)
+    for (float adv = net ? netClock(dt) : dt; adv > 1e-6f;) {   // (online: as far as the server's clock has gone; in steps, so a late joiner's fog catches up phase by phase)
+        float d = std::min(adv, 0.25f); adv -= d; matchT += d; planeS += PLANE_V * d;   // (the plane flies on out of sight)
+        if (stage != S_OVER) stepZone(d);   // (the winner is not burned while they cheer)
+    }
+    if (stage == S_PLANE) { bool any = false; for (int i = 0; i < players; i++) if (air_[i].ph == P_PLANE) any = true; if (!any) stage = S_FIGHT; }
     // crates: walk into one and it bursts open; a supply drop comes down first
     for (Crate& c : crates) {
         if (c.falling) { float g = W.ground(c.p.x, c.p.z, c.p.y); c.p.y -= 11 * dt; if (c.p.y <= g) { c.p.y = g; c.falling = false; sfx(c.p, 80, 0.3f, 0.6f, 1); } continue; }
         if (c.supply && c.openT < 0 && grng.f() < dt * 12) spawn(c.p + V3(0, 1.2f, 0), V3(grng.r(-0.5f, 0.5f), grng.r(3, 5), grng.r(-0.5f, 0.5f)), 3.5f, 0.9f, 2.5f, V3(1.6f, 0.15f, 0.1f), 0.6f, 0, 0.4f);   // red smoke
         if (c.openT >= 0) continue;
         for (int i = 0; i < players; i++) { const Fighter& f = fighters[i]; if (!f.on || !f.alive || air(i) || flatDist(f.pos, c.p) > 1.5f || fabsf(f.pos.y - c.p.y) > 1.6f) continue;
+            if (net) { if (!f.remote) netClaim(i, (int)(&c - crates.data())); continue; }   // (online: the server says who gets it)
             openCrate(c); if (i == 0) { say(c.supply ? "SUPPLY DROP!" : c.tier ? "A GOOD CRATE" : "CRATE", c.supply ? V3(1, 0.5f, 0.2f) : SAY_GOOD, 1.0f); rumble(0.3f, 90); } break; }
     }
     { size_t w = 0; for (size_t i = 0; i < drops.size(); i++) if (drops[i].back <= 0) drops[w++] = drops[i]; drops.resize(w); }   // (taken: gone for good)
     for (auto& b : brain) { if (b.drop >= (int)drops.size()) b.drop = -1; }
     int n = alive();
-    if (stage != S_OVER && n <= 1 && stage != S_PLANE) {
+    if (!net && stage != S_OVER && n <= 1 && stage != S_PLANE) {   // (online the server calls it: netbr.h)
         stage = S_OVER; overT = 0; winner = -1; for (int i = 0; i < players; i++) if (fighters[i].alive) { winner = i; fighters[i].place = 1; }
         if (winner == 0) { say("WINNER WINNER, PUB DINNER!", SAY_GOOD, 6); for (int i = 0; i < 6; i++) tone(523 * powf(1.26f, (float)(i % 4)), 0.3f, 0.45f, 2, 0, i * 0.12f); }
         else if (winner > 0) { char b[64]; snprintf(b, sizeof b, "%s SHOUTS THE BAR", fighters[winner].name); say(b, SAY_WARN, 5); }
     }
     if (stage == S_OVER) { overT += dt; if (winner >= 0) fighters[winner].cheer = std::min(1.0f, overT * 3); if (overT > 7) finish(); }
-    else if (!me.alive && me.deadT > 20 && !simMode) finish();   // you are out: the results, if you have not asked for them (tests watch on to the end)
+    else if (!me.alive && me.deadT > 20 && !simMode && !net) finish();   // (online you watch on, until the server calls it)   // you are out: the results, if you have not asked for them (tests watch on to the end)
 }
 
 // ---- the camera: in the plane, out behind it and a little above, turned with the stick or the mouse ----
@@ -464,6 +476,7 @@ static void hud(float Hb) {
     // the kill feed
     for (size_t i = 0; i < feed.size(); i++) { float age = T - feed[i].t; if (age > 7) continue; float a = clampf((7 - age) * 2, 0, 1);
         ui.text(Wd - 24, 110 + i * 24.0f, 2.0f, feed[i].mine ? yel : white, feed[i].text, 2, a); }
+    if (net) netHud();   // (online: whom you are watching)
     // the plane and the drop
     if (me.alive && my.ph == P_PLANE) {
         if (planeOverMap() && planeS > 200) { if (fmodf(T, 1.0f) < 0.7f) ui.text(Wd / 2, Hd - 190, 4, yel, P("SPACE: JUMP", "{A} JUMP"), 1, 1, 0.12f); }
@@ -491,14 +504,15 @@ static void results() {
         snprintf(b, sizeof b, "#%-3d %-8s %2d KILLS", pl, f.name, f.kills); ui.rect(Wd / 2 - 250, 342 + row * 30.0f, 10, 22, PAINTS[f.paint] * 0.8f + V3(0.2f, 0.2f, 0.2f));
         ui.text(Wd / 2 - 230, 344 + row * 30.0f, 2.8f, i == 0 ? yel : white, b); row++;
     }
-    if (fmodf(T, 1.0f) < 0.65f && !touchOn) ui.text(Wd / 2, 610, 3, white, P("ENTER: DROP AGAIN      ESC: TITLE", "{A} DROP AGAIN      {B} TITLE"), 1);
+    if (fmodf(T, 1.0f) < 0.65f && !touchOn) ui.text(Wd / 2, 610, 3, white, net ? P("ENTER: THE LOBBY      ESC: LEAVE THE SERVER", "{A} THE LOBBY      {B} LEAVE THE SERVER") : P("ENTER: DROP AGAIN      ESC: TITLE", "{A} DROP AGAIN      {B} TITLE"), 1);
 }
 static void titleScreen() {
     float Wd = ui.W; V3 white(1, 1, 1), yel(1, 0.82f, 0.15f), org(1, 0.5f, 0.1f);
     ui.text(Wd / 2, 100, 12, yel, "PUB DICK'S", 1, 1, 0.12f); ui.text(Wd / 2, 210, 24, org, "BG", 1, 1, 0.12f);
     ui.text(Wd / 2, 410, 3, white, "25 DROP IN.  LAST ONE STANDING SHOUTS THE BAR.", 1);
     if (fmodf(T, 1.0f) < 0.65f && !touchOn) ui.text(Wd / 2, 520, 5, white, P("PRESS ENTER TO DROP IN", "PRESS {A} TO DROP IN"), 1);
-    if (!touchOn) ui.text(Wd / 2, 600, 2.6f, V3(0.5f, 0.9f, 1), P("F1: OPTIONS AND CONTROLS      M: MUSIC      ESC: QUIT", "{X} OPTIONS AND CONTROLS"), 1);
+    if (!touchOn) ui.text(Wd / 2, 580, 3.2f, V3(1, 0.82f, 0.15f), P("O: PLAY ONLINE  (25 A MATCH)", "{Y} PLAY ONLINE  (25 A MATCH)"), 1);
+    if (!touchOn) ui.text(Wd / 2, 630, 2.6f, V3(0.5f, 0.9f, 1), P("F1: OPTIONS AND CONTROLS      M: MUSIC      ESC: QUIT", "{X} OPTIONS AND CONTROLS"), 1);
 }
 // the title screen's view: high over the island, turning slowly, the plane going round
 static void titleCam(V3& eye, V3& tgt, float& fov) { float a = T * 0.05f; eye = V3(cosf(a) * 700, 300, sinf(a) * 700); tgt = V3(0, 40, 0); fov = 55; }
@@ -512,5 +526,10 @@ static void printJSON(FILE* o) {
                "\"meX\":%.1f,\"meY\":%.1f,\"meZ\":%.1f,\"myPh\":%d,\"track\":%d,\"navOk\":%d}\n",
             (int)on, stage, (int)state, players, alive(), jumped, landedN, armed, (int)crates.size(), cratesOpened, (int)drops.size(), phase, zoneR, nextR, fogDeaths, supplies, winner, me.place, me.kills, me.hp, matchT, waterSaves,
             me.pos.x, me.pos.y, me.pos.z, air_[0].ph, track, (int)nav::ok);
+}
+static void printJSONNet(FILE* o) {   // (--sim online: the match's report and netbr's, one line)
+    std::string s; { char* b = nullptr; size_t n = 0; FILE* m = open_memstream(&b, &n); printJSON(m); fclose(m); s.assign(b, n); free(b); }
+    while (!s.empty() && (s.back() == '\n' || s.back() == '}')) s.pop_back();
+    fputs(s.c_str(), o); netJSON(o); fputs("}\n", o);
 }
 }
