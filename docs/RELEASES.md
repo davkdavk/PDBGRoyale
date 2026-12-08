@@ -870,6 +870,11 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.67
+
+- **W makes a water race in the track editor.** In 3.6.10.66 it only panned the map, because outside a race the game
+  reads W as the up arrow. In the track editor W is W again; the arrow keys still pan.
+
 ## What's new in 3.6.10.66
 
 - **Cars with weight.** The body is on springs: it dives under braking and rocks back as the brakes come off, squats
