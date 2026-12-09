@@ -264,7 +264,7 @@ struct World {
         if (onBranch) *onBranch = bj; if (whichBranch) *whichBranch = bk; return brs[bk].S((float)bj);
     }
     struct Disc { float x, z, r, y0, top; }; std::vector<Disc> discs;   // round solids the game sets each frame (World::collide; foot.h solidAt)
-    struct Lot { float x, z, hx, hz, gy, top; V3 col; };   // a town building, for bringing it down (collapse.h): its lot, ground, roof, colour
+    struct Lot { float x, z, hx, hz, gy, top; V3 col; float ang = 0; };   // (3.6.10.71 ang: turned with its building, MB::box's sense)   // a town building, for bringing it down (collapse.h): its lot, ground, roof, colour
     std::vector<Lot> lots;
     std::vector<Box> boxes; std::vector<Ramp> ramps; std::vector<V3> keys; std::vector<Recipe> recipes; std::vector<Excl> excl; std::vector<int> cross;   // cross: middle sample of each bridge
     std::vector<float> keyStreet;   // x0, z0, x1, z1 of the backstreet that leads to the warehouse (empty if it stands by the road)
@@ -1901,15 +1901,14 @@ struct World {
         cityBuilding0(x, z, hx, hz, ht, col, ct, uOff, bo, front, ang);
         if (ang != 0) turnOut(bo, x, z, ang);
     }
-    // turns everything in bo round (cx, cz) by ang: vertices, normals, collision boxes; a lot becomes the square that holds it
+    // turns everything in bo round (cx, cz) by ang: vertices, normals, collision boxes, lots
     static void turnOut(BOut& bo, float cx, float cz, float ang) {
         float c = cosf(ang), sn = sinf(ang);
         auto tv = [&](MB& m) { for (Vtx& v : m.v) { float lx = v.px - cx, lz = v.pz - cz; v.px = cx + c * lx + sn * lz; v.pz = cz - sn * lx + c * lz;
                                                   float nx = v.nx, nz = v.nz; v.nx = c * nx + sn * nz; v.nz = -sn * nx + c * nz; } };
         tv(bo.mb); tv(bo.small);
         for (auto& b : bo.boxes) { float lx = b.cx - cx, lz = b.cz - cz; b.cx = cx + c * lx + sn * lz; b.cz = cz - sn * lx + c * lz; b.ca += ang; }
-        for (auto& l : bo.lots) { float lx = l.x - cx, lz = l.z - cz, ax = fabsf(c), as = fabsf(sn), hx = l.hx, hz = l.hz;
-                                  l.x = cx + c * lx + sn * lz; l.z = cz - sn * lx + c * lz; l.hx = ax * hx + as * hz; l.hz = as * hx + ax * hz; }
+        for (auto& l : bo.lots) { float lx = l.x - cx, lz = l.z - cz; l.x = cx + c * lx + sn * lz; l.z = cz - sn * lx + c * lz; l.ang += ang; }   // (3.6.10.71 turned, not the square round it: a fall flattened the next building's corners)
     }
     void cityBuilding0(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, int frontF, float ang) const {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;

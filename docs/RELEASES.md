@@ -870,6 +870,20 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.70
+
+- **The buildings line the road.** They used to stand on a square grid that took no notice of the road. Now a row of
+  buildings runs along each side of it, every one turned to face the road, with its front on the promenade and a narrow
+  passage between each two. Out of town the houses by the road face it too, set further back behind a verge.
+- **Paths that serve the buildings.** A service lane runs behind each row, all the way along the road, so every
+  building has a way round the back. Every third backstreet goes on through the row as a side street and meets the
+  road. The other backstreets start at the service lane and run on into the blocks behind. The street lamps light the
+  blocks behind the lane. On the 360 the lane is painted too (the side streets are left as paving there, to keep its ground shader short).
+- **Snipers and the eye watch you from where they can see you.** A roaming rooftop sniper now picks a roof that can
+  see you, and Eyeball Nate comes up where he can see you. The rows along the road had hidden you from many spots.
+- **The editor:** a track you draw gets the same rows, lane and side streets along its road, in its town patches.
+  Nothing to set.
+
 ## What's new in 3.6.10.69
 
 - **The jetski sits in the water.** It used to look as if it floated on top of the water. Now it is drawn about
