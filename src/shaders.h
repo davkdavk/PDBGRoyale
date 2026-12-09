@@ -612,8 +612,14 @@ void main(){
       vec3 pave = vec3(0.27,0.262,0.25)*(0.80 + 0.4*n2)*(1.0 - 0.4*joint)*(1.0 - 0.25*smoothstep(0.55, 0.7, fbm(vP.xz*0.31)));
       float road = 1.0 - smoothstep(3.5 - aw, 3.5 + aw, al), walk = smoothstep(3.9 - aw, 3.9 + aw, al);
       float yard = step(uKeyLot.x, vP.x)*step(vP.x, uKeyLot.z)*step(uKeyLot.y, vP.z)*step(vP.z, uKeyLot.w); road *= 1.0 - yard; walk = max(walk, yard);
-      float clear = smoothstep(16.5, 17.5, vUV.y); road *= clear; walk = max(walk, 1.0 - clear);   // along the main road: a clean band of paving to its kerb; the backstreets end at a kerbstone before it
+      vec2 thr = step(abs(mod(floor((vP.xz + 660.0)/27.0), 3.0) - 1.0), vec2(0.5)); float through = az ? thr.x : thr.y;   // every third backstreet runs on through the row to the road: a side street (World::throughLine)
+      float clear = max(smoothstep(46.5, 47.5, vUV.y), through*smoothstep(16.5, 17.5, vUV.y)); road *= clear; walk = max(walk, 1.0 - clear);   // 3.6.10.70 the backstreets end at the service lane: between it and the road, the row of buildings on paving
+      float ll = abs(vUV.y - 44.0), lane = 1.0 - smoothstep(3.0 - aw, 3.0 + aw, ll), lroad = 1.0 - smoothstep(2.6 - aw, 2.6 + aw, ll);   // the service lane behind the row, all the way along the road (World::LANE0..LANE1)
+      vec3 ltar = vec3(0.078,0.078,0.088)*(0.6 + 0.8*dt.r)*(1.0 + 0.8*dt.g)*mix(1.0, 0.62, worn)*(1.0 - 0.45*smoothstep(1.7, 2.5, ll));
+      vec3 lkerb = vec3(0.40,0.39,0.37)*(0.85 + 0.3*dt.r)*(1.0 - 0.55*smoothstep(0.44, 0.5, abs(fract((vP.x + vP.z)/1.7) - 0.5))*fade);
+      walk *= 1.0 - lane; road = max(road, lroad*(1.0 - yard));
       vec3 cty = mix(mix(tar, kerb, 1.0 - road), pave, walk);
+      cty = mix(cty, mix(lkerb, ltar, lroad), lane*(1.0 - yard));
       // Open strip from the kerb to the first buildings: grass verge, kerbstone and running-bond brick promenade.
       float strip = clamp(vUV.x - 1.0, 0.0, 1.0);
       if(strip > 0.001){
@@ -640,7 +646,7 @@ void main(){
       }
       if(uNight > 0.5){                                                                               // pools of light under the street lamps (3.6: on HIGH the lamps light it themselves)
         vec2 id = floor((vP.xz + 646.5)/27.0 + 0.5), lp = id*27.0 - 646.5 + 3.15, dl = vP.xz - lp;
-        float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0));
+        float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0))*step(48.0, vUV.y);   // (3.6.10.70 the grid's lamps stand behind the service lane)
         vec2 ka = uKeySt.xy, kb = uKeySt.zw - ka; float kl = dot(kb, kb);                              // and the orange ones down the street to the warehouse
         if(kl > 1.0){ vec2 kd = vP.xz - ka - kb*clamp(dot(vP.xz - ka, kb)/kl, -0.4, 1.0); gl += 0.0; emis += cty*vec3(1.0,0.55,0.2)*exp(-dot(kd, kd)/20.0)*2.2*clamp(vUV.x, 0.0, 1.0); }
         emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0)*(1.0 - highOn());

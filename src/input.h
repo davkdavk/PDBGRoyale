@@ -401,6 +401,7 @@ static void printJSON(FILE* o) {
 #endif
     fprintf(o, "\"fallen\":%d,", fall::fallenTotal);
     fprintf(o, "\"lots\":%d,", (int)W.lots.size());
+    fprintf(o, "\"frontRow\":%d,", W.frontN);   // 3.6.10.70 buildings in the rows that face the road
     fprintf(o, "\"leaps\":%d,", dolphin::leaps);
     fprintf(o, "\"dolphinSplashes\":%d,", dolphin::splashesIn);
     fprintf(o, "\"dolphinRings\":%d,", dolphin::ringsOut);
@@ -926,7 +927,7 @@ static void printDump(FILE* o) {
     fprintf(o, "],\"onStreet\":["); { int cnt = 0;   // buildings (not street furniture) whose footprint reaches past the kerb of a backstreet: should be none
         for (auto& b : W.boxes) { if (b.hx < 1.5f && b.hz < 1.5f) continue; bool hit = false;
             for (float u = -1; u <= 1.001f && !hit; u += 0.1f) for (float v = -1; v <= 1.001f; v += 0.1f) { float lx = u * b.hx, lz = v * b.hz, x = b.cx + b.ca * lx + b.sa * lz, z = b.cz - b.sa * lx + b.ca * lz;
-                if (W.cityGround(x, z) && !W.inKeyLot(x, z) && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f) { hit = true; break; } }
+                float rd = W.RD(x, z); if (W.cityGround(x, z) && !W.inKeyLot(x, z) && ((rd > World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f) || (rd > World::FRONT0 && rd <= World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f && World::sideStreet(x, z)) || fabsf(rd - 0.5f * (World::LANE0 + World::LANE1)) < 2.9f)) { hit = true; break; } }   // (3.6.10.70 the backstreets start behind the service lane; nothing on the lane)
             if (hit) fprintf(o, "%s[%.0f,%.0f,%.1f,%.1f]", cnt++ ? "," : "", b.cx, b.cz, b.hx, b.hz); } }
     fprintf(o, "],\"keyStreet\":["); for (size_t k = 0; k < W.keyStreet.size(); k++) fprintf(o, "%s%.1f", k ? "," : "", W.keyStreet[k]);
     fprintf(o, "],\"boxes\":%d}\n", (int)W.boxes.size());

@@ -812,10 +812,16 @@ struct World {
         }
     }
     // ---- city grid: building lots are GRID m apart, with a backstreet on every line half-way between them ----
+    static constexpr float FRONT0 = 17.6f, LANE0 = 41, LANE1 = 47;   // 3.6.10.70 fronts of the row along the road; the service lane behind it (metres from the road's middle)
+    int frontN = 0;   // (tests) buildings in those rows
     static constexpr float GRID = 27, GRID0 = -660, ALLEY = 4, LOT = 8.2f;      // ALLEY: half-width kept clear of buildings; LOT: half-size of a building (kerb is 9.6 m from the lot centre)
     std::vector<float> keyLot;                                                  // x0, z0, x1, z1: the warehouse's plot, paved as one yard
     bool inKeyLot(float x, float z) const { return keyLot.size() == 4 && x >= keyLot[0] && x <= keyLot[2] && z >= keyLot[1] && z <= keyLot[3]; }
     static float alleyLine(int k) { return GRID0 + GRID * (k + 0.5f); }        // centre line number k (the same in x and z)
+    // 3.6.10.70 every third backstreet goes on through the row along the road and meets it: a side street (the rest end
+    // at the service lane). The same rule as the terrain shader's (mod(floor((v + 660) / 27), 3) == 1)
+    static bool throughLine(float v) { int k = (int)floorf((v - GRID0) / GRID); return ((k % 3) + 3) % 3 == 1; }
+    static bool sideStreet(float x, float z) { return (alleyDist(x) < ALLEY + 0.6f && throughLine(x)) || (alleyDist(z) < ALLEY + 0.6f && throughLine(z)); }
     static float alleyDist(float v) { float c = fmodf(v - GRID0, GRID); if (c < 0) c += GRID; return fabsf(c - GRID * 0.5f); }   // distance from v to the nearest centre line
     // where the terrain shader paves town: right up to the main road's kerb (cityGround's backstreets stop short of it,
     // in the shader: see vUV.y on the terrain)
@@ -871,11 +877,7 @@ struct World {
     bool pavedGround(float x, float z) const { return city(x, z) && RD(x, z) > ROADW + 0.4f && H(x, z) > 1.5f && !excluded(x, z, 4) && !beach(x, z); }
     bool cityGround(float x, float z) const { return city(x, z) && RD(x, z) > ROADW + 8 && H(x, z) > 1.5f && !excluded(x, z, 4); }   // where the terrain shader paves blocks and backstreets
     // The open strip along the main road: nearby lots and backstreets become a grass verge and brick promenade.
-    bool openStrip(float x, float z) const {
-        auto snap = [](float v) { return roundf((v - GRID0) / GRID) * GRID + GRID0; };
-        for (int k = 0; k < 4; k++) { float bx = snap(x + (k & 1 ? 4.2f : -4.2f)), bz = snap(z + (k & 2 ? 4.2f : -4.2f)); if (city(bx, bz) && RD(bx, bz) < 26) return true; }
-        return false;
-    }
+    bool openStrip(float x, float z) const { return RD(x, z) < FRONT0 + 0.4f; }   // 3.6.10.70 up to the fronts of the row along the road (it was the grid's first lots, so its edge stepped)
     // the warehouse with the fifth key: door at local (0,0) facing -Z, th = the heading you drive in on. Its roller door is up.
     void warehouse(float cx, float cz, float th, float floorY, V3 from) {
         float ca = cosf(th), sa = sinf(th); auto P = [&](float lx, float lz) { return V3(cx + ca * lx + sa * lz, 0, cz - sa * lx + ca * lz); };
@@ -942,6 +944,7 @@ struct World {
                     if (!city(q.x, q.z) || hh < 3.2f || excluded(q.x, q.z, 16) || RD(q.x, q.z) < std::min(ROADW + 9 + e * 0.8f, 46.0f)) ok = false;
                 }
                 if (!ok || mx - mn > 6.5f) continue;
+                lane(m + dir * (ROADW + 3), door - dir * 2, 3);   // (3.6.10.70 the street to it stays open through the row of buildings along the road)
                 lampTrail(m + dir * (ROADW + 3), door); warehouse(door.x, door.z, atan2f(dir.x, dir.z), NAN, a); keyStreet = { a.x, a.z, door.x, door.z };
                 {   // its plot: from the door to the kerb of the next cross street, and out to the kerbs of the two parallel streets. No street is painted inside it.
                     V3 p0 = door - dir * 0.1f - side * 23.1f, p1 = door + dir * 27.1f + side * 23.1f; keyLot = { std::min(p0.x, p1.x), std::min(p0.z, p1.z), std::max(p0.x, p1.x), std::max(p0.z, p1.z) };
@@ -1892,10 +1895,26 @@ struct World {
 #endif
         propsMade = true;
     }
-    void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo) const {
+    // 3.6.10.70 front >= 0: the face that looks onto the road (0 +x, 1 -x, 2 +z, 3 -z), not worked out from the road;
+    // ang: the building is turned by this much round its centre once built (MB::box's sense), so it lines up with the road
+    void cityBuilding(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, int front = -1, float ang = 0) const {
+        cityBuilding0(x, z, hx, hz, ht, col, ct, uOff, bo, front, ang);
+        if (ang != 0) turnOut(bo, x, z, ang);
+    }
+    // turns everything in bo round (cx, cz) by ang: vertices, normals, collision boxes; a lot becomes the square that holds it
+    static void turnOut(BOut& bo, float cx, float cz, float ang) {
+        float c = cosf(ang), sn = sinf(ang);
+        auto tv = [&](MB& m) { for (Vtx& v : m.v) { float lx = v.px - cx, lz = v.pz - cz; v.px = cx + c * lx + sn * lz; v.pz = cz - sn * lx + c * lz;
+                                                  float nx = v.nx, nz = v.nz; v.nx = c * nx + sn * nz; v.nz = -sn * nx + c * nz; } };
+        tv(bo.mb); tv(bo.small);
+        for (auto& b : bo.boxes) { float lx = b.cx - cx, lz = b.cz - cz; b.cx = cx + c * lx + sn * lz; b.cz = cz - sn * lx + c * lz; b.ca += ang; }
+        for (auto& l : bo.lots) { float lx = l.x - cx, lz = l.z - cz, ax = fabsf(c), as = fabsf(sn), hx = l.hx, hz = l.hz;
+                                  l.x = cx + c * lx + sn * lz; l.z = cz - sn * lx + c * lz; l.hx = ax * hx + as * hz; l.hz = as * hx + ax * hz; }
+    }
+    void cityBuilding0(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, int frontF, float ang) const {
         Rng br; br.s = ((uint32_t)(int)(x + 2000) * 73856093u) ^ ((uint32_t)(int)(z + 2000) * 19349663u) ^ ((uint32_t)def->seed * 83492791u) ^ 0x5bd1e995u;
         br.f(); br.f();
-        float mn, mx; footRange(x, z, hx + 1.0f, hz + 1.0f, 0, mn, mx);   // (3.6.10.52 the whole footprint and a metre round it: its steps, bays and porches stand there)
+        float mn, mx; footRange(x, z, hx + 1.0f, hz + 1.0f, ang, mn, mx);   // (3.6.10.52 the whole footprint and a metre round it: its steps, bays and porches stand there)
         if (desert()) ht = std::min(ht, 7.0f + br.f() * 15.0f);   // (2.9.9.17 ruins: nothing stands tall)
         const float y0 = mn - 1.5f, ref = (mn + mx) * 0.5f, gy = mx; float top = mx + ht;
         bo.lots.push_back({ x, z, hx, hz, gy, top, col });
@@ -1912,7 +1931,7 @@ struct World {
         // which faces look onto a road (the street front): 0 +x, 1 -x, 2 +z, 3 -z
         if (desert() && br.f() < 0.45f) {   // 3.6.10.49 an adobe pueblo standing whole among the ruins
             bool st4[4]; float dc4 = RD(x, z);
-            for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; st4[f] = RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc4 - 3; }
+            for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; st4[f] = frontF >= 0 ? f == frontF : RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc4 - 3; }
             styledBuilding(ST_ADOBE, x, z, hx, hz, ht, col, ct, uOff, bo, S, br, y0, gy, ref, st4, false, rich); bo.kinds[B_PLAIN]++; styledN[ST_ADOBE]++;
 #ifdef FCF_XENOS_CULL
             bo.mb.cellTag = oldTag; bo.small.cellTag = oldSmall;
@@ -1946,7 +1965,7 @@ struct World {
             return;
         }
         bool street[4]; float dc = RD(x, z);
-        for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; street[f] = RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc - 3; }
+        for (int f = 0; f < 4; f++) { float nx = f == 0 ? 1.f : f == 1 ? -1.f : 0.f, nz = f == 2 ? 1.f : f == 3 ? -1.f : 0.f; street[f] = frontF >= 0 ? f == frontF : RD(x + nx * (hx + 7), z + nz * (hz + 7)) < dc - 3; }
         bool nearSea = false; for (int k = 0; k < 8 && !nearSea; k++) { float a = k * 0.785f; if (H(x + cosf(a) * 55, z + sinf(a) * 55) < -0.5f) nearSea = true; }
         {   // 3.6.10.49 the district's own
             int style = districtStyle(ct, ht, nearSea);
@@ -2353,7 +2372,7 @@ struct World {
         // --- random buildings ---
         static const V3 pal[8] = { {0.62f,0.52f,0.38f},{0.40f,0.46f,0.55f},{0.66f,0.36f,0.26f},{0.36f,0.44f,0.38f},{0.70f,0.64f,0.52f},{0.30f,0.28f,0.29f},{0.55f,0.34f,0.22f},{0.36f,0.50f,0.66f} };
         fr.s = def->seed * 977u + 5;   // street furniture has its own random stream, so adding some never moves a building or a tree
-        struct Plan { float x, z, hx, hz, ht; V3 col; float uOff; bool ct; }; std::vector<Plan> plan;   // (3.1 the lots that get a building)
+        struct Plan { float x, z, hx, hz, ht; V3 col; float uOff; bool ct; int front = -1; float ang = 0; }; std::vector<Plan> plan, rural;   // (3.1 the lots that get a building)
         for (float gz = -660; gz <= 660; gz += 27) for (float gx = -660; gx <= 660; gx += 27) {
             float j1 = rng.f(), j2 = rng.f(), x = gx, z = gz, hx = LOT - (rng.f() < 0.3f ? 1.2f : 0.0f), hz = LOT - (rng.f() < 0.3f ? 1.2f : 0.0f), r1 = rng.f(), r2 = rng.f(), r3 = rng.f(); (void)j1; (void)j2;
             // every building stands square in the middle of its lot, so its walls are parallel to the kerb with an even pavement all round (some are set back a little further)
@@ -2369,16 +2388,75 @@ struct World {
             furniture(x, z, hx, hz, ct);
 #else
             V3 col = pal[(int)(r3 * 7.99f)] * rng.r(0.8f, 1.1f); float uOff = rng.f() * 20;   // (the same draws, in the same order, as building it here)
-            plan.push_back({ x, z, hx, hz, ht, col, uOff, ct });
+            if (ct && d >= LANE1 + 1 + std::max(hx, hz) * 1.42f) plan.push_back({ x, z, hx, hz, ht, col, uOff, ct }); else rural.push_back({ x, z, hx, hz, ht, col, uOff, ct });   // (3.6.10.70 by the road or out of town: turned to face the road, below, where the rows left room)
 #endif
         }
+#ifndef FCF_PLAIN_BUILDINGS
+        // 3.6.10.70 the buildings along the road stand in a row facing it, turned to its line: fronts on the promenade
+        // (FRONT0 from the road's middle), a passage between every two (wider every few), backs short of the service
+        // lane (LANE0..LANE1) that runs behind them all the way along. The 27 m grid only fills in behind the lane.
+        // Their own random numbers, so the grid's draws are as they were
+        { Rng fq; fq.s = def->seed * 6151u + 101u; frontN = 0;
+          struct R { float x, z, hx, hz, ang; }; std::vector<R> placed;   // (rows on the two sides of a bend, or of two roads, must not cross)
+          auto apart = [](const R& p, const R& q) {   // two turned rectangles: is there a line between them (separating axes)?
+              const R* r2[2] = { &p, &q };
+              for (int o = 0; o < 2; o++) for (int ax = 0; ax < 2; ax++) {
+                  float a = r2[o]->ang, ux = ax ? sinf(a) : cosf(a), uz = ax ? cosf(a) : -sinf(a), lo[2], hi[2];
+                  for (int w = 0; w < 2; w++) { const R& r = *r2[w]; float c = r.x * ux + r.z * uz, ca = cosf(r.ang), sa = sinf(r.ang);
+                      float e = fabsf(r.hx * (ca * ux - sa * uz)) + fabsf(r.hz * (sa * ux + ca * uz)) + 0.6f; lo[w] = c - e; hi[w] = c + e; }
+                  if (hi[0] < lo[1] || hi[1] < lo[0]) return true; }
+              return false; };
+          for (int side = -1; side <= 1; side += 2) {
+              float s = fq.f() * 6, hx = fq.r(4.6f, 9.0f); int run = 0;
+              for (int i = 0; i < n; i++) {
+                  const TS& a = ts[i]; const TS& b = ts[(i + 1) % n]; float seg = len(V3(b.x - a.x, 0, b.z - a.z)); if (seg > 40) continue;
+                  s -= seg; if (s > 0) continue;
+                  float hz = fq.r(6.0f, 9.6f), r1 = fq.f(), r2 = fq.f(), r3 = fq.f(), cu = fq.f() * 20;
+                  float gap = (run % 4 == 3) ? fq.r(5.0f, 7.0f) : fq.r(2.2f, 3.6f); s = 2.0f;   // (no room here: try again a little further on)
+                  if (a.br || a.tun) continue;
+                  V3 t = norm(V3(a.tx, 0, a.tz)), nrm = V3(t.z, 0, -t.x) * (float)side;
+                  bool ct = city(a.x + nrm.x * (FRONT0 + hz), a.z + nrm.z * (FRONT0 + hz)); const float f0 = ct ? FRONT0 : FRONT0 + 6;   // (out of town set further back: a verge where wrecks and scrub lie)
+                  float x = a.x + nrm.x * (f0 + hz), z = a.z + nrm.z * (f0 + hz), ang = atan2f(nrm.x, nrm.z);   // (local +z: away from the road; -z, face 3, onto it)
+                  if (!ct && r1 > 0.62f) { s = 2 * hx + 8; continue; }   // out of town: fewer, with gaps
+                  if (desert() && r1 > 0.5f) { s = 2 * hx + 6; continue; }   // (the desert's ruins: a broken row, with gaps you can see through)
+                  if (!townBlk.empty() && (!ct || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 14))) continue;
+                  float ca = cosf(ang), sa = sinf(ang); bool ok = true;
+                  for (int k = 0; k < 4 && ok; k++) { float lx = k & 1 ? hx : -hx, lz = k & 2 ? hz : -hz, px = x + ca * lx + sa * lz, pz = z - sa * lx + ca * lz, d = RD(px, pz);
+                      ok = d > f0 - 0.6f && d < (city(px, pz) ? LANE0 - 0.5f : LANE0 + 6) && !excluded(px, pz, 6); }
+                  for (int k = 0; k < 81 && ok; k++) { float lx = (hx + 1.6f) * ((k % 9) / 4.0f - 1), lz = (hz + 1.6f) * ((k / 9) / 4.0f - 1), px = x + ca * lx + sa * lz, pz = z - sa * lx + ca * lz; ok = !(sideStreet(px, pz) && city(px, pz)); }   // (in town: off the side streets, porches and all)
+                  if (!ok || RD(x - nrm.x * hz, z - nrm.z * hz) < f0 - 0.6f || excluded(x, z, std::min(hx, hz) + 1)) continue;
+                  R me{ x, z, hx, hz, ang }; for (const R& q : placed) if (!apart(me, q)) { ok = false; break; } if (!ok) continue;
+                  float rad = sqrtf(hx * hx + hz * hz) + 1.0f;
+                  if (bPark && (x - bPk.x) * (x - bPk.x) + (z - bPk.z) * (z - bPk.z) < (14 + rad) * (14 + rad)) continue;
+                  float mn, mx; footRange(x, z, hx, hz, ang, mn, mx); if (mn < 2.6f || mx - mn > 6) continue;
+                  float ht = ct ? 9 + r2 * r2 * 46 : 6 + r2 * 8;
+                  V3 col = pal[(int)(r3 * 7.99f)] * fq.r(0.8f, 1.1f);
+                  placed.push_back(me); plan.push_back({ x, z, hx, hz, ht, col, cu, ct, 3, ang }); frontN++; run++;
+                  float nx = fq.r(4.6f, 9.0f); s = hx + gap + nx; hx = nx;   // (centre to centre: its half, the passage, the next one's half)
+              }
+          }
+          for (const Plan& p : rural) {   // the grid's lots out of town, each turned to face the nearest bit of road, where it fits
+              int bi = 0; float bd = 1e18f; for (int i = 0; i < n; i++) { float dx = ts[i].x - p.x, dz = ts[i].z - p.z, dd = dx * dx + dz * dz; if (dd < bd) { bd = dd; bi = i; } }
+              V3 to(p.x - ts[bi].x, 0, p.z - ts[bi].z); if (len(to) < 1) continue; to = norm(to);
+              V3 t = norm(V3(ts[bi].tx, 0, ts[bi].tz)); float sd = to.x * t.z - to.z * t.x; V3 nrm = V3(t.z, 0, -t.x) * (sd < 0 ? -1.0f : 1.0f);   // (square to the road, not to the line to it)
+              float ang = atan2f(nrm.x, nrm.z), ca = cosf(ang), sa = sinf(ang); bool ok = true;
+              for (int k = 0; k < 16 && ok; k++) { float lx = p.hx * ((k & 3) / 1.5f - 1), lz = p.hz * ((k >> 2) / 1.5f - 1), px = p.x + ca * lx + sa * lz, pz = p.z - sa * lx + ca * lz;   // (a 4 x 4 of points over it)
+                  float dd = RD(px, pz); ok = dd > (city(px, pz) ? FRONT0 : FRONT0 + 6) - 0.6f && !excluded(px, pz, 6) && (!city(px, pz) || dd < LANE0 - 0.5f); }   // (in town: in the row, short of the service lane: behind it are the grid's streets)
+              for (int k = 0; k < 81 && ok; k++) { float lx = (p.hx + 1.6f) * ((k % 9) / 4.0f - 1), lz = (p.hz + 1.6f) * ((k / 9) / 4.0f - 1), px = p.x + ca * lx + sa * lz, pz = p.z - sa * lx + ca * lz; ok = !(sideStreet(px, pz) && city(px, pz)); }   // (in town: off the side streets, porches and all)
+              if (!ok || excluded(p.x, p.z, std::min(p.hx, p.hz) + 1)) continue;
+              R me{ p.x, p.z, p.hx, p.hz, ang }; for (const R& q : placed) if (!apart(me, q)) { ok = false; break; } if (!ok) continue;
+              float mn, mx; footRange(p.x, p.z, p.hx, p.hz, ang, mn, mx); if (mn < 2.6f || mx - mn > 7) continue;
+              placed.push_back(me); Plan q = p; q.front = 3; q.ang = ang; plan.push_back(q);
+          }
+        }
+#endif
 #ifndef FCF_PLAIN_BUILDINGS
         // 3.1 every building on the workers, each into its own meshes; then joined on, each followed by its street
         // furniture, in lot order: the same world, byte for byte, on any number of threads
         { std::vector<BOut> outs(plan.size());
-          jobs::parallelFor((int)plan.size(), 4, [&](int a, int b) { for (int k = a; k < b; k++) { const Plan& p = plan[k]; if (inWin(p.x, p.z, 40)) cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k]); } });   // (a preview: only the window's)
+          jobs::parallelFor((int)plan.size(), 4, [&](int a, int b) { for (int k = a; k < b; k++) { const Plan& p = plan[k]; if (inWin(p.x, p.z, 40)) cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k], p.front, p.ang); } });   // (a preview: only the window's)
           bldTris = 0; for (const BOut& o : outs) bldTris += (int)((o.mb.idx.size() + o.small.idx.size()) / 3);   // (3.6.10.62 the buildings' triangles: tests watch the cost)
-          std::vector<BOut> furn(plan.size()); for (size_t k = 0; k < plan.size(); k++) furniture(plan[k].x, plan[k].z, plan[k].hx, plan[k].hz, plan[k].ct, furn[k]);   // (its numbers in lot order)
+          std::vector<BOut> furn(plan.size()); for (size_t k = 0; k < plan.size(); k++) { furniture(plan[k].x, plan[k].z, plan[k].hx, plan[k].hz, plan[k].ct, furn[k]); if (plan[k].ang != 0) turnOut(furn[k], plan[k].x, plan[k].z, plan[k].ang); }   // (its numbers in lot order)
           std::vector<const BOut*> parts; parts.reserve(plan.size() * 2); for (size_t k = 0; k < plan.size(); k++) { parts.push_back(&outs[k]); parts.push_back(&furn[k]); }
           joinAll(parts); }
 #endif
@@ -2386,7 +2464,7 @@ struct World {
         lmark("lamps");
         { std::vector<MB> lm(49);   // street lamps (the terrain shader lights the ground under these at night). (3.1 a row a job, joined on in order)
           jobs::parallelFor(49, 1, [&](int a, int b) { for (int j = a; j < b; j++) for (int i = 0; i < 49; i++) if (((i + j) & 1) == 0) {
-              float x = alleyLine(i) + 3.6f, z = alleyLine(j) + 3.6f; if (!inWin(x, z, 20) || !cityGround(x, z) || !cityGround(x - 3.6f, z - 3.6f)) continue;
+              float x = alleyLine(i) + 3.6f, z = alleyLine(j) + 3.6f; if (!inWin(x, z, 20) || !cityGround(x, z) || !cityGround(x - 3.6f, z - 3.6f) || RD(x, z) < LANE1 + 1) continue;   // (3.6.10.70 behind the service lane: the row stands in front of it)
               float y = H(x, z); lampY[j * 49 + i] = y; V3 pc(0.22f, 0.22f, 0.24f), lc(0.85f, 0.92f, 1.0f); MB& m = lm[j];
 #ifdef FCF_XENOS_CULL
               m.cellTag = worldCell(x, z);

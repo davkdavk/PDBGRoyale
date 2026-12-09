@@ -248,6 +248,8 @@ static bool roamRoof(V3 at, float look, V3& roof) {
         float a = look + (hf(roamSpawned * 97 + k, 11) - 0.5f) * (k < 24 ? 2.0f : 6.2832f), r = 30 + hf(roamSpawned * 97 + k, 23) * 55;
         float x = at.x + sinf(a) * r, z = at.z + cosf(a) * r; int bi = director::boxAt(x, z); if (bi < 0) continue;
         const Box& b = W.boxes[bi]; float h = b.top - W.H(b.cx, b.cz); if (h < 8 || h > 60) continue;
+        V3 dir = norm(V3(at.x - b.cx, 0, at.z - b.cz)), q(b.cx, 0, b.cz); for (int s = 0; s < 120 && director::boxAt(q.x, q.z) == bi; s++) q = q + dir * 0.25f;   // (3.6.10.70 from its edge, where it will stand,
+        if (k < 40 && !canSee(V3(q.x, b.top + 1.6f, q.z) - dir * 0.7f, at + V3(0, 1.5f, 0), false)) continue;                                                     // it must see you: the rows along the road hid you from many roofs)
         roof = V3(b.cx, b.top, b.cz); return true;
     }
     return false;

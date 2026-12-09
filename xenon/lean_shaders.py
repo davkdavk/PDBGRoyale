@@ -161,7 +161,7 @@ _TAIL_DAY = '''  oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
 '''
 _GROUND = '''  alb *= (0.72 + 0.56*nz)*(0.8 + 0.4*det);                    // grass, sand, rock; in town, paving with a backstreet every 27 m
   vec2 a = abs(mod(vP.xz + 660.0, 27.0) - 13.5);
-  vec3 cty = mix(vec3(0.27,0.262,0.25), vec3(0.078,0.078,0.088), clamp((3.7 - min(a.x, a.y))*4.0, 0.0, 1.0)*clamp(vUV.y - 16.5, 0.0, 1.0))*(0.6 + 0.8*det);   // vUV.y: metres to the main road; paving to its kerb
+  vec3 cty = mix(vec3(0.27,0.262,0.25), vec3(0.078,0.078,0.088), max(clamp((3.7 - min(a.x, a.y))*4.0, 0.0, 1.0)*clamp(vUV.y - 46.5, 0.0, 1.0), clamp((3.0 - abs(vUV.y - 44.0))*4.0, 0.0, 1.0)))*(0.6 + 0.8*det);   // vUV.y: metres to the main road; paving to its kerb
   float strip = clamp(vUV.x - 1.0, 0.0, 1.0);                       // the open strip along the main road: grass verge, then red brick
   vec3 prom = mix(vec3(0.40,0.20,0.14)*(0.7 + 0.6*det), alb, 1.0 - clamp(vUV.y - 13.8, 0.0, 1.0));
   cty = mix(cty, prom, strip);

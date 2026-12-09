@@ -837,7 +837,7 @@ def aim_down_the_sights_and_drop_the_rooftop_snipers():
     sights (--ads: aiming, firing) a shot goes to the middle of the view, up on to the roof, and brings them down."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -464 70 -193  to -480 9 -185  k 2  stay  on time 1\n")   # (3.6.10.70 the tall one in the row along the road)
     d = sim("--track", 0, "--state", 3, "--onfoot", "--events", f, seconds=25)
     check(d["meOn"] == 1 and d["jetNow"] == 2 and d["jetLanded"] == 0, "on foot; two snipers stay up", (d["meOn"], d["jetNow"], d["jetLanded"]))
     check(d["snipes"] >= 10 and 0 < d["snipeHits"] < d["snipes"] and d["meHp"] < 100, "they shoot at you, some hit", (d["snipes"], d["snipeHits"], d["meHp"]))
@@ -900,7 +900,7 @@ def headshots_numbers_bloom_and_recoil():
     hit you land puts up a number; firing opens the crosshair (bloom) and the view climbs (recoil), both settling."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -464 70 -193  to -480 9 -185  k 2  stay  on time 1\n")   # (3.6.10.70 the tall one in the row along the road)
     body = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimmini", "--gun", 2, "--events", f, seconds=20)
     head = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimhead", "--gun", 2, "--events", f, seconds=20)
     # (2.9.9.30 the AK is automatic: its quick hits run together into fewer numbers, so it's the rounds it took that tell)
@@ -1717,11 +1717,11 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", seconds=5)
     check({"GAS", "BRAKE", "NITRO", "DRIFT", "II"} <= set(d["touchBtns"].split(",")) and "<" not in d["touchBtns"] and "ROCKET" not in d["touchBtns"] and "WEAPON" not in d["touchBtns"], "the race screen has gas, brake, nitro and drift buttons (2.9.5 a steering stick, not < >); ROCKET only with rockets, no WEAPON in the car", d["touchBtns"])
     check(d["dist"] > 40, "a finger held on GAS drives the car", d["dist"])
-    left = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", -1, seconds=4)
-    right = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 1, seconds=4)
+    left = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", -1, seconds=3)
+    right = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 1, seconds=3)
     check(left["heading"] > 0.5 and right["heading"] < -0.5, "2.9.5 the steering stick: thumb left and right steer opposite ways", (left["heading"], right["heading"]))
-    part = [sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 0.3, "--steersens", s, seconds=4)["heading"] for s in (50, 100, 200)]
-    check(part[0] > part[1] > part[2] and part[2] < right["heading"] + 0.5, "a third of the way: STEERING SENSITIVITY turns it less, more and nearly fully", part)
+    part = [sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 0.3, "--steersens", s, seconds=3)["heading"] for s in (50, 100, 200)]
+    check(part[0] > part[1] > part[2] and part[2] < right["heading"] + 0.5, "(3.6.10.70 three seconds: by four the circle reached the houses by the road) a third of the way: STEERING SENSITIVITY turns it less, more and nearly fully", part)
     b = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--steerbuttons", "--touchhold", "GAS", "--touchhold", "<", seconds=4)
     check("<" in b["touchBtns"].split(",") and b["heading"] > 0.5, "TOUCH STEERING: BUTTONS brings back < and >", (b["touchBtns"], b["heading"]))
     o = sim("--touch", "--tap", "0.3:OPTIONS", "--tap", "0.6:VIDEO", "--tap", "0.9:STICKS", "--tap", "1.2:>", "--tap", "1.5:DOWN", "--tap", "1.8:DOWN", "--tap", "2.1:>", seconds=2.5)
@@ -2563,7 +2563,7 @@ def rarity_tiers_on_the_guns_lying_about():
     a = sim(*SHOW, "--seed", 7, seconds=3); b = sim(*SHOW, "--seed", 7, seconds=3); c = sim(*SHOW, "--seed", 8, seconds=3)
     tiers = lambda d: [tuple(int(v) for v in x.split(":")) for x in d["dropRar"].split(";")]
     check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 12, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
-    check(all(r == 0 for k, r in tiers(a) if k >= 6), "medkits and armour have no tier", a["dropRar"])
+    check(all(r == 0 for k, r in tiers(a) if k >= 7), "medkits and armour have no tier", a["dropRar"])   # (3.6.10.70 7 and up: kind 6 is the sniper rifle since 2.9.9.29, and may have a tier; it had drawn none till now)
     check(a["x"] == b["x"] and a["z"] == b["z"], "and the same drive", (a["x"], b["x"]))
     allt = set()
     for t in range(4):
@@ -2793,6 +2793,22 @@ def free_roam_builds_ramps_with_flowers():
     check(a["maxAir"] > 0.4 and b["maxAir"] < 0.1, "driving over it: airborne (s in the air, with and without)", (a["maxAir"], b["maxAir"]))
     d = sim("--track", 0, "--state", 3, "--mode", 0, "--flowers", 50, "--holdat", "4:V:0.1", seconds=6)
     check(d["craftMade"] == 0 and d["roamFlowers"] == 50, "not in a race", (d["craftMade"], d["roamFlowers"]))
+
+
+@test
+def the_buildings_line_the_road():
+    """3.6.10.70 (the user: the buildings should run along the road, not stand in a grid, and the paths should make
+    sense and serve them). Along both sides of the road a row of buildings faces it, turned to its line, fronts on the
+    promenade, a passage between each two; a service lane runs behind the row all along the road, and the grid's
+    backstreets start behind that. Nothing stands on a backstreet or on the lane (world_dump_has_secrets checks that)."""
+    for tr, least in ((0, 120), (1, 40), (3, 120)):
+        d = sim("--track", tr, "--state", 3, seconds=0.2)
+        check(d["frontRow"] >= least, "track %d: a row of buildings along the road" % tr, d["frontRow"])
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k], p.front, p.ang)" in w, "each built turned to the road")
+    sh = open(os.path.join(ROOT, "src", "shaders.h")).read(); lean = open(os.path.join(ROOT, "xenon", "lean_shaders.py")).read()
+    check("smoothstep(46.5, 47.5, vUV.y)" in sh and "abs(vUV.y - 44.0)" in sh, "the backstreets start behind the service lane, which follows the road")
+    check("abs(vUV.y - 44.0)" in lean, "the 360 paints the lane too")
 
 
 @test
@@ -3519,7 +3535,7 @@ def free_roam_puts_snipers_on_the_roofs():
     check(d["lasers"] >= 1, "and paints you with its laser", d["lasers"])
     j = d["jetPos"]; m = d["mePos"]
     check(j[1] - m[1] > 6, "up on a roof", j[1] - m[1])
-    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
+    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=66)   # (3.6.10.70 the next is due at 66.7 s, and now finds a roof that sees you)
     check(c["roofSnipers"] == 1 and c["jetNow"] == 0 and c["snipes"] == 0, "you in the car: no shots, and it leaves", (c["roofSnipers"], c["jetNow"], c["snipes"]))
 
 
@@ -3560,7 +3576,7 @@ def the_sand_elemental():
     n = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--auto", seconds=60)
     check(n["elemRises"] == 0, "no Sand Elemental on the ice", n["elemRises"])
     check(d["elemBodyVerts"] > 1500, "2.9.9.23 one skinned body of sand and rock", d["elemBodyVerts"])
-    check(d["elemWaded"] > 5, "2.9.9.23 it wades through the sand to the ruins it smashes", d["elemWaded"])
+    check(d["elemWaded"] > 2, "2.9.9.23 it wades through the sand to the ruins it smashes", d["elemWaded"])   # (3.6.10.70 the ruins stand in rows by the road now: a shorter wade to them)
 
 
 @test
@@ -3772,13 +3788,14 @@ def buildings_come_down():
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
     def run(body, track=0, secs=6):
         open(f, "w").write(body); return sim("--track", track, "--state", 3, "--events", f, seconds=secs)
-    d = run("event c1 collapse at -147 0 -93 on time 1\nevent c2 collapse at -147 0 -93 on time 2\n")
+    # (3.6.10.70 the buildings face the road now: the one at -147 -93 stands at -144 -110)
+    d = run("event c1 collapse at -144 0 -110 on time 1\nevent c2 collapse at -144 0 -110 on time 2\n")
     check(d["lots"] > 100 and d["fallen"] == 1, "a building comes down on its cue, and only once", (d["lots"], d["fallen"]))
-    d = run("event r rocket at -200 30 -150 to -147 21 -93 fells on time 1\n")
+    d = run("event r rocket at -200 30 -150 to -144 21 -110 fells on time 1\n")
     check(d["fallen"] == 1, "a rocket aimed at it with fells brings it down", d["fallen"])
-    d = run("event r rocket at -200 30 -150 to -147 21 -93 on time 1\n")
+    d = run("event r rocket at -200 30 -150 to -144 21 -110 on time 1\n")
     check(d["fallen"] == 0, "without fells it only blows up", d["fallen"])
-    d = run("event r rocket to -147 21 -93 fells from nearest on time 1\n", secs=8)
+    d = run("event r rocket to -144 21 -110 fells from nearest on time 1\n", secs=8)
     check(d["fallen"] == 1, "a rocket from the nearest Warden's cannon brings it down", d["fallen"])
     d = run("".join("event c%d collapse at %d 0 %d on time 1\n" % (i, x, z) for i, (x, z) in enumerate([(-147, -93), (-12, 69), (-93, -39), (-66, 15), (-12, -66), (-120, -66)])))
     check(d["fallen"] == 4, "four a race at most", d["fallen"])
@@ -3812,7 +3829,7 @@ def wardens_shoot_buildings_after_a_misfire():
     A Warden that never misfires never does."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event r rocket to -147 21 -93 fells from nearest on time 1\n")
+    open(f, "w").write("event r rocket to -144 21 -110 fells from nearest on time 1\n")
     d = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=100)
     check(d["wardenShots"] >= 2, "after its misfire it keeps shooting at buildings", d["wardenShots"])
     check(1 <= d["wardenFells"] <= 2 and d["fallen"] == 1 + d["wardenFells"], "they come down, but one collapse is kept back", (d["wardenFells"], d["fallen"]))
@@ -3925,6 +3942,8 @@ def no_code_is_swallowed_by_a_comment():
             # 3.6.10.66 also an if, a for, a return, or a plain call after a note's closing bracket (the landing's rumble and a sea
             # jump's clearing had gone that way, unseen since 3.6.10.52)
             elif re.search(r'\)\s+(if \(|for \(|while \(|return\b[^.]*;|[A-Za-z_][\w:]*\([^()]*(\([^()]*\))?[^()]*\);)\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.6.10.70 and assignments: a note at the end of `continue; Eye e;` took the new eyeball's whole set-up with it
+            elif re.search(r'\)\s+[A-Za-z_][\w.]*\s*=\s*[^;=]+;.*;\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
     check(not bad, "no calls inside a trailing comment", bad[:5])
 
 
@@ -4259,7 +4278,7 @@ def fcfedit_places_pickups_and_single_minis():
     import tempfile
     tmp = tempfile.mkdtemp()
     subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript",
-                    "moment 8; lapstart; click -147 -93; click -170 -110; split; gun mg; pickup rocket -480 -175; pickup shield -470 -170; save"],
+                    "moment 8; lapstart; click -144 -110; click -146 -130; split; gun mg; pickup rocket -480 -175; pickup shield -470 -170; save"],
                    cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track0.fcfe"); t = open(f).read() if os.path.exists(f) else ""
     check(t.count(" minis ") == 3 and t.count("  k 1 ") == 3 and t.count("gun mg") == 1, "split into three single minis, the first with a machine gun", t[:600])
@@ -4346,11 +4365,11 @@ def rooftop_snipers_warn_with_a_laser():
     run across it and it trails you and misses."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -476 70 -164  to -495 9 -170  k 2  stay  on time 1\n")   # (3.6.10.70 a tall one in the row along the road)
     still = sim("--track", 0, "--state", 3, "--onfoot", "--events", f, seconds=14)
     check(still["snipes"] >= 6 and still["lasers"] >= still["snipes"] and still["minLaser"] >= 0.95, "every shot comes after a second of laser", (still["snipes"], still["lasers"], still["minLaser"]))
     check(still["laserTones"] >= still["snipes"] and still["snipeHits"] >= 1, "the note sounds as it lands on you; standing in it, you are hit", (still["laserTones"], still["snipeHits"]))
-    duck = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "4.5:W", "--events", f, seconds=14)
+    duck = sim("--track", 0, "--state", 3, "--onfoot", "--pos", -512, -190, 0, "--hold", "4.5:A", "--events", f, seconds=14)   # (3.6.10.70 across the road and in behind the far row, out of its sight)
     check(duck["laserDodged"] >= 1, "out of its sight while the laser is on you: that shot is off", duck["laserDodged"])
     across = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "3:D", "--events", f, seconds=14)
     check(across["snipes"] >= 3 and across["snipeHits"] < still["snipeHits"], "running across the laser shakes it off", (across["snipes"], across["snipeHits"], still["snipeHits"]))
@@ -4363,7 +4382,7 @@ def landed_mini_wardens_fight_from_cover():
     group goes round your flank. Shooting at one in cover mostly hits the wall. All of it is the same every run."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -170 0 -110  k 3  on time 1\n")
+    open(f, "w").write("event m1 minis  at -147 30 -93  to -176 0 -112  k 3  on time 1\n")   # (3.6.10.70 the buildings face the road now: a landing among the new cover)
     a = ["--track", 0, "--state", 3, "--mode", 1, "--pos", -170, -80, 0, "--onfoot", "--ads", "--aimmini", "--gun", 1, "--keys", 5, "--events", f]
     d = sim(*a, seconds=30)
     check(d["covers"] >= 3 and d["flanks"] >= 1 and d["coverT"] > 3, "they take cover, move between covers, and one flanks", (d["covers"], d["flanks"], d["coverT"]))
@@ -4409,7 +4428,7 @@ def every_weapon_hurts_mini_wardens():
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 3, seconds=8)
     check(d["rocketsFired"] == 1 and d["miniKilled"] == 1, "a rocket from the car takes it down", (d["rocketsFired"], d["miniKilled"]))
     f = os.path.join(tempfile.mkdtemp(), "ev.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -165 0 -120  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line)
+    open(f, "w").write("event m1 minis  at -144 40 -110  to -170 0 -100  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line; 3.6.10.70 the buildings face the road now: the roof at -147 -93 is gone)
     for g in range(1, 6):
         h = sim("--track", 0, "--state", 3, "--pos", -160, -98, 3.9, "--onfoot", "--hipfire", "--gun", g, "--events", f, seconds=20)
         check(h["jetDowned"] >= 2, "jetted down, gun %d from the hip: they go down" % g, h["jetDowned"])

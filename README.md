@@ -92,13 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.69
+## What's new in 3.6.10.70
 
-- **The jetski sits in the water.** It used to look as if it floated on top of the water. Now it is drawn about
-  22 cm lower, so the sides of the hull are wet and the waves wash along them. When it gets up on the plane at speed,
-  it rises about 12 cm of that back out. The rider moves down with it, and the rivals' skis sit the same way. Only
-  the drawing changed: it handles exactly as before. The two new numbers, `DRAW_SINK` and `DRAW_SINK_PLANE`, are in
-  `jetski.cfg` if you want to tune them.
+- **The buildings line the road.** They used to stand on a square grid that took no notice of the road. Now a row of
+  buildings runs along each side of it, every one turned to face the road, with its front on the promenade and a narrow
+  passage between each two. Out of town the houses by the road face it too, set further back behind a verge.
+- **Paths that serve the buildings.** A service lane runs behind each row, all the way along the road, so every
+  building has a way round the back. Every third backstreet goes on through the row as a side street and meets the
+  road. The other backstreets start at the service lane and run on into the blocks behind. The street lamps light the
+  blocks behind the lane. On the 360 the lane is painted too (the side streets are left as paving there, to keep its ground shader short).
+- **Snipers and the eye watch you from where they can see you.** A roaming rooftop sniper now picks a roof that can
+  see you, and Eyeball Nate comes up where he can see you. The rows along the road had hidden you from many spots.
+- **The editor:** a track you draw gets the same rows, lane and side streets along its road, in its town patches.
+  Nothing to set.
 
 ## For developers and AI models
 
