@@ -1645,25 +1645,35 @@ struct World {
         const bool sAlongX = sf < 2; const float sgn = (sf == 0 || sf == 2) ? 1.f : -1.f;   // the street's normal: along x for faces 0, 1
         const V3 n = sAlongX ? V3(sgn, 0, 0) : V3(0, 0, sgn), along = V3(n.z, 0, -n.x); const float hn = sAlongX ? hx : hz, ha = sAlongX ? hz : hx;
         auto at = [&](float u, float v) { return V3(x, 0, z) + n * u + along * v; };   // (u toward the street, v along it)
-        auto lbox = [&](MB& m, float u, float v, float bu, float bv, float b0, float b1, V3 wc, int wm, V3 rc, int rm, bool hit, float uS = 1) {   // a box in street terms
+        auto lbox = [&](MB& m, float u, float v, float bu, float bv, float b0, float b1, V3 wc, float wm, V3 rc, float rm, bool hit, float uS = 1) {   // a box in street terms
             V3 c = at(u, v); float bx = sAlongX ? bu : bv, bz = sAlongX ? bv : bu;
             if (b0 < gy + 0.2f && bu > 0.1f && bv > 0.1f) { float lo, hi; footRange(c.x, c.z, bx, bz, 0, lo, hi); b0 = std::min(b0, lo - 0.4f); }   // (3.6.10.52 a piece standing on the ground, as its steps, a container: down to the ground under it on a slope, not stood on air)
-            m.box(c.x, c.z, bx, bz, 0, b0, b1, wc, (float)wm, rc, (float)rm, ref, uOff, uS); if (hit) bo.box(c.x, c.z, bx, bz, 0, y0, b1); };
+            m.box(c.x, c.z, bx, bz, 0, b0, b1, wc, wm, rc, rm, ref, uOff, uS); if (hit) bo.box(c.x, c.z, bx, bz, 0, y0, b1); };
         if (style == ST_VICTORIAN) {
             static const V3 PASTEL[8] = { {0.74f,0.86f,0.78f},{0.84f,0.76f,0.88f},{0.95f,0.87f,0.58f},{0.94f,0.68f,0.60f},{0.62f,0.78f,0.92f},{0.92f,0.64f,0.72f},{0.78f,0.89f,0.66f},{0.97f,0.93f,0.84f} };
             const V3 trim(0.96f, 0.95f, 0.91f), slate(0.22f, 0.22f, 0.27f);
             int nh = ha > 7 ? 3 : 2; float w = ha / nh;
             for (int k = 0; k < nh; k++) {
                 float v = -ha + w * (2 * k + 1), hw = w - 0.15f, eave = gy + 8.5f + br.f() * 4.5f; V3 pc = PASTEL[(int)(br.f() * 7.99f)], acc = br.f() < 0.5f ? trim : PASTEL[(int)(br.f() * 7.99f)] * 0.6f;
-                lbox(bo.mb, 0, v, hn, hw, y0, eave, pc, 2, slate, 3, true);
+                const float HOME = 2.25f;   // 3.6.10.72 a house's windowed wall: the shader gives it no shopfront (its ground floor is a parlour, not a shop)
+                static const V3 DOOR[6] = { {0.42f,0.08f,0.10f},{0.08f,0.22f,0.16f},{0.07f,0.12f,0.28f},{0.10f,0.10f,0.11f},{0.55f,0.35f,0.10f},{0.30f,0.12f,0.30f} };
+                lbox(bo.mb, 0, v, hn, hw, y0, eave, pc, HOME, slate, 3, true);
                 lbox(S, 0, v, hn + 0.18f, hw + 0.18f, eave - 0.35f, eave, trim, 3, trim, 3, false);   // the cornice
                 V3 c = at(0, v); gable(S, c.x, c.z, sAlongX ? hn : hw, sAlongX ? hw : hn, eave, hw * 0.85f, !sAlongX, slate, pc, 0.35f);
                 float bw = std::min(1.5f, hw * 0.4f);   // the bay window: out on to the pavement, a storey off the ground to under the eave
-                lbox(bo.mb, hn + 0.5f, v + hw * 0.3f, 0.5f, bw, gy + 1.6f, eave - 1.4f, pc * 1.05f, 2, trim, 3, false);
+                lbox(bo.mb, hn + 0.5f, v + hw * 0.3f, 0.5f, bw, gy + 1.6f, eave - 1.4f, pc, HOME, trim, 3, false);   // (3.6.10.72 its house's own colour: the shader picks a wall's finish from it, and pc * 1.05 had given the bay another)
                 lbox(S, hn + 0.55f, v + hw * 0.3f, 0.6f, bw + 0.12f, eave - 1.4f, eave - 1.1f, trim, 3, acc, 3, false);
                 lbox(S, hn + 0.55f, v + hw * 0.3f, 0.6f, bw + 0.12f, gy + 1.3f, gy + 1.6f, trim, 3, trim, 3, false);
-                if (rich) for (int st = 0; st < 3; st++) lbox(S, hn + 0.45f + st * 0.4f, v - hw * 0.45f, 0.2f, 0.75f, gy - 0.5f, gy + 1.0f - st * 0.35f, trim * 0.85f, 3, trim * 0.9f, 3, false);   // the front steps
-                if (rich) lbox(S, hn + 0.05f, v - hw * 0.45f, 0.06f, 0.55f, gy + 1.0f, gy + 3.3f, acc * 0.7f, 3, acc * 0.7f, 3, false);   // the front door
+                if (rich) {   // 3.6.10.72 the front door: a painted door in a white surround with a fanlight over it, up stone steps (it was a pale slab the steps' colour, standing out like a headstone)
+                    const V3 stone(0.58f, 0.56f, 0.53f), dc = DOOR[(int)(br.f() * 5.99f)]; const float dv = v - hw * 0.45f;
+                    for (int st = 0; st < 3; st++) lbox(S, hn + 0.45f + st * 0.4f, dv, 0.2f, 0.75f, gy - 0.5f, gy + 1.0f - st * 0.35f, stone, 3, stone * 1.08f, 3, false);
+                    lbox(S, hn + 0.06f, dv - 0.66f, 0.08f, 0.1f, gy + 1.0f, gy + 3.85f, trim, 3, trim, 3, false);   // (the surround: two jambs and a head)
+                    lbox(S, hn + 0.06f, dv + 0.66f, 0.08f, 0.1f, gy + 1.0f, gy + 3.85f, trim, 3, trim, 3, false);
+                    lbox(S, hn + 0.06f, dv, 0.1f, 0.78f, gy + 3.75f, gy + 4.05f, trim, 3, trim, 3, false);
+                    lbox(S, hn + 0.03f, dv, 0.04f, 0.56f, gy + 3.25f, gy + 3.75f, V3(0.16f, 0.2f, 0.24f), 3, trim, 3, false);   // (the fanlight's glass)
+                    lbox(S, hn + 0.03f, dv, 0.04f, 0.56f, gy + 1.0f, gy + 3.2f, dc, 3, dc, 3, false);   // (the door, painted)
+                    lbox(S, hn + 0.075f, dv + 0.38f, 0.03f, 0.04f, gy + 2.0f, gy + 2.1f, V3(0.8f, 0.65f, 0.3f), 3, V3(0.8f, 0.65f, 0.3f), 3, false);   // (its brass knob)
+                }
             }
             return true;
         }

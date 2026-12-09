@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.71
+
+- **A falling building no longer drags its neighbours down.** Since the buildings were turned to face the road in
+  3.6.10.70, the area flattened under a collapse was a square laid square to the map round the turned building, so it
+  reached into the next building along the row and pulled its corners to the ground. The area now turns with the
+  building and reaches only 1 m past its sides (2.5 m front and back, for its steps and porch). Only what stood on
+  the fallen lot loses its height for collisions too.
+
 ## What's new in 3.6.10.70
 
 - **The buildings line the road.** They used to stand on a square grid that took no notice of the road. Now a row of

@@ -702,8 +702,18 @@ void main(){
     vec2 cell = vec2(3.4, 3.3); vec2 q = vUV/cell; vec2 id = floor(q), f = fract(q);
     float aa = clamp(fwidth(q.x)*3.0, 0.0, 1.0);
     float win = step(0.2,f.x)*step(f.x,0.8)*step(0.28,f.y)*step(f.y,0.82);
-    if(vUV.y < 3.3) win = step(0.08,f.x)*step(f.x,0.92)*step(0.12,f.y)*step(f.y,0.78);
+    bool home = vMat > 2.15;   // 3.6.10.72 a house (World: HOME, 2.25): windows on its ground floor too, no shopfront
+    if(vUV.y < 3.3 && !home) win = step(0.08,f.x)*step(f.x,0.92)*step(0.12,f.y)*step(f.y,0.78);
     win *= step(0.0, vUV.y)*(1.0-aa);
+    // 3.6.10.72 each window in a frame with a sill under it, a house's sashes with glazing bars (they were bare grey holes
+    // in the wall: the user). The frame is a ring round the glass; a shopfront keeps its plain wide glass
+    bool shopRow = vUV.y < 3.3 && !home;
+    float frame = 0.0, sill = 0.0;
+    if(!shopRow){
+      frame = max(step(0.165,f.x)*step(f.x,0.835)*step(0.245,f.y)*step(f.y,0.855)*step(0.0, vUV.y)*(1.0-aa) - win, 0.0);
+      sill = step(0.15,f.x)*step(f.x,0.85)*step(0.21,f.y)*step(f.y,0.245)*step(0.0, vUV.y)*(1.0-aa);
+      if(home){ float bars = max(step(abs(f.x - 0.5), 0.014), step(abs(f.y - 0.56), 0.014))*win; win -= bars; frame = max(frame, bars); }
+    }
     float r = hash(id + floor(vC.xy*91.0));
     alb *= 0.85+0.3*vnoise(vP.xz*0.7+vP.y*0.9);
     alb *= 1.0 - 0.12*step(f.y, 0.06);
@@ -716,7 +726,7 @@ void main(){
       vec3 tint = bid2 < 0.25 ? vec3(0.72,0.12,0.12) : bid2 < 0.5 ? vec3(0.10,0.32,0.66) : bid2 < 0.75 ? vec3(0.10,0.46,0.24) : vec3(0.80,0.50,0.10);
       vec2 big = vUV/vec2(6.8, 6.6); float wall = 1.0 - win;
       vec4 gr = texture(uFacade, vec3(big, 0.0)); alb = mix(alb, gr.rgb, gr.a*(0.35 + 0.65*bid)*wall);
-      if(vUV.y < 3.3){
+      if(vUV.y < 3.3 && !home){
         vec4 dm = texture(uFacade, vec3(big, 11.0)); alb = mix(alb, dm.rgb, dm.a*wall);
         if(bid < 0.45){
           if(cid < 0.25 + 0.45*uNight){ vec4 sh = texture(uFacade, vec3(f, 4.0)); alb = mix(alb, sh.rgb, sh.a); win *= 1.0 - sh.a; }   // shut
@@ -749,7 +759,7 @@ void main(){
       vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
       vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
-      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3;
+      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3 && !home;
       float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
       // (3.6.10.59 a few bays at most: the shader can't know where the building ends, so a room as wide as the floor ran
       // on past its end, floor and ceiling with no wall: the user. Offices 3 or 4 bays, a loft 4, a room's depth to suit)
@@ -804,7 +814,7 @@ void main(){
           room = cloth*mix(vec3(0.22 + 0.2*(1.0 - uNight)), lamp*0.5, lit); } }
       if(kind == 0.0 && rw > 0.8) room = mix(room, vec3(0.55,0.58,0.6)*(0.3 + 0.7*lit + 0.2*(1.0 - uNight)), step(fract(f.y*14.0), 0.55)*0.85);   // (some office windows behind blinds)
     }
-    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.04+0.7*F);
+    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.12+0.62*F);   // (3.6.10.72 a little more sky in the glass head on, so a window reads as glass by day, not a grey hole)
 #ifdef FCF_HIGH
     // 3.6.10.21 HIGH: what the wall is made of, by the building (its colour picks it, as its windows' pattern is picked):
     // warm colours are brick or cut stone, the rest cast concrete or steel cladding. Each has its own pattern in the
@@ -815,7 +825,7 @@ void main(){
       see *= uHiMat;
       if(see > 0.0 && vUV.y >= 0.0){
         float bh = hash(floor(vC.xy*91.0) + 5.7); bool warm = vC.r > vC.b*1.25;
-        int kind = warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel
+        int kind = home ? (bh < 0.72 ? 4 : 0) : warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel, 4 weatherboard (3.6.10.72 most houses are timber, painted their own colour)
         vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n)); vec2 g = vec2(0.0); float tone = 1.0, sp = 0.0, gl = 40.0; vec3 tint = vec3(1.0);
         if(kind == 0){          // brick: courses 10.5 cm high, bricks 29 cm long (a little over life size, to read from the road), every other course shifted half a brick
           vec2 b = vUV/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bi = floor(b), bf = fract(b);
@@ -839,6 +849,12 @@ void main(){
           g = vec2(vnoise(vUV*14.0) - 0.5, vnoise(vUV*14.0 + 9.0) - 0.5)*0.3 + vec2(0.0, seam*0.5);
           tint = vec3(0.80, 0.80, 0.78)*(0.88 + 0.2*fbm(vUV*1.3))*(1.0 - 0.45*seam)*(1.0 - 0.6*hole)*(1.0 - streak);
           sp = 0.05; gl = 20.0;
+        } else if(kind == 4){   // 3.6.10.72 weatherboard: painted boards 18 cm high, each lapping the one below (a shadow line under each), the paint a little worn board by board
+          vec2 b = vec2(vUV.x/4.6, vUV.y/0.18); vec2 bi = floor(b); float bf = fract(b.y);
+          float lap = 1.0 - smoothstep(0.0, 0.14, bf);
+          g = vec2(0.0, lap*0.9) + vec2(vnoise(vec2(vUV.x*3.0, b.y*7.0)) - 0.5, 0.0)*0.12;
+          tint = vec3(1.0)*(0.94 + 0.08*hash(bi))*(1.0 - 0.38*lap)*(0.96 + 0.06*vnoise(vec2(vUV.x*0.8, vUV.y*12.0)));
+          tone = 0.82; sp = 0.07; gl = 28.0;
         } else {                // steel cladding: ribbed sheets a metre wide with riveted joints; it shines and shows the sky
           float rib = fract(vUV.x/0.25); float joint = 1.0 - smoothstep(0.0, 0.012, abs(fract(vUV.x/1.0 + 0.5) - 0.5));
           vec2 rq = vec2(fract(vUV.x/1.0 + 0.5) - 0.5, fract(vUV.y/0.6) - 0.5)*vec2(1.0, 0.6); float rivet = (1.0 - smoothstep(0.012, 0.02, length(rq - vec2(0.03, 0.0))));
@@ -860,6 +876,7 @@ void main(){
     alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
     refl = glass*win; spec = win; gloss = 200.0;
 #endif
+    alb = mix(alb, home ? vec3(0.93,0.92,0.88) : alb*0.55 + vec3(0.05), frame); alb = mix(alb, home ? vec3(0.95,0.94,0.9) : vec3(0.62,0.61,0.58), sill);   // (3.6.10.72 frames white on a house, a darker reveal on the rest; a pale sill)
     emis = room*win;   // (3.6.10.50 the room: lit or not)
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
   } else if(m==4){

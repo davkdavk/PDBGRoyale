@@ -2796,6 +2796,22 @@ def free_roam_builds_ramps_with_flowers():
 
 
 @test
+def houses_look_like_houses():
+    """3.6.10.72 (the user: the breaks and badly lined-up textures spoil it). A Victorian house's walls are a home's
+    (material 2.25): no shopfront on its ground floor, windows there too; its bay window its own colour (the shader
+    picks a wall's finish from the colour, and the bay's was a shade off, so brick met plaster); a painted door in a
+    white surround with a fanlight, up stone steps (it was a pale slab the steps' colour). Every window not in a
+    shopfront has a frame and a sill, a house's its glazing bars; most houses are painted weatherboard."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("const float HOME = 2.25f;" in w and "eave, pc, HOME, slate, 3, true)" in w and "pc * 1.05f, 2, trim" not in w, "a house's walls and bay are a home's, the bay in the house's own colour")
+    check("DOOR[(int)(br.f() * 5.99f)]" in w and "(the fanlight's glass)" in w, "a painted door in a surround")
+    check("bool home = vMat > 2.15;" in sh and "if(vUV.y < 3.3 && !home){" in sh and "bool street = vUV.y < 3.3 && !home;" in sh, "no shopfront on a house")
+    check("float frame = 0.0, sill = 0.0;" in sh and "kind == 4){   // 3.6.10.72 weatherboard" in sh, "window frames and sills; weatherboard")
+    d = sim("--track", 0, "--state", 3, seconds=0.2)
+    check(d["styled"][0] > 100, "Hilltop's houses are still built", d["styled"])
+
+
+@test
 def the_buildings_line_the_road():
     """3.6.10.70 (the user: the buildings should run along the road, not stand in a grid, and the paths should make
     sense and serve them). Along both sides of the road a row of buildings faces it, turned to its line, fronts on the
