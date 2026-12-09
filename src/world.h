@@ -1672,7 +1672,6 @@ struct World {
                     lbox(S, hn + 0.06f, dv, 0.1f, 0.78f, gy + 3.75f, gy + 4.05f, trim, 3, trim, 3, false);
                     lbox(S, hn + 0.03f, dv, 0.04f, 0.56f, gy + 3.25f, gy + 3.75f, V3(0.16f, 0.2f, 0.24f), 3, trim, 3, false);   // (the fanlight's glass)
                     lbox(S, hn + 0.03f, dv, 0.04f, 0.56f, gy + 1.0f, gy + 3.2f, dc, 3, dc, 3, false);   // (the door, painted)
-                    lbox(S, hn + 0.075f, dv + 0.38f, 0.03f, 0.04f, gy + 2.0f, gy + 2.1f, V3(0.8f, 0.65f, 0.3f), 3, V3(0.8f, 0.65f, 0.3f), 3, false);   // (its brass knob)
                 }
             }
             return true;

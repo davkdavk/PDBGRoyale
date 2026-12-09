@@ -96,7 +96,7 @@ in the options.
 
 - **The houses look like houses.** Up close, the Victorian row houses broke the spell, and these fix that:
   - **Front doors:** the door was a pale slab the colour of the steps, standing out like a headstone. It's now a
-    painted door (red, green, navy, black, ochre or plum) with a brass knob, in a white surround with a fanlight over
+    painted door (red, green, navy, black, ochre or plum) in a white surround with a fanlight over
     it, up grey stone steps.
   - **Bay windows:** a bay was a shade off its house's colour, and the shader picks a wall's finish from its colour,
     so brick met plaster where the bay joined the house. The bay is now exactly its house's colour.
