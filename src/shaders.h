@@ -287,24 +287,25 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 // sun visibility instead of the shadow map and leaves the traced ambient occlusion in gAO for ambient(). Units
 // RT_UNIT_VIS (8: r sun, g occlusion) and RT_UNIT_POS (4: the traced surfaces' positions); uRtScr: this pass's size.
 #ifdef FCF_RT
-#define FCF_GLSL_RT R"(
-uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;
-uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion
-// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it
-// traced is to this one, so a car's edge does not pick up the road's light. False if none is near
-bool shadowRt(vec3 wp, out vec2 va){
-  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;
-  float tol = 0.06 + 0.004*length(wp - uCamPos), ws = 0.0; va = vec2(0.0);
-  for(int i=0;i<4;i++){
-    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);
-    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;
-    float w = gp.w*((o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y) + 0.002)*exp(-dot(d, d)/(tol*tol));
-    va += texelFetch(uRtVis, q, 0).rg*w; ws += w;
-  }
-  if(ws < 1e-4) return false;
-  va /= ws; return true;
-}
-)"
+/* (as plain strings, line by line: a raw string across lines inside #define is an error to older g++, even in a skipped #ifdef) */
+#define FCF_GLSL_RT \
+"uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;\n" \
+"uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion\n" \
+"// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it\n" \
+"// traced is to this one, so a car's edge does not pick up the road's light. False if none is near\n" \
+"bool shadowRt(vec3 wp, out vec2 va){\n" \
+"  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;\n" \
+"  float tol = 0.06 + 0.004*length(wp - uCamPos), ws = 0.0; va = vec2(0.0);\n" \
+"  for(int i=0;i<4;i++){\n" \
+"    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);\n" \
+"    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;\n" \
+"    float w = gp.w*((o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y) + 0.002)*exp(-dot(d, d)/(tol*tol));\n" \
+"    va += texelFetch(uRtVis, q, 0).rg*w; ws += w;\n" \
+"  }\n" \
+"  if(ws < 1e-4) return false;\n" \
+"  va /= ws; return true;\n" \
+"}\n" \
+"\n"
 #define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; return va.x; } }\n"
 #define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6; }\n"   /* (magenta: no shadow() call: the sky, decals) */
 #else
