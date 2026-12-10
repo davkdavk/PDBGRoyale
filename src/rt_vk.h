@@ -625,7 +625,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     for (auto& in : S.insts) {
         auto it = S.blas.find(in.key); if (it == S.blas.end() || !it->second.as) continue;
         VkAccelerationStructureInstanceKHR& d = ia[n++]; memcpy(d.transform.matrix, in.m, sizeof in.m);
-        d.instanceCustomIndex = it->second.matOff & 0xFFFFFF; d.mask = 0xFF;   // (3.7 where its triangles' looks start) d.instanceShaderBindingTableRecordOffset = 0; d.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        d.instanceCustomIndex = it->second.matOff & 0xFFFFFF; d.mask = 0xFF; d.instanceShaderBindingTableRecordOffset = 0; d.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;   // (3.7 the custom index: where its triangles' looks start)
         d.accelerationStructureReference = it->second.addr;
     }
     VkAccelerationStructureGeometryKHR g = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR }; g.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
