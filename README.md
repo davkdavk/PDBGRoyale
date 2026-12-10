@@ -92,22 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.72
+## What's new in 3.6.10.73
 
-- **The houses look like houses.** Up close, the Victorian row houses broke the spell, and these fix that:
-  - **Front doors:** the door was a pale slab the colour of the steps, standing out like a headstone. It's now a
-    painted door (red, green, navy, black, ochre or plum) in a white surround with a fanlight over
-    it, up grey stone steps.
-  - **Bay windows:** a bay was a shade off its house's colour, and the shader picks a wall's finish from its colour,
-    so brick met plaster where the bay joined the house. The bay is now exactly its house's colour.
-  - **Ground floors:** houses no longer get shop awnings, roller shutters and shop windows. Their ground floor has
-    proper windows like the floors above.
-  - **Walls:** most houses are painted weatherboard, lapped boards in the house's own colour, as the real ones in
-    San Francisco are. The rest stay brick.
-- **Every window has a frame.** Windows used to read as bare grey holes by day. Every window that isn't a shopfront
-  now has a frame and a sill: white on houses, a darker reveal on other buildings. Houses' sash windows have glazing
-  bars, and all glass shows a little more sky, so it reads as glass. (PC, phones and web; the 360's leaner wall shader
-  is unchanged.)
+- **Ray-traced lighting, through Vulkan (PC, Linux).** On a card that can trace rays (RTX 20 and later, RX 6000 and
+  later, Intel Arc), Vulkan now runs beside OpenGL on the same card and fires real rays every frame. Each pixel sends a
+  ray at the sun, so shadows reach as far as you can see, not the ~100 m round the car the shadow map covers, and they
+  soften at the edges over a few frames. On Medium and High, a short ray into the space around each pixel also darkens
+  corners, kerbs and the ground under cars. Pick **Off, Low, Medium or High** under **VIDEO → RAY TRACED LIGHTING**. The
+  game picks Low on a dedicated card and Off otherwise, and falls back to the shadow map if anything goes wrong.
+  Windows, phones, the web and the 360 keep the shadow map for now. Details are in `docs/RT.md`.
+- **The road gets the sun.** The road's triangles face downward, so the dry road was lit as if it faced into the
+  ground: it never had direct sunlight, and cars never cast sun shadows on it. It does now, in every build, so dry roads
+  look brighter.
 
 ## For developers and AI models
 

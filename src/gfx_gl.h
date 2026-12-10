@@ -185,7 +185,7 @@ struct Prog {
     void i1(const char* n, int v) { glUniform1i(L(n), v); }
     void v3(const char* n, V3 v) { glUniform3f(L(n), v.x, v.y, v.z); }
     void v4(const char* n, float a, float b, float c, float d) { glUniform4f(L(n), a, b, c, d); }
-    void m4(const char* n, const M4& m) { glUniformMatrix4fv(L(n), 1, GL_FALSE, m.m); }
+    void m4(const char* n, const M4& m) { glUniformMatrix4fv(L(n), 1, GL_FALSE, m.m); if (g_rtRec && n[1] == 'M' && !strcmp(n, "uModel")) g_rtModel = m; }   // (3.6.10.73 rt.h: the instance's place)
 };
 // Shaders are written as GLSL 3.30. On OpenGL ES the version line is swapped for the ES 3.00 one plus default precisions;
 // the bodies are kept to the subset both accept (no implicit int-to-float conversions, for one).

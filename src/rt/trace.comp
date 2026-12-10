@@ -1,0 +1,62 @@
+// trace.comp - one sun ray (and on Medium / High one short ambient-occlusion ray) per G-buffer pixel.
+// Compiled to SPIR-V by `make rt-shaders` into rt_spirv.h. Vulkan 1.2, GL_EXT_ray_query: no ray-tracing pipeline.
+//
+// gPos / gNrm are drawn by OpenGL (rt.h: the G-buffer prepass) into memory shared with Vulkan.
+// Pixel (x, y) is the same texel in both APIs; row 0 is the bottom of the picture, as in GL.
+#version 460
+#extension GL_EXT_ray_query : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 1, rgba32f) uniform readonly image2D gPos;     // xyz world position (m), w = 1 where there is geometry
+layout(set = 0, binding = 2, rgba16f) uniform readonly image2D gNrm;     // xyz normal, turned towards the camera
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D oRaw;    // r sun visibility, g ambient occlusion (1 = open)
+
+layout(push_constant) uniform Push {
+    vec4  sun;      // xyz: unit vector towards the sun; w: tan of its angular radius (0 = hard shadows)
+    vec4  prm;      // x: sun ray tMax, y: normal offset, z: AO ray length (0 = no AO), w: unused
+    uvec4 frm;      // x: frame number (varies the jitter), yzw unused
+} pc;
+
+// one well-spread number per pixel per frame (interleaved gradient noise), stepped along the R2 sequence over time
+vec2 rnd2(ivec2 p, uint f) {
+    float ign = fract(52.9829189 * fract(dot(vec2(p) + 5.588238 * float(f & 63u), vec2(0.06711056, 0.00583715))));
+    return fract(vec2(ign) + vec2(0.7548776662, 0.5698402910) * float(f & 1023u));
+}
+void basis(vec3 n, out vec3 t, out vec3 b) {
+    t = normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+    b = cross(n, t);
+}
+bool blocked(vec3 o, vec3 d, float tmax) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, uTlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, 0xFFu, o, 0.02, d, tmax);
+    while (rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy), size = imageSize(oRaw);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+    vec4 P = imageLoad(gPos, pix);
+    if (P.w < 0.5) { imageStore(oRaw, pix, vec4(1.0, 1.0, 0.0, 1.0)); return; }   // sky: nothing to shade
+    vec3 N = normalize(imageLoad(gNrm, pix).xyz), o = P.xyz + N * pc.prm.y;
+    vec2 r = rnd2(pix, pc.frm.x);
+
+    // sun: a ray towards a random point on the sun's disc; the temporal pass averages them into a soft edge
+    vec3 t, b; basis(pc.sun.xyz, t, b);
+    float ang = r.x * 6.2831853, rad = sqrt(r.y) * pc.sun.w;
+    vec3 L = normalize(pc.sun.xyz + (t * cos(ang) + b * sin(ang)) * rad);
+    float sun = dot(N, L) <= 0.0 ? 0.0 : (blocked(o, L, pc.prm.x) ? 0.0 : 1.0);
+
+    // contact occlusion: one cosine-weighted ray into the hemisphere, a metre or two long
+    float ao = 1.0;
+    if (pc.prm.z > 0.0) {
+        vec2 s = fract(r + vec2(0.3819660, 0.6180340));
+        vec3 nt, nb; basis(N, nt, nb);
+        float a = s.x * 6.2831853, rr = sqrt(s.y);
+        vec3 D = normalize(nt * (cos(a) * rr) + nb * (sin(a) * rr) + N * sqrt(max(0.0, 1.0 - s.y)));
+        ao = blocked(o, D, pc.prm.z) ? 0.0 : 1.0;
+    }
+    imageStore(oRaw, pix, vec4(sun, ao, 0.0, 1.0));
+}

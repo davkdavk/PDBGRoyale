@@ -1,0 +1,63 @@
+// denoise.comp - temporal accumulation of the 1-sample-per-pixel trace (SHADOW_CONTRACT.md, "Denoise").
+// Reprojects each pixel's world position into last frame, takes the history there if the surface is the same
+// (compared by world position, which is exact here because the G-buffer stores it), clamps that history to this
+// frame's 3x3 neighbourhood, and blends. The count in .b lets a freshly revealed pixel converge in a few frames
+// instead of crawling at 12% per frame.
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly image2D iRaw;      // this frame's trace
+layout(set = 0, binding = 1, rgba32f) uniform readonly image2D gPos;      // this frame's positions
+layout(set = 0, binding = 2, rgba16f) uniform readonly image2D iHist;     // last frame's result
+layout(set = 0, binding = 3, rgba32f) uniform readonly image2D gPrevPos;  // last frame's positions
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D oVis;     // shared with GL: what the scene shaders sample
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D oHist;    // next frame's history
+
+layout(push_constant) uniform Push {
+    mat4 prevVP;    // last frame's view-projection (GL clip space)
+    vec4 cam;       // xyz camera position; w = 1 to throw the history away
+    vec4 prm;       // x: minimum blend (0.12 on every preset), y: max history length, zw unused
+} pc;
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy), size = imageSize(oVis);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+    vec4 cur = imageLoad(iRaw, pix), P = imageLoad(gPos, pix);
+    if (P.w < 0.5) { imageStore(oVis, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oHist, pix, vec4(1.0, 1.0, 0.0, 1.0)); return; }
+
+    // this frame's neighbourhood, same surface only (do not let the road clamp the car)
+    float tol = 0.08 + 0.006 * length(P.xyz - pc.cam.xyz);
+    vec2 mn = cur.rg, mx = cur.rg;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 q = clamp(pix + ivec2(x, y), ivec2(0), size - 1);
+        vec4 qp = imageLoad(gPos, q);
+        if (qp.w > 0.5 && length(qp.xyz - P.xyz) < tol * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s); }
+    }
+
+    // history: bilinear over the four texels around the reprojected point, each kept only if it saw this surface
+    vec2 hist = vec2(0.0); float hw = 0.0, hn = 0.0;
+    vec4 c = pc.prevVP * vec4(P.xyz, 1.0);
+    if (pc.cam.w < 0.5 && c.w > 0.0) {
+        vec2 fp = (c.xy / c.w * 0.5 + 0.5) * vec2(size) - 0.5, b = floor(fp), f = fp - b;
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1), q = ivec2(b) + o;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+            vec4 pp = imageLoad(gPrevPos, q);
+            if (pp.w < 0.5 || length(pp.xyz - P.xyz) > tol) continue;
+            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
+            vec4 h = imageLoad(iHist, q);
+            hist += h.rg * w; hn += h.b * w; hw += w;
+        }
+    }
+    vec3 res;
+    if (hw > 1e-3) {
+        hist = clamp(hist / hw, mn, mx); hn /= hw;
+        float a = max(pc.prm.x, 1.0 / (hn + 1.0));
+        res = vec3(mix(hist, cur.rg, a), min(hn + 1.0, pc.prm.y));
+    } else {
+        res = vec3(cur.rg, 1.0);   // nothing to reuse: start again from this sample
+    }
+    imageStore(oVis, pix, vec4(res, 1.0));
+    imageStore(oHist, pix, vec4(res, 1.0));
+}

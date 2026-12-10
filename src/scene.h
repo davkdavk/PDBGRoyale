@@ -44,6 +44,9 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : underSea ? 0.014f : d.fogDen * w.fog);
     if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
     p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
+#ifdef FCF_RT
+    p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
+#endif
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);
 #endif

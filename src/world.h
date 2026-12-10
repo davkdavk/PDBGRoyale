@@ -292,6 +292,9 @@ struct World {
             PendingUp& p = pendingUp[pendingAt];
             p.m->n = p.n;
             if (!g_noGL) {
+#ifndef FCF_GFX_XSDK
+                if (g_rtUpload && p.prep.ni == p.n && !p.prep.i.empty()) g_rtUpload(p.m, (const Vtx*)p.prep.v.data(), p.prep.nv, p.prep.i.data(), p.prep.ni);   // (3.6.10.73 rt.h: before the commit empties prep)
+#endif
                 if (!gfx::meshCommitSome(p.m->buf, p.prep, budget > 0 ? 2 : 1 << 30)) { if (budget > 0 && prof::now() >= end) return false; continue; }
 #ifdef FCF_GFX_XSDK
                 if (p.label) gfx::meshChunkCheck(p.m->buf, p.label, p.n);

@@ -74,6 +74,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             if (optRow == 2) vidAA = cycle(AA_OPT, 4, vidAA, maxAA); if (optRow == 3) vidAF = cycle(AF_OPT, 5, vidAF, maxAF); if (optRow == 4) vidVsync = !vidVsync; if (optRow == 5) vidBright = std::max(50, std::min(150, vidBright + d * 5));
             if (optRow == 6) optRings = std::max(0, std::min(300, optRings + d * 25)); if (optRow == 7) optMist = std::max(0, std::min(200, optMist + d * 25)); if (optRow == 8) optGrass = std::max(0, std::min(150, optGrass + d * 25)); if (optRow == 9 && detailCanHigh) { optDetail ^= 1; detailChanged(); }   // (3.4)
             if (optRow == 10) optMB = (optMB + d + 3) % 3; if (optRow == 11 && depthCopyOK()) optDof ^= 1;   // (3.6.10.56)
+            if (optRow == 12 && rt::available()) { rt::setPreset((rt::preset() + d + 4) % 4); rtWant = rt::preset(); }   // (3.6.10.73)
             applyVideo(); saveCfg();
         }
         break; }
@@ -869,6 +870,10 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"heading\":%.3f,", tm.heading);
     fprintf(o, "\"simT\":%.2f,", tm.simT);
     fprintf(o, "\"bright\":%d,", vidBright);
+    fprintf(o, "\"rt\":%d,", rt::active() ? rt::preset() : 0);   // 3.6.10.73 the ray-tracing preset in use
+    fprintf(o, "\"rtAvail\":%d,", (int)rt::available());
+    fprintf(o, "\"rtMs\":%.3f,", rt::gpuMs());
+    fprintf(o, "\"rtFrames\":%d,", rtFrames);
     fprintf(o, "\"aa\":%d,", vidAA);
     fprintf(o, "\"af\":%d,", vidAF);
     fprintf(o, "\"full\":%d,", (int)vidFull);

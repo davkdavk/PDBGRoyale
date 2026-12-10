@@ -5,8 +5,20 @@ SDL_LIBS := $(shell pkg-config --libs sdl2)
 
 default: all
 
-fogcityfury: src/game.cpp $(wildcard src/*.h)
-	$(CXX) $(CXXFLAGS) $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGL -lm
+# 3.6.10.73 ray-traced lighting (docs/RT.md): built in when the Vulkan headers are here (libvulkan-dev). Only the headers:
+# the loader is opened at run time, so the game still starts, with the shadow map, on a machine without Vulkan.
+# RT=0 leaves it out
+RT ?= $(shell test -f /usr/include/vulkan/vulkan_core.h && echo 1)
+RT_FLAGS := $(if $(filter 1,$(RT)),-DFCF_RT)
+fogcityfury: src/game.cpp $(wildcard src/*.h) $(wildcard src/rt/*.comp)
+	$(CXX) $(CXXFLAGS) $(RT_FLAGS) $(SDL_CFLAGS) -o $@ src/game.cpp $(SDL_LIBS) -lGL -lm
+
+# the ray tracer's compute shaders to SPIR-V, into src/rt_spirv.h (checked in; needs glslangValidator)
+rt-shaders: src/rt/trace.comp src/rt/denoise.comp src/rt/embed.py
+	glslangValidator -V --target-env vulkan1.2 -o /tmp/fcf_trace.spv src/rt/trace.comp
+	glslangValidator -V --target-env vulkan1.2 -o /tmp/fcf_denoise.spv src/rt/denoise.comp
+	python3 -I src/rt/embed.py src/rt_spirv.h SPV_TRACE=/tmp/fcf_trace.spv SPV_DENOISE=/tmp/fcf_denoise.spv
+	rm -f /tmp/fcf_trace.spv /tmp/fcf_denoise.spv
 
 # the game in a web page (3.0): WebAssembly + WebGL2, built with Emscripten (emsdk). Puts web/fcf.js and web/fcf.wasm
 # beside web/index.html; copy those three to the site. See docs/WEB.md

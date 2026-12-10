@@ -18,6 +18,7 @@
 #include "base.h"
 #include "shaders.h"
 #include "world.h"
+#include "rt.h"   // 3.6.10.73 ray-traced lighting: Vulkan ray queries feeding the GL renderer (docs/RT.md; -DFCF_RT, else stubs)
 
 static const float GRAV = 18.0f, EXPLODE_SPEED = 30.0f;
 // Nitro: a full tank is NITRO_TANK seconds of boost, and an empty one refills in NITRO_REFILL seconds.
@@ -259,6 +260,7 @@ static Mesh carMesh[NCARS], wheelMesh, keyMesh;
 static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] the +X side, [1] mirrored for -X
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
+static Prog pGbuf;   // 3.6.10.73 the ray-tracing G-buffer (rt.h; FCF_RT builds)
 static gfx::Target refrFBO = 0; static gfx::Tex refrTex = 0, refrDep = 0;   // 3.6.10.13 what is behind the sea, for its refraction (HIGH, OpenGL 4.x)
 static gfx::Target camDepFBO = 0; static gfx::Tex camDep = 0;   // 3.6.10.56 the scene's depth each frame, for motion blur and depth of field (OpenGL 4.x)
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
@@ -854,6 +856,8 @@ int main(int argc, char** argv) {
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
         else if (a == "--noeyes") eyes::cliOff = true;
         else if (a == "--groundat" && i + 2 < argc) { cliGroundAt.push_back((float)atof(argv[i + 1])); cliGroundAt.push_back((float)atof(argv[i + 2])); i += 2; }   // (3.6.10.66 tests: the ground's height at x z, reported)
+        else if (a == "--rtview" && i + 1 < argc) rtView = atoi(argv[++i]);   // (3.6.10.73 debug: 1 the sun's visibility, traced or the shadow map's; 2 the traced occlusion)
+        else if (a == "--rt" && i + 1 < argc) cliRt = atoi(argv[++i]);   // (3.6.10.73 ray-traced lighting for this run: 0 off .. 3 high; not saved)
         else if (a == "--novolfog") volPassOff = true;   // (3.6.10.66 the volumetric fog pass off: the HIGH surfaces light the air themselves, as before)
         else if (a == "--mb" && i + 2 < argc) { optMB = atoi(argv[++i]); optDof = atoi(argv[++i]); }   // (3.6.10.56 tests and pictures: motion blur 0-2, depth of field 0-1)   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
@@ -1027,6 +1031,11 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pSky, "sky", VS_SKY, FS_COMMON, FS_SKY);
     FCF_MAKE_PROG(pPart, "part", VS_PART, FS_COMMON, FS_PART);
     FCF_MAKE_PROG(pDepth, "depth", VS_MESH, FS_COMMON, FS_DEPTH);
+#ifdef FCF_RT
+    // 3.6.10.73 ray-traced lighting: Vulkan opened now (the GL context exists, no mesh is uploaded yet); any failure leaves
+    // the shadow map, with the reason in the log and the options' help line
+    if (!g_noGL && rt::init()) { rt::setPreset(cliRt >= 0 ? cliRt : rtWant >= 0 ? rtWant : rt::autoPreset()); pGbuf = makeProg("gbuf", VS_MESH, "", FS_GBUF); }
+#endif
     FCF_MAKE_PROG(pUI, "ui", VS_UI, "", FS_UI_FULL);
     FCF_MAKE_PROG(pMark, "mark", VS_PART, FS_COMMON, FS_MARK);
     FCF_MAKE_PROG(pRing, "ring", VS_PART, FS_COMMON, FS_RING);
@@ -1155,7 +1164,7 @@ int main(int argc, char** argv) {
             if (shotEvery > 0 && i % shotEvery == 0) { gfx::finish(); char nm[512]; snprintf(nm, sizeof nm, "%s.%03d", shot, i / shotEvery); writeBMP(nm, fw, fh); }
             plat::endFrame(display); }
         plat::beginFrame(display, fw, fh);
-        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout);
+        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout); rt::shutdown();
         plat::endFrame(display);
         return 0;
     }

@@ -1,0 +1,35 @@
+// rt.h - ray-traced lighting for the desktop OpenGL renderer (docs/RT.md).
+//
+// OpenGL still draws every frame. When a preset is on, Vulkan (loaded at run time, sharing the GPU and memory
+// with GL) traces one sun ray per pixel - and on Medium / High one short occlusion ray - against acceleration
+// structures built from the game's own meshes, and the lit shaders read the result through shadow().
+//
+// Built only with -DFCF_RT (`make rt`). Every other build - and an RT build on a machine without Vulkan ray
+// queries - gets the inline stubs below or an rt::available() of false, and keeps the shadow map.
+#pragma once
+
+static const char* RT_PRESET_NAME[4] = { "OFF", "LOW", "MEDIUM", "HIGH" };
+// the texture units the main pass reads the results from (3.6.10.73: 8 is the 360's hash texture, free on a PC; 4 is the
+// post pass's input, free while the scene is drawn. The zip's 9 is the car paint here)
+static const int RT_UNIT_VIS = 8, RT_UNIT_POS = 4;
+
+#ifdef FCF_RT
+#include "rt_vk.h"
+#else
+namespace rt {
+inline bool init() { return false; }                     // call once, with the GL context current, before any Mesh::upload
+inline bool available() { return false; }                // this machine can trace
+inline const char* status() { return "NOT IN THIS BUILD"; }
+inline int autoPreset() { return 0; }                    // what a first launch should pick
+inline int preset() { return 0; }
+inline void setPreset(int) {}
+inline bool active() { return false; }                   // available and not Off
+inline void beginInstances() {}                          // the draws between these two are what rays can hit
+inline void endInstances() {}
+inline bool beginGbuffer(int, int) { return false; }     // binds the G-buffer target; false when not active
+inline void trace(const M4&, V3, V3) {}                  // after the G-buffer: trace, denoise, bind units RT_UNIT_VIS and RT_UNIT_POS
+inline void invalidate() {}                              // throw away the temporal history (camera cut)
+inline float gpuMs() { return 0; }
+inline void shutdown() {}
+}
+#endif

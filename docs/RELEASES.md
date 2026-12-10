@@ -870,6 +870,23 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.6.10.72
+
+- **The houses look like houses.** Up close, the Victorian row houses broke the spell, and these fix that:
+  - **Front doors:** the door was a pale slab the colour of the steps, standing out like a headstone. It's now a
+    painted door (red, green, navy, black, ochre or plum) in a white surround with a fanlight over
+    it, up grey stone steps.
+  - **Bay windows:** a bay was a shade off its house's colour, and the shader picks a wall's finish from its colour,
+    so brick met plaster where the bay joined the house. The bay is now exactly its house's colour.
+  - **Ground floors:** houses no longer get shop awnings, roller shutters and shop windows. Their ground floor has
+    proper windows like the floors above.
+  - **Walls:** most houses are painted weatherboard, lapped boards in the house's own colour, as the real ones in
+    San Francisco are. The rest stay brick.
+- **Every window has a frame.** Windows used to read as bare grey holes by day. Every window that isn't a shopfront
+  now has a frame and a sill: white on houses, a darker reveal on other buildings. Houses' sash windows have glazing
+  bars, and all glass shows a little more sky, so it reads as glass. (PC, phones and web; the 360's leaner wall shader
+  is unchanged.)
+
 ## What's new in 3.6.10.71
 
 - **A falling building no longer drags its neighbours down.** Since the buildings were turned to face the road in

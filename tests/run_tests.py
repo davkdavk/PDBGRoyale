@@ -349,6 +349,30 @@ def render_the_fog_has_banks_and_light_in_it():
 
 
 @test
+def render_ray_traced_lighting():
+    """3.6.10.73 (the user: ray-traced lighting with Vulkan). On a PC built with the Vulkan headers (-DFCF_RT), Vulkan is
+    opened at run time beside OpenGL and shares images with it; the sun's rays and short occlusion rays are traced
+    (ray queries) against the town from every pixel, and shadow() reads them. --rt picks the preset, --rtview 1 shows
+    the sun's visibility. Where this machine has no Vulkan ray queries the game keeps the shadow map (rtAvail 0)."""
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read(); rt = open(os.path.join(ROOT, "src", "rt.h")).read()
+    check("FCF_GLSL_RT_SHADOW" in src and "static const char* FS_GBUF" in src, "shadow() reads the traced light; the G-buffer shader")
+    check("RT_UNIT_VIS = 8, RT_UNIT_POS = 4" in rt, "its units clear of the car paint (9) and the facades (10)")
+    check("if(dot(n, uCamPos - vP) < 0.0) n = -n;" in src, "the road's normal faces up (it never had the sun)")
+    _shot("rt_vis", "--track", 0, "--state", 3, "--noeyes", "--rt", 2, "--rtview", 1, "--frames", 4, dark_ok=True); a = _shot.last
+    if not a[1]["rtAvail"]:
+        print("    (no Vulkan ray queries here: the shadow map only)"); check(a[1]["rt"] == 0, "off where it can't run"); return
+    check(a[1]["rt"] == 2 and a[1]["rtFrames"] >= 4, "traced every frame", (a[1]["rt"], a[1]["rtFrames"]))
+    px = a[0]; n = len(px) // 3; dark = bright = 0
+    for i in range(0, n, 7):
+        b, g, r = px[i * 3], px[i * 3 + 1], px[i * 3 + 2]
+        if r > 100 and b > 100 and g < 40: continue   # (magenta: the sky, nothing to shade)
+        if r < 30 and g < 30 and b < 30: dark += 1
+        elif r > 180 and g > 180 and b > 180: bright += 1
+    check(dark > n // 7 * 0.05 and bright > n // 7 * 0.1, "the sun's visibility: shadows and sunlit ground", (dark, bright, n // 7))
+    _shot("rt_off", "--track", 0, "--state", 3, "--noeyes", "--rt", 0); check(_shot.last[1]["rt"] == 0 and _shot.last[1]["rtFrames"] == 0, "--rt 0: the shadow map")
+
+
+@test
 def water_races_are_made_in_the_editor_with_channels_and_shoals():
     """3.6.10.66 (the user: how do I make a marine event; channels through land; sandbars): W in the editor makes the
     track a water race; on one, the ROAD tool's 9 and 0 widen or narrow the channel the course is dug into at a point;

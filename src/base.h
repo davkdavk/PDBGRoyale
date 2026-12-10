@@ -138,6 +138,12 @@ static void fatal(const char* what, const char* detail) {
     exit(1);
 #endif
 }
+// 3.6.10.73 ray-tracing hooks (rt.h). Null unless ray tracing started: every mesh upload hands its triangles over, and
+// while g_rtRec is set (the shadow-map pass) every Mesh::draw becomes a ray-tracing instance at the uModel last set
+struct Vtx;
+static void (*g_rtUpload)(const void* mesh, const Vtx* v, int nv, const uint32_t* idx, int ni) = nullptr;
+static void (*g_rtDraw)(const void* mesh) = nullptr;
+static bool g_rtRec = false; static M4 g_rtModel;
 #include "gfx.h"   // the graphics hardware (and Prog, makeProg)
 
 // ---- mesh ----
@@ -207,13 +213,14 @@ struct Mesh {
     void upload(const MB& b, const char* label = nullptr) {
         n = (int)b.idx.size(); if (g_noGL) return;
         gfx::mesh(buf, b.v.data(), (int)b.v.size(), b.idx.data(), n);
+        if (g_rtUpload) g_rtUpload(this, b.v.data(), (int)b.v.size(), b.idx.data(), n);
 #ifdef FCF_GFX_XSDK
         if (label) gfx::meshChunkCheck(buf, label, n);
 #else
         (void)label;
 #endif
     }
-    void draw() { if (n) gfx::drawMesh(buf, n); }
+    void draw() { if (!n) return; if (g_rtRec && g_rtDraw) g_rtDraw(this); gfx::drawMesh(buf, n); }
 };
 
 // ---- 5x7 pixel font, ASCII 32..90 ----

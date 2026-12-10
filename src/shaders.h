@@ -283,6 +283,35 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 #else
 #define FCF_GLSL_HIGH "#define FCF_HIGH 1\n"
 #endif
+// 3.6.10.73 ray-traced lighting (rt.h, docs/RT.md; built with -DFCF_RT). When uRtShadows is set, shadow() reads the traced
+// sun visibility instead of the shadow map and leaves the traced ambient occlusion in gAO for ambient(). Units
+// RT_UNIT_VIS (8: r sun, g occlusion) and RT_UNIT_POS (4: the traced surfaces' positions); uRtScr: this pass's size.
+#ifdef FCF_RT
+#define FCF_GLSL_RT R"(
+uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;
+uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion
+// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it
+// traced is to this one, so a car's edge does not pick up the road's light. False if none is near
+bool shadowRt(vec3 wp, out vec2 va){
+  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;
+  float tol = 0.06 + 0.004*length(wp - uCamPos), ws = 0.0; va = vec2(0.0);
+  for(int i=0;i<4;i++){
+    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);
+    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;
+    float w = gp.w*((o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y) + 0.002)*exp(-dot(d, d)/(tol*tol));
+    va += texelFetch(uRtVis, q, 0).rg*w; ws += w;
+  }
+  if(ws < 1e-4) return false;
+  va /= ws; return true;
+}
+)"
+#define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; return va.x; } }\n"
+#define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6; }\n"   /* (magenta: no shadow() call: the sky, decals) */
+#else
+#define FCF_GLSL_RT ""
+#define FCF_GLSL_RT_SHADOW ""
+#define FCF_GLSL_RT_VIEW ""
+#endif
 static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
 uniform float uTime, uFogDen, uHDR, uNight, uHeadOn, uWet, uRain, uOvercast, uFogNoise, uBoltI, uUseEnv, uBright, uSpace; uniform vec3 uHeadPos, uHeadDir, uBoltDir, uEnvPos;
@@ -345,14 +374,17 @@ vec3 skyColor(vec3 d){
   }
   return c;
 }
-vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5); }
+float gAO = 1.0, gSun = -1.0;   // (3.6.10.73 the traced occlusion, set by shadow(); and the sun's visibility, for --rtview)
+vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO; }
+)" FCF_GLSL_RT R"(
 float shadow(vec3 wp, vec3 n){
+)" FCF_GLSL_RT_SHADOW R"(
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
   if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
   float r = 0.0; vec2 t = vec2(1.0/2048.0);
   for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z-0.0012));
   float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
-  return mix(1.0, r/9.0, edge);
+  gSun = mix(1.0, r/9.0, edge); return gSun;
 }
 // the fog's optical depth to d along rd, from the eye: thickest at the ground where you are (uFogBase) and thinning upwards (half
 // as thick every 17 m), so roofs and hills stand out of it (3.5 HIGH; 3.6.10.66 every platform: a phone and the web had fog by
@@ -494,7 +526,9 @@ vec3 headlights(vec3 wp, vec3 n){
 #endif
   return r;
 }
-void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
+void finish(vec3 c, float a){
+)" FCF_GLSL_RT_VIEW R"(
+  if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
 )";
 
 static const char* FS_SKY = R"(
@@ -541,7 +575,10 @@ uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while t
 #endif
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
 void main(){
-  vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+  // 3.6.10.73 the normal turned towards the camera by direction, not by winding: the road ribbon's triangles are wound
+  // facing down, so the gl_FrontFacing test pointed the dry road's normal into the ground and it never had the sun on it
+  // (nor cars' shadows). Found by the ray-tracing work (docs/RT.md); it brightens the dry road everywhere
+  vec3 n = normalize(vN); if(dot(n, uCamPos - vP) < 0.0) n = -n;
   vec3 V = normalize(uCamPos-vP); float dist = length(uCamPos-vP);
   vec3 alb = vC; float spec = 0.0; float gloss = 40.0; vec3 emis = vec3(0.0); vec3 refl = vec3(0.0); float alpha = 1.0;
   int m = int(vMat+0.5);
@@ -1145,6 +1182,15 @@ void main(){
 }
 )";
 
+#ifdef FCF_RT
+// 3.6.10.73 the ray-tracing G-buffer (rt.h): the world position and normal of what the camera sees, at the trace's size
+static const char* FS_GBUF = "#version 330 core\n" R"(
+in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
+layout(location=0) out vec4 oPos; layout(location=1) out vec4 oNrm;
+uniform vec3 uCamPos;
+void main(){ vec3 n = normalize(vN); if(dot(n, uCamPos - vP) < 0.0) n = -n; oPos = vec4(vP, 1.0); oNrm = vec4(n, 0.0); }
+)";
+#endif
 static const char* FS_DEPTH = R"(
 void main(){ oCol = vec4(1.0); }
 )";
