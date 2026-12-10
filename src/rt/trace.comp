@@ -12,7 +12,7 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
 layout(set = 0, binding = 1, rgba32f) uniform readonly image2D gPos;     // xyz world position (m), w = 1 where there is geometry
 layout(set = 0, binding = 2, rgba16f) uniform readonly image2D gNrm;     // xyz normal, turned towards the camera
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D oRaw;    // r sun visibility, g ambient occlusion (1 = open)
-// 3.6.10.74 the lamps', neon's and headlights' light, traced, plus the bounce (rgb irradiance, as headlights() gives it)
+// 3.7 the lamps', neon's and headlights' light, traced, plus the bounce (rgb irradiance, as headlights() gives it)
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D oLit;
 // the lights (rt_vk.h setLights): 3 vec4 each. a: position, range; b: colour (rgb), kind (0 a street lamp, shining down;
 // 1 a headlight, a cone; 2 neon, all round); c: the cone's aim, where its edge starts (cos)

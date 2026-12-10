@@ -370,7 +370,7 @@ def render_ray_traced_lighting():
         elif r > 180 and g > 180 and b > 180: bright += 1
     check(dark > n // 7 * 0.05 and bright > n // 7 * 0.1, "the sun's visibility: shadows and sunlit ground", (dark, bright, n // 7))
     _shot("rt_off", "--track", 0, "--state", 3, "--noeyes", "--rt", 0); check(_shot.last[1]["rt"] == 0 and _shot.last[1]["rtFrames"] == 0, "--rt 0: the shadow map")
-    # 3.6.10.74 (the user: lamps, neon and headlights casting real shadows; light bouncing off surfaces). On Medium the lights
+    # 3.7 (the user: lamps, neon and headlights casting real shadows; light bouncing off surfaces). On Medium the lights
     # near you are traced (each pixel picks two, weighted by the light they would give, and sends a shadow ray to each) and
     # headlights() returns that; on High a bounce ray brings back the colour of what it meets, lit by the sun and sky
     src2 = open(os.path.join(ROOT, "src", "rt", "trace.comp")).read()

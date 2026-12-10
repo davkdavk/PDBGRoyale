@@ -192,7 +192,7 @@ static void sumIn(unsigned& k, const void* p, size_t n) {   // FNV-1a over 32-bi
     for (size_t q = w * 4; q < n; q++) k = (k ^ b[q]) * 16777619u;
 }
 struct World {
-    std::vector<float> neon;   // 3.6.10.74 the neon signs and bands as lights for ray tracing (rt.h): x, y, z, r, g, b each
+    std::vector<float> neon;   // 3.7 the neon signs and bands as lights for ray tracing (rt.h): x, y, z, r, g, b each
     std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
     std::vector<float> h, hr, rd; std::vector<TS> ts; int n = 0;
@@ -1542,7 +1542,7 @@ struct World {
     enum { B_PLAIN, B_SETBACK, B_PODIUM, B_GLASS, B_ROUND, B_FLATS, B_SHED };
     struct BOut {   // 3.1 what one building adds to the world, made apart from it (buildings on the workers)
         MB mb, small; std::vector<Box> boxes; std::vector<Lot> lots; int kinds[7] = {};
-        std::vector<float> neon;   // (3.6.10.74 its neon lights: x, y, z, r, g, b each)
+        std::vector<float> neon;   // (3.7 its neon lights: x, y, z, r, g, b each)
         void light(float x, float y, float z, V3 c) { neon.insert(neon.end(), { x, y, z, c.x, c.y, c.z }); }
         void box(float cx, float cz, float hx, float hz, float ang, float y0, float top) { boxes.push_back({ cx, cz, hx, hz, ang, 0, y0, top }); }   // (ca holds the angle until it is joined)
     };
@@ -1696,7 +1696,7 @@ struct World {
                     for (int k = 0; k < nf; k++) { float o = -span + (2 * span) * (k + 0.5f) / nf; float px = fx ? x + s2 * (out + 0.15f) : x + o, pz = fx ? z + o : z + s2 * (out + 0.15f);
                         S.box(px, pz, fx ? 0.15f : 0.22f, fx ? 0.22f : 0.15f, 0, b0 + 1.0f, b1 + 0.6f, fin, 3, fin, 3); } }
                 S.box(x, z, bx + 0.28f, bz + 0.28f, 0, b1 - 0.14f, b1 + 0.06f, neon, 6, neon, 6);   // neon round the top of the step
-                bo.light(x + bx + 0.9f, b1 - 0.04f, z, neon); bo.light(x - bx - 0.9f, b1 - 0.04f, z, neon); bo.light(x, b1 - 0.04f, z + bz + 0.9f, neon); bo.light(x, b1 - 0.04f, z - bz - 0.9f, neon);   // (3.6.10.74 as lights: the middle of each side, just off it)
+                bo.light(x + bx + 0.9f, b1 - 0.04f, z, neon); bo.light(x - bx - 0.9f, b1 - 0.04f, z, neon); bo.light(x, b1 - 0.04f, z + bz + 0.9f, neon); bo.light(x, b1 - 0.04f, z - bz - 0.9f, neon);   // (3.7 as lights: the middle of each side, just off it)
                 S.box(x, z, bx + 0.2f, bz + 0.2f, 0, b1 + 0.06f, b1 + 0.7f, sc * 0.8f, 3, sc * 0.6f, 3);   // and its parapet
             }
             float cs = std::min(hx, hz) * shrink[nt - 1];
@@ -1706,7 +1706,7 @@ struct World {
                 V3 c = at(hn + 0.9f, ha * 0.5f), d(0.06f, 0.06f, 0.07f); float sx = sAlongX ? 0.9f : 0.16f, sz = sAlongX ? 0.16f : 0.9f;
                 S.box(c.x, c.z, sx, sz, 0, gy + 4.0f, gy + 11.0f, d, 3, d, 3);
                 S.box(c.x, c.z, sx * 0.8f + (sAlongX ? 0 : 0.04f), sz * 0.8f + (sAlongX ? 0.04f : 0), 0, gy + 4.3f, gy + 10.7f, neon * 0.9f, 6, neon * 0.9f, 6);
-                { V3 l1 = at(hn + 0.9f, ha * 0.5f - 0.8f), l2 = at(hn + 0.9f, ha * 0.5f + 0.8f); bo.light(l1.x, gy + 7.5f, l1.z, neon * 1.6f); bo.light(l2.x, gy + 7.5f, l2.z, neon * 1.6f); }   // (3.6.10.74 lights each side of the blade)
+                { V3 l1 = at(hn + 0.9f, ha * 0.5f - 0.8f), l2 = at(hn + 0.9f, ha * 0.5f + 0.8f); bo.light(l1.x, gy + 7.5f, l1.z, neon * 1.6f); bo.light(l2.x, gy + 7.5f, l2.z, neon * 1.6f); }   // (3.7 lights each side of the blade)
             }
             return true;
         }

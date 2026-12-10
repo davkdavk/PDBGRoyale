@@ -11,7 +11,7 @@
 static const char* RT_PRESET_NAME[4] = { "OFF", "LOW", "MEDIUM", "HIGH" };
 // the texture units the main pass reads the results from (3.6.10.73: 8 is the 360's hash texture, free on a PC; 4 is the
 // post pass's input, free while the scene is drawn. The zip's 9 is the car paint here)
-static const int RT_UNIT_VIS = 8, RT_UNIT_POS = 4, RT_UNIT_LIT = 5;   // (3.6.10.74 LIT: the traced lights and bounce, rgb; 5 is the bloom, free while the scene is drawn)
+static const int RT_UNIT_VIS = 8, RT_UNIT_POS = 4, RT_UNIT_LIT = 5;   // (3.7 LIT: the traced lights and bounce, rgb; 5 is the bloom, free while the scene is drawn)
 
 #ifdef FCF_RT
 #include "rt_vk.h"
@@ -30,7 +30,7 @@ inline bool beginGbuffer(int, int) { return false; }     // binds the G-buffer t
 inline void trace(const M4&, V3, V3) {}                  // after the G-buffer: trace, denoise, bind units RT_UNIT_VIS and RT_UNIT_POS
 inline void invalidate() {}                              // throw away the temporal history (camera cut)
 inline float gpuMs() { return 0; }
-inline void setLights(const float*, int) {}               // 3.6.10.74 this frame's lights, 12 floats each (rt_vk.h)
+inline void setLights(const float*, int) {}               // 3.7 this frame's lights, 12 floats each (rt_vk.h)
 inline void setSky(V3, V3) {}
 inline int features() { return 0; }                     // 1 the lamps', neon's and headlights' light traced, 2 the bounce
 inline void shutdown() {}

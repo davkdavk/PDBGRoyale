@@ -26,7 +26,7 @@ jobs:
           git clone -q --depth 1 "https://x-access-token:${PRIVATE_MODELS_TOKEN}@github.com/davkdavk/fogcityfury-private.git" /tmp/fcf-private
           python3 tools/bake_models.py /tmp/fcf-private/models/jetski.zip
           rm -rf /tmp/fcf-private
-      - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev libvulkan-dev   # (3.6.10.74 libvulkan-dev: the Vulkan headers, so the Linux build has ray-traced lighting; only the headers, the loader is opened at run time)
+      - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev libvulkan-dev   # (3.7 libvulkan-dev: the Vulkan headers, so the Linux build has ray-traced lighting; only the headers, the loader is opened at run time)
       - run: make fogcityfury fogcityfury-server fcfedit
       - uses: actions/upload-artifact@v7
         with:

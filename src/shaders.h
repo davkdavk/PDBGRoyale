@@ -290,7 +290,7 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 /* (as plain strings, line by line: a raw string across lines inside #define is an error to older g++, even in a skipped #ifdef) */
 #define FCF_GLSL_RT \
 "uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;\n" \
-"uniform int uRtLights; uniform sampler2D uRtLit;   // 3.6.10.74 the lamps' neon's and headlights' light traced, and the bounce: headlights() returns it\n" \
+"uniform int uRtLights; uniform sampler2D uRtLit;   // 3.7 the lamps' neon's and headlights' light traced, and the bounce: headlights() returns it\n" \
 "vec3 gLit = vec3(0.0); bool gLitOk = false;\n" \
 "uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion\n" \
 "// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it\n" \
@@ -308,7 +308,7 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 "  va /= ws; gLit /= ws; gLitOk = uRtLights != 0; return true;\n" \
 "}\n" \
 "\n"
-#define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.6.10.74: shadow() has already been called, and fetched it) */
+#define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.7: shadow() has already been called, and fetched it) */
 #define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; return va.x; } }\n"
 #define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6; }\n"   /* (magenta: no shadow() call: the sky, decals) */
 #else

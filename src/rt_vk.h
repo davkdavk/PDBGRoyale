@@ -98,12 +98,12 @@ static GLfn gl = {};
 struct Img { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; GLuint tex = 0, memObj = 0; };
 struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkDeviceSize size = 0; void* map = nullptr; VkDeviceAddress addr = 0; };
 struct Blas { std::vector<float> pos; std::vector<uint32_t> idx; Buf in, store; VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkDeviceAddress addr = 0;
-               std::vector<uint32_t> mat; uint32_t matOff = 0; };   // (3.6.10.74 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
+               std::vector<uint32_t> mat; uint32_t matOff = 0; };   // (3.7 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
 struct Inst { const void* key; float m[12]; };
-struct Preset { float scale, tMax, aoDist, sunTan; int feat; };   // (3.6.10.74 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce)
+struct Preset { float scale, tMax, aoDist, sunTan; int feat; };   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce)
 // SHADOW_CONTRACT.md, "Preset numbers". uSunAngle 0.004 rad on every preset; the trace takes its tangent.
 static const Preset PRESETS[4] = { { 0, 0, 0, 0, 0 }, { 0.5f, 400, 0, 0.004f, 0 }, { 1.0f, 400, 1.5f, 0.004f, 1 }, { 1.0f, 600, 2.0f, 0.004f, 3 } };
-static const int RT_MAXL = 64;   // (3.6.10.74 the lights traced a frame: the nearest that matter, picked on the CPU)
+static const int RT_MAXL = 64;   // (3.7 the lights traced a frame: the nearest that matter, picked on the CPU)
 
 static struct State {
     bool tried = false, ok = false; char why[200] = "NOT STARTED"; char gpu[256] = "";
@@ -116,7 +116,7 @@ static struct State {
     VkDescriptorSetLayout dslT = VK_NULL_HANDLE, dslD = VK_NULL_HANDLE; VkPipelineLayout plT = VK_NULL_HANDLE, plD = VK_NULL_HANDLE;
     VkPipeline pT = VK_NULL_HANDLE, pD = VK_NULL_HANDLE; VkDescriptorPool dpool = VK_NULL_HANDLE; VkDescriptorSet dsT = VK_NULL_HANDLE, dsD[2] = {};
     Img gPos, gNrm, vis, raw, hist[2], prevPos; GLuint fbo = 0, depthRb = 0; int w = 0, h = 0;
-    Img lit, rawL, histL[2];   // 3.6.10.74 the traced lamps', neon's and headlights' light plus the bounce (rgb): shared with GL as lit
+    Img lit, rawL, histL[2];   // 3.7 the traced lamps', neon's and headlights' light plus the bounce (rgb): shared with GL as lit
     Buf lights, mats; bool matDirty = true; std::vector<float> lightCPU; int nLights = 0; float sunCol[4] = {}, sky[4] = {};
     Buf tlasBuf, scratch; VkAccelerationStructureKHR tlas = VK_NULL_HANDLE; uint32_t tlasCap = 0;
     std::unordered_map<const void*, Blas> blas; std::vector<Inst> insts;
@@ -230,7 +230,7 @@ static void writeDescriptors() {
     img(S.dsT, 1, S.gPos); img(S.dsT, 2, S.gNrm); img(S.dsT, 3, S.raw); img(S.dsT, 4, S.rawL);
     for (int p = 0; p < 2; p++) { img(S.dsD[p], 0, S.raw); img(S.dsD[p], 1, S.gPos); img(S.dsD[p], 2, S.hist[p]); img(S.dsD[p], 3, S.prevPos); img(S.dsD[p], 4, S.vis); img(S.dsD[p], 5, S.hist[p ^ 1]);
                                   img(S.dsD[p], 6, S.rawL); img(S.dsD[p], 7, S.histL[p]); img(S.dsD[p], 8, S.lit); img(S.dsD[p], 9, S.histL[p ^ 1]); }
-    VkDescriptorBufferInfo bb[2] = { { S.lights.buf, 0, VK_WHOLE_SIZE }, { S.mats.buf, 0, VK_WHOLE_SIZE } };   // (3.6.10.74 the lights and the triangles' looks)
+    VkDescriptorBufferInfo bb[2] = { { S.lights.buf, 0, VK_WHOLE_SIZE }, { S.mats.buf, 0, VK_WHOLE_SIZE } };   // (3.7 the lights and the triangles' looks)
     for (int k = 0; k < 2; k++) { w[n] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w[n].dstSet = S.dsT; w[n].dstBinding = 5 + k; w[n].descriptorCount = 1; w[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[n].pBufferInfo = &bb[k]; n++; }
     vkUpdateDescriptorSets(S.dev, n, w, 0, nullptr);
 }
@@ -322,7 +322,7 @@ static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx,
     Blas& b = S.blas[key]; b.pos.resize((size_t)nv * 3);
     for (int i = 0; i < nv; i++) { b.pos[i * 3] = v[i].px; b.pos[i * 3 + 1] = v[i].py; b.pos[i * 3 + 2] = v[i].pz; }
     b.idx.assign(idx, idx + ni); S.reset = true;
-    // 3.6.10.74 what each triangle looks like to a bounce ray: its colour (rgb8, and 255 in the top byte when it glows: the
+    // 3.7 what each triangle looks like to a bounce ray: its colour (rgb8, and 255 in the top byte when it glows: the
     // lamps' and neon's material 6) and its face's normal (two 16-bit octahedral halves), in the mesh's own space
     b.mat.resize((size_t)(ni / 3) * 2);
     for (int t = 0; t < ni / 3; t++) {
@@ -490,7 +490,7 @@ static bool start() {
     if (S.timestamps) { VkQueryPoolCreateInfo qp = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO }; qp.queryType = VK_QUERY_TYPE_TIMESTAMP; qp.queryCount = 4; VKCHECK(vkCreateQueryPool(S.dev, &qp, nullptr, &S.qpool)); }
 
     // pipelines
-    // (3.6.10.74 the trace: 4 the light image, 5 the lights, 6 the triangles' looks; the denoise: 6-9 the light image's)
+    // (3.7 the trace: 4 the light image, 5 the lights, 6 the triangles' looks; the denoise: 6-9 the light image's)
     VkDescriptorSetLayoutBinding bt[7], bd[10];
     for (int i = 0; i < 7; i++) bt[i] = { (uint32_t)i, i == 0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR : i >= 5 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     for (int i = 0; i < 10; i++) bd[i] = { (uint32_t)i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
@@ -513,7 +513,7 @@ static bool start() {
     VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; da.descriptorPool = S.dpool; da.descriptorSetCount = 3; da.pSetLayouts = lays;
     VKCHECK(vkAllocateDescriptorSets(S.dev, &da, sets)); S.dsT = sets[0]; S.dsD[0] = sets[1]; S.dsD[1] = sets[2];
     if (!makeTlas(256)) return false;
-    if (!makeBuf(S.lights, 2 * RT_MAXL * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true) || !makeBuf(S.mats, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true)) return false;   // (3.6.10.74 two frames' lights; the looks, grown when meshes come)
+    if (!makeBuf(S.lights, 2 * RT_MAXL * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true) || !makeBuf(S.mats, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true)) return false;   // (3.7 two frames' lights; the looks, grown when meshes come)
     fprintf(stderr, "RT: ray queries on %s (%s, %s)\n", S.gpu, S.discrete ? "discrete" : "integrated or software", S.glSem ? "GPU-side hand-over" : "CPU-side hand-over: slower");
     return true;
 }
@@ -572,7 +572,7 @@ inline bool beginGbuffer(int rw, int rh) {
     return true;
 }
 
-// 3.6.10.74 this frame's lights (12 floats each: position, range; colour, kind; aim, cone's start) and the sun's and
+// 3.7 this frame's lights (12 floats each: position, range; colour, kind; aim, cone's start) and the sun's and
 // sky's light for the bounce. Copied; they go to the GPU with the next trace()
 inline void setLights(const float* l, int n) { using namespace detail; if (!S.ok) return; S.nLights = std::min(n, RT_MAXL); S.lightCPU.assign(l, l + (size_t)S.nLights * 12); }
 inline void setSky(V3 sunCol, V3 sky) { using namespace detail; S.sunCol[0] = sunCol.x; S.sunCol[1] = sunCol.y; S.sunCol[2] = sunCol.z; S.sky[0] = sky.x; S.sky[1] = sky.y; S.sky[2] = sky.z; }
@@ -589,7 +589,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     if (S.timestamps && S.slotUsed[fi]) {
         uint64_t ts[2]; if (vkGetQueryPoolResults(S.dev, S.qpool, fi * 2, 2, sizeof ts, ts, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) S.ms = S.ms * 0.9f + (float)((ts[1] - ts[0]) * S.tsPeriod * 1e-6) * 0.1f;
     }
-    // 3.6.10.74 new meshes: every mesh's triangles' looks into one buffer again (rare: a track loading), each at its offset
+    // 3.7 new meshes: every mesh's triangles' looks into one buffer again (rare: a track loading), each at its offset
     if (S.matDirty) {
         vkDeviceWaitIdle(S.dev); size_t tot = 0; for (auto& kv : S.blas) { kv.second.matOff = (uint32_t)(tot / 2); tot += kv.second.mat.size(); }
         if (tot / 2 >= (1u << 24)) { fail("TOO MANY TRIANGLES FOR THE BOUNCE LIGHT"); stop(); return; }
@@ -597,7 +597,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
         for (auto& kv : S.blas) if (!kv.second.mat.empty()) memcpy((uint32_t*)S.mats.map + (size_t)kv.second.matOff * 2, kv.second.mat.data(), kv.second.mat.size() * 4);
         writeDescriptors(); S.matDirty = false;
     }
-    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_MAXL * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); }   // (3.6.10.74 this frame's lights, in this frame's half)
+    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_MAXL * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); }   // (3.7 this frame's lights, in this frame's half)
     // this frame's instances (grow the buffers if there are more than ever before)
     uint32_t ni = 0;
     for (auto& in : S.insts) { auto it = S.blas.find(in.key); if (it != S.blas.end() && (it->second.as || !it->second.idx.empty())) ni++; }
@@ -625,7 +625,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     for (auto& in : S.insts) {
         auto it = S.blas.find(in.key); if (it == S.blas.end() || !it->second.as) continue;
         VkAccelerationStructureInstanceKHR& d = ia[n++]; memcpy(d.transform.matrix, in.m, sizeof in.m);
-        d.instanceCustomIndex = it->second.matOff & 0xFFFFFF; d.mask = 0xFF;   // (3.6.10.74 where its triangles' looks start) d.instanceShaderBindingTableRecordOffset = 0; d.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        d.instanceCustomIndex = it->second.matOff & 0xFFFFFF; d.mask = 0xFF;   // (3.7 where its triangles' looks start) d.instanceShaderBindingTableRecordOffset = 0; d.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         d.accelerationStructureReference = it->second.addr;
     }
     VkAccelerationStructureGeometryKHR g = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR }; g.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
@@ -640,7 +640,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
 
     // trace
     struct { float sun[4], prm[4]; uint32_t frm[4]; float sunCol[4], sky[4]; } tp = { { sun.x, sun.y, sun.z, P.sunTan }, { P.tMax, 0.05f, P.aoDist, 0 },
-        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_MAXL), (uint32_t)P.feat }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], 0 }, { S.sky[0], S.sky[1], S.sky[2], 0 } };   // (3.6.10.74 the lights, the bounce)
+        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_MAXL), (uint32_t)P.feat }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], 0 }, { S.sky[0], S.sky[1], S.sky[2], 0 } };   // (3.7 the lights, the bounce)
     V3 sn = norm(sun); tp.sun[0] = sn.x; tp.sun[1] = sn.y; tp.sun[2] = sn.z;
     uint32_t gx = (uint32_t)(S.w + 7) / 8, gy = (uint32_t)(S.h + 7) / 8;
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, S.pT); vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, S.plT, 0, 1, &S.dsT, 0, nullptr);
@@ -676,7 +676,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
 
     GLint unit = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
     glActiveTexture(GL_TEXTURE0 + RT_UNIT_VIS); glBindTexture(GL_TEXTURE_2D, S.vis.tex); glActiveTexture(GL_TEXTURE0 + RT_UNIT_POS); glBindTexture(GL_TEXTURE_2D, S.gPos.tex);
-    glActiveTexture(GL_TEXTURE0 + RT_UNIT_LIT); glBindTexture(GL_TEXTURE_2D, S.lit.tex);   // (3.6.10.74)
+    glActiveTexture(GL_TEXTURE0 + RT_UNIT_LIT); glBindTexture(GL_TEXTURE_2D, S.lit.tex);   // (3.7)
     glActiveTexture((GLenum)unit);
     S.prevVP = VP; S.reset = false; S.parity ^= 1; S.fi ^= 1; S.frame++;
 }

@@ -13,7 +13,7 @@ static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only t
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 #ifdef FCF_RT
-// 3.6.10.74 what the ray tracer lights with this frame: the street lamps, the neon, your headlights and the other cars',
+// 3.7 what the ray tracer lights with this frame: the street lamps, the neon, your headlights and the other cars',
 // as the shaders had them (nightLights, headlights; the same colours and strengths), the nearest that matter most; and
 // the sun's and sky's light, for the bounce
 static void rtFeed(V3 cam) {

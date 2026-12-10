@@ -90,7 +90,7 @@ run with `--shot` and read `rtMs`, or watch it in a frame profiler.
 * BLAS compaction; refit instead of a rebuild for very large instance counts.
 * Windows build recipe (the code has the Win32 paths; the Makefile is Linux only).
 
-## 3.6.10.74: traced lights and the bounce
+## 3.7: traced lights and the bounce
 
 Two more things ride on the same trace, written to a third shared image (`lit`, rgba16f, unit 5) and carried over the
 frames by the same denoiser (with the same history, clamped to the neighbourhood, the new sample first eased halfway to

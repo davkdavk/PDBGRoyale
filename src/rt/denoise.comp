@@ -13,7 +13,7 @@ layout(set = 0, binding = 2, rgba16f) uniform readonly image2D iHist;     // las
 layout(set = 0, binding = 3, rgba32f) uniform readonly image2D gPrevPos;  // last frame's positions
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D oVis;     // shared with GL: what the scene shaders sample
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D oHist;    // next frame's history
-// 3.6.10.74 the traced lights and bounce (rgb), carried over the frames the same way, with the same history
+// 3.7 the traced lights and bounce (rgb), carried over the frames the same way, with the same history
 layout(set = 0, binding = 6, rgba16f) uniform readonly image2D iRawL;
 layout(set = 0, binding = 7, rgba16f) uniform readonly image2D iHistL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D oLit;     // shared with GL

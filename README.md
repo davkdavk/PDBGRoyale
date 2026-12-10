@@ -92,7 +92,7 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.74
+## What's new in 3.7
 
 - **Lamps, neon and headlights cast real shadows (ray tracing, Medium and High).** At night, every pixel now traces rays
   to the lights round it: the street lamps, the neon on the Deco buildings, your headlights and the other cars'. Lamp
