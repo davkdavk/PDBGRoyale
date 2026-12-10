@@ -290,6 +290,8 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 /* (as plain strings, line by line: a raw string across lines inside #define is an error to older g++, even in a skipped #ifdef) */
 #define FCF_GLSL_RT \
 "uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;\n" \
+"uniform int uRtLights; uniform sampler2D uRtLit;   // 3.6.10.74 the lamps' neon's and headlights' light traced, and the bounce: headlights() returns it\n" \
+"vec3 gLit = vec3(0.0); bool gLitOk = false;\n" \
 "uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion\n" \
 "// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it\n" \
 "// traced is to this one, so a car's edge does not pick up the road's light. False if none is near\n" \
@@ -300,16 +302,18 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 "    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);\n" \
 "    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;\n" \
 "    float w = gp.w*((o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y) + 0.002)*exp(-dot(d, d)/(tol*tol));\n" \
-"    va += texelFetch(uRtVis, q, 0).rg*w; ws += w;\n" \
+"    va += texelFetch(uRtVis, q, 0).rg*w; ws += w; gLit += texelFetch(uRtLit, q, 0).rgb*w;\n" \
 "  }\n" \
 "  if(ws < 1e-4) return false;\n" \
-"  va /= ws; return true;\n" \
+"  va /= ws; gLit /= ws; gLitOk = uRtLights != 0; return true;\n" \
 "}\n" \
 "\n"
+#define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.6.10.74: shadow() has already been called, and fetched it) */
 #define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; return va.x; } }\n"
 #define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6; }\n"   /* (magenta: no shadow() call: the sky, decals) */
 #else
 #define FCF_GLSL_RT ""
+#define FCF_GLSL_RT_LIGHTS ""
 #define FCF_GLSL_RT_SHADOW ""
 #define FCF_GLSL_RT_VIEW ""
 #endif
@@ -519,6 +523,7 @@ vec2 ripple(vec2 p, float sc, float seed){
 }
 // player's headlights (night tracks): a soft cone ahead of the car
 vec3 headlights(vec3 wp, vec3 n){
+)" FCF_GLSL_RT_LIGHTS R"(
   vec3 L = wp - uHeadPos; float d = length(L); L /= max(d, 0.001);
   float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir));
   vec3 r = vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);

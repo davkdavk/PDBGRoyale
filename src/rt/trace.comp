@@ -12,11 +12,21 @@ layout(set = 0, binding = 0) uniform accelerationStructureEXT uTlas;
 layout(set = 0, binding = 1, rgba32f) uniform readonly image2D gPos;     // xyz world position (m), w = 1 where there is geometry
 layout(set = 0, binding = 2, rgba16f) uniform readonly image2D gNrm;     // xyz normal, turned towards the camera
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D oRaw;    // r sun visibility, g ambient occlusion (1 = open)
+// 3.6.10.74 the lamps', neon's and headlights' light, traced, plus the bounce (rgb irradiance, as headlights() gives it)
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D oLit;
+// the lights (rt_vk.h setLights): 3 vec4 each. a: position, range; b: colour (rgb), kind (0 a street lamp, shining down;
+// 1 a headlight, a cone; 2 neon, all round); c: the cone's aim, where its edge starts (cos)
+layout(set = 0, binding = 5, std430) readonly buffer Lights { vec4 lt[]; };
+// what each triangle looks like to a bounce ray: x its colour (rgb8; 255 in the top byte when it glows), y its normal
+// (octahedral, 16 + 16 bits, in its mesh's own space). An instance's custom index is where its mesh's triangles start
+layout(set = 0, binding = 6, std430) readonly buffer Mats { uvec2 mt[]; };
 
 layout(push_constant) uniform Push {
     vec4  sun;      // xyz: unit vector towards the sun; w: tan of its angular radius (0 = hard shadows)
     vec4  prm;      // x: sun ray tMax, y: normal offset, z: AO ray length (0 = no AO), w: unused
-    uvec4 frm;      // x: frame number (varies the jitter), yzw unused
+    uvec4 frm;      // x: frame number (varies the jitter), y: lights, z: where this frame's lights start, w: 1 lights, 2 bounce
+    vec4  sunCol;   // the sun's light (as the shaders' uSunCol)
+    vec4  sky;      // the sky's light on a surface facing up (the bounce's lit surfaces)
 } pc;
 
 // one well-spread number per pixel per frame (interleaved gradient noise), stepped along the R2 sequence over time
@@ -35,11 +45,64 @@ bool blocked(vec3 o, vec3 d, float tmax) {
     return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
+// a light's unshadowed light on a surface at p facing n: what the GL shaders gave each one (shaders.h nightLights,
+// headlights, carBeam), so switching tracing on changes the shadows, not the brightness
+vec3 lightAt(uint i, vec3 p, vec3 n, out vec3 to, out float dist) {
+    vec4 a = lt[i * 3u], b = lt[i * 3u + 1u], c = lt[i * 3u + 2u];
+    vec3 L = a.xyz - p; float d2 = max(dot(L, L), 1e-3), d = sqrt(d2); to = L / d; dist = d;
+    if (d > a.w) return vec3(0.0);
+    if (b.w < 0.5) return b.rgb * (90.0 * smoothstep(0.05, 0.55, to.y) / (d2 + 4.0) * max(dot(n, to), 0.0));                       // a street lamp
+    if (b.w < 1.5) return b.rgb * (smoothstep(c.w, 0.97, dot(-to, c.xyz)) * 22.0 / (1.0 + 0.012 * d2) * max(dot(n, to), 0.15));   // a headlight
+    return b.rgb * (6.0 / (d2 + 1.0) * max(dot(n, to), 0.0));                                                                    // neon
+}
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 octN(uint w) { vec2 e = vec2(float(w & 0xFFFFu), float(w >> 16)) / 65535.0 * 2.0 - 1.0; vec3 n = vec3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
+    if (n.y < 0.0) { vec2 t = (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0); n.x = t.x; n.z = t.y; } return normalize(n); }
+uint hashU(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+
+// the lights at p: two picked at random, each as likely as the light it would give (unshadowed), and a shadow ray to each;
+// weighted back, the average is the true sum with no bias, and as many shadow rays as two lights however many there are
+vec3 traceLights(vec3 o, vec3 n, uint seed) {
+    uint nl = pc.frm.y; if (nl == 0u) return vec3(0.0);
+    float w[64]; float tot = 0.0; vec3 to; float dist;
+    for (uint i = 0u; i < nl; i++) { w[i] = lum(lightAt(pc.frm.z + i, o, n, to, dist)); tot += w[i]; }
+    if (tot <= 1e-5) return vec3(0.0);
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 2; k++) {
+        float u = float(hashU(seed + uint(k) * 7919u) & 0xFFFFFFu) / 16777216.0 * tot; uint pick = 0u;
+        for (uint i = 0u; i < nl; i++) { pick = i; u -= w[i]; if (u <= 0.0) break; }
+        if (w[pick] <= 0.0) continue;
+        vec3 c = lightAt(pc.frm.z + pick, o, n, to, dist);
+        if (!blocked(o, to, max(dist - 0.6, 0.05))) sum += c * (tot / w[pick]);   // (it stops short of the lamp's own head)
+    }
+    return sum * 0.5;
+}
+// the bounce: one ray into the hemisphere; what it meets is lit by the sun (if that sees it), the sky and its own glow, and
+// that light comes back coloured by it. Cosine-weighted, so the irradiance is pi times what is seen, the pi folded in
+vec3 traceBounce(vec3 o, vec3 N, vec2 s) {
+    vec3 nt, nb; basis(N, nt, nb);
+    float a = s.x * 6.2831853, rr = sqrt(s.y);
+    vec3 D = normalize(nt * (cos(a) * rr) + nb * (sin(a) * rr) + N * sqrt(max(0.0, 1.0 - s.y)));
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, uTlas, gl_RayFlagsOpaqueEXT, 0xFFu, o, 0.02, D, 40.0);
+    while (rayQueryProceedEXT(q)) {}
+    if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT) return vec3(0.0);   // (the sky: the shaders' ambient has it)
+    uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true)) + uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
+    uvec2 m = mt[id];
+    vec3 alb = vec3(float(m.x & 255u), float((m.x >> 8) & 255u), float((m.x >> 16) & 255u)) / 255.0;
+    if ((m.x >> 24) == 255u) return alb * 3.0;   // a lamp or neon: its own glow (shaders.h: emis = vC*3)
+    vec3 nh = normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q, true)) * octN(m.y)); if (dot(nh, D) > 0.0) nh = -nh;
+    vec3 h = o + D * rayQueryGetIntersectionTEXT(q, true) + nh * 0.05;
+    float ndl = dot(nh, pc.sun.xyz), sunL = ndl > 0.0 && !blocked(h, pc.sun.xyz, pc.prm.x) ? ndl : 0.0;
+    vec3 e = alb * (pc.sunCol.rgb * sunL + pc.sky.rgb * (0.6 + 0.4 * nh.y));
+    return min(e, vec3(4.0));   // (a firefly's worth at most)
+}
+
 void main() {
     ivec2 pix = ivec2(gl_GlobalInvocationID.xy), size = imageSize(oRaw);
     if (pix.x >= size.x || pix.y >= size.y) return;
     vec4 P = imageLoad(gPos, pix);
-    if (P.w < 0.5) { imageStore(oRaw, pix, vec4(1.0, 1.0, 0.0, 1.0)); return; }   // sky: nothing to shade
+    if (P.w < 0.5) { imageStore(oRaw, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oLit, pix, vec4(0.0)); return; }   // sky: nothing to shade
     vec3 N = normalize(imageLoad(gNrm, pix).xyz), o = P.xyz + N * pc.prm.y;
     vec2 r = rnd2(pix, pc.frm.x);
 
@@ -59,4 +122,8 @@ void main() {
         ao = blocked(o, D, pc.prm.z) ? 0.0 : 1.0;
     }
     imageStore(oRaw, pix, vec4(sun, ao, 0.0, 1.0));
+    vec3 lit = vec3(0.0); uint seed = hashU(uint(pix.x) * 1973u + uint(pix.y) * 9277u + pc.frm.x * 26699u);
+    if ((pc.frm.w & 1u) != 0u) lit += traceLights(o, N, seed);
+    if ((pc.frm.w & 2u) != 0u) lit += traceBounce(o, N, fract(r + vec2(0.7548777, 0.5698403)));
+    imageStore(oLit, pix, vec4(lit, 1.0));
 }

@@ -12,6 +12,35 @@ static bool g_noCarTess = false, carTessPass = false; static int carTessDrawn = 
 static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
+#ifdef FCF_RT
+// 3.6.10.74 what the ray tracer lights with this frame: the street lamps, the neon, your headlights and the other cars',
+// as the shaders had them (nightLights, headlights; the same colours and strengths), the nearest that matter most; and
+// the sun's and sky's light, for the bounce
+static void rtFeed(V3 cam) {
+    const TrackDef& d = *W.def; const WxDef& w = wx(); float night = d.night;
+    float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3; V3 grey(lum * 0.85f, lum * 0.88f, lum * 0.95f);
+    V3 skyT = d.skyTop * (1 - w.grey) + grey * (w.grey * 0.85f), skyH = d.skyHor * (1 - w.grey) + grey * w.grey;
+    rt::setSky(d.sunCol * w.sun * (1 - 0.35f * w.grey), skyT * 0.6f + skyH * 0.35f + V3(0.05f, 0.045f, 0.04f));
+    struct L { float v[12]; float score; }; std::vector<L> ls;
+    auto add = [&](V3 p, float range, V3 c, float kind, V3 aim, float cone, float strength) {
+        float d2 = dot(p - cam, p - cam); if (d2 > 160.0f * 160.0f) return;
+        L l = { { p.x, p.y, p.z, range, c.x, c.y, c.z, kind, aim.x, aim.y, aim.z, cone }, strength / (d2 + 400.0f) }; ls.push_back(l); };
+    if (night > 0.5f) {
+        const float A = World::GRID0 + 3.6f + World::GRID * 0.5f;   // (scene.h uLampA; shaders.h lampAt)
+        for (int j = 0; j < 49; j++) for (int i = 0; i < 49; i++) { size_t k = (size_t)j * 49 + i; if (k >= W.lampY.size() || std::isnan(W.lampY[k])) continue;
+            add(V3(A + 27.0f * i - 0.45f, W.lampY[k] + 5.05f, A + 27.0f * j - 0.45f), 40, V3(0.85f, 0.92f, 1.0f), 0, V3(0, -1, 0), 0, 3); }
+        for (size_t i = 0; i + 5 < W.neon.size(); i += 6) add(V3(W.neon[i], W.neon[i + 1], W.neon[i + 2]), 25, V3(W.neon[i + 3], W.neon[i + 4], W.neon[i + 5]), 2, V3(0, 0, 0), 0, 1);
+        int idx[NAI]; int n = 0; for (int k = 0; k < NAI; k++) if (!ai[k].dead && !ai[k].sunk) idx[n++] = k;
+        for (int s = 0; s < n && showAI(); s++) { const Car& c = ai[idx[s]]; V3 f(sinf(c.yaw), 0, cosf(c.yaw));
+            add(c.pos + V3(0, 0.75f, 0) + f * 2.4f, 80, V3(1.0f, 0.93f, 0.78f), 1, norm(f + V3(0, -0.07f, 0)), 0.80f, 4); }   // (2.4 m ahead: out of the car's own body)
+        if (!player.dead) { V3 hf(sinf(player.yaw), 0, cosf(player.yaw));
+            add(player.pos + V3(0, 0.75f, 0) + hf * 2.4f, 80, V3(1.0f, 0.93f, 0.78f) * night, 1, norm(hf + V3(0, -0.07f + sinf(player.pitch), 0)), 0.78f, 20); }
+    }
+    std::sort(ls.begin(), ls.end(), [](const L& a, const L& b) { return a.score > b.score; });
+    std::vector<float> flat; for (size_t i = 0; i < ls.size() && i < 64; i++) flat.insert(flat.end(), ls[i].v, ls[i].v + 12);
+    rt::setLights(flat.data(), (int)(flat.size() / 12)); rtLightsN = (int)(flat.size() / 12);
+}
+#endif
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
 #ifdef FCF_GFX_XSDK
@@ -45,7 +74,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
     p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
 #ifdef FCF_RT
-    p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
+    p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtLit", RT_UNIT_LIT); p.i1("uRtLights", rtFrameOn && !envPass && rt::features() ? 1 : 0); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
 #endif
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);

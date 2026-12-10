@@ -194,7 +194,7 @@ static void drawHUD() {
                     "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)",
                     "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)",
                     "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)", ""};
-            static const char* rtHelp[4] = { "SHADOW MAP: WORKS ON EVERY GPU", "SUN SHADOWS TRACED AT HALF RESOLUTION", "FULL-RESOLUTION SHADOWS + CONTACT SHADOWS", "LONGER SHADOWS + DEEPER CONTACT SHADOWS" };
+            static const char* rtHelp[4] = { "SHADOW MAP: WORKS ON EVERY GPU", "SUN SHADOWS TRACED AT HALF RESOLUTION", "FULL SHADOWS, CONTACT SHADOWS, LAMPS NEON AND HEADLIGHTS CAST SHADOWS", "ALL OF MEDIUM, PLUS LIGHT BOUNCING OFF SURFACES" };   // (3.6.10.74)
             if (rt::available()) snprintf(v[12], 48, "%s", RT_PRESET_NAME[rt::preset()]); else snprintf(v[12], 48, "NOT ON THIS MACHINE");
             snprintf(v[9], 48, "%s", !detailCanHigh ? "LEAN (THIS MACHINE)" : optDetail ? "HIGH" : "LEAN");
             snprintf(v[10], 48, "%s", optMB == 2 ? "HIGH" : optMB ? "LOW" : "OFF"); snprintf(v[11], 48, "%s", !depthCopyOK() ? "NOT ON THIS MACHINE" : optDof ? "ON" : "OFF");
@@ -700,7 +700,7 @@ static void render(int fbw, int fbh) {
         pGbuf.use(); pGbuf.m4("uVP", VPg); pGbuf.m4("uModel", ident()); pGbuf.v3("uCamPos", eye); fall::setHide(pGbuf);
         W.terrain.draw(); W.props.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
         drawCars(pGbuf, false, true); drawWreckage(pGbuf, false);
-        rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
+        rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
     }
 #endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);

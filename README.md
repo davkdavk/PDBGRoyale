@@ -92,18 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.6.10.73
+## What's new in 3.6.10.74
 
-- **Ray-traced lighting, through Vulkan (PC, Linux).** On a card that can trace rays (RTX 20 and later, RX 6000 and
-  later, Intel Arc), Vulkan now runs beside OpenGL on the same card and fires real rays every frame. Each pixel sends a
-  ray at the sun, so shadows reach as far as you can see, not the ~100 m round the car the shadow map covers, and they
-  soften at the edges over a few frames. On Medium and High, a short ray into the space around each pixel also darkens
-  corners, kerbs and the ground under cars. Pick **Off, Low, Medium or High** under **VIDEO → RAY TRACED LIGHTING**. The
-  game picks Low on a dedicated card and Off otherwise, and falls back to the shadow map if anything goes wrong.
-  Windows, phones, the web and the 360 keep the shadow map for now. Details are in `docs/RT.md`.
-- **The road gets the sun.** The road's triangles face downward, so the dry road was lit as if it faced into the
-  ground: it never had direct sunlight, and cars never cast sun shadows on it. It does now, in every build, so dry roads
-  look brighter.
+- **Lamps, neon and headlights cast real shadows (ray tracing, Medium and High).** At night, every pixel now traces rays
+  to the lights round it: the street lamps, the neon on the Deco buildings, your headlights and the other cars'. Lamp
+  posts, cars, people and buildings block that light, so neon washes the front of the building it hangs on but not the
+  street round the corner, and a car in your headlights throws a long shadow ahead. The lights are as bright as before;
+  what's new is that things stand in their way.
+- **Light bounces (ray tracing, High).** One more ray per pixel picks up the colour of whatever is nearby, lit by the
+  sun, the sky or its own glow, and brings that light back. A sunlit wall warms the pavement beside it, shaded streets
+  get a little light from the buildings round them, and neon tints the ground near it.
+- **The Linux download has ray tracing.** GitHub's Linux build now has the Vulkan headers, so the Linux client on the
+  release page has it built in. The game still starts, with the shadow map, on a machine without Vulkan.
 
 ## For developers and AI models
 

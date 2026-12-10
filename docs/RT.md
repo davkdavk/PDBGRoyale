@@ -89,3 +89,24 @@ run with `--shot` and read `rtMs`, or watch it in a frame profiler.
 * Headlight, street-lamp and lightning shadows.
 * BLAS compaction; refit instead of a rebuild for very large instance counts.
 * Windows build recipe (the code has the Win32 paths; the Makefile is Linux only).
+
+## 3.6.10.74: traced lights and the bounce
+
+Two more things ride on the same trace, written to a third shared image (`lit`, rgba16f, unit 5) and carried over the
+frames by the same denoiser (with the same history, clamped to the neighbourhood, the new sample first eased halfway to
+its neighbours' average):
+
+- **Lights (Medium and High).** Each frame `rtFeed()` (scene.h) lists up to 64 lights: the street lamps, the neon (the
+  Deco buildings' bands and blade signs, recorded as they are built: `World::neon`), the other cars' headlights and yours,
+  with the same colours and strengths the shaders' `nightLights()` / `headlights()` gave them, nearest and strongest
+  first. Each pixel picks two of them, each as likely as the light it would give unshadowed, and sends a shadow ray to
+  each (stopping 0.6 m short of the light); weighted back, that is the sum over all of them, without bias, for two
+  rays. `headlights()` returns the result (`FCF_GLSL_RT_LIGHTS`), so the brightness matches the old lights; what changes
+  is that lamp posts, cars, people and walls block them.
+- **The bounce (High).** One cosine-weighted ray per pixel, 40 m. Where it hits, the triangle's colour and normal come
+  from a buffer made when its mesh was uploaded (two words a triangle; the instance's custom index is where its mesh's
+  start); that surface is lit by the sun (a second ray checks the sun sees it), the sky, and its own glow if it is a lamp
+  or neon (material 6). The light it sends back, coloured by it, is added in `headlights()` too. The sky itself is left
+  to the shaders' ambient.
+
+Report fields: `rtLights` (the lights traced this frame), `rtFeat` (1 lights, 2 bounce).

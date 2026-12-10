@@ -13,6 +13,11 @@ layout(set = 0, binding = 2, rgba16f) uniform readonly image2D iHist;     // las
 layout(set = 0, binding = 3, rgba32f) uniform readonly image2D gPrevPos;  // last frame's positions
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D oVis;     // shared with GL: what the scene shaders sample
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D oHist;    // next frame's history
+// 3.6.10.74 the traced lights and bounce (rgb), carried over the frames the same way, with the same history
+layout(set = 0, binding = 6, rgba16f) uniform readonly image2D iRawL;
+layout(set = 0, binding = 7, rgba16f) uniform readonly image2D iHistL;
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D oLit;     // shared with GL
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D oHistL;
 
 layout(push_constant) uniform Push {
     mat4 prevVP;    // last frame's view-projection (GL clip space)
@@ -24,19 +29,21 @@ void main() {
     ivec2 pix = ivec2(gl_GlobalInvocationID.xy), size = imageSize(oVis);
     if (pix.x >= size.x || pix.y >= size.y) return;
     vec4 cur = imageLoad(iRaw, pix), P = imageLoad(gPos, pix);
-    if (P.w < 0.5) { imageStore(oVis, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oHist, pix, vec4(1.0, 1.0, 0.0, 1.0)); return; }
+    vec3 curL = imageLoad(iRawL, pix).rgb;
+    if (P.w < 0.5) { imageStore(oVis, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oHist, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oLit, pix, vec4(0.0)); imageStore(oHistL, pix, vec4(0.0)); return; }
 
     // this frame's neighbourhood, same surface only (do not let the road clamp the car)
     float tol = 0.08 + 0.006 * length(P.xyz - pc.cam.xyz);
-    vec2 mn = cur.rg, mx = cur.rg;
+    vec2 mn = cur.rg, mx = cur.rg; vec3 mnL = curL, mxL = curL, avL = vec3(0.0); float nL = 0.0;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         ivec2 q = clamp(pix + ivec2(x, y), ivec2(0), size - 1);
         vec4 qp = imageLoad(gPos, q);
-        if (qp.w > 0.5 && length(qp.xyz - P.xyz) < tol * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s); }
+        if (qp.w > 0.5 && length(qp.xyz - P.xyz) < tol * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s);
+            vec3 sl = imageLoad(iRawL, q).rgb; mnL = min(mnL, sl); mxL = max(mxL, sl); avL += sl; nL += 1.0; }
     }
 
     // history: bilinear over the four texels around the reprojected point, each kept only if it saw this surface
-    vec2 hist = vec2(0.0); float hw = 0.0, hn = 0.0;
+    vec2 hist = vec2(0.0); float hw = 0.0, hn = 0.0; vec3 histL = vec3(0.0);
     vec4 c = pc.prevVP * vec4(P.xyz, 1.0);
     if (pc.cam.w < 0.5 && c.w > 0.0) {
         vec2 fp = (c.xy / c.w * 0.5 + 0.5) * vec2(size) - 0.5, b = floor(fp), f = fp - b;
@@ -47,17 +54,24 @@ void main() {
             if (pp.w < 0.5 || length(pp.xyz - P.xyz) > tol) continue;
             float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
             vec4 h = imageLoad(iHist, q);
-            hist += h.rg * w; hn += h.b * w; hw += w;
+            hist += h.rg * w; hn += h.b * w; hw += w; histL += imageLoad(iHistL, q).rgb * w;
         }
     }
-    vec3 res;
+    vec3 res, resL;
+    // the light is noisier (one or two picks among many lights, one bounce ray): this frame's own sample is first eased
+    // towards its neighbours' average, and its history may run twice as long (still clamped, so a moving light keeps up)
+    vec3 smL = nL > 0.0 ? mix(curL, avL / nL, 0.5) : curL;
     if (hw > 1e-3) {
-        hist = clamp(hist / hw, mn, mx); hn /= hw;
+        hist = clamp(hist / hw, mn, mx); hn /= hw; histL = clamp(histL / hw, mnL, mxL);
         float a = max(pc.prm.x, 1.0 / (hn + 1.0));
         res = vec3(mix(hist, cur.rg, a), min(hn + 1.0, pc.prm.y));
+        resL = mix(histL, smL, max(pc.prm.x * 0.5, 1.0 / (hn + 1.0)));
     } else {
         res = vec3(cur.rg, 1.0);   // nothing to reuse: start again from this sample
+        resL = smL;
     }
     imageStore(oVis, pix, vec4(res, 1.0));
     imageStore(oHist, pix, vec4(res, 1.0));
+    imageStore(oLit, pix, vec4(resL, 1.0));
+    imageStore(oHistL, pix, vec4(resL, 1.0));
 }
