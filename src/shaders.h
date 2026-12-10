@@ -290,14 +290,16 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 /* (as plain strings, line by line: a raw string across lines inside #define is an error to older g++, even in a skipped #ifdef) */
 #define FCF_GLSL_RT \
 "uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;\n" \
+"uniform float uRtLoose;   // 3.7.1 metres more to match by: the grass (not traced itself) takes the ground's light round it\n" \
 "uniform int uRtLights; uniform sampler2D uRtLit;   // 3.7 the lamps' neon's and headlights' light traced, and the bounce: headlights() returns it\n" \
 "vec3 gLit = vec3(0.0); bool gLitOk = false;\n" \
+"float gSrc = 0.0;   // 3.7.1 --rtview 3: where this pixel's sunlight came from (1 traced, 2 the near shadow map, 3 the far one)\n" \
 "uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion\n" \
 "// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it\n" \
 "// traced is to this one, so a car's edge does not pick up the road's light. False if none is near\n" \
 "bool shadowRt(vec3 wp, out vec2 va){\n" \
 "  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;\n" \
-"  float tol = 0.06 + 0.004*length(wp - uCamPos), ws = 0.0; va = vec2(0.0);\n" \
+"  float tol = 0.06 + 0.004*length(wp - uCamPos) + uRtLoose, ws = 0.0; va = vec2(0.0);\n" \
 "  for(int i=0;i<4;i++){\n" \
 "    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);\n" \
 "    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;\n" \
@@ -309,13 +311,18 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 "}\n" \
 "\n"
 #define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.7: shadow() has already been called, and fetched it) */
-#define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; return va.x; } }\n"
-#define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6; }\n"   /* (magenta: no shadow() call: the sky, decals) */
+#define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; gSrc = 1.0; return va.x; } }\n"
+#define FCF_GLSL_RT_SRC_NEAR "gSrc = 2.0;"
+#define FCF_GLSL_RT_SRC_FAR "gSrc = 3.0;"
+#define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6;\n" \
+"    if(uRtView == 3) c = (gSrc > 2.5 ? vec3(0.1, 0.2, 1.0) : gSrc > 1.5 ? vec3(1.0, 0.15, 0.1) : gSrc > 0.5 ? vec3(0.1, 1.0, 0.2) : vec3(0.5, 0.0, 0.5))*(0.35 + 0.65*max(gSun, 0.0)); }\n"   /* (3.7.1 3: green traced, red the near shadow map, blue the far one; darker where shadowed) */   /* (magenta: no shadow() call: the sky, decals) */
 #else
 #define FCF_GLSL_RT ""
 #define FCF_GLSL_RT_LIGHTS ""
 #define FCF_GLSL_RT_SHADOW ""
 #define FCF_GLSL_RT_VIEW ""
+#define FCF_GLSL_RT_SRC_NEAR ""
+#define FCF_GLSL_RT_SRC_FAR ""
 #endif
 static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
@@ -382,14 +389,29 @@ vec3 skyColor(vec3 d){
 float gAO = 1.0, gSun = -1.0;   // (3.6.10.73 the traced occlusion, set by shadow(); and the sun's visibility, for --rtview)
 vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO; }
 )" FCF_GLSL_RT R"(
+#ifdef FCF_HIGH
+// 3.7.1 the far shadow map (game.cpp FCF_FAR_SHADOW): coarse, 840 m across, for where the near one does not reach
+uniform sampler2DShadow uShadowFar; uniform mat4 uLightVPFar; uniform int uFarOn;
+float shadowFar(vec3 wp, vec3 n){
+  if(uFarOn == 0) return 1.0;
+  vec4 lp = uLightVPFar*vec4(wp + n*0.7, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
+  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
+  float r = 0.0; vec2 t = vec2(1.0/2048.0);
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadowFar, vec3(s.xy + vec2(x,y)*t, s.z-0.0016));
+  return mix(1.0, r/9.0, 1.0-smoothstep(0.40, 0.5, max(abs(s.x-0.5), abs(s.y-0.5))));
+}
+#define FCF_FAR(wp, n) shadowFar(wp, n)
+#else
+#define FCF_FAR(wp, n) 1.0
+#endif
 float shadow(vec3 wp, vec3 n){
 )" FCF_GLSL_RT_SHADOW R"(
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
-  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
+  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0){ )" FCF_GLSL_RT_SRC_FAR R"( gSun = FCF_FAR(wp, n); return gSun; }   // (3.7.1 past the near map: the far one)
   float r = 0.0; vec2 t = vec2(1.0/2048.0);
   for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z-0.0012));
-  float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
-  gSun = mix(1.0, r/9.0, edge); return gSun;
+  float edge = 1.0-smoothstep(0.30, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));   // (3.7.1 a wider hand-over, 0.30 from 0.42: the far map's softer shadow blends in)
+  )" FCF_GLSL_RT_SRC_NEAR R"( gSun = mix(FCF_FAR(wp, n), r/9.0, edge); return gSun;
 }
 // the fog's optical depth to d along rd, from the eye: thickest at the ground where you are (uFogBase) and thinning upwards (half
 // as thick every 17 m), so roofs and hills stand out of it (3.5 HIGH; 3.6.10.66 every platform: a phone and the web had fog by
@@ -1043,6 +1065,10 @@ uniform float uUnder;   // 3.6.10.20 seen from under the surface
 uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr, uSSR; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
 float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
 uniform mat4 uVP;   // (3.6.10.22 for the reflections: where a point of the world is on the screen)
+// 3.7.1 ray-traced refraction (rt.h; trace.comp traceRefr): for each pixel under the sea, where the bent ray met something
+// (xyz) and its colour, packed (w; -1: nothing traced there). At the trace's size; uRtRScr the screen's
+uniform sampler2D uRtRefr; uniform int uRtRefrOn; uniform vec2 uRtRScr;
+vec3 unpackC(float w){ uint u = uint(w); vec3 q = vec3(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u))/255.0; return q*q*2.0; }
 // 3.6.10.22 reflections that show the world (HIGH, with the sea's refraction copy): the mirrored ray is walked through
 // the picture taken before the sea was drawn; where it passes behind something, that is what the water shows there.
 // xyz the colour, w how much of it (0: nothing hit, the sky stays)
@@ -1145,7 +1171,29 @@ void main(){
     vec3 colU = mix(mirror, above*vec3(0.75, 0.95, 1.0) + uSunCol*pow(max(dot(-V, uSunDir), 0.0), 60.0)*1.5, win);
     finish(applyFog(colU, vP), 1.0); return;
   }
-  if(uRefr > 0.5){
+  bool rtR = false;
+  if(uRtRefrOn == 1){
+    // 3.7.1 traced: the ray bent where it entered the water and followed to what it met, so the sea bed shows where it
+    // really is (nearer and shallower than straight through), and what is hidden from the camera, or off the screen,
+    // still shows. The waves bend it a little more: a quarter of the surface's tilt, along the way through the water.
+    // Where the screen's picture shows that very point, its colour (textured, lit as drawn); elsewhere the trace's own
+    vec4 r = texelFetch(uRtRefr, ivec2(gl_FragCoord.xy/uRtRScr*vec2(textureSize(uRtRefr, 0))), 0);
+    if(r.w > -0.5){
+      rtR = true; vec3 H = r.xyz; float thick = clamp(length(H - vP), 0.0, 60.0);
+      vec3 src = unpackC(r.w);
+      if(uRefr > 0.5){
+        vec4 c0 = uVP*vec4(H, 1.0); vec3 s0 = c0.xyz/max(c0.w, 1e-3)*0.5 + 0.5;
+        if(c0.w > 0.05 && s0.x > 0.0 && s0.x < 1.0 && s0.y > 0.0 && s0.y < 1.0 && abs(linZ(texture(uRefrDep, s0.xy).r) - linZ(s0.z)) < 0.35 + 0.02*linZ(s0.z)){
+          vec3 Hw = H; Hw.xz += clamp(n.xz*0.25*thick, vec2(-1.5), vec2(1.5));
+          vec4 c1 = uVP*vec4(Hw, 1.0); vec2 s1 = clamp(c1.xy/max(c1.w, 1e-3)*0.5 + 0.5, vec2(0.002), vec2(0.998));
+          src = texture(uRefrTex, linZ(texture(uRefrDep, s1).r) > linZ(gl_FragCoord.z) ? s1 : s0.xy).rgb;   // (not where the wobble picks up something in front of the sea)
+        }
+      }
+      vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
+      body = src*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+    }
+  }
+  if(!rtR && uRefr > 0.5){
     vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
     vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
     float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
@@ -1167,7 +1215,7 @@ void main(){
   col = mix(col, vec3(0.9)*(ambient(n)+uSunCol*0.6*sh), clamp(foam + crest*crest*0.6,0.0,1.0)*0.85);
   float a = clamp(depth*1.1+0.25, 0.0, 1.0);
 #ifdef FCF_WSIM
-  a = max(a, step(0.5, uRefr));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
+  a = max(a, max(step(0.5, uRefr), rtR ? 1.0 : 0.0));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
 #endif
   finish(applyFog(col, vP), a);
 }

@@ -92,18 +92,21 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7
+## What's new in 3.7.1
 
-- **Lamps, neon and headlights cast real shadows (ray tracing, Medium and High).** At night, every pixel now traces rays
-  to the lights round it: the street lamps, the neon on the Deco buildings, your headlights and the other cars'. Lamp
-  posts, cars, people and buildings block that light, so neon washes the front of the building it hangs on but not the
-  street round the corner, and a car in your headlights throws a long shadow ahead. The lights are as bright as before;
-  what's new is that things stand in their way.
-- **Light bounces (ray tracing, High).** One more ray per pixel picks up the colour of whatever is nearby, lit by the
-  sun, the sky or its own glow, and brings that light back. A sunlit wall warms the pavement beside it, shaded streets
-  get a little light from the buildings round them, and neon tints the ground near it.
-- **The Linux download has ray tracing.** GitHub's Linux build now has the Vulkan headers, so the Linux client on the
-  release page has it built in. The game still starts, with the shadow map, on a machine without Vulkan.
+- **You see through the water properly (ray tracing, Medium and High).** Each ray from the camera now bends where it
+  enters the sea and is followed to what it meets: the sea bed, a pile, a hull. So the bottom shows where it really is
+  (nearer and shallower than straight through), and things under the water show even where the picture had nothing to
+  copy from, such as the edge of the screen or behind a boat.
+- **No more line of sunlight across the grass.** With ray tracing on, the grass was the one thing still lit by the old
+  shadow map, which only reaches a short way; past its edge the grass was in full sun while the ground under it was in
+  traced shade. The grass now takes the traced light of the ground it grows from.
+- **A fallen building takes its shadow with it (ray tracing).** The ray tracer still had the building standing, so its
+  shadow stayed on the street after it came down.
+- **Shadows carry on into the distance with ray tracing off (PC, HIGH).** A second, wider shadow map covers 840 m, so a
+  hill's or a building's shadow no longer ends in a line a little way ahead of you.
+- **Smoother with ray tracing on.** Growing new grass as you move no longer makes the graphics card stop and wait.
+- `--rtview 3` shows where each pixel's sunlight came from: green traced, red the near shadow map, blue the far one.
 
 ## For developers and AI models
 

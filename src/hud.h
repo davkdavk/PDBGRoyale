@@ -620,6 +620,9 @@ static void render(int fbw, int fbh) {
     camFovNow = fov; camAspNow = asp; M4 V = lookAt(eye, camTgt, debugTop ? V3(0, 0, -1) : upv), P = perspective(fov * M_PI / 180, asp, 0.3f, 6000); lastVP = mul(P, V);
     scopeByPost = false;
     gfx::bind(0, shadowTex); gfx::bind(1, cubeTex); gfx::bind(2, W.htex);
+#ifdef FCF_FAR_SHADOW
+    gfx::bind(3, 0);   // (3.7.1 the far shadow map goes here once drawn; not bound while it is drawn into)
+#endif
 #ifdef FCF_GFX_XSDK
     if (xsdkPasses == 0) {
         if (DRAW_MASK == 0) traceDraw("clear only");
@@ -646,6 +649,20 @@ static void render(int fbw, int fbh) {
         drawCars(pDepth, false, true); drawWreckage(pDepth, false);
         rt::endInstances();
         gfx::offset(0, 0);
+#ifdef FCF_FAR_SHADOW
+        // 3.7.1 the far map: the land and everything on it (not the cars: too small to see at that range), 840 m across, its
+        // middle 230 m ahead of where you look, so it reaches well past the near map's edge and a little behind you
+        farOn = farFBO && !debugTop && !g_noFar && detailHigh();
+        if (farOn) { PROF("far shadow map");
+            V3 fl = camTgt - eye; fl.y = 0; float fll = len(fl); fl = fll > 1e-3f ? fl * (1 / fll) : V3(0, 0, 1);
+            V3 fc = eye + fl * (FAR_R * 0.55f); fc.y = 0;
+            lightVPFar = mul(ortho(-FAR_R, FAR_R, -FAR_R, FAR_R, 1, 1700), lookAt(fc + W.def->sun * 800, fc, V3(0, 1, 0)));
+            gfx::use(farFBO, 2048, 2048); gfx::clear(false, true); gfx::offset(2.0f, 4.0f);
+            pDepth.use(); pDepth.m4("uVP", lightVPFar); pDepth.m4("uModel", ident()); fall::setHide(pDepth);
+            W.terrain.draw(); W.props.draw(); if (pDepth.has("uHideN")) pDepth.f1("uHideN", 0);
+            gfx::offset(0, 0); gfx::bind(3, farTex);
+        }
+#endif
     }
     // ---- dynamic environment cubemap around the player's car (2 faces per frame) ----
     static const V3 dirs[6] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} }, ups[6] = { {0,-1,0},{0,-1,0},{0,0,1},{0,0,-1},{0,-1,0},{0,-1,0} };
@@ -700,6 +717,7 @@ static void render(int fbw, int fbh) {
         pGbuf.use(); pGbuf.m4("uVP", VPg); pGbuf.m4("uModel", ident()); pGbuf.v3("uCamPos", eye); fall::setHide(pGbuf);
         W.terrain.draw(); W.props.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
         drawCars(pGbuf, false, true); drawWreckage(pGbuf, false);
+        { float hb[24]; int hn = fall::hideFloats(hb); rt::setHide(hb, hn); }   // (3.7.1 a fallen building casts no traced shadow)
         rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
     }
 #endif

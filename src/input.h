@@ -876,6 +876,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"rtFrames\":%d,", rtFrames);
     fprintf(o, "\"rtLights\":%d,", rtLightsN);   // 3.7 the lights traced this frame
     fprintf(o, "\"rtFeat\":%d,", rt::features());
+    fprintf(o, "\"rtRefr\":%d,", (int)rtRefrOn);   // 3.7.1 the sea drew the traced refraction
     fprintf(o, "\"aa\":%d,", vidAA);
     fprintf(o, "\"af\":%d,", vidAF);
     fprintf(o, "\"full\":%d,", (int)vidFull);

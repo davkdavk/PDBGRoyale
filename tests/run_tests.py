@@ -377,11 +377,27 @@ def render_ray_traced_lighting():
     check("vec3 traceLights(" in src2 and "vec3 traceBounce(" in src2 and "FCF_GLSL_RT_LIGHTS" in src, "lights and bounce traced; headlights() takes them")
     _shot("rt_night_off", "--track", 3, "--state", 3, "--noeyes", "--rt", 0, "--frames", 8); a0 = _shot.last
     _shot("rt_night_med", "--track", 3, "--state", 3, "--noeyes", "--rt", 2, "--frames", 8); a2 = _shot.last
-    check(a2[1]["rtFeat"] == 1 and a2[1]["rtLights"] >= 8, "Medium at night: the lights near you traced", (a2[1]["rtFeat"], a2[1]["rtLights"]))
+    check(a2[1]["rtFeat"] & 3 == 1 and a2[1]["rtLights"] >= 8, "Medium at night: the lights near you traced", (a2[1]["rtFeat"], a2[1]["rtLights"]))
     n = min(len(a0[0]), len(a2[0])); moved = sum(1 for i in range(0, n - 2, 21) if max(abs(a0[0][i + k] - a2[0][i + k]) for k in range(3)) > 30) / (n / 21)
     check(moved > 0.01, "the neon and lamps light the street differently once their light is traced (share of the picture)", round(moved, 3))
     _shot("rt_day_high", "--track", 0, "--state", 3, "--noeyes", "--rt", 3, "--frames", 6); a3 = _shot.last
-    check(a3[1]["rtFeat"] == 3 and a3[1]["rtLights"] == 0, "High by day: the bounce, and no lamps lit", (a3[1]["rtFeat"], a3[1]["rtLights"]))
+    check(a3[1]["rtFeat"] & 3 == 3 and a3[1]["rtLights"] == 0, "High by day: the bounce, and no lamps lit", (a3[1]["rtFeat"], a3[1]["rtLights"]))
+    # 3.7.1 (the user: refraction through the water, traced; a line of sunlight across the grass; building shadows where no
+    # building stands). Where there is a sea, Medium and High bend the camera's ray into the water and follow it (rtFeat 4);
+    # the grass takes the traced light of the ground under it; rays pass a fallen building; and with tracing off a far
+    # shadow map carries the shadows on where the near one ends
+    vk = open(os.path.join(ROOT, "src", "rt_vk.h")).read(); sc = open(os.path.join(ROOT, "src", "scene.h")).read()
+    check("vec4 traceRefr(" in src2 and "refract(I, vec3(0.0, 1.0, 0.0), 1.0 / 1.333)" in src2 and "uRtRefrOn" in src, "the ray bends into the water; the sea's shader takes what it met")
+    check("bool hidden(vec3 p)" in src2 and "rt::setHide" in open(os.path.join(ROOT, "src", "hud.h")).read(), "rays pass what stood on a fallen building's lot")
+    check('pGrass.f1("uRtLoose", 2.5f)' in sc and "uRtLoose" in src, "the grass takes the ground's traced light")
+    check("float shadowFar(" in src and "FCF_FAR_SHADOW" in open(os.path.join(ROOT, "src", "game.cpp")).read(), "a far shadow map past the near one")
+    check("it->second.as) { vkDeviceWaitIdle" in vk, "a mesh never traced (the grass's squares) does not stall the GPU when it is made again")
+    sea = ("--track", 6, "--state", 3, "--mode", 1, "--detail", 1, "--noeyes", "--skip", 300, "--frames", 5, "--cam", 600, 12, 20, 590, -3, 64)
+    _shot("rt_sea_off", *sea, "--rt", 0); s0 = _shot.last
+    _shot("rt_sea_med", *sea, "--rt", 2); s2 = _shot.last
+    check(s2[1]["rtFeat"] == 5 and s2[1]["rtRefr"] == 1 and s0[1]["rtRefr"] == 0, "Medium over the shallows: the sea drew the traced refraction", (s2[1]["rtFeat"], s2[1]["rtRefr"], s0[1]["rtRefr"]))
+    n = min(len(s0[0]), len(s2[0])); blue = sum(1 for i in range(0, n - 2, 21) if s2[0][i] > s2[0][i + 2] + 15) / (n / 21)
+    check(blue > 0.25, "and the sea is still sea (share of the picture bluer than red)", round(blue, 3))
 
 
 @test

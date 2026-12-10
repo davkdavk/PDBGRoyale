@@ -39,6 +39,7 @@ static void rtFeed(V3 cam) {
     std::sort(ls.begin(), ls.end(), [](const L& a, const L& b) { return a.score > b.score; });
     std::vector<float> flat; for (size_t i = 0; i < ls.size() && i < 64; i++) flat.insert(flat.end(), ls[i].v, ls[i].v + 12);
     rt::setLights(flat.data(), (int)(flat.size() / 12)); rtLightsN = (int)(flat.size() / 12);
+    rt::setSea(!W.space && W.water.n > 0, tideNow(T));   // (3.7.1 the refraction's sea level)
 }
 #endif
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
@@ -73,8 +74,12 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : underSea ? 0.014f : d.fogDen * w.fog);
     if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
     p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
+#ifdef FCF_FAR_SHADOW
+    p.i1("uShadowFar", 3); p.m4("uLightVPFar", lightVPFar); p.i1("uFarOn", farOn ? 1 : 0);   // (3.7.1)
+#endif
+   
 #ifdef FCF_RT
-    p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtLit", RT_UNIT_LIT); p.i1("uRtLights", rtFrameOn && !envPass && rt::features() ? 1 : 0); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
+    p.f1("uRtLoose", 0); p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtLit", RT_UNIT_LIT); p.i1("uRtLights", rtFrameOn && !envPass && rt::features() ? 1 : 0); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
 #endif
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);
@@ -523,7 +528,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if(DRAW_MASK & DM_TERRAIN) W.terrain.draw();
         if(DRAW_MASK & DM_PROPS) W.props.draw();
 #ifndef FCF_XENOS_CULL
-        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); grass::draw(cam); }
+        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); grass::draw(cam); }   // (3.7.1 the grass: the traced light of the ground it grows from)
 #endif
 #endif
     }
@@ -603,7 +608,10 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); }
+            // 3.7.1 the traced refraction (rt.h), on unit 13 (the people's materials' and the fog's: neither is drawn with the sea; each binds its own)
+            bool rr = rtFrameOn && mainPass && !envPass && !underSea && (rt::features() & 4) && rt::bindRefr(13); rtRefrOn = rr; pw.i1("uRtRefrOn", rr ? 1 : 0);
+            if (rr) { pw.i1("uRtRefr", 13); pw.f2("uRtRScr", rtScrW, rtScrH); } }
 #endif
         setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
         {   // 3.6.10.34 a boat's wake: its points newest first (the 360's lean shader takes every other one, 8) and the stern

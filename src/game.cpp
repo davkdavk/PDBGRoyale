@@ -290,6 +290,15 @@ enum DrawMaskBits { DM_SKY=1, DM_TERRAIN=2, DM_PROPS=4, DM_WATER=8, DM_CARS=16, 
 #define DRAW_MASK 383
 #endif
 static M4 lightVP;
+// 3.7.1 the far shadow map (the user: a line across the grass where the sunlight starts, just past the bonnet). The sun's
+// shadow map covers ~105 m round the car (46 m on foot); past it everything was sunlit, so in a hill's or a building's
+// shadow the light switched on in a line. A second map, coarse (0.4 m a texel) and 840 m across round where you look,
+// takes over where the near one ends. A PC only (FCF_HIGH shaders); on unit 3, the menu font's, free while the scene is drawn
+#if !defined(FCF_GFX_XSDK) && !defined(FCF_MOBILE) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(FCF_GLES)
+#define FCF_FAR_SHADOW 1
+#endif
+static gfx::Target farFBO = 0; static gfx::Tex farTex = 0; static M4 lightVPFar; static bool farOn = false, g_noFar = false;
+static const float FAR_R = 420.0f;
 static float T = 0, raceT = 0, countdown = 0, timeLeft = 0, lapStart = 0, bestLapRace = 0, lastLap = 0, msgT = 0, wrongT = 0, shake = 0, resultsT = 0;
 static char msg[96] = ""; static V3 msgCol(1, 1, 1);
 static int selLaps = LAPS;   // laps for an offline race (1..9), chosen on the track screen
@@ -850,6 +859,7 @@ int main(int argc, char** argv) {
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
+        else if (a == "--nofar") g_noFar = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
@@ -1072,6 +1082,9 @@ int main(int argc, char** argv) {
     gfx::buffer(partBuf, gfx::L_PART); gfx::buffer(markBuf, gfx::L_PART);
     // shadow map
     { gfx::Sampler s; s.compare = true; gfx::tex2D(shadowTex, gfx::DEPTH24, SHADOW, SHADOW, nullptr, s); } gfx::target(shadowFBO, 0, -1, shadowTex);
+#ifdef FCF_FAR_SHADOW
+    if (!g_noGL) { gfx::Sampler s; s.compare = true; gfx::tex2D(farTex, gfx::DEPTH24, 2048, 2048, nullptr, s); gfx::target(farFBO, 0, -1, farTex); }   // (3.7.1)
+#endif
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: shadow texture complete");
 #endif

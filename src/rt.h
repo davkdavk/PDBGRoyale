@@ -33,6 +33,9 @@ inline float gpuMs() { return 0; }
 inline void setLights(const float*, int) {}               // 3.7 this frame's lights, 12 floats each (rt_vk.h)
 inline void setSky(V3, V3) {}
 inline int features() { return 0; }                     // 1 the lamps', neon's and headlights' light traced, 2 the bounce
+inline void setHide(const float*, int) {}               // 3.7.1 the fallen buildings' lots (collapse.h hideFloats): rays pass what stood there
+inline void setSea(bool, float) {}                     // 3.7.1 the sea's level (the tide), or no sea
+inline bool bindRefr(int) { return false; }              // 3.7.1 binds what is seen through the sea to a unit; false: none
 inline void shutdown() {}
 }
 #endif

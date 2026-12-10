@@ -100,9 +100,10 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
 struct Blas { std::vector<float> pos; std::vector<uint32_t> idx; Buf in, store; VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkDeviceAddress addr = 0;
                std::vector<uint32_t> mat; uint32_t matOff = 0; };   // (3.7 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
 struct Inst { const void* key; float m[12]; };
-struct Preset { float scale, tMax, aoDist, sunTan; int feat; };   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce)
+struct Preset { float scale, tMax, aoDist, sunTan; int feat; };   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce; 3.7.1 4 refraction through the sea)
 // SHADOW_CONTRACT.md, "Preset numbers". uSunAngle 0.004 rad on every preset; the trace takes its tangent.
-static const Preset PRESETS[4] = { { 0, 0, 0, 0, 0 }, { 0.5f, 400, 0, 0.004f, 0 }, { 1.0f, 400, 1.5f, 0.004f, 1 }, { 1.0f, 600, 2.0f, 0.004f, 3 } };
+static const Preset PRESETS[4] = { { 0, 0, 0, 0, 0 }, { 0.5f, 400, 0, 0.004f, 0 }, { 1.0f, 400, 1.5f, 0.004f, 1 | 4 }, { 1.0f, 600, 2.0f, 0.004f, 3 | 4 } };   // (3.7.1 4: the sea's refraction)
+static const int RT_LBLOCK = 66;   // (3.7.1 a frame's block in the lights buffer, in lights: 64 lights, then 6 vec4 of fallen buildings' lots)
 static const int RT_MAXL = 64;   // (3.7 the lights traced a frame: the nearest that matter, picked on the CPU)
 
 static struct State {
@@ -117,6 +118,8 @@ static struct State {
     VkPipeline pT = VK_NULL_HANDLE, pD = VK_NULL_HANDLE; VkDescriptorPool dpool = VK_NULL_HANDLE; VkDescriptorSet dsT = VK_NULL_HANDLE, dsD[2] = {};
     Img gPos, gNrm, vis, raw, hist[2], prevPos; GLuint fbo = 0, depthRb = 0; int w = 0, h = 0;
     Img lit, rawL, histL[2];   // 3.7 the traced lamps', neon's and headlights' light plus the bounce (rgb): shared with GL as lit
+    float hide[24] = {}; int nHide = 0;   // 3.7.1 the fallen buildings' lots
+    Img refr; float sea = 0; bool seaOn = false;   // 3.7.1 what is seen through the sea (trace.comp traceRefr), shared with GL; the sea's level; is there a sea
     Buf lights, mats; bool matDirty = true; std::vector<float> lightCPU; int nLights = 0; float sunCol[4] = {}, sky[4] = {};
     Buf tlasBuf, scratch; VkAccelerationStructureKHR tlas = VK_NULL_HANDLE; uint32_t tlasCap = 0;
     std::unordered_map<const void*, Blas> blas; std::vector<Inst> insts;
@@ -227,7 +230,7 @@ static void writeDescriptors() {
         w[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; w[n].pImageInfo = &ii[n]; n++;
     };
     w[n] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, &as }; w[n].dstSet = S.dsT; w[n].dstBinding = 0; w[n].descriptorCount = 1; w[n].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR; n++;
-    img(S.dsT, 1, S.gPos); img(S.dsT, 2, S.gNrm); img(S.dsT, 3, S.raw); img(S.dsT, 4, S.rawL);
+    img(S.dsT, 1, S.gPos); img(S.dsT, 2, S.gNrm); img(S.dsT, 3, S.raw); img(S.dsT, 4, S.rawL); img(S.dsT, 7, S.refr);
     for (int p = 0; p < 2; p++) { img(S.dsD[p], 0, S.raw); img(S.dsD[p], 1, S.gPos); img(S.dsD[p], 2, S.hist[p]); img(S.dsD[p], 3, S.prevPos); img(S.dsD[p], 4, S.vis); img(S.dsD[p], 5, S.hist[p ^ 1]);
                                   img(S.dsD[p], 6, S.rawL); img(S.dsD[p], 7, S.histL[p]); img(S.dsD[p], 8, S.lit); img(S.dsD[p], 9, S.histL[p ^ 1]); }
     VkDescriptorBufferInfo bb[2] = { { S.lights.buf, 0, VK_WHOLE_SIZE }, { S.mats.buf, 0, VK_WHOLE_SIZE } };   // (3.7 the lights and the triangles' looks)
@@ -237,7 +240,7 @@ static void writeDescriptors() {
 
 static void freeTargets() {
     if (S.fbo) { glDeleteFramebuffers(1, &S.fbo); S.fbo = 0; } if (S.depthRb) { glDeleteRenderbuffers(1, &S.depthRb); S.depthRb = 0; }
-    for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.raw, &S.hist[0], &S.hist[1], &S.prevPos, &S.lit, &S.rawL, &S.histL[0], &S.histL[1] }) freeImg(*m);
+    for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.raw, &S.hist[0], &S.hist[1], &S.prevPos, &S.lit, &S.rawL, &S.histL[0], &S.histL[1], &S.refr }) freeImg(*m);
     S.w = S.h = 0;
 }
 // (re)make every per-pixel image at w x h. Rare (resolution or preset change), so it stalls both APIs.
@@ -249,16 +252,18 @@ static bool makeTargets(int w, int h) {
         !makeImg(S.vis, VK_FORMAT_R16G16B16A16_SFLOAT, GL_RGBA16F, true) || !makeImg(S.raw, VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) ||
         !makeImg(S.hist[0], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) || !makeImg(S.hist[1], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) ||
         !makeImg(S.prevPos, VK_FORMAT_R32G32B32A32_SFLOAT, 0, false) || !makeImg(S.lit, VK_FORMAT_R16G16B16A16_SFLOAT, GL_RGBA16F, true) ||
-        !makeImg(S.rawL, VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) || !makeImg(S.histL[0], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) || !makeImg(S.histL[1], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false)) return false;
+        !makeImg(S.rawL, VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) || !makeImg(S.histL[0], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) || !makeImg(S.histL[1], VK_FORMAT_R16G16B16A16_SFLOAT, 0, false) ||
+        !makeImg(S.refr, VK_FORMAT_R32G32B32A32_SFLOAT, GL_RGBA32F, true)) return false;
     // everything lives in GENERAL from here on; the shared ones start out released to GL
     if (!oneShot([&](VkCommandBuffer c) {
-        VkImageMemoryBarrier b[11]; int n = 0;
-        for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.raw, &S.hist[0], &S.hist[1], &S.prevPos, &S.lit, &S.rawL, &S.histL[0], &S.histL[1] }) b[n++] = imgBarrier(m->img, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED);
+        VkImageMemoryBarrier b[12]; int n = 0;
+        for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.raw, &S.hist[0], &S.hist[1], &S.prevPos, &S.lit, &S.rawL, &S.histL[0], &S.histL[1], &S.refr }) b[n++] = imgBarrier(m->img, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED);
         vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, n, b);
         VkClearColorValue one = { { 1, 1, 0, 1 } }, zero = { { 0, 0, 0, 0 } }; VkImageSubresourceRange r = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
         vkCmdClearColorImage(c, S.vis.img, VK_IMAGE_LAYOUT_GENERAL, &one, 1, &r);
+        VkClearColorValue none = { { 0, 0, 0, -1 } }; vkCmdClearColorImage(c, S.refr.img, VK_IMAGE_LAYOUT_GENERAL, &none, 1, &r);   // (3.7.1 -1: nothing seen through the sea)
         for (Img* m : { &S.gPos, &S.gNrm, &S.raw, &S.hist[0], &S.hist[1], &S.prevPos, &S.lit, &S.rawL, &S.histL[0], &S.histL[1] }) vkCmdClearColorImage(c, m->img, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &r);
-        n = 0; for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit }) { b[n] = imgBarrier(m->img, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_IMAGE_LAYOUT_GENERAL, S.qf, VK_QUEUE_FAMILY_EXTERNAL); n++; }
+        n = 0; for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit, &S.refr }) { b[n] = imgBarrier(m->img, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_IMAGE_LAYOUT_GENERAL, S.qf, VK_QUEUE_FAMILY_EXTERNAL); n++; }
         vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, n, b);
     })) return false;
     glGenRenderbuffers(1, &S.depthRb); glBindRenderbuffer(GL_RENDERBUFFER, S.depthRb); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
@@ -318,7 +323,7 @@ static VkDeviceSize buildBlas(VkCommandBuffer c, Blas& b, VkDeviceSize off, bool
 // ---------------------------------------------------------------- hooks from base.h
 static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx, int ni) {   // (3.6.10.73 raw arrays: the world's meshes come here from World::finishGPUStep, already packed for the GPU)
     auto it = S.blas.find(key);
-    if (it != S.blas.end()) { vkDeviceWaitIdle(S.dev); freeBlas(it->second); }   // a track (re)load: rare, so a stall is fine
+    if (it != S.blas.end() && it->second.as) { vkDeviceWaitIdle(S.dev); freeBlas(it->second); }   // a track (re)load: rare, so a stall is fine (3.7.1 only if rays could use it: the grass's squares, made again as you move, never are)
     Blas& b = S.blas[key]; b.pos.resize((size_t)nv * 3);
     for (int i = 0; i < nv; i++) { b.pos[i * 3] = v[i].px; b.pos[i * 3 + 1] = v[i].py; b.pos[i * 3 + 2] = v[i].pz; }
     b.idx.assign(idx, idx + ni); S.reset = true;
@@ -336,7 +341,7 @@ static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx,
         auto u16 = [](float x) { return (uint32_t)std::max(0, std::min(65535, (int)lroundf((x * 0.5f + 0.5f) * 65535))); };
         b.mat[t * 2 + 1] = u16(ox) | u16(oy) << 16;
     }
-    S.matDirty = true;
+    // (3.7.1 the looks go to the GPU when the mesh's BLAS is first built (trace()), not now: most uploads are never traced)
 }
 static void onDraw(const void* key) {
     auto it = S.blas.find(key); if (it == S.blas.end()) return;
@@ -490,13 +495,13 @@ static bool start() {
     if (S.timestamps) { VkQueryPoolCreateInfo qp = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO }; qp.queryType = VK_QUERY_TYPE_TIMESTAMP; qp.queryCount = 4; VKCHECK(vkCreateQueryPool(S.dev, &qp, nullptr, &S.qpool)); }
 
     // pipelines
-    // (3.7 the trace: 4 the light image, 5 the lights, 6 the triangles' looks; the denoise: 6-9 the light image's)
-    VkDescriptorSetLayoutBinding bt[7], bd[10];
-    for (int i = 0; i < 7; i++) bt[i] = { (uint32_t)i, i == 0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR : i >= 5 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
+    // (3.7 the trace: 4 the light image, 5 the lights, 6 the triangles' looks; the denoise: 6-9 the light image's. 3.7.1 the trace's 7: through the sea)
+    VkDescriptorSetLayoutBinding bt[8], bd[10];
+    for (int i = 0; i < 8; i++) bt[i] = { (uint32_t)i, i == 0 ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR : i == 5 || i == 6 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     for (int i = 0; i < 10; i++) bd[i] = { (uint32_t)i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
-    VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; dl.bindingCount = 7; dl.pBindings = bt; VKCHECK(vkCreateDescriptorSetLayout(S.dev, &dl, nullptr, &S.dslT));
+    VkDescriptorSetLayoutCreateInfo dl = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; dl.bindingCount = 8; dl.pBindings = bt; VKCHECK(vkCreateDescriptorSetLayout(S.dev, &dl, nullptr, &S.dslT));
     dl.bindingCount = 10; dl.pBindings = bd; VKCHECK(vkCreateDescriptorSetLayout(S.dev, &dl, nullptr, &S.dslD));
-    VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 80 };
+    VkPushConstantRange pr = { VK_SHADER_STAGE_COMPUTE_BIT, 0, 96 };   // (3.7.1 the trace's 96: the camera and the sea)
     VkPipelineLayoutCreateInfo pl = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO }; pl.setLayoutCount = 1; pl.pSetLayouts = &S.dslT; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pr;
     VKCHECK(vkCreatePipelineLayout(S.dev, &pl, nullptr, &S.plT)); pr.size = 96; pl.pSetLayouts = &S.dslD; VKCHECK(vkCreatePipelineLayout(S.dev, &pl, nullptr, &S.plD));
     auto pipe = [&](const uint32_t* code, size_t bytes, VkPipelineLayout lay, VkPipeline& out) {
@@ -507,13 +512,13 @@ static bool start() {
         VkResult r = vkCreateComputePipelines(S.dev, VK_NULL_HANDLE, 1, &cp, nullptr, &out); vkDestroyShaderModule(S.dev, mod, nullptr); return r == VK_SUCCESS;
     };
     if (!pipe(SPV_TRACE, sizeof SPV_TRACE, S.plT, S.pT) || !pipe(SPV_DENOISE, sizeof SPV_DENOISE, S.plD, S.pD)) return fail("THE RAY-TRACING SHADERS DID NOT COMPILE");
-    VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 + 20 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 } };
+    VkDescriptorPoolSize ps[3] = { { VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1 }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5 + 20 }, { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 } };
     VkDescriptorPoolCreateInfo dp = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; dp.maxSets = 3; dp.poolSizeCount = 3; dp.pPoolSizes = ps; VKCHECK(vkCreateDescriptorPool(S.dev, &dp, nullptr, &S.dpool));
     VkDescriptorSetLayout lays[3] = { S.dslT, S.dslD, S.dslD }; VkDescriptorSet sets[3];
     VkDescriptorSetAllocateInfo da = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO }; da.descriptorPool = S.dpool; da.descriptorSetCount = 3; da.pSetLayouts = lays;
     VKCHECK(vkAllocateDescriptorSets(S.dev, &da, sets)); S.dsT = sets[0]; S.dsD[0] = sets[1]; S.dsD[1] = sets[2];
     if (!makeTlas(256)) return false;
-    if (!makeBuf(S.lights, 2 * RT_MAXL * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true) || !makeBuf(S.mats, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true)) return false;   // (3.7 two frames' lights; the looks, grown when meshes come)
+    if (!makeBuf(S.lights, 2 * RT_LBLOCK * 48, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true) || !makeBuf(S.mats, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true)) return false;   // (3.7 two frames' lights; the looks, grown when meshes come)
     fprintf(stderr, "RT: ray queries on %s (%s, %s)\n", S.gpu, S.discrete ? "discrete" : "integrated or software", S.glSem ? "GPU-side hand-over" : "CPU-side hand-over: slower");
     return true;
 }
@@ -576,45 +581,51 @@ inline bool beginGbuffer(int rw, int rh) {
 // sky's light for the bounce. Copied; they go to the GPU with the next trace()
 inline void setLights(const float* l, int n) { using namespace detail; if (!S.ok) return; S.nLights = std::min(n, RT_MAXL); S.lightCPU.assign(l, l + (size_t)S.nLights * 12); }
 inline void setSky(V3 sunCol, V3 sky) { using namespace detail; S.sunCol[0] = sunCol.x; S.sunCol[1] = sunCol.y; S.sunCol[2] = sunCol.z; S.sky[0] = sky.x; S.sky[1] = sky.y; S.sky[2] = sky.z; }
-inline int features() { using namespace detail; return active() ? PRESETS[S.preset].feat : 0; }   // 1 the lights traced, 2 the bounce
+inline int features() { using namespace detail; return active() ? PRESETS[S.preset].feat & (S.seaOn ? 7 : 3) : 0; }   // 1 the lights traced, 2 the bounce, 4 the sea's refraction
+// 3.7.1 the sea's level this frame (the tide), or no sea; and the image of what is seen through it (GL texture, 0: none)
+inline void setHide(const float* h, int n) { using namespace detail; memcpy(S.hide, h, sizeof S.hide); S.nHide = n; }   // 3.7.1
+inline void setSea(bool on, float level) { detail::S.seaOn = on; detail::S.sea = level; }
+inline bool bindRefr(int unit) { using namespace detail; if (!active() || !S.refr.tex) return false;   // (a GL name, not a gfx:: handle: bound here)
+    GLint u = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &u); glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, S.refr.tex); glActiveTexture((GLenum)u); return true; }
 inline void trace(const M4& VP, V3 cam, V3 sun) {
     using namespace detail;
     if (!active() || !S.w) return;
     const Preset& P = PRESETS[S.preset];
-    GLuint texs[4] = { S.gPos.tex, S.gNrm.tex, S.vis.tex, S.lit.tex }; GLenum lays[4] = { RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL };
-    if (S.glSem) { gl.SignalSemaphore(S.glSemGL, 0, nullptr, 4, texs, lays); glFlush(); } else glFinish();
+    GLuint texs[5] = { S.gPos.tex, S.gNrm.tex, S.vis.tex, S.lit.tex, S.refr.tex }; GLenum lays[5] = { RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL, RT_GL_LAYOUT_GENERAL };
+    if (S.glSem) { gl.SignalSemaphore(S.glSemGL, 0, nullptr, 5, texs, lays); glFlush(); } else glFinish();
 
     int fi = S.fi; VkCommandBuffer c = S.cmd[fi];
     vkWaitForFences(S.dev, 1, &S.fence[fi], VK_TRUE, UINT64_MAX);
     if (S.timestamps && S.slotUsed[fi]) {
         uint64_t ts[2]; if (vkGetQueryPoolResults(S.dev, S.qpool, fi * 2, 2, sizeof ts, ts, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) S.ms = S.ms * 0.9f + (float)((ts[1] - ts[0]) * S.tsPeriod * 1e-6) * 0.1f;
     }
-    // 3.7 new meshes: every mesh's triangles' looks into one buffer again (rare: a track loading), each at its offset
+    // meshes seen for the first time: their BLAS goes into this command buffer (3.7.1 found first: their looks must be in the buffer below)
+    std::vector<Blas*> fresh; VkDeviceSize scratchNeed = 0;
+    for (auto& in : S.insts) { Blas& b = S.blas[in.key]; if (!b.as && !b.idx.empty() && std::find(fresh.begin(), fresh.end(), &b) == fresh.end()) { fresh.push_back(&b); scratchNeed += buildBlas(c, b, 0, true); } }
+    if (!fresh.empty()) S.matDirty = true;
+    // 3.7 new meshes: every traced mesh's triangles' looks into one buffer again (rare: a track loading), each at its offset
     if (S.matDirty) {
-        vkDeviceWaitIdle(S.dev); size_t tot = 0; for (auto& kv : S.blas) { kv.second.matOff = (uint32_t)(tot / 2); tot += kv.second.mat.size(); }
+        vkDeviceWaitIdle(S.dev); size_t tot = 0; for (auto& kv : S.blas) { bool used = kv.second.as || std::find(fresh.begin(), fresh.end(), &kv.second) != fresh.end(); kv.second.matOff = (uint32_t)(tot / 2); if (used) tot += kv.second.mat.size(); }   // (3.7.1 only the traced ones)
         if (tot / 2 >= (1u << 24)) { fail("TOO MANY TRIANGLES FOR THE BOUNCE LIGHT"); stop(); return; }
         if (S.mats.size < (tot + 4) * 4) { freeBuf(S.mats); if (!makeBuf(S.mats, (tot + 4) * 4 * 5 / 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true)) { stop(); return; } }
-        for (auto& kv : S.blas) if (!kv.second.mat.empty()) memcpy((uint32_t*)S.mats.map + (size_t)kv.second.matOff * 2, kv.second.mat.data(), kv.second.mat.size() * 4);
+        for (auto& kv : S.blas) if (!kv.second.mat.empty() && (kv.second.as || std::find(fresh.begin(), fresh.end(), &kv.second) != fresh.end())) memcpy((uint32_t*)S.mats.map + (size_t)kv.second.matOff * 2, kv.second.mat.data(), kv.second.mat.size() * 4);
         writeDescriptors(); S.matDirty = false;
     }
-    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_MAXL * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); }   // (3.7 this frame's lights, in this frame's half)
+    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_LBLOCK * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); memcpy(L + RT_MAXL * 12, S.hide, sizeof S.hide); }   // (3.7 this frame's lights, in this frame's half)
     // this frame's instances (grow the buffers if there are more than ever before)
     uint32_t ni = 0;
     for (auto& in : S.insts) { auto it = S.blas.find(in.key); if (it != S.blas.end() && (it->second.as || !it->second.idx.empty())) ni++; }
     if (ni > S.tlasCap) { uint32_t cap = S.tlasCap; while (cap < ni) cap *= 2; if (!makeTlas(cap)) { stop(); return; } }
-    // meshes seen for the first time: their BLAS goes into this command buffer
-    std::vector<Blas*> fresh; VkDeviceSize scratchNeed = 0;
-    for (auto& in : S.insts) { Blas& b = S.blas[in.key]; if (!b.as && !b.idx.empty() && std::find(fresh.begin(), fresh.end(), &b) == fresh.end()) { fresh.push_back(&b); scratchNeed += buildBlas(c, b, 0, true); } }
     if (!fresh.empty() && !ensureScratch(scratchNeed)) { stop(); return; }
 
     vkResetFences(S.dev, 1, &S.fence[fi]);
     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT; vkBeginCommandBuffer(c, &bi);
     if (S.timestamps) { vkCmdResetQueryPool(c, S.qpool, fi * 2, 2); vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, S.qpool, fi * 2); }
     // take the shared images back from GL; and wait for everything the previous frame did to the TLAS, scratch and history
-    VkImageMemoryBarrier acq[4]; int k = 0;
-    for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit }) acq[k++] = imgBarrier(m->img, 0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_EXTERNAL, S.qf);
+    VkImageMemoryBarrier acq[5]; int k = 0;
+    for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit, &S.refr }) acq[k++] = imgBarrier(m->img, 0, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_EXTERNAL, S.qf);
     VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT; mb.dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_MEMORY_READ_BIT;
-    vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 4, acq);
+    vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 5, acq);
 
     VkDeviceSize off = 0; for (Blas* b : fresh) { VkDeviceSize u = buildBlas(c, *b, off, false); if (!u) { vkEndCommandBuffer(c); stop(); return; } off += u; }
     VkMemoryBarrier asb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; asb.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR; asb.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -639,8 +650,9 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &asb, 0, nullptr, 0, nullptr);
 
     // trace
-    struct { float sun[4], prm[4]; uint32_t frm[4]; float sunCol[4], sky[4]; } tp = { { sun.x, sun.y, sun.z, P.sunTan }, { P.tMax, 0.05f, P.aoDist, 0 },
-        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_MAXL), (uint32_t)P.feat }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], 0 }, { S.sky[0], S.sky[1], S.sky[2], 0 } };   // (3.7 the lights, the bounce)
+    struct { float sun[4], prm[4]; uint32_t frm[4]; float sunCol[4], sky[4], cam[4]; } tp = { { sun.x, sun.y, sun.z, P.sunTan }, { P.tMax, 0.05f, P.aoDist, (float)S.nHide },
+        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_LBLOCK), (uint32_t)(P.feat & (S.seaOn ? 7 : 3)) }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], 0 }, { S.sky[0], S.sky[1], S.sky[2], 0 },
+        { cam.x, cam.y, cam.z, S.sea } };   // (3.7 the lights, the bounce; 3.7.1 the sea, where there is one)
     V3 sn = norm(sun); tp.sun[0] = sn.x; tp.sun[1] = sn.y; tp.sun[2] = sn.z;
     uint32_t gx = (uint32_t)(S.w + 7) / 8, gy = (uint32_t)(S.h + 7) / 8;
     vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_COMPUTE, S.pT); vkCmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_COMPUTE, S.plT, 0, 1, &S.dsT, 0, nullptr);
@@ -661,8 +673,8 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     vkCmdCopyImage(c, S.gPos.img, VK_IMAGE_LAYOUT_GENERAL, S.prevPos.img, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
 
     // give the shared images back to GL
-    k = 0; for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit }) acq[k++] = imgBarrier(m->img, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT, 0, VK_IMAGE_LAYOUT_GENERAL, S.qf, VK_QUEUE_FAMILY_EXTERNAL);
-    vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 4, acq);
+    k = 0; for (Img* m : { &S.gPos, &S.gNrm, &S.vis, &S.lit, &S.refr }) acq[k++] = imgBarrier(m->img, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT, 0, VK_IMAGE_LAYOUT_GENERAL, S.qf, VK_QUEUE_FAMILY_EXTERNAL);
+    vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 5, acq);
     if (S.timestamps) vkCmdWriteTimestamp(c, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, S.qpool, fi * 2 + 1);
     vkEndCommandBuffer(c);
 
@@ -671,7 +683,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     if (S.glSem) { si.waitSemaphoreCount = 1; si.pWaitSemaphores = &S.semGL; si.pWaitDstStageMask = &waitStage; si.signalSemaphoreCount = 1; si.pSignalSemaphores = &S.semVK; }
     if (vkQueueSubmit(S.q, 1, &si, S.fence[fi]) != VK_SUCCESS) { fail("VKQUEUESUBMIT FAILED"); stop(); return; }
     S.slotUsed[fi] = true;
-    if (S.glSem) gl.WaitSemaphore(S.glSemVK, 0, nullptr, 4, texs, lays);
+    if (S.glSem) gl.WaitSemaphore(S.glSemVK, 0, nullptr, 5, texs, lays);
     else vkWaitForFences(S.dev, 1, &S.fence[fi], VK_TRUE, UINT64_MAX);
 
     GLint unit = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);

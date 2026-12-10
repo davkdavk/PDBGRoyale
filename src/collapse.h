@@ -104,6 +104,12 @@ static void setHide(Prog& p) {
     p.v4("uHideY", gy[0], gy[1], gy[2], gy[3]);
     if (p.has("uHideA")) p.v4("uHideA", an[0], an[1], an[2], an[3]);
 }
+// 3.7.1 the same for the ray tracer (rt.h setHide): 6 x 4 floats (the four boxes, their grounds, their turns); how many
+static int hideFloats(float* o) {
+    for (int i = 0; i < 24; i++) o[i] = 0;
+    for (int k = 0; k < MAXFALL && k < n && k < 4; k++) { const World::Lot& l = W.lots[f[k].lot]; o[k * 4] = l.x; o[k * 4 + 1] = l.z; o[k * 4 + 2] = l.hx + 1.0f; o[k * 4 + 3] = l.hz + 2.5f; o[16 + k] = l.gy; o[20 + k] = l.ang; }
+    return std::min(n, 4);
+}
 // the sinking blocks and the rubble, drawn with the world's programs (blocks are wall material, rubble plain)
 static void draw(Prog& walls, Prog& plain) {
     if (!n) return;

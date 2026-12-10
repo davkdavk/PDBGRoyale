@@ -110,3 +110,20 @@ its neighbours' average):
   to the shaders' ambient.
 
 Report fields: `rtLights` (the lights traced this frame), `rtFeat` (1 lights, 2 bounce).
+
+## 3.7.1: refraction through the sea; the grass; fallen buildings
+
+- **Refraction (Medium and High, where the track has a sea; `rtFeat` 4, `rtRefr`).** For a G-buffer pixel under the sea's
+  level (the tide: `rt::setSea`), `traceRefr()` finds where the camera's line of sight crosses that level, bends it
+  (1.333) and follows it 60 m. What it meets is lit by the sun (a ray up through the water, then on to the sun; the
+  water takes the red first) and the sky, and goes to a fourth shared image (`refr`, rgba32f: xyz the point, w its colour
+  packed; -1 none; bound by `rt::bindRefr(13)`). `FS_WATER` projects that point to the screen: where the screen's copy
+  shows that very point, it takes the picture there (textured, wobbled by the waves); elsewhere the trace's own colour.
+- **The grass** is not traced (its squares are made as you move and never drawn in the shadow pass). `uRtLoose` (2.5 m)
+  widens `shadowRt()`'s match so its blades take the traced light of the ground under them.
+- **Fallen buildings** (collapse.h): the shaders flatten what stood on the lot, but its triangles stay in the BLAS.
+  `rt::setHide` hands the lots over (after the frame's lights in the lights buffer); `blocked()` walks on past a hit inside one.
+- **Never-traced meshes**: a mesh's colours and normals go to the GPU only once its BLAS is built, and re-uploading one
+  that has none no longer waits for the device.
+- With tracing off (or where a pixel has no traced value), a far shadow map (`FCF_FAR_SHADOW`, unit 3, 840 m) takes over
+  past the near one. `--rtview 3`: green traced, red the near map, blue the far one. `--nofar` to compare.
