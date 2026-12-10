@@ -1688,19 +1688,19 @@ def options_video_settings_change_and_are_remembered():
     d = run(*_presses("F1", "TAB", "RIGHT", "ESCAPE"))
     check(d["full"] == 1, "display toggles to full screen", d["full"])
     check(d["bright"] == 85, "brightness starts at 85%", d["bright"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.4: DETAIL; 3.6.10.56 MOTION BLUR and DEPTH OF FIELD after it, the last rows)
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.6.10.73 one UP more: RAY TRACED LIGHTING is the last row now)   # (3.4: DETAIL; 3.6.10.56 MOTION BLUR and DEPTH OF FIELD after it, the last rows)
     check(d["bright"] == 75, "brightness: two steps down is 75%", d["bright"])
     d = run()
     check(d["bright"] == 75, "and it is remembered", d["bright"])
     check(d["fx"] == [100, 100, 100], "water rings, splash mist and grass start at 100%", d["fx"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
     check(d["fx"] == [0, 125, 50], "grass two steps down, mist one up, rings off", d["fx"])
     d = run()
     check(d["fx"] == [0, 125, 50], "and they are remembered", d["fx"])
     d = run("--state", 3, "--mode", 1, *_presses("ESCAPE", "F1", "ESCAPE"))
     check(d["state"] == 4, "from the pause menu, options return to the pause menu", d["state"])
     check(d["detail"] == 1 and d["gunTexVerts"] > 3000, "3.4 DETAIL starts at HIGH on a desktop: the AK, sniper and grenade wear their textures", (d["detail"], d["gunTexVerts"]))
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "RIGHT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "RIGHT", "ESCAPE"))
     check(d["detail"] == 0 and d["gunTexVerts"] == 0, "DETAIL to LEAN: the plain models (what the 360, phones and the web always use)", (d["detail"], d["gunTexVerts"]))
     d = run()
     check(d["detail"] == 0, "and it is remembered", d["detail"])
@@ -2227,13 +2227,13 @@ def render_high_detail_puts_textures_on_the_guns():
     _shot("detail_high", *(args + ("--detail", 1))); a, ja = _shot.last
     _shot("detail_lean", *(args + ("--detail", 0))); b, jb = _shot.last
     check(ja["gunTexMade"] >= 18 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for all six guns of the pack: 3.6.7); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
-    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n - 2, 3) if max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2])) > 40) / (n / 3)   # (3.6.10.73 any channel: blue alone was barely over the floor, and the road lit by the sun at last tipped it under)
     between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
     for g, name in ((1, "Makarov"), (3, "Suomi"), (4, "shotgun")):   # (3.6.7 the other three in your hands)
         ga = args[:args.index("--gun") + 1] + (g,) + args[args.index("--gun") + 2:]
         _shot("detail_high_%d" % g, *(ga + ("--detail", 1))); a = _shot.last[0]
         _shot("detail_lean_%d" % g, *(ga + ("--detail", 0))); b = _shot.last[0]
-        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n - 2, 3) if max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2])) > 40) / (n / 3)   # (3.6.10.73 any channel: blue alone was barely over the floor, and the road lit by the sun at last tipped it under)
         between(diff, 0.002, 0.12, "the %s looks different on HIGH, the rest of the picture does not" % name)
 
 
@@ -3186,7 +3186,7 @@ def motion_blur_and_depth_of_field_are_settings_that_keep():
     d = sim("--track", 0, "--state", 3, "--mb", 2, 0, seconds=0.2)
     check(d["camfx"] == [2, 0], "--mb sets them", d["camfx"])
     run = _home()
-    d = run(*_presses("F1", "TAB", "UP", "UP", "RIGHT", "UP", "LEFT", "ESCAPE"))   # (the last two rows: MOTION BLUR up to HIGH; DEPTH OF FIELD can't change without OpenGL 4, as in these headless runs)
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "RIGHT", "UP", "LEFT", "ESCAPE"))   # (the last two rows: MOTION BLUR up to HIGH; DEPTH OF FIELD can't change without OpenGL 4, as in these headless runs)
     check(d["camfx"] == [2, 1], "MOTION BLUR to HIGH on the video page; DEPTH OF FIELD stays (no OpenGL 4 here)", d["camfx"])
     d = run()
     check(d["camfx"] == [2, 1], "and remembered", d["camfx"])
