@@ -39,6 +39,7 @@ static void rtFeed(V3 cam) {
     std::sort(ls.begin(), ls.end(), [](const L& a, const L& b) { return a.score > b.score; });
     std::vector<float> flat; for (size_t i = 0; i < ls.size() && i < 64; i++) flat.insert(flat.end(), ls[i].v, ls[i].v + 12);
     rt::setLights(flat.data(), (int)(flat.size() / 12)); rtLightsN = (int)(flat.size() / 12);
+    rt::setNight(night > 0.5f);
     rt::setSea(!W.space && W.water.n > 0, tideNow(T));   // (3.7.1 the refraction's sea level)
 }
 #endif
@@ -528,7 +529,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if(DRAW_MASK & DM_TERRAIN) W.terrain.draw();
         if(DRAW_MASK & DM_PROPS) W.props.draw();
 #ifndef FCF_XENOS_CULL
-        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); grass::draw(cam); }   // (3.7.1 the grass: the traced light of the ground it grows from)
+        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); pGrass.i1("uHeight", 2); grass::draw(cam); }   // (3.7.1 the grass: the traced light of the ground it grows from)
 #endif
 #endif
     }

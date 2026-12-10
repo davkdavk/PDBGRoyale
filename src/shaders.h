@@ -249,13 +249,19 @@ static const char* VS_GRASS = R"(#version 330 core
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel; uniform float uTime; uniform vec3 uCamPos; uniform vec4 uGrassFade; uniform vec2 uGrassEnd;
+uniform sampler2D uHeight;   // 3.7.1 the land's heights (world.h htex, unit 2): the slope the tuft grows on
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 3.7.1 (the user: the grass lit more than the rest of the scene) the blades were lit as if they lay flat facing the sky: on a
+// slope turned from the sun, or in a dip, the ground darkened and the grass did not. Now they take the ground's own normal,
+// and a blade's lower part is shaded by the tuft round it
+float hAt(vec2 p){ return textureLod(uHeight, clamp((p + 768.0)/1536.0, 0.0, 1.0), 0.0).r; }
 void main(){
   vec3 root = aP - aN; float d = length(root.xz - uCamPos.xz);
   float sc = smoothstep(uGrassFade.x, uGrassFade.y, d)*(1.0 - smoothstep(uGrassFade.z, uGrassFade.w, d));
   float gust = 0.55 + 0.45*sin(uTime*0.9 + aP.x*0.07 + aP.z*0.05), k = aUV.x*aUV.x;
   vec3 p = root + aN*sc + (vec3(sin(uTime*2.3 + aP.x*0.6 + aUV.y), 0.0, cos(uTime*1.9 + aP.z*0.6 + aUV.y*1.7))*(0.07*gust*k) + vec3(0.16*gust*k, -0.03*gust*k, 0.07*gust*k))*sc;
-  vec4 w = uModel*vec4(p,1.0); vP = w.xyz; vN = vec3(0.0,1.0,0.0); float far = smoothstep(uGrassEnd.x, uGrassEnd.y, d); vC = mix(aC*(0.92 + 0.16*gust*aUV.x), aC/mix(0.78, 1.4, aUV.x), far); vUV = vec2(0.0); vMat = aM; gl_Position = uVP*w; }
+  vec4 w = uModel*vec4(p,1.0); vP = w.xyz; const float e = 3.0; vN = normalize(vec3(hAt(root.xz - vec2(e, 0.0)) - hAt(root.xz + vec2(e, 0.0)), 2.0*e, hAt(root.xz - vec2(0.0, e)) - hAt(root.xz + vec2(0.0, e))));
+  float far = smoothstep(uGrassEnd.x, uGrassEnd.y, d); vC = mix(aC*(0.92 + 0.16*gust*aUV.x)*mix(0.72, 1.0, aUV.x), aC/mix(0.78, 1.4, aUV.x), far); vUV = vec2(0.0); vMat = aM; gl_Position = uVP*w; }
 )";
 
 static const char* VS_SKY = R"(#version 330 core
@@ -1280,6 +1286,7 @@ void main(){
 static const char* FS_VOLFOG = R"(
 in vec2 vNdc; out vec4 oF;
 uniform sampler2D uVDep; uniform mat4 uVInv; uniform float uBankK; uniform vec2 uWind;
+uniform int uRtFog; uniform sampler2D uRtFogT;   // 3.7.2 the fog's light traced (trace.comp traceFog): 1 the share of this line of sight the sun reaches, 2 the share of the lamps' and beams' glow that gets through
 float h1(float n){ return fract(sin(n)*43758.5453); }
 float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float n = dot(i, vec3(1.0, 57.0, 113.0));
   return mix(mix(mix(h1(n), h1(n+1.0), f.x), mix(h1(n+57.0), h1(n+58.0), f.x), f.y), mix(mix(h1(n+113.0), h1(n+114.0), f.x), mix(h1(n+170.0), h1(n+171.0), f.x), f.y), f.z); }
@@ -1295,12 +1302,14 @@ void main(){
   float cs = dot(rd, uSunDir), g = 0.62, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
   float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast), head = uNight*uHeadOn;
   vec3 amb = (uSkyHor*0.5 + uSkyTop*0.3)*(1.0 - 0.6*uNight), acc = vec3(0.0); float T = 1.0;
+  float rf = uRtFog > 0 ? texture(uRtFogT, uv).a : 1.0;
   for(int i = 0; i < N; i++){
     vec3 p = uCamPos + rd*t; float b = uBankK*bankAt(p), w = exp(-haze*t)*dt*haze;
-    vec3 sun = uSunCol*(ph*sunVis(p)), lit = vec3(0.0);
+    vec3 sun = uSunCol*(ph*(uRtFog == 1 ? rf : sunVis(p))), lit = vec3(0.0);
     if(uNight > 0.5){ vec4 l = lampAt(lampCell(p.xz)); vec3 Ld = l.xyz - p; lit += LAMPC*(l.w*90.0*lampGlow(Ld, max(dot(Ld, Ld), 1e-3))*1.5);
       for(int k = 0; k < 4; k++) lit += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*4.0); }
     if(head > 0.0){ vec3 Lh = p - uHeadPos; float dh = length(Lh); lit += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*4.0); }
+    if(uRtFog == 2) lit *= rf;
     acc += T*((sun + lit)*w + (sun*0.5 + amb + lit*0.6)*(b*dt));
     T *= exp(-b*dt); t += dt;
   }

@@ -127,3 +127,17 @@ Report fields: `rtLights` (the lights traced this frame), `rtFeat` (1 lights, 2 
   that has none no longer waits for the device.
 - With tracing off (or where a pixel has no traced value), a far shadow map (`FCF_FAR_SHADOW`, unit 3, 840 m) takes over
   past the near one. `--rtview 3`: green traced, red the near map, blue the far one. `--nofar` to compare.
+
+## 3.7.2: the sky's reach, the fog, contact-sharp shadows
+
+- **Sky light (feat 8, Medium 25 m, High 40 m: `Preset::skyDist`).** The occlusion ray goes on past the contact distance
+  (`hitT()`). A hit within it still shuts the sky (0); further off, a ray going up is dimmed by how near the hit is (0.12
+  under an awning, up to 0.9 across a wide street); a ray going down meets only ground and loses no sky.
+- **The fog (feat 16).** `traceFog()` walks the camera's line of sight in six steps (220 m at most; the sky's pixels too,
+  through the inverse view-projection placed after the lots in the lights buffer). By day, the share of the steps the
+  sun reaches. At night, at each step one lamp or headlight picked as likely as its glow in the air there, and a shadow
+  ray; the share of the glow that gets through. It rides in the light image's alpha through the denoiser, and FS_VOLFOG
+  (`uRtFog`, unit 12) scales its sun (1) or its lamps' and beams' glow (2) by it.
+- **The sun's disc** is 0.010 rad on Medium and High (0.004 before): jittered over the frames, a shadow is sharp where
+  the caster meets the ground and widens with distance.
+

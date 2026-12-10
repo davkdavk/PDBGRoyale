@@ -718,10 +718,11 @@ static void render(int fbw, int fbh) {
         W.terrain.draw(); W.props.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
         drawCars(pGbuf, false, true); drawWreckage(pGbuf, false);
         { float hb[24]; int hn = fall::hideFloats(hb); rt::setHide(hb, hn); }   // (3.7.1 a fallen building casts no traced shadow)
-        rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
+        rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtFogOK = rtFrameOn; rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
     }
 #endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
+    if (!rtFrameOn) rtFogOK = false;
     volPass = volOn; drawScene(V, P, eye, true); volPass = false; rtFrameOn = false;
     gfx::resolve(sceneFBO, resFBO, rw, rh);
     bool haveDep = false;
@@ -734,6 +735,7 @@ static void render(int fbw, int fbh) {
         if (vw != vw0 || vh != vh0) { vw0 = vw; vh0 = vh; gfx::tex2D(vTex, hdrOK ? gfx::RGBA16F : gfx::RGBA8, vw, vh, nullptr, gfx::Sampler()); gfx::target(vFBO, vTex, -1, 0); }
         M4 VPm = mul(P, V); gfx::depthTest(false); gfx::blend(gfx::B_OFF); gfx::use(vFBO, vw, vh); pVol.use(); setCommon(pVol, VPm, eye, 1.0f);
         gfx::bind(13, camDep); pVol.i1("uVDep", 13); pVol.m4("uVInv", inverse(VPm));
+        { bool rf = rtFogOK && (rt::features() & 16) && rt::bindLit(12); rtFogOn = rf; pVol.i1("uRtFog", rf ? (W.def->night > 0.5f ? 2 : 1) : 0); pVol.i1("uRtFogT", 12); }   // (3.7.2 the fog's light traced: 1 the sun's shafts, 2 the lamps' and beams')
         { const WxDef& w = wx(); float a = 0.7f + T * 0.004f, k = W.space || underSea ? 0.0f : clampf(W.def->fogDen * w.fog * 9.0f + (weather == W_FOG ? 0.014f : 0.0f), 0.0f, 0.045f); pVol.f1("uBankK", k); pVol.f2("uWind", cosf(a) * (1 + 3 * w.wind), sinf(a) * (1 + 3 * w.wind)); }   // (the banks: thicker where the track is foggier, thickest in fog)
         gfx::drawFull();
         gfx::use(resFBO, rw, rh); pVolC.use(); gfx::bind(4, vTex); pVolC.i1("uVolT", 4); gfx::blend(gfx::B_FOG); gfx::drawFull(); gfx::blend(gfx::B_OFF); gfx::depthTest(true); volFrames++;

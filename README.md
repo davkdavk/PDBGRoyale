@@ -92,21 +92,19 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.1
+## What's new in 3.7.2
 
-- **You see through the water properly (ray tracing, Medium and High).** Each ray from the camera now bends where it
-  enters the sea and is followed to what it meets: the sea bed, a pile, a hull. So the bottom shows where it really is
-  (nearer and shallower than straight through), and things under the water show even where the picture had nothing to
-  copy from, such as the edge of the screen or behind a boat.
-- **No more line of sunlight across the grass.** With ray tracing on, the grass was the one thing still lit by the old
-  shadow map, which only reaches a short way; past its edge the grass was in full sun while the ground under it was in
-  traced shade. The grass now takes the traced light of the ground it grows from.
-- **A fallen building takes its shadow with it (ray tracing).** The ray tracer still had the building standing, so its
-  shadow stayed on the street after it came down.
-- **Shadows carry on into the distance with ray tracing off (PC, HIGH).** A second, wider shadow map covers 840 m, so a
-  hill's or a building's shadow no longer ends in a line a little way ahead of you.
-- **Smoother with ray tracing on.** Growing new grass as you move no longer makes the graphics card stop and wait.
-- `--rtview 3` shows where each pixel's sunlight came from: green traced, red the near shadow map, blue the far one.
+- **The sky's light knows what's overhead (ray tracing, Medium and High).** The rays that found contact shadows now
+  look 25 m (40 on High) for what stands between a surface and the sky. Under an awning, down a narrow lane or in a
+  tunnel the sky's light is properly cut, so those places darken the way they do in life; a wide street hardly changes.
+- **Light through the fog is traced (ray tracing, Medium and High, with the fog on HIGH).** By day, buildings, bridges
+  and trees cut real shafts of sunlight through the haze as far as you can see. At night, cars and walls cast shadows
+  through the glow of the street lamps and headlights, so a beam in the fog shows the car's shadow inside it.
+- **The grass no longer glows (every PC setting).** Each blade was lit as if it lay flat facing the sky, so on a slope
+  turned from the sun, or in a dip, the ground darkened and the grass did not. Blades now take the slope of the ground
+  they grow from, and their lower halves are shaded by the tuft round them.
+- **Sharper shadows close in (ray tracing, Medium and High).** The sun is a wider disc, so a shadow is pin-sharp where
+  a pole meets the ground and softens the further it falls, as real shadows do.
 
 ## For developers and AI models
 

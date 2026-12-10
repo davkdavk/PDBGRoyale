@@ -100,10 +100,13 @@ struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE;
 struct Blas { std::vector<float> pos; std::vector<uint32_t> idx; Buf in, store; VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkDeviceAddress addr = 0;
                std::vector<uint32_t> mat; uint32_t matOff = 0; };   // (3.7 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
 struct Inst { const void* key; float m[12]; };
-struct Preset { float scale, tMax, aoDist, sunTan; int feat; };   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce; 3.7.1 4 refraction through the sea)
+struct Preset { float scale, tMax, aoDist, sunTan; int feat; float skyDist; };   // (3.7.2 feat 8: the sky's light looks skyDist m for what is overhead; 16: light through the fog)
+//   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce; 3.7.1 4 refraction through the sea)
 // SHADOW_CONTRACT.md, "Preset numbers". uSunAngle 0.004 rad on every preset; the trace takes its tangent.
-static const Preset PRESETS[4] = { { 0, 0, 0, 0, 0 }, { 0.5f, 400, 0, 0.004f, 0 }, { 1.0f, 400, 1.5f, 0.004f, 1 | 4 }, { 1.0f, 600, 2.0f, 0.004f, 3 | 4 } };   // (3.7.1 4: the sea's refraction)
-static const int RT_LBLOCK = 66;   // (3.7.1 a frame's block in the lights buffer, in lights: 64 lights, then 6 vec4 of fallen buildings' lots)
+static const Preset PRESETS[4] = { { 0, 0, 0, 0, 0 }, { 0.5f, 400, 0, 0.004f, 0, 0 }, { 1.0f, 400, 1.5f, 0.010f, 1 | 4 | 8 | 16, 25 }, { 1.0f, 600, 2.0f, 0.010f, 3 | 4 | 8 | 16, 40 } };   // (3.7.2 Medium and High: the sun's disc 0.010, from 0.004: a shadow pin-sharp where a pole meets the ground and softer the further it falls)
+//   // (3.7.1 4: the sea's refraction)
+static const int RT_LBLOCK = 68;   // (3.7.2 68: then the camera's inverse matrix, for the fog's rays through the sky's pixels)
+// was 66:   // (3.7.1 a frame's block in the lights buffer, in lights: 64 lights, then 6 vec4 of fallen buildings' lots)
 static const int RT_MAXL = 64;   // (3.7 the lights traced a frame: the nearest that matter, picked on the CPU)
 
 static struct State {
@@ -118,6 +121,7 @@ static struct State {
     VkPipeline pT = VK_NULL_HANDLE, pD = VK_NULL_HANDLE; VkDescriptorPool dpool = VK_NULL_HANDLE; VkDescriptorSet dsT = VK_NULL_HANDLE, dsD[2] = {};
     Img gPos, gNrm, vis, raw, hist[2], prevPos; GLuint fbo = 0, depthRb = 0; int w = 0, h = 0;
     Img lit, rawL, histL[2];   // 3.7 the traced lamps', neon's and headlights' light plus the bounce (rgb): shared with GL as lit
+    bool night = false;   // 3.7.2 the fog's light: the lamps' and beams' (night) or the sun's
     float hide[24] = {}; int nHide = 0;   // 3.7.1 the fallen buildings' lots
     Img refr; float sea = 0; bool seaOn = false;   // 3.7.1 what is seen through the sea (trace.comp traceRefr), shared with GL; the sea's level; is there a sea
     Buf lights, mats; bool matDirty = true; std::vector<float> lightCPU; int nLights = 0; float sunCol[4] = {}, sky[4] = {};
@@ -581,8 +585,11 @@ inline bool beginGbuffer(int rw, int rh) {
 // sky's light for the bounce. Copied; they go to the GPU with the next trace()
 inline void setLights(const float* l, int n) { using namespace detail; if (!S.ok) return; S.nLights = std::min(n, RT_MAXL); S.lightCPU.assign(l, l + (size_t)S.nLights * 12); }
 inline void setSky(V3 sunCol, V3 sky) { using namespace detail; S.sunCol[0] = sunCol.x; S.sunCol[1] = sunCol.y; S.sunCol[2] = sunCol.z; S.sky[0] = sky.x; S.sky[1] = sky.y; S.sky[2] = sky.z; }
-inline int features() { using namespace detail; return active() ? PRESETS[S.preset].feat & (S.seaOn ? 7 : 3) : 0; }   // 1 the lights traced, 2 the bounce, 4 the sea's refraction
+inline int features() { using namespace detail; return active() ? PRESETS[S.preset].feat & (S.seaOn ? ~0 : ~4) : 0; }   // 1 the lights traced, 2 the bounce, 4 the sea's refraction
 // 3.7.1 the sea's level this frame (the tide), or no sea; and the image of what is seen through it (GL texture, 0: none)
+inline void setNight(bool n) { detail::S.night = n; }   // 3.7.2
+inline bool bindLit(int unit) { using namespace detail; if (!active() || !S.lit.tex) return false;
+    GLint u = 0; glGetIntegerv(GL_ACTIVE_TEXTURE, &u); glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, S.lit.tex); glActiveTexture((GLenum)u); return true; }
 inline void setHide(const float* h, int n) { using namespace detail; memcpy(S.hide, h, sizeof S.hide); S.nHide = n; }   // 3.7.1
 inline void setSea(bool on, float level) { detail::S.seaOn = on; detail::S.sea = level; }
 inline bool bindRefr(int unit) { using namespace detail; if (!active() || !S.refr.tex) return false;   // (a GL name, not a gfx:: handle: bound here)
@@ -611,7 +618,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
         for (auto& kv : S.blas) if (!kv.second.mat.empty() && (kv.second.as || std::find(fresh.begin(), fresh.end(), &kv.second) != fresh.end())) memcpy((uint32_t*)S.mats.map + (size_t)kv.second.matOff * 2, kv.second.mat.data(), kv.second.mat.size() * 4);
         writeDescriptors(); S.matDirty = false;
     }
-    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_LBLOCK * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); memcpy(L + RT_MAXL * 12, S.hide, sizeof S.hide); }   // (3.7 this frame's lights, in this frame's half)
+    { float* L = (float*)((char*)S.lights.map + (size_t)fi * RT_LBLOCK * 48); int nl = std::min(S.nLights, RT_MAXL); if (nl) memcpy(L, S.lightCPU.data(), (size_t)nl * 48); memcpy(L + RT_MAXL * 12, S.hide, sizeof S.hide); M4 iv = inverse(VP); memcpy(L + (RT_MAXL + 2) * 12, iv.m, 64); }   // (3.7 this frame's lights, in this frame's half)
     // this frame's instances (grow the buffers if there are more than ever before)
     uint32_t ni = 0;
     for (auto& in : S.insts) { auto it = S.blas.find(in.key); if (it != S.blas.end() && (it->second.as || !it->second.idx.empty())) ni++; }
@@ -651,7 +658,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
 
     // trace
     struct { float sun[4], prm[4]; uint32_t frm[4]; float sunCol[4], sky[4], cam[4]; } tp = { { sun.x, sun.y, sun.z, P.sunTan }, { P.tMax, 0.05f, P.aoDist, (float)S.nHide },
-        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_LBLOCK), (uint32_t)(P.feat & (S.seaOn ? 7 : 3)) }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], 0 }, { S.sky[0], S.sky[1], S.sky[2], 0 },
+        { S.frame, (uint32_t)((P.feat & 1) ? std::min(S.nLights, RT_MAXL) : 0), (uint32_t)(fi * RT_LBLOCK), (uint32_t)(P.feat & (S.seaOn ? ~0 : ~4)) }, { S.sunCol[0], S.sunCol[1], S.sunCol[2], (P.feat & 8) ? P.skyDist : 0 }, { S.sky[0], S.sky[1], S.sky[2], S.night ? 1.0f : 0.0f },
         { cam.x, cam.y, cam.z, S.sea } };   // (3.7 the lights, the bounce; 3.7.1 the sea, where there is one)
     V3 sn = norm(sun); tp.sun[0] = sn.x; tp.sun[1] = sn.y; tp.sun[2] = sn.z;
     uint32_t gx = (uint32_t)(S.w + 7) / 8, gy = (uint32_t)(S.h + 7) / 8;

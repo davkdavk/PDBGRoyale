@@ -395,9 +395,21 @@ def render_ray_traced_lighting():
     sea = ("--track", 6, "--state", 3, "--mode", 1, "--detail", 1, "--noeyes", "--skip", 300, "--frames", 5, "--cam", 600, 12, 20, 590, -3, 64)
     _shot("rt_sea_off", *sea, "--rt", 0); s0 = _shot.last
     _shot("rt_sea_med", *sea, "--rt", 2); s2 = _shot.last
-    check(s2[1]["rtFeat"] == 5 and s2[1]["rtRefr"] == 1 and s0[1]["rtRefr"] == 0, "Medium over the shallows: the sea drew the traced refraction", (s2[1]["rtFeat"], s2[1]["rtRefr"], s0[1]["rtRefr"]))
+    check(s2[1]["rtFeat"] & 7 == 5 and s2[1]["rtRefr"] == 1 and s0[1]["rtRefr"] == 0, "Medium over the shallows: the sea drew the traced refraction", (s2[1]["rtFeat"], s2[1]["rtRefr"], s0[1]["rtRefr"]))
     n = min(len(s0[0]), len(s2[0])); blue = sum(1 for i in range(0, n - 2, 21) if s2[0][i] > s2[0][i + 2] + 15) / (n / 21)
     check(blue > 0.25, "and the sea is still sea (share of the picture bluer than red)", round(blue, 3))
+    # 3.7.2 (the user's 3, 4 and 7): the sky's light knows what is overhead (feat 8: the occlusion ray looks 25-40 m); the
+    # fog's light is traced (feat 16: buildings and cars cut shafts and shadows through it; FS_VOLFOG reads it); and on
+    # Medium and High the sun's disc is wider, so a shadow is sharp where a thing meets the ground and softer further off
+    check("float traceFog(" in src2 and "float hitT(" in src2 and "uRtFog" in src, "the fog's light and the sky's reach traced")
+    check("0.010f, 1 | 4 | 8 | 16, 25" in vk and "0.010f, 3 | 4 | 8 | 16, 40" in vk, "Medium and High: sky light, fog light, a wider sun")
+    check(s2[1]["rtFeat"] & 24 == 24, "Medium traces the sky's light and the fog's", s2[1]["rtFeat"])
+    fg = ("--track", 3, "--state", 3, "--noeyes", "--weather", 3, "--frames", 6)
+    _shot("rt_fog_off", *fg, "--rt", 0); f0 = _shot.last
+    _shot("rt_fog_med", *fg, "--rt", 2); f2 = _shot.last
+    check(f2[1]["rtFog"] == 1 and f0[1]["rtFog"] == 0, "night fog on Medium takes its light from the trace", (f2[1]["rtFog"], f0[1]["rtFog"]))
+    n = min(len(f0[0]), len(f2[0])); moved = sum(1 for i in range(0, n - 2, 21) if max(abs(f0[0][i + k] - f2[0][i + k]) for k in range(3)) > 12) / (n / 21)
+    check(moved > 0.01, "things in the way cut the lamps' glow in the fog (share of the picture changed)", round(moved, 3))
 
 
 @test
