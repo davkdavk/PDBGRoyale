@@ -1,6 +1,8 @@
 # Builds Pub Dick's BG for Linux, Windows and the Xbox 360, and its dedicated server (pubdicksbg-server) for Linux x64,
 # ARM64 and ARMv7, on every push to main (download them from the run's
-# Artifacts), and publishes them as a GitHub Release when a version tag (v1.0 or 1.0) is pushed.
+# Artifacts), and publishes them as a GitHub Release when a version tag (v1.0 or 1.0) is pushed, or when it is run by
+# hand on main (Actions > Run workflow, or: gh api repos/davkdavk/PDBGRoyale/actions/workflows/builds.yml/dispatches
+# -f ref=main): then the release and its tag are the README's newest "What's new in X" (as Fog City Fury's do).
 # The 360 build uses xsdk (never Microsoft's leaked XDK). Its compiler (GCC 15 for powerpc-xsdk-elf) takes the best part
 # of an hour to build, so it is cached: only the first run, or a new XSDK_REF, builds it.
 name: Pub Dick's BG builds
@@ -130,8 +132,9 @@ jobs:
     name: Publish release
     runs-on: ubuntu-22.04
     needs: [linux, windows, xbox360, servers]
-    if: always() && startsWith(github.ref, 'refs/tags/') && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.servers.result == 'success'   # (the 360 build is added when it worked)
+    if: always() && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.servers.result == 'success'   # (the 360 build is added when it worked)
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -150,8 +153,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          TAG="$GITHUB_REF_NAME"
-          printf "Pub Dick's BG %s, built from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n- **Xbox 360 (RGH/JTAG):** PubDicksBG-Xbox360.zip, a PubDicksBG folder with default.xex: copy it to the console and launch it\n- **Dedicated server (25 a match):** PubDicksBG-Server-Linux-x64 / -arm64 / -armhf .tar.gz, the server with pdbg-lobbies.sh: sudo ./pdbg-lobbies.sh install 4\n" "$TAG" "$GITHUB_SHA" > notes.md
+          # A tag push publishes that version; a run by hand, the README's newest "What's new in X" (its tag made here)
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="$GITHUB_REF_NAME"; else TAG="$(grep -m1 -oE "^## What.s new in [0-9][0-9.]*" README.md | awk '{print $NF}')"; fi
+          [ -n "$TAG" ] || { echo "::error::no \"What's new in X\" in the README"; exit 1; }
+          VER="${TAG#v}"
+          # The notes: that README section, then the downloads
+          awk -v v="$VER" '$0 ~ "^## What.s new in " v "$" {on=1; next} on && /^## / {exit} on {print}' README.md > notes.md
+          printf "\n## Downloads\n\nBuilt from %s.\n\n- **Windows:** PubDicksBG-Windows.exe (64-bit, OpenGL 3.3, nothing to install)\n- **Linux:** PubDicksBG-Linux (chmod +x, then run it)\n- **Xbox 360 (RGH/JTAG):** PubDicksBG-Xbox360.zip, a PubDicksBG folder with default.xex: copy it to the console and launch it\n- **Dedicated server (25 a match):** PubDicksBG-Server-Linux-x64 / -arm64 / -armhf .tar.gz, the server with pdbg-lobbies.sh: sudo ./pdbg-lobbies.sh install 4\n" "$GITHUB_SHA" >> notes.md
+          cat notes.md
           gh release view "$TAG" >/dev/null 2>&1 \
-            && gh release upload "$TAG" release/* --clobber \
-            || gh release create "$TAG" release/* --title "Pub Dick's BG $TAG" --notes-file notes.md
+            && gh release upload "$TAG" release/* --clobber && gh release edit "$TAG" --notes-file notes.md \
+            || gh release create "$TAG" release/* --title "Pub Dick's BG $TAG" --notes-file notes.md --target "$GITHUB_SHA"
