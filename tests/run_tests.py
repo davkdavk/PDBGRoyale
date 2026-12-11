@@ -2526,7 +2526,10 @@ def render_people_move_with_real_animation():
     """3.9.0 (the user: "i just feel like our movement is from 1998"; his Universal Animation Library, Quaternius, CC0):
     people on foot are one skinned mannequin moved by baked clips (anim_ual.h from tools/bake_anims.py): standing,
     walking, jogging and sprinting blended by speed in step with the stride, the arms reaching for the gun where the
-    pose system holds it. --oldbody draws the old body. The 360 keeps the old body."""
+    pose system holds it. --oldbody draws the old body. 3.9.2 drawn on the graphics card in two halves of ten bones each
+    (the legs and hips; the chest, head and arms), so the 360 draws it too; backing away plays the run clips backwards."""
+    u = open(os.path.join(ROOT, "src", "ualbody.h")).read()
+    check("const bool back = fabsf(f.moveAng) > 1.7f;" in u and "(back ? -1.0f : 1.0f) * f.stride" in u, "backing away: the clips run backwards")
     h = open(os.path.join(ROOT, "src", "anim_ual.h")).read(1200)
     check("CC0" in h and "NJ = 23" in h, "the clips and the mannequin are baked in, CC0", h[:200])
     check(os.path.exists(os.path.join(ROOT, "tools", "bake_anims.py")), "the tool that bakes them")
@@ -2534,6 +2537,7 @@ def render_people_move_with_real_animation():
     d = _shot.last[1]["ualBody"]
     check(d[0] > 0 and d[2] == 0, "the animated body drawn, every vertex sound", d)
     check(d[3] in (2, 3), "running: the jog or the sprint clip", d)
+    check(d[5] > 0 and d[6] > 500 and d[7] > 5000, "3.9.2 bent on the graphics card in two halves of ten bones (the 360's way too)", d)
     _shot("anim_rifle", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--skip", 120)
     d = _shot.last[1]["ualBody"]
     check(d[0] > 0 and d[4] < 0.02, "a rifle in both hands: the right hand on its grip", d)

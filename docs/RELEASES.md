@@ -870,6 +870,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.9.1
+
+- **The camera on foot follows you steadily again.** In 3.9.0 it moved in jumps: it went a metre, stopped, then went
+  another metre. A note in the code had swallowed the line that makes it keep up with you. That's fixed, and the
+  check that looks for this kind of slip now catches this case too.
+
 ## What's new in 3.9.0
 
 - **People on foot move with real animation.** Everyone on foot is now a smooth mannequin moved by real animation

@@ -58,11 +58,12 @@ static void name() { if (named) return; named = true;
     C_JSTART = clipIdx("Jump_Start"); C_JLOOP = clipIdx("Jump_Loop"); C_JLAND = clipIdx("Jump_Land"); C_ROLL = clipIdx("Roll"); C_PIDLE = clipIdx("Pistol_Idle_Loop"); C_HIT = clipIdx("Hit_Chest");
     C_DEATH = clipIdx("Death01"); C_SIT = clipIdx("Driving_Loop"); C_DANCE = clipIdx("Dance_Loop"); C_SWIM = clipIdx("Swim_Fwd_Loop"); }
 // tests
-static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; } stats;
+static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0; } stats;
 // a fighter's pose: its clips, blended. legYaw: the legs turned from the chest toward the way it moves
 static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
     name(); float w = 0; float sp = f.run;
-    const float phase = f.stride / (2 * (float)M_PI);   // (a stride's whole cycle: two footfalls, as foot.h counts them)
+    const bool back = fabsf(f.moveAng) > 1.7f;   // (3.9.2 backing away: the run clips played backwards, the legs turned to the way back, as foot.h's pose turns them)
+    const float phase = (back ? -1.0f : 1.0f) * f.stride / (2 * (float)M_PI);   // (a stride's whole cycle: two footfalls, as foot.h counts them)
     int top = C_IDLE;
     if (!f.alive) { sample(C_DEATH, f.deadT, o); top = C_DEATH; }
     else if (f.riding) { sample(C_SIT, T, o); top = C_SIT; }
@@ -83,7 +84,7 @@ static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
         if (f.hurtT > 0) { PoseL h; sample(C_HIT, (0.25f - f.hurtT) * 2.0f, h); blend(o, h, clampf(f.hurtT * 4, 0, 0.7f)); }
         if (f.cheer > 0) { PoseL d; sample(C_DANCE, T, d); blend(o, d, clampf(f.cheer, 0, 1)); }
     }
-    stats.lastClip = top;
+    stats.lastClip = top; if (back && f.alive && !f.air && sp > 0.5f) stats.backs++;
     // the legs the way it runs, the chest back to where it looks (about the up of the body: the root's own z in the mannequin's frame is up)
     if (f.alive && !f.riding && f.rollT <= 0 && fabsf(P.legYaw) > 0.01f) {
         Q yl = qaxis(V3(0, 1, 0), P.legYaw); o.r[0] = qmul(yl, o.r[0]);
@@ -111,12 +112,26 @@ static void build() {
     for (int v = 0; v < NV; v++) { SVt& s = bindV[v]; s.p = V3(VPOS[v][0], VPOS[v][1], VPOS[v][2]); s.n = norm(V3(VNRM[v][0], VNRM[v][1], VNRM[v][2]));
         int b0 = VJNT[v][0], b1 = VJNT[v][1]; float w0 = VWGT[v][0], w1 = VWGT[v][1]; s.b0 = (uint8_t)b0; s.b1 = (uint8_t)(w1 > 0 ? b1 : b0); s.w1 = w0 + w1 > 0 ? w1 / (w0 + w1) : 0; s.mat = VMAT[v] ? 5.0f : 1.0f; }
 }
+// 3.9.2 the two halves for the graphics card: the legs and hips, and the chest, head and arms (each clavicle bent with
+// the chest, the neck with the head). A vertex's bones not in its half go to the half's nearest (the waist: the pelvis
+// below, the spine's first bone above); each triangle to the half most of its corners are in, its corners copied there
+static const int HALF[2][10] = { { 0, 1, 15, 16, 17, 18, 19, 20, 21, 22 }, { 2, 3, 4, 6, 8, 9, 10, 12, 13, 14 } };
+static Mesh gm[2]; static bool gpuBuilt = false; static int halfTris[2] = { 0, 0 };
+static int inHalf(int h, int j) { if (h == 1) { if (j == 5) j = 6; if (j == 7 || j == 11) j = 4; } for (int i = 0; i < 10; i++) if (HALF[h][i] == j) return i; return -1; }
+static int nearIn(int h, int j) { int i = inHalf(h, j); if (i >= 0) return i; return h == 0 ? 1 : 0; }   // (the pelvis; the spine's first)
+static void buildGpu() {
+    if (gpuBuilt) return; gpuBuilt = true; build();
+    std::vector<skin::SV> hv[2]; std::vector<uint32_t> hi[2];
+    for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+        int votes = 0; for (int c = 0; c < 3; c++) votes += inHalf(0, bindV[idx[t + c]].b0) >= 0 ? 1 : 0; int h = votes >= 2 ? 0 : 1;
+        for (int c = 0; c < 3; c++) { const SVt& v = bindV[idx[t + c]]; skin::SV o; o.p = v.p; o.n = v.n; o.b0 = nearIn(h, v.b0); o.b1 = nearIn(h, v.b1); o.w1 = o.b1 == o.b0 ? 0 : v.w1;
+            float g = v.mat > 3 ? 0.16f : 1.0f; o.r = o.g = o.b = g; o.u = o.v = 0; o.mat = v.mat; hi[h].push_back((uint32_t)hv[h].size()); hv[h].push_back(o); }
+    }
+    for (int h = 0; h < 2; h++) { skin::upload(gm[h], hv[h], hi[h]); halfTris[h] = (int)hi[h].size() / 3; }
+}
 static const int SLOTS = 24; static Mesh meshes[SLOTS]; static float doneAt[SLOTS]; static std::vector<Vtx> scratch;
 // draw a fighter's body; B: the old pose's matrices (the gun and the hands' places on it). false: draw it the old way
 static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot, bool lit) {
-#ifdef FCF_GFX_XSDK
-    (void)p; (void)f; (void)P; (void)B; (void)slot; (void)lit; return false;   // (the 360: the old body; no streamed meshes there)
-#endif
     if (off || g_noGL || slot < 0 || slot >= SLOTS) return false;
     build(); PoseL L; poseFighter(f, P, L); M4 G[NJ]; globals(L, G);
     M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), mul(rotY(f.yaw), rotZ(P.bank)));
@@ -130,6 +145,14 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
         stats.handErr = std::max(stats.handErr, P.gunFree ? 0.0f : len(V3(G[HR].m[12], G[HR].m[13], G[HR].m[14]) - B.hand[1]));
     } else if (f.riding) { reach(G, UR, LR, HR, B.hand[1]); reach(G, UL, LL, HL, B.hand[0]); }   // (the jetski's bars)
     stats.posed++;
+    if (skin::gpu) {   // 3.9.2 on the graphics card, every platform the 360 too: two halves of ten bones (what the shaders take), the mesh sent once
+        buildGpu(); M4 S[NJ]; for (int j = 0; j < NJ; j++) S[j] = mul(G[j], invB[j]);
+        for (int h = 0; h < 2; h++) { M4 S10[skin::GPU_NB]; for (int i = 0; i < skin::GPU_NB; i++) S10[i] = S[HALF[h][i]]; skin::gpuDraw(p, gm[h], S10, skin::GPU_NB); }
+        stats.drawn++; stats.gpu++; return true;
+    }
+#ifdef FCF_GFX_XSDK
+    return false;   // (the 360 bends bodies only on its graphics card)
+#endif
     if (doneAt[slot] != T || !lit) {
         M4 S[NJ]; for (int j = 0; j < NJ; j++) S[j] = mul(G[j], invB[j]);
         scratch.resize(bindV.size());
