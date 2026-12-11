@@ -15,6 +15,7 @@
 #define FCF_XENOS_LOD
 #endif
 #endif
+#include <ctime>   // (3.7.6 the captures' time stamps: the Windows cross-compiler has them nowhere else)
 #include "base.h"
 #include "shaders.h"
 #include "world.h"
