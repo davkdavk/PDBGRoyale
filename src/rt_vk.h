@@ -347,6 +347,10 @@ static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx,
     }
     // (3.7.1 the looks go to the GPU when the mesh's BLAS is first built (trace()), not now: most uploads are never traced)
 }
+static void onFree(const void* key) {   // (3.7.3 a mesh uploaded again: its old triangles are no longer drawn anywhere)
+    auto it = S.blas.find(key); if (it == S.blas.end()) return;
+    if (it->second.as) vkDeviceWaitIdle(S.dev); freeBlas(it->second); S.blas.erase(it); S.matDirty = true;
+}
 static void onDraw(const void* key) {
     auto it = S.blas.find(key); if (it == S.blas.end()) return;
     Inst in; in.key = key; for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) in.m[r * 4 + c] = g_rtModel.m[c * 4 + r];
@@ -545,7 +549,7 @@ static void stop() {
     if (S.inst) vkDestroyInstance(S.inst, nullptr);
     if (S.lib) SDL_UnloadObject(S.lib);
     char why[200]; memcpy(why, S.why, sizeof why); S = State(); S.tried = true; memcpy(S.why, why, sizeof why);
-    g_rtUpload = nullptr; g_rtDraw = nullptr; g_rtRec = false;
+    g_rtUpload = nullptr; g_rtDraw = nullptr; g_rtFree = nullptr; g_rtRec = false;
 }
 
 } // namespace detail
@@ -556,7 +560,7 @@ inline bool init() {
     if (S.tried) return S.ok; S.tried = true;
     if (getenv("FCF_NO_RT")) { fail("TURNED OFF BY FCF_NO_RT"); return false; }
     S.ok = start(); if (!S.ok) { stop(); return false; }
-    g_rtUpload = onUpload; g_rtDraw = onDraw;
+    g_rtUpload = onUpload; g_rtDraw = onDraw; g_rtFree = onFree;
     return true;
 }
 inline bool available() { return detail::S.ok; }
@@ -639,9 +643,13 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     if (!fresh.empty()) vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &asb, 0, nullptr, 0, nullptr);
 
     // TLAS: one instance per draw the shadow pass made
+    if (getenv("FCF_RT_DEBUG") && S.frame % 30 == 2) { fprintf(stderr, "RT: %d instances:", (int)S.insts.size());   // (3.7.3 developers: what the rays can hit)
+        for (auto& in : S.insts) { auto it = S.blas.find(in.key); fprintf(stderr, " [%p %s %d tris at %.0f,%.0f,%.0f]", in.key, it == S.blas.end() ? "NONE" : it->second.as ? "ok" : "new", it == S.blas.end() ? 0 : (int)(it->second.mat.size() / 2), in.m[3], in.m[7], in.m[11]); }
+        fprintf(stderr, "\n"); }
     auto* ia = (VkAccelerationStructureInstanceKHR*)S.instBuf[fi].map; uint32_t n = 0;
     for (auto& in : S.insts) {
         auto it = S.blas.find(in.key); if (it == S.blas.end() || !it->second.as) continue;
+        { static const char* sk = getenv("FCF_RT_SKIP"); if (sk && strtoul(sk, nullptr, 16) == (unsigned long)(uintptr_t)in.key) continue; }   // (developers: leave one mesh out)
         VkAccelerationStructureInstanceKHR& d = ia[n++]; memcpy(d.transform.matrix, in.m, sizeof in.m);
         d.instanceCustomIndex = it->second.matOff & 0xFFFFFF; d.mask = 0xFF; d.instanceShaderBindingTableRecordOffset = 0; d.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;   // (3.7 the custom index: where its triangles' looks start)
         d.accelerationStructureReference = it->second.addr;

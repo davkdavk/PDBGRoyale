@@ -143,6 +143,11 @@ static void fatal(const char* what, const char* detail) {
 struct Vtx;
 static void (*g_rtUpload)(const void* mesh, const Vtx* v, int nv, const uint32_t* idx, int ni) = nullptr;
 static void (*g_rtDraw)(const void* mesh) = nullptr;
+// 3.7.3 (the user: building shadows where no building stands, a band of light across the road) a mesh's triangles were kept
+// under the Mesh's own address. A world built in the background is swapped into W by value, so the address then held the
+// new track's buffer while the ray tracer still had the last track's triangles under it: it traced the wrong town. Now
+// each upload gets a key of its own, which moves with the mesh; the key it had before is let go (g_rtFree)
+static void (*g_rtFree)(const void* key) = nullptr; static unsigned g_rtNextKey = 0;
 static bool g_rtRec = false; static M4 g_rtModel;
 #include "gfx.h"   // the graphics hardware (and Prog, makeProg)
 
@@ -179,7 +184,7 @@ struct MB {
 #endif
     }
     // oriented box. local x axis = (ca,0,-sa), local z = (sa,0,ca)
-    void box(float cx, float cz, float hx, float hz, float ang, float y0, float y1, V3 wallCol, float wallMat, V3 roofCol, float roofMat, float vRef = 0, float uOff = 0, float uScale = 1) {   // uScale: windows packed closer (2: twice as many across)
+    void box(float cx, float cz, float hx, float hz, float ang, float y0, float y1, V3 wallCol, float wallMat, V3 roofCol, float roofMat, float vRef = 0, float uOff = 0, float uScale = 1, unsigned skip = 0) {   // uScale: windows packed closer (2: twice as many across); skip: 3.7.3 walls left out (bit i: face i), a shopfront built in their place
         float ca = cosf(ang), sa = sinf(ang);
         float lx[4] = { -hx, hx, hx, -hx }, lz[4] = { -hz, -hz, hz, hz }; V3 p[4];
         for (int i = 0; i < 4; i++) p[i] = V3(cx + ca * lx[i] + sa * lz[i], 0, cz - sa * lx[i] + ca * lz[i]);
@@ -191,7 +196,7 @@ struct MB {
         if (fit) { float hgt = y1 - vRef; if (hgt > 1) vs = std::max(1.0f, roundf(hgt / 3.3f)) * 3.3f / hgt; u = floorf(uOff / 3.4f) * 3.4f; }
         for (int i = 0; i < 4; i++) {
             V3 a = p[i], b = p[(i + 1) % 4]; float L = len(b - a), du = fit ? std::max(1.0f, roundf(L * uScale / 3.4f)) * 3.4f : L;
-            quad(V3(b.x, y0, b.z), V3(a.x, y0, a.z), V3(a.x, y1, a.z), V3(b.x, y1, b.z), wallCol, wallMat, u + du, (y0 - vRef) * vs, u, (y1 - vRef) * vs);
+            if (!(skip >> i & 1)) quad(V3(b.x, y0, b.z), V3(a.x, y0, a.z), V3(a.x, y1, a.z), V3(b.x, y1, b.z), wallCol, wallMat, u + du, (y0 - vRef) * vs, u, (y1 - vRef) * vs);
             u += du;
         }
         quad(V3(p[0].x, y1, p[0].z), V3(p[3].x, y1, p[3].z), V3(p[2].x, y1, p[2].z), V3(p[1].x, y1, p[1].z), roofCol, roofMat, 0, 0, 2 * hx, 2 * hz);
@@ -209,18 +214,19 @@ struct MB {
     }
 };
 struct Mesh {
-    gfx::Buf buf = 0; int n = 0;
+    gfx::Buf buf = 0; int n = 0; unsigned rtKey = 0;   // (3.7.3 rtKey: its triangles' key in the ray tracer)
+    const void* rtNew() { if (rtKey && g_rtFree) g_rtFree((const void*)(uintptr_t)rtKey); rtKey = ++g_rtNextKey; return (const void*)(uintptr_t)rtKey; }
     void upload(const MB& b, const char* label = nullptr) {
         n = (int)b.idx.size(); if (g_noGL) return;
         gfx::mesh(buf, b.v.data(), (int)b.v.size(), b.idx.data(), n);
-        if (g_rtUpload) g_rtUpload(this, b.v.data(), (int)b.v.size(), b.idx.data(), n);
+        if (g_rtUpload) g_rtUpload(rtNew(), b.v.data(), (int)b.v.size(), b.idx.data(), n);
 #ifdef FCF_GFX_XSDK
         if (label) gfx::meshChunkCheck(buf, label, n);
 #else
         (void)label;
 #endif
     }
-    void draw() { if (!n) return; if (g_rtRec && g_rtDraw) g_rtDraw(this); gfx::drawMesh(buf, n); }
+    void draw() { if (!n) return; if (g_rtRec && g_rtDraw && rtKey) g_rtDraw((const void*)(uintptr_t)rtKey); gfx::drawMesh(buf, n); }
 };
 
 // ---- 5x7 pixel font, ASCII 32..90 ----

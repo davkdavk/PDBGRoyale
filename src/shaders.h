@@ -319,6 +319,8 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 #define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.7: shadow() has already been called, and fetched it) */
 #define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; gSrc = 1.0; return va.x; } }\n"
 #define FCF_GLSL_RT_SRC_NEAR "gSrc = 2.0;"
+#define FCF_GLSL_RT_TRACED "(gSrc > 0.5 && gSrc < 1.5)"
+#define FCF_GLSL_RT_LITOK "gLitOk"
 #define FCF_GLSL_RT_SRC_FAR "gSrc = 3.0;"
 #define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6;\n" \
 "    if(uRtView == 3) c = (gSrc > 2.5 ? vec3(0.1, 0.2, 1.0) : gSrc > 1.5 ? vec3(1.0, 0.15, 0.1) : gSrc > 0.5 ? vec3(0.1, 1.0, 0.2) : vec3(0.5, 0.0, 0.5))*(0.35 + 0.65*max(gSun, 0.0)); }\n"   /* (3.7.1 3: green traced, red the near shadow map, blue the far one; darker where shadowed) */   /* (magenta: no shadow() call: the sky, decals) */
@@ -329,6 +331,8 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 #define FCF_GLSL_RT_VIEW ""
 #define FCF_GLSL_RT_SRC_NEAR ""
 #define FCF_GLSL_RT_SRC_FAR ""
+#define FCF_GLSL_RT_TRACED "false"
+#define FCF_GLSL_RT_LITOK "false"
 #endif
 static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
@@ -950,6 +954,11 @@ void main(){
     alb = mix(alb, home ? vec3(0.93,0.92,0.88) : alb*0.55 + vec3(0.05), frame); alb = mix(alb, home ? vec3(0.95,0.94,0.9) : vec3(0.62,0.61,0.58), sill);   // (3.6.10.72 frames white on a house, a darker reveal on the rest; a pale sill)
     emis = room*win;   // (3.6.10.50 the room: lit or not)
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
+  } else if(m==7){
+    // 3.7.3 a shop's window (world.h shopFront): glass. The shop behind is real, drawn before it; the glass adds the sky as
+    // it reflects it (fresnel: little head on, much at a glance) and the sun's glint. Drawn see-through
+    vec3 R = reflect(-V, n); float F = 0.04 + 0.96*pow(1.0 - max(dot(n, V), 0.0), 5.0);
+    alb = vec3(0.0); refl = skyColor(vec3(R.x, abs(R.y), R.z))*0.6; spec = 2.0; gloss = 600.0; alpha = clamp(0.04 + 0.6*F, 0.0, 0.62);   // (a street's glass mirrors the buildings opposite more than the sky: kept dim, so the shop shows)
   } else if(m==4){
     vec2 c = floor(vUV/0.7); alb = mix(vec3(0.03), vec3(0.95), mod(c.x+c.y, 2.0));
   } else if(m==5){
@@ -958,7 +967,13 @@ void main(){
   }
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
   vec3 H = normalize(V+uSunDir);
-  vec3 col = alb*(ambient(n)*aoHigh(vP) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+  // 3.7.3 inside a shop (world.h shopFront: material 3.1 shut, 3.15 open): the sky's light comes in only through the
+  // windows. Traced, the sky light already knows that; without it, a share of it. An open shop's own lights: some by day,
+  // and at night, where the ray tracer does not trace them, all of them
+  vec3 amb = ambient(n)*aoHigh(vP), fill = vec3(0.0);
+  if(vMat > 3.05 && vMat < 3.2){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;
+    if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*(0.22 + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
+  vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
   finish(applyFog(col, vP), alpha);
 }
 )";
@@ -1248,7 +1263,13 @@ static const char* FS_GBUF = "#version 330 core\n" R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
 layout(location=0) out vec4 oPos; layout(location=1) out vec4 oNrm;
 uniform vec3 uCamPos;
-void main(){ vec3 n = normalize(vN); if(dot(n, uCamPos - vP) < 0.0) n = -n; oPos = vec4(vP, 1.0); oNrm = vec4(n, 0.0); }
+// 3.7.3 (the user: a black band across the road ahead, the light changing in a line) the normal is turned to the side of
+// the surface the camera sees, found from the surface itself (its slope across the pixel), not from the stored normal
+// against the line of sight: far off, seen edge on, that test could pick the wrong side of the road (its triangles are
+// wound facing down), so the road ahead faced away from the sun and the trace left it in shadow
+void main(){ vec3 n = normalize(vN), g = cross(dFdx(vP), dFdy(vP)); float gl = length(g);
+  if(gl > 1e-12){ g /= gl; if(dot(g, uCamPos - vP) < 0.0) g = -g; if(dot(n, g) < 0.0) n = -n; } else if(dot(n, uCamPos - vP) < 0.0) n = -n;
+  oPos = vec4(vP, 1.0); oNrm = vec4(n, 0.0); }
 )";
 #endif
 static const char* FS_DEPTH = R"(

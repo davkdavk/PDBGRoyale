@@ -857,13 +857,17 @@ def weather_turns_in_a_race():
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
     open(f, "w").write("event w1 weather  wx storm  over 4  on time 2\n")
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=4)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=4)
     check(d["wxNow"] == 3 and 0.2 < d["wxMix"] < 0.8, "half way through turning to storm", (d["wxNow"], d["wxMix"]))
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=9)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=9)
     check(d["wxNow"] == 3 and d["wxMix"] == 1 and d["sea"] > 0.95, "a storm, and a rough sea", (d["wxNow"], d["wxMix"], d["sea"]))
     open(f, "w").write("drift 20\n")
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=70)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=70)
     check(d["drift"] == 20 and d["wxTurns"] >= 2, "drifting weather turns by itself", (d["drift"], d["wxTurns"]))
+    # 3.7.3 (the user: four tracks rained whatever the weather was set to) outside a career race, a campaign event or
+    # the editor's test drive, the weather you picked holds: no event, drift or starting sky of the file's turns it
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=70)
+    check(d["wxTurns"] == 0 and d["weather"] == 0, "a quick race keeps the weather picked: the file's drift does not turn it", (d["wxTurns"], d["weather"]))
 
 
 @test
@@ -1461,7 +1465,7 @@ def race_starts_in_the_files_weather():
         open(f, "w").write("event sky weather  wx storm  over 0.5  laps 1  delay 0  times once  chance 100  by player  on lap\n"
                            "event later weather  wx clear  over 20  laps 2  delay 0  times once  chance 100  by player  on lap\n")
         for secs in (0.2, 6):
-            r = sim("--track", 3, "--weather", 0, "--state", 3, "--auto", "--events", f, seconds=secs)
+            r = sim("--track", 3, "--weather", 0, "--state", 3, "--auto", "--wxscript", "--events", f, seconds=secs)
             check(r["weather"] == 3 and r["wxMix"] >= 1, "%.1f s in: in the storm the file starts in, not turning to it" % secs, (r["weather"], r["wxMix"]))
         out = subprocess.run(["timeout", "3", SERVER, "--port", "27993", "--track", "3", "--weather", "0", "--events", d], capture_output=True, text=True).stdout
         check("phase LOBBY  track 3 (MIDNIGHT MILE)  weather 3" in out, "the lobby waits in the file's starting sky", out[-300:])
@@ -4103,6 +4107,23 @@ def the_town_has_all_kinds_of_buildings():
         e = sim("--track", t, "--state", 3, seconds=0.1); n += e["buildingKinds"][6]
         check(e["propTris"] < 400000, "track %d: props within budget" % t, e["propTris"])
     check(n > 0, "warehouses by the water somewhere", n)
+
+@test
+def shops_have_real_rooms_behind_their_windows():
+    """3.7.3 (the user: build the real interior). On a PC, the street walls of town buildings on level ground open where
+    the shader drew the shop windows: real openings, each with its reveal and a pane of glass (material 7, drawn
+    see-through), and shops behind two or three bays wide (a grocer, a cafe, a clothes shop), lit, that the ray tracer
+    sees. In their own mesh, so the props' budget (the 360's) is untouched; kept in the track cache with the neon."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read(); tc = open(os.path.join(ROOT, "src", "trackcache.h")).read()
+    check("void shopFront(" in w and "bo.glass.quad(" in w and "skip |= 1u << i" in w, "the shopfront is opened and the shops built behind it")
+    check("} else if(m==7){" in sh and "vMat > 3.05 && vMat < 3.2" in sh, "the glass and the rooms have their own shading")
+    check("&w.shopIn, &w.shopGlass" in tc and "a.vec(w.neon)" in tc, "the shops and the neon are kept in the track cache")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 250000, "Harbour Deep's town has shops, within their own budget", (d["shopRooms"], d["shopTris"]))
+    check(d["shopSpot"][3] ** 2 + d["shopSpot"][4] ** 2 > 0.9, "a shop window faces out to the street", d["shopSpot"])
+    e = sim("--track", 0, "--state", 3, seconds=0.1)
+    check(e["propTris"] < 400000, "Hilltop's props still within budget with its shopfronts opened", e["propTris"])
+
 
 @test
 def the_wardens_feet_are_solid():

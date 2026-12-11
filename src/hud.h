@@ -643,7 +643,7 @@ static void render(int fbw, int fbh) {
         // chunked: the terrain buffer holds every level of detail; its finest level is one block (World::terrainLod0)
         gfx::drawMeshRange(W.terrain.buf, W.terrainLod0.first, W.terrainLod0.count); W.props.draw(); W.smallProps.draw();
 #else
-        W.terrain.draw(); W.props.draw();
+        W.terrain.draw(); W.props.draw(); W.shopIn.draw();   // (3.7.3 the shops: their shelves' shadows, and the ray tracer's rooms)
 #endif
         if (pDepth.has("uHideN")) pDepth.f1("uHideN", 0);   // (the cars' and the UFO's shadows keep their shape)
         drawCars(pDepth, false, true); drawWreckage(pDepth, false);
@@ -715,7 +715,7 @@ static void render(int fbw, int fbh) {
     if (!debugTop && rt::beginGbuffer(rw, rh)) { PROF("ray tracing");
         M4 VPg = mul(P, V); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true);
         pGbuf.use(); pGbuf.m4("uVP", VPg); pGbuf.m4("uModel", ident()); pGbuf.v3("uCamPos", eye); fall::setHide(pGbuf);
-        W.terrain.draw(); W.props.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
+        W.terrain.draw(); W.props.draw(); W.shopIn.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
         drawCars(pGbuf, false, true); drawWreckage(pGbuf, false);
         { float hb[24]; int hn = fall::hideFloats(hb); rt::setHide(hb, hn); }   // (3.7.1 a fallen building casts no traced shadow)
         rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtFogOK = rtFrameOn; rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;

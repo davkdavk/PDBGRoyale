@@ -277,6 +277,9 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
+    fprintf(o, "\"shopRooms\":%d,", W.shopRooms);   // 3.7.3 real shops behind the street-level windows (a PC)
+    fprintf(o, "\"shopTris\":%d,", W.shopTris);
+    fprintf(o, "\"shopSpot\":[%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopSpot[0], W.shopSpot[1], W.shopSpot[2], W.shopSpot[3], W.shopSpot[4]);
     fprintf(o, "\"cannonRounds\":%d,", wfx::rounds);
     fprintf(o, "\"cannonAimErr\":%.1f,", wfx::aimErr);
     fprintf(o, "\"ufos\":%d,", (int)wfx::ufos.size());

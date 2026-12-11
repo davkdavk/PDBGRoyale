@@ -870,6 +870,20 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.7.2
+
+- **The sky's light knows what's overhead (ray tracing, Medium and High).** The rays that found contact shadows now
+  look 25 m (40 on High) for what stands between a surface and the sky. Under an awning, down a narrow lane or in a
+  tunnel the sky's light is properly cut, so those places darken the way they do in life; a wide street hardly changes.
+- **Light through the fog is traced (ray tracing, Medium and High, with the fog on HIGH).** By day, buildings, bridges
+  and trees cut real shafts of sunlight through the haze as far as you can see. At night, cars and walls cast shadows
+  through the glow of the street lamps and headlights, so a beam in the fog shows the car's shadow inside it.
+- **The grass no longer glows (every PC setting).** Each blade was lit as if it lay flat facing the sky, so on a slope
+  turned from the sun, or in a dip, the ground darkened and the grass did not. Blades now take the slope of the ground
+  they grow from, and their lower halves are shaded by the tuft round them.
+- **Sharper shadows close in (ray tracing, Medium and High).** The sun is a wider disc, so a shadow is pin-sharp where
+  a pole meets the ground and softens the further it falls, as real shadows do.
+
 ## What's new in 3.7.1
 
 - **You see through the water properly (ray tracing, Medium and High).** Each ray from the camera now bends where it

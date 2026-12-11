@@ -92,19 +92,20 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.2
+## What's new in 3.7.3
 
-- **The sky's light knows what's overhead (ray tracing, Medium and High).** The rays that found contact shadows now
-  look 25 m (40 on High) for what stands between a surface and the sky. Under an awning, down a narrow lane or in a
-  tunnel the sky's light is properly cut, so those places darken the way they do in life; a wide street hardly changes.
-- **Light through the fog is traced (ray tracing, Medium and High, with the fog on HIGH).** By day, buildings, bridges
-  and trees cut real shafts of sunlight through the haze as far as you can see. At night, cars and walls cast shadows
-  through the glow of the street lamps and headlights, so a beam in the fog shows the car's shadow inside it.
-- **The grass no longer glows (every PC setting).** Each blade was lit as if it lay flat facing the sky, so on a slope
-  turned from the sun, or in a dip, the ground darkened and the grass did not. Blades now take the slope of the ground
-  they grow from, and their lower halves are shaded by the tuft round them.
-- **Sharper shadows close in (ray tracing, Medium and High).** The sun is a wider disc, so a shadow is pin-sharp where
-  a pole meets the ground and softens the further it falls, as real shadows do.
+- **Real shops behind the windows (PC).** Along the town's streets, the shop windows at street level are real openings
+  now, with glass in them, and real shops behind: a grocer's shelves of goods and a till, a cafe's counter, coffee
+  machine and tables, a clothes shop's rails. Their ceiling lights glow, and with ray tracing on they light the rooms at
+  night; by day the sun falls in through the glass onto the floor. The glass reflects the sky at a glance and lets you
+  see in head on.
+- **No more black band across the road ahead (ray tracing).** Far ahead, where the road is seen almost edge on, the ray
+  tracer could take it as facing away from the sun and leave it dark from a line onwards; that was also the dark
+  patches like building shadows where no building stands.
+- **The weather you pick stays (quick races and free roam).** An event file's weather (a starting sky, an event that
+  turns it, a drifting sky) plays only in career races, campaign events and the event editor's test drive, where the
+  race is the script's own. Elsewhere it had been turning tracks to rain whatever you chose.
+- **Neon lights are kept in the track cache**, so a track read from the cache lights its neon for the ray tracer.
 
 ## For developers and AI models
 

@@ -35,6 +35,7 @@ static const WxDef WX[NWX] = {
     { "RAIN",   "WET ROAD - LESS GRIP",        2.3f, 0.52f, 0.55f, 0.82f, 1.0f, 1.0f, 0.25f, false },
     { "FOG",    "YOU CANNOT SEE THE CORNERS",  9.0f, 0.70f, 0.80f, 1.00f, 0.0f, 0.3f, 0.00f, false },
     { "STORM",  "HEAVY RAIN AND LIGHTNING",    3.4f, 0.34f, 0.70f, 0.74f, 1.7f, 1.0f, 0.55f, true } };
+static bool g_wxAlways = false;   // 3.7.3 --wxscript: a script's weather plays in any race (tests)
 static int weather = W_CLEAR;                    // what is being rendered and driven on right now (while it is turning: where it is going)
 // Weather that turns in a race (a WEATHER event, or a track whose weather drifts: events.h): wx() blends from the
 // weather it was to the weather it is becoming, over wxTurn seconds, so the sky greys, the rain thickens and the road
@@ -564,7 +565,8 @@ static void hud(float Wd, float Hd) {
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
 #define FCF_EDITOR 1
 #include "editor.h"
-#include "evedit.h"   // the event editor (fcfedit): trigger lines and scripted events on a track
+#include "evedit.h"
+namespace director { static bool wxScripted() { return career::on || camp::on || evx::testing || g_wxAlways; } }   // (3.7.3 events.h: the editor's test drive plays the script's weather)   // the event editor (fcfedit): trigger lines and scripted events on a track
 static bool selIsCustom() { return state == TRACKSEL && selTrack >= NTRACKS; }
 static bool edTesting() { return ed::testing; } static int edToolNow() { return state == EDIT ? ed::tool : -1; }
 // the editor by touch: one finger is the mouse (on empty map it moves the map); a second finger turns it into moving and
@@ -613,6 +615,9 @@ static void edPadFrame(float dt) {
     if (fabsf(zt) > 0.1f) ed::zoom(zt * 9 * dt);
     if (a && !held) ed::mouseDown(SDL_BUTTON_LEFT); if (!a && held) ed::mouseUp(); held = a;
 }
+#endif
+#ifndef FCF_EDITOR
+namespace director { static bool wxScripted() { return career::on || camp::on || g_wxAlways; } }   // (3.7.3 events.h)
 #endif
 #ifndef FCF_EDITOR
 // the editor is PC-only; these keep the shared HUD / touch code linking on the 360
@@ -859,7 +864,7 @@ int main(int argc, char** argv) {
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
-        else if (a == "--nofar") g_noFar = true;   // (3.7.1 no far shadow map, to compare)
+        else if (a == "--nofar") g_noFar = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)

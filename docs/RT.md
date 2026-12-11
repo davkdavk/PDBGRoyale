@@ -141,3 +141,15 @@ Report fields: `rtLights` (the lights traced this frame), `rtFeat` (1 lights, 2 
 - **The sun's disc** is 0.010 rad on Medium and High (0.004 before): jittered over the frames, a shadow is sharp where
   the caster meets the ground and widens with distance.
 
+## 3.7.3: the road ahead, the keys, the shops
+
+- **The G-buffer's normal** (FS_GBUF) is turned to the side of the surface the camera sees, found from the surface's own
+  slope across the pixel (`cross(dFdx(vP), dFdy(vP))`). The stored normal against the line of sight picked the wrong side
+  of road seen edge on far ahead (its triangles are wound facing down), and the trace left the road dark from a line on.
+- **Keys**: a mesh's triangles are kept under a key given at each upload (`Mesh::rtKey`), which moves with the mesh,
+  not under its address: the world built in the background is swapped into `W` by value. The old key is let go
+  (`g_rtFree`).
+- **The shops** (world.h `shopFront`) are a mesh of their own (`W.shopIn`), drawn in the shadow pass, so the rays see
+  them; their glass (`W.shopGlass`) is not, so the sun comes in. Their lights are neon-kind lights (`World::neon`).
+- Developers: `FCF_RT_DEBUG=1` lists the instances traced (every 30th frame), `FCF_RT_SKIP=<key>` leaves one out.
+

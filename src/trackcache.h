@@ -17,7 +17,7 @@
 #include <functional>
 
 namespace tcache {
-static const uint32_t FORMAT = 1;
+static const uint32_t FORMAT = 2;   // (3.7.3 2: the shops' meshes, the neon lights)
 static const char* const BUILD_ID = __DATE__ " " __TIME__;   // (game.cpp is the one translation unit: this is the build)
 
 // ---- writing and reading the World's members ----
@@ -75,12 +75,12 @@ static void world(Ar& a, World& w) {
     for (auto& g : w.grid) a.vec(g);
     a.pod(w.rng); a.pod(w.fr); a.pod(w.space); a.pod(w.hasSlime); a.pod(w.spaceFall); a.pod(w.hasPlanet); a.pod(w.hasUfo); a.pod(w.ufoAt);
     a.pod(w.cacti); a.vec(w.townBlk); a.vec(w.jumpObs); a.vec(w.keyLot); a.vec(w.patch); a.vec(w.landD); a.pod(w.slimeTris);
-    a.pod(w.kinds); a.pod(w.propTris); a.pod(w.buildSum); a.pod(w.propSum);
+    a.pod(w.kinds); a.pod(w.propTris); a.pod(w.buildSum); a.pod(w.propSum); a.vec(w.neon); a.pod(w.shopTris); a.pod(w.shopRooms); a.pod(w.shopSpot);   // (3.7.3 the neon lights (3.7) were not kept: a track read from the cache lit none)
 #ifdef FCF_XENOS_CULL
     a.pod(w.worldCells); a.pod(w.terrainLod0);
 #endif
     // the meshes, as the backend uploads them
-    Mesh* const M[] = { &w.terrain, &w.props, &w.water, &w.slime, &w.planetM,
+    Mesh* const M[] = { &w.terrain, &w.props, &w.water, &w.slime, &w.planetM, &w.shopIn, &w.shopGlass,
 #ifdef FCF_XENOS_CULL
         &w.smallProps,
 #endif
