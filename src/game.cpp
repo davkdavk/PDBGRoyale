@@ -902,7 +902,9 @@ int main(int argc, char** argv) {
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
         else if (a == "--nowalltex") g_noWallTex = true;   // (3.8.3 the walls' patterns from the shader, to compare)
         else if (a == "--oldbody") ualb::off = true;   // (3.9.0 the old body, its parts posed by code, to compare)
-        else if (a == "--oldmove") footOldMove = true;   // (3.9.0 the old run-up and arcing turns, to compare)
+        else if (a == "--oldmove") footOldMove = true;
+        else if (a == "--aimhold") footTestAim = true;   // (3.9.3 your gun held up the whole time: strafing and backing away, for tests)
+        else if (a == "--footat" && i + 3 < argc) { footAtX = (float)atof(argv[i + 1]); footAtZ = (float)atof(argv[i + 2]); footAtYaw = (float)atof(argv[i + 3]); i += 3; }   // (3.9.4 out of the car you stand here, facing this way: tests)   // (3.9.0 the old run-up and arcing turns, to compare)
         else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)

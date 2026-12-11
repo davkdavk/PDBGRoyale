@@ -2,6 +2,14 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 3.9.3
+
+- **Real strafing and backpedalling.** With Quaternius' Pro animation pack (CC0), the jog and the crouched walk now
+  go eight ways round: forward, back, left, right and the diagonals. While you aim, your legs step the way you're
+  actually moving and your chest stays on the target, blending smoothly between directions. Sprinting and walking stay
+  forward, and anything off to the side uses the jog.
+- **Two ways to go down.** Some fighters fall one way and some the other.
+
 ## What's new in 2.9.9.14
 
 - **Real engine sounds.** Every car has its own engine, synthesised: the Stallion's lopey V8, the Katana's screaming
@@ -869,6 +877,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   with snow on top) and now and then a big outcrop you can hit; bushes on the grass, dry shrubs in the desert and on the
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
+
+## What's new in 3.9.2
+
+- **Backing away looks right.** When you back off while aiming, the walk and run play backwards, so your feet step
+  back instead of running forwards on the spot. To the side, the legs still turn toward the way you're going.
+- **The animated body is drawn on the graphics card.** It goes up once and the card bends it, in two halves (the legs
+  and hips; the chest, head and arms). That's lighter on every machine, and it's how the 360 can draw the new body
+  too, once it passes the Xenia check.
 
 ## What's new in 3.9.1
 

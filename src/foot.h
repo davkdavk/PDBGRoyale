@@ -134,7 +134,8 @@ static bool ledgeAhead(const Fighter& f, V3 dir, float lo, float hi, V3& to) {
     return false;
 }
 // what the moves did, for the tests (--sim report)
-static struct FootMoves { int jumps = 0, slides = 0, mantles = 0, lands = 0; float jumpFrom = 0, peak = 0, airT = 0, slideFrom[2] = {}, slideDist = 0, slideT = 0, mantleRise = 0, minHead = 9; } fmv;
+static struct FootMoves { int jumps = 0, slides = 0, mantles = 0, lands = 0, ladderTops = 0; float climbs = 0;   // (3.9.4 ladders: hauled over the top, metres climbed)
+    float jumpFrom = 0, peak = 0, airT = 0, slideFrom[2] = {}, slideDist = 0, slideT = 0, mantleRise = 0, minHead = 9; } fmv;
 
 // ---- targets: another fighter, or (out of the car in a race) a racer ----
 // (100 + i: the rooftop mini Warden jetdrop::ms[i], 2.6.3: lock-on finds them too)
@@ -432,7 +433,7 @@ static void stepShells(float dt) {
 
 // ---- one step of one fighter ----
 static const float FOOT_CROUCH = 2.6f, JUMP_V = 7.2f, G_UP = 19, G_DOWN = 25;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (3.9.0 higher and floatier, the user's Narrow One: about 1.35 m, 0.7 s)
-static bool footOldMove = false;   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
+static bool footOldMove = false, footTestAim = false; static float footAtX = NAN, footAtZ = NAN, footAtYaw = 0;   // (3.9.4 --footat X Z YAW: out of the car you stand there, for tests)   // (footTestAim: 3.9.3 --aimhold)   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
 // ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
 // Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
 // speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
@@ -498,6 +499,28 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (in.roll && !f.prevRoll && f.rollT <= 0 && f.rollCD <= 0 && f.stamina > 0.25f && !mantling && !f.air) {
         f.rollT = ROLL_LEN; f.rollCD = 1.1f; f.stamina -= 0.25f; f.rollYaw = ml > 0.2f ? atan2f(mv.x, mv.z) : f.yaw; f.yaw = f.rollYaw; f.slideT = 0; sfx(f.pos, 500, 0.18f, 0.25f, 1, -300);
     }
+    // 3.9.4 a ladder (world.h skyways): walk into one at its foot, or off the roof's edge at its top, and you are on it.
+    // Pushing at the wall climbs, pulling away goes down; at the top you haul yourself over onto the roof, at the foot you
+    // step off; a jump pushes you off it. Yours only (the bots keep to the ground)
+    if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, W.ground(footAtX, footAtZ, W.H(footAtX, footAtZ) + 1.0f), footAtZ); f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
+    f.ladderCD = std::max(0.0f, f.ladderCD - dt);
+    if (f.ladder < 0 && !mantling && !f.mini && !f.bot && &f == &me && ml > 0.3f && f.ladderCD <= 0 && f.rollT <= 0) {
+        bool top = false; int li = W.ladderNear(f.pos, mv * (1 / ml), top);
+        if (li >= 0) { const Ladder& L = W.ladders[li]; f.ladder = li; f.vel = V3(); f.air = false; f.slideT = 0; f.climbPh = 0; f.climbV = 0; f.jumpBuf = 0; if (top) f.pos.y = L.y1 - 1.5f; f.ladderCD = 0.3f; }
+    }
+    if (f.ladder >= 0 && f.ladder < (int)W.ladders.size()) {
+        const Ladder& L = W.ladders[f.ladder]; V3 n(L.nx, 0, L.nz);
+        float c = ml > 0.2f ? dot(mv, n * -1.0f) : 0; if (fabsf(c) < 0.3f) c = 0;
+        float v = c * 2.6f; f.climbV = v; f.climbPh += v * dt; f.pos = V3(L.x, f.pos.y + v * dt, L.z); f.yaw = atan2f(-n.x, -n.z); f.vel = V3(); f.run = 0; f.air = false; f.aim = 0;
+        f.prevRoll = in.roll; fmv.climbs += fabsf(v) * dt;
+        if (f.jumpBuf > 0 && f.ladderCD <= 0) { f.ladder = -1; f.ladderCD = 0.6f; f.jumpBuf = 0; f.vel = n * 3.2f + V3(0, 3.5f, 0); f.air = true; f.airT = 0; }   // (pushed off)
+        else if (v < 0 && f.pos.y <= L.y0) { f.pos.y = L.y0; f.ladder = -1; f.ladderCD = 0.6f; }   // (stepped off at the foot)
+        else if (v > 0 && f.pos.y >= L.y1 - 1.0f) {   // over the top: a haul onto the roof
+            f.ladder = -1; f.ladderCD = 0.6f; f.mantleT = 0; f.mantleA = f.pos; f.mantleB = V3(L.x - n.x * 0.9f, L.y1 + 0.02f, L.z - n.z * 0.9f); f.mantleLen = 0.5f; fmv.mantles++; fmv.ladderTops++;
+            sfx(f.pos, 340, 0.12f, 0.25f, 1, 200); }
+        else if (v != 0 && fmodf(f.climbPh, 0.6f) < fabsf(v) * dt) sfx(f.pos, 900, 0.05f, 0.12f, 1, -200);   // (a rung under a hand)
+        if (f.ladder >= 0) return;
+    } else f.ladder = -1;
     f.prevRoll = in.roll; bool rolling = f.rollT > 0; if (rolling) f.rollT = std::max(0.0f, f.rollT - dt);
     // a slide: crouch while sprinting (or running flat out). It carries you on for SLIDE_LEN seconds, low, and you can shoot from it
     V3 hv0(f.vel.x, 0, f.vel.z); float sp0 = len(hv0);
@@ -518,7 +541,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.target >= 0 && !tgtAlive(f.target)) f.target = -1;
     if (f.target >= 0) { V3 d = tgtPos(f.target) - f.pos; aimYaw = atan2f(d.x, d.z); }
     if (trigger) f.aimHold = 0.6f; else f.aimHold = std::max(0.0f, f.aimHold - dt);
-    bool aiming = ((trigger || f.aimHold > 0) && !rolling && !mantling) || ads;
+    bool aiming = ((trigger || f.aimHold > 0 || (you && footTestAim)) && !rolling && !mantling) || ads;   // (3.9.3 footTestAim: --aimhold, held up for a test: strafing seen)
     { float want = 0; if (ads) want = footPitch * 0.8f; else if (f.target >= 0) { V3 d = tgtPos(f.target) - (f.pos + V3(0, 1.4f * bodyK(f), 0)); want = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }
       f.aimPitch += (clampf(want, -0.9f, 0.9f) - f.aimPitch) * (1 - expf(-14 * dt)); }   // (where the gun points up or down: the body follows it)
     // speed: a roll is a burst; aiming slows you to a walk; sprinting drains stamina; crouched is slow; water drags
@@ -1091,7 +1114,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {  
     const bool anim = ualb::draw(p, f, P, B, sl, lit);   // (3.9.0 the animated body first: the plain mannequin, no number or gear on it)
     if (!anim && !skin::draw(p, sl, B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
     if (lit && !anim) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
-    if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun)) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
+    if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun) && f.ladder < 0) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
         int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
         V3 well = xfP(B.gun, gunWell(g)); auto carried = [&](V3 at) { M4 m = B.gun; m.m[12] += at.x - well.x; m.m[13] += at.y - well.y; m.m[14] += at.z - well.z; p.m4("uModel", m); gunMag[g].draw(); };

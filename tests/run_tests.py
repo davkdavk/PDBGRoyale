@@ -2529,7 +2529,7 @@ def render_people_move_with_real_animation():
     pose system holds it. --oldbody draws the old body. 3.9.2 drawn on the graphics card in two halves of ten bones each
     (the legs and hips; the chest, head and arms), so the 360 draws it too; backing away plays the run clips backwards."""
     u = open(os.path.join(ROOT, "src", "ualbody.h")).read()
-    check("const bool back = fabsf(f.moveAng) > 1.7f;" in u and "(back ? -1.0f : 1.0f) * f.stride" in u, "backing away: the clips run backwards")
+    check("static void addDir(" in u and '"Jog_Bwd_Loop"' in u, "3.9.3 backing away and sideways: their own clips (the Pro pack's eight ways)")
     h = open(os.path.join(ROOT, "src", "anim_ual.h")).read(1200)
     check("CC0" in h and "NJ = 23" in h, "the clips and the mannequin are baked in, CC0", h[:200])
     check(os.path.exists(os.path.join(ROOT, "tools", "bake_anims.py")), "the tool that bakes them")
@@ -2541,6 +2541,24 @@ def render_people_move_with_real_animation():
     _shot("anim_rifle", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--skip", 120)
     d = _shot.last[1]["ualBody"]
     check(d[0] > 0 and d[4] < 0.02, "a rifle in both hands: the right hand on its grip", d)
+    # 3.9.3 (the user's Pro pack): aiming, the legs go the way you move on clips of their own: left, back, back-right
+    import re
+    names = re.findall(r'\{ "(\w+)", \d+, (?:true|false), ROT_', open(os.path.join(ROOT, "src", "anim_ual.h")).read())
+    for keys, want in ((("--holdat", "0.4:A:5"), "Jog_Left_Loop"), (("--holdat", "0.4:S:5"), "Jog_Bwd_Loop"), (("--holdat", "0.4:S:5", "--holdat", "0.4:D:5"), "Jog_Bwd_R_Loop")):
+        _shot("anim_" + want, "--track", 4, "--state", 3, "--press", "0.05:G", "--gun", 1, "--aimhold", *keys, "--skip", 66, "--noui")
+        d = _shot.last[1]["ualBody"]
+        check(0 <= d[9] < len(names) and names[d[9]] == want, "aiming and moving that way: " + want, (d[9], names[d[9]] if 0 <= d[9] < len(names) else None))
+    # 3.9.4 (the user: "when running he needs to hold the weapon in the right hand and when stopping grip it properly in 2
+    # hands. also the shadow only shows the gun shadow"): running, the gun in the right hand alone; standing or aiming,
+    # both hands on it where it sits (the right on the grip); with ray tracing the posed body is sent to the tracer
+    _shot("anim_carry", "--track", 4, "--state", 3, "--press", "0.05:G", "--gun", 2, "--holdat", "0.3:W:5", "--skip", 90, "--noui")
+    check(_shot.last[1]["ualBody"][10] > 0, "running: the rifle carried in the right hand", _shot.last[1]["ualBody"])
+    _shot("anim_aim2", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--aimhold", "--skip", 120, "--noui")
+    d = _shot.last[1]["ualBody"]
+    check(d[10] == 0 and d[4] < 0.02, "aiming: both hands on the rifle, the right on its grip", d)
+    _shot("anim_rt", "--track", 4, "--state", 3, "--press", "0.05:G", "--gun", 2, "--skip", 40, "--noui", "--rt", 3)
+    if _shot.last[1].get("rtAvail"):
+        check(_shot.last[1]["ualBody"][11] > 0, "ray traced: the body itself casts the shadow, not the gun alone", _shot.last[1]["ualBody"])
     _shot("anim_old", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--oldbody", "--skip", 30)
     check(_shot.last[1]["ualBody"][0] == 0, "--oldbody: the old body", _shot.last[1]["ualBody"])
 
@@ -4232,6 +4250,25 @@ def render_phones_have_the_shops_too():
     check(d["shopRooms"] >= 20 and d["shopDoors"][0] >= 5 and d["shopDoors"][1] == 0, "Bayside has shops and doors on a phone", (d["shopRooms"], d["shopDoors"][:3]))
     check(0 < d["facade"][0] < 400000, "the phone's façades and rooms are light", d["facade"])
     _shot("es_shop", "--track", 1, "--state", 3, "--noeyes", "--cam", -93, 8.6, -539, -89.7, 8.0, -546, binary=gles)
+
+
+@test
+def ladders_and_rooftop_boardwalks():
+    """3.9.4 (the user: "where are the building internals, ladders, sky boardwalks"). A third of the town's buildings have a
+    ladder up a wall onto a lane or yard; walk into it at its foot and push at the wall to climb (the Pro pack's climbing
+    clips), and at the top you haul yourself over onto the roof. Boardwalks with rails join neighbouring roofs of like
+    height across the gap between them, solid to walk on."""
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    L = d["ladders"]
+    check(L[0] >= 30 and L[1] >= 10, "Harbour Deep has ladders and boardwalks", L[:2])
+    check(abs(L[14] - L[12]) < 0.1, "a boardwalk's deck is solid underfoot", (L[12], L[14]))
+    x, z, nx, nz = L[4], L[5], L[7], L[8]
+    sx, sz = x + nx * 1.1, z + nz * 1.1
+    yaw = math.atan2(-nx, -nz)
+    up = sim("--track", 4, "--state", 3, "--press", "0.05:G", "--footat", sx, sz, yaw, "--holdat", "0.6:W:1.6", seconds=2.4)
+    check(up["ladders"][10] == 0 and up["walkY"] > L[6] + 1.5, "pushing at the wall at its foot: on it and climbing", (up["ladders"][10], up["walkY"], L[6]))
+    top = sim("--track", 4, "--state", 3, "--press", "0.05:G", "--footat", sx, sz, yaw, "--holdat", "0.6:W:6", seconds=7)
+    check(top["ladders"][2] >= 1, "at the top: hauled over onto the roof", top["ladders"])
 
 
 @test

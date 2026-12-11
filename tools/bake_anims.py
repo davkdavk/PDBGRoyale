@@ -3,8 +3,9 @@
 """Bake Quaternius' Universal Animation Library (CC0) into src/anim_ual.h.
 
 The game's people on foot are drawn as one skinned body moved by real animation clips (3.9.0, the user: "i just feel
-like our movement is from 1998"). This reads the library's glTF file (the Standard pack's
-Unreal-Godot/UAL1_Standard.glb, CC0 1.0 by Quaternius: quaternius.com) and writes a C++ header with:
+like our movement is from 1998"). This reads the library's glTF file (the Pro pack's
+Unreal-Godot/UAL1.glb, CC0 1.0 by Quaternius: quaternius.com; the Standard pack's UAL1_Standard.glb lacks the eight-way
+clips) and writes a C++ header with:
 
   - the skeleton, cut down to the 23 bones the game moves (the fingers and leaf bones folded into their hand or foot),
     each bone's parent, its rest place and its inverse bind matrix;
@@ -15,7 +16,7 @@ Unreal-Godot/UAL1_Standard.glb, CC0 1.0 by Quaternius: quaternius.com) and write
 
 Run it once after changing the clip list (it needs only Python 3 and numpy):
 
-    python3 tools/bake_anims.py path/to/UAL1_Standard.glb > src/anim_ual.h
+    python3 tools/bake_anims.py path/to/UAL1.glb > src/anim_ual.h
 
 The .glb stays out of the repository; the header is all the game needs.
 """
@@ -28,7 +29,13 @@ KEEP = ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head",
 CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop",
          "Jump_Start", "Jump_Loop", "Jump_Land", "Roll", "Pistol_Idle_Loop", "Pistol_Aim_Neutral", "Pistol_Aim_Up",
          "Pistol_Aim_Down", "Pistol_Shoot", "Pistol_Reload", "Punch_Jab", "Punch_Cross", "Hit_Chest", "Death01",
-         "Swim_Fwd_Loop", "Swim_Idle_Loop", "Driving_Loop", "Sitting_Idle_Loop", "Dance_Loop"]
+         "Swim_Fwd_Loop", "Swim_Idle_Loop", "Driving_Loop", "Sitting_Idle_Loop", "Dance_Loop",
+         # 3.9.3 the Pro pack (the user's, CC0): the jog and the crouched walk in eight directions, more hits, a second fall
+         "Jog_Fwd_L_Loop", "Jog_Left_Loop", "Jog_Bwd_L_Loop", "Jog_Bwd_Loop", "Jog_Bwd_R_Loop", "Jog_Right_Loop", "Jog_Fwd_R_Loop",
+         "Crouch_Fwd_L_Loop", "Crouch_Left_Loop", "Crouch_Bwd_L_Loop", "Crouch_Bwd_Loop", "Crouch_Bwd_R_Loop", "Crouch_Right_Loop", "Crouch_Fwd_R_Loop",
+         "Death02", "Hit_Head", "Hit_Stomach", "Hit_Shoulder_L", "Hit_Shoulder_R",
+         # 3.9.4 ladders
+         "Climb_Idle_Loop", "Climb_Up_Loop", "Climb_Down_Loop"]
 FPS = 30.0
 
 def load(path):
@@ -77,6 +84,40 @@ def mat_quat(m):
         s = np.sqrt(1 + m[1, 1] - m[0, 0] - m[2, 2]) * 2; return np.array([(m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s, (m[0, 2] - m[2, 0]) / s])
     s = np.sqrt(1 + m[2, 2] - m[0, 0] - m[1, 1]) * 2; return np.array([(m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s, (m[1, 0] - m[0, 1]) / s])
 
+# 3.9.4 (the user: proper weapon handling). The mannequin's hands are open and flat; the game holds guns, so the
+# fingers are bent once here, in the bind pose, round a grip about 4 cm across: each finger's three joints curled toward
+# the palm (about the hand's own across-the-knuckles axis, its z), the thumb brought round under them. Each vertex moves
+# as the bones it is weighted to move it, so the skin bends at the knuckles
+CURL = {"index": (50, 60, 40), "middle": (55, 62, 42), "ring": (58, 64, 42), "pinky": (62, 66, 44)}
+def rotm(axis, deg):
+    a = np.radians(deg); axis = axis / np.linalg.norm(axis); x, y, z = axis; c, s_ = np.cos(a), np.sin(a); C = 1 - c
+    return np.array([[c + x * x * C, x * y * C - z * s_, x * z * C + y * s_], [y * x * C + z * s_, c + y * y * C, y * z * C - x * s_], [z * x * C - y * s_, z * y * C + x * s_, c + z * z * C]])
+def curl(pos, nrm, jo, we, joints, name, ibm):
+    bindG = {name[n]: np.linalg.inv(ibm[k]) for k, n in enumerate(joints)}
+    jpos = {nm: m[:3, 3] for nm, m in bindG.items()}
+    moves = {}   # joint name -> list of (pivot, R) from the tip inward
+    for side in ("l", "r"):
+        H = bindG["hand_" + side][:3, :3]; zax = H @ np.array([0, 0, 1.0]); yax = H @ np.array([0, 1.0, 0])
+        sgn = 1.0 if side == "r" else -1.0   # (the hands' frames are mirrors: the same turn curls the left hand's fingers back)
+        for f, angs in CURL.items():
+            chain = ["%s_0%d_%s" % (f, i, side) for i in (1, 2, 3)]
+            for i, jn in enumerate(chain):
+                moves[jn] = [(jpos[chain[q]], rotm(zax, sgn * angs[q])) for q in range(i, -1, -1)]
+        th = ["thumb_0%d_%s" % (i, side) for i in (1, 2, 3)]; tang = [(yax, -35 if side == "r" else 35), (zax, 30 * sgn), (zax, 25 * sgn)]
+        for i, jn in enumerate(th):
+            moves[jn] = [(jpos[th[q]], rotm(tang[q][0], tang[q][1])) for q in range(i, -1, -1)]
+    out, outn = pos.copy(), nrm.copy()
+    for v in range(len(pos)):
+        P = np.zeros(3); Nn = np.zeros(3); wsum = 0
+        for k in range(4):
+            w = we[v, k]
+            if w <= 0: continue
+            nm = name[joints[jo[v, k]]]; p = pos[v].copy(); n_ = nrm[v].copy()
+            for pv, R in moves.get(nm, []): p = R @ (p - pv) + pv; n_ = R @ n_
+            P += w * p; Nn += w * n_; wsum += w
+        if wsum > 0: out[v] = P / wsum; outn[v] = Nn / (np.linalg.norm(Nn) or 1)
+    return out, outn
+
 def main():
     j, binb = load(sys.argv[1])
     nodes = j["nodes"]; skin = j["skins"][0]; joints = skin["joints"]
@@ -112,6 +153,7 @@ def main():
         jo = acc(j, binb, at["JOINTS_0"]).astype(int); we = acc(j, binb, at["WEIGHTS_0"]).astype(float)
         ix = acc(j, binb, pr["indices"]).reshape(-1).astype(int)
         mj = 1 if "Joint" in mats[pr.get("material", 0)] else 0
+        pos, nrm = curl(pos, nrm, jo, we, joints, name, ibm)   # (3.9.4 the hands closed round a grip)
         for v in range(len(pos)):
             acc4 = {}
             for k in range(4):
