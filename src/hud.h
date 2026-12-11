@@ -716,7 +716,7 @@ static void render(int fbw, int fbh) {
         M4 VPg = mul(P, V); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true);
         pGbuf.use(); pGbuf.m4("uVP", VPg); pGbuf.m4("uModel", ident()); pGbuf.v3("uCamPos", eye); fall::setHide(pGbuf);
         W.terrain.draw(); W.props.draw(); W.shopIn.draw(); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
-        drawCars(pGbuf, false, true); drawWreckage(pGbuf, false);
+        drawCars(pGbuf, false, playerCarDrawn()); drawWreckage(pGbuf, false);   // (3.7.4 what the screen draws: in the bonnet view the car, drawn here round the camera, hid the whole road from the trace)
         { float hb[24]; int hn = fall::hideFloats(hb); rt::setHide(hb, hn); }   // (3.7.1 a fallen building casts no traced shadow)
         rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtFogOK = rtFrameOn; rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
     }

@@ -870,6 +870,21 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.7.3
+
+- **Real shops behind the windows (PC).** Along the town's streets, the shop windows at street level are real openings
+  now, with glass in them, and real shops behind: a grocer's shelves of goods and a till, a cafe's counter, coffee
+  machine and tables, a clothes shop's rails. Their ceiling lights glow, and with ray tracing on they light the rooms at
+  night; by day the sun falls in through the glass onto the floor. The glass reflects the sky at a glance and lets you
+  see in head on.
+- **No more black band across the road ahead (ray tracing).** Far ahead, where the road is seen almost edge on, the ray
+  tracer could take it as facing away from the sun and leave it dark from a line onwards; that was also the dark
+  patches like building shadows where no building stands.
+- **The weather you pick stays (quick races and free roam).** An event file's weather (a starting sky, an event that
+  turns it, a drifting sky) plays only in career races, campaign events and the event editor's test drive, where the
+  race is the script's own. Elsewhere it had been turning tracks to rain whatever you chose.
+- **Neon lights are kept in the track cache**, so a track read from the cache lights its neon for the ray tracer.
+
 ## What's new in 3.7.2
 
 - **The sky's light knows what's overhead (ray tracing, Medium and High).** The rays that found contact shadows now

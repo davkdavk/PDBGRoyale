@@ -305,7 +305,10 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 "// traced is to this one, so a car's edge does not pick up the road's light. False if none is near\n" \
 "bool shadowRt(vec3 wp, out vec2 va){\n" \
 "  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;\n" \
-"  float tol = 0.06 + 0.004*length(wp - uCamPos) + uRtLoose, ws = 0.0; va = vec2(0.0);\n" \
+"  // (3.7.4 the user: a band across the road that moved down it as you looked up. Far off, seen edge on, one pixel spans\n" \
+"  // metres of road, so the trace's texels round it missed by more than the tolerance and it fell back to the shadow map,\n" \
+"  // in a band at the distance where that began. The tolerance now grows with the ground a pixel (of the trace) covers)\n" \
+"  float tol = 0.06 + 0.004*length(wp - uCamPos) + uRtLoose + 1.5*length(fwidth(wp))*max(1.0, uRtScr.y/sz.y), ws = 0.0; va = vec2(0.0);\n" \
 "  for(int i=0;i<4;i++){\n" \
 "    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);\n" \
 "    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;\n" \
@@ -1208,6 +1211,12 @@ void main(){
           vec3 Hw = H; Hw.xz += clamp(n.xz*0.25*thick, vec2(-1.5), vec2(1.5));
           vec4 c1 = uVP*vec4(Hw, 1.0); vec2 s1 = clamp(c1.xy/max(c1.w, 1e-3)*0.5 + 0.5, vec2(0.002), vec2(0.998));
           src = texture(uRefrTex, linZ(texture(uRefrDep, s1).r) > linZ(gl_FragCoord.z) ? s1 : s0.xy).rgb;   // (not where the wobble picks up something in front of the sea)
+        } else {
+          // 3.7.3 (the user: a half circle round the jetski with no sea bed in it) the point is hidden on the screen (behind a
+          // hull, a rider) or off it: the picture straight through the water here, which is the textured, lit sea bed, if
+          // it is behind the surface; only where that is something in front too, the trace's own plain colour
+          vec2 sp = gl_FragCoord.xy*uRefrPx.xy;
+          if(linZ(texture(uRefrDep, sp).r) > linZ(gl_FragCoord.z) + 0.05) src = texture(uRefrTex, sp).rgb;
         }
       }
       vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));

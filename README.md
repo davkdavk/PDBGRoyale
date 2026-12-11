@@ -92,20 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.3
+## What's new in 3.7.4
 
-- **Real shops behind the windows (PC).** Along the town's streets, the shop windows at street level are real openings
-  now, with glass in them, and real shops behind: a grocer's shelves of goods and a till, a cafe's counter, coffee
-  machine and tables, a clothes shop's rails. Their ceiling lights glow, and with ray tracing on they light the rooms at
-  night; by day the sun falls in through the glass onto the floor. The glass reflects the sky at a glance and lets you
-  see in head on.
-- **No more black band across the road ahead (ray tracing).** Far ahead, where the road is seen almost edge on, the ray
-  tracer could take it as facing away from the sun and leave it dark from a line onwards; that was also the dark
-  patches like building shadows where no building stands.
-- **The weather you pick stays (quick races and free roam).** An event file's weather (a starting sky, an event that
-  turns it, a drifting sky) plays only in career races, campaign events and the event editor's test drive, where the
-  race is the script's own. Elsewhere it had been turning tracks to rain whatever you chose.
-- **Neon lights are kept in the track cache**, so a track read from the cache lights its neon for the ray tracer.
+- **No band across the road at a distance (ray tracing).** Far ahead, where one pixel covers metres of road, the
+  picture could not find the traced light for it and fell back to the shadow map, in a band that slid down the road as
+  you looked up. It now matches by how much ground the pixel covers, so the traced light reaches the horizon.
+- **The bonnet view gets traced light past the bonnet (ray tracing).** With the camera inside your car, the car itself
+  was in what the ray tracer saw and hid the road from it, so the sunlight seemed to stop just past the bonnet.
+- **The sea bed shows right round your jetski (ray tracing).** Where the point seen through the water was hidden behind
+  the ski or its rider, the water showed a plain colour in a half circle; it now shows the sea bed straight through.
 
 ## For developers and AI models
 
