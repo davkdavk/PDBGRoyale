@@ -52,33 +52,44 @@ static void globals(const PoseL& P, M4 G[NJ]) {
         M4 L = qm(P.r[j], t); G[j] = PARENT[j] < 0 ? L : mul(G[PARENT[j]], L); }
 }
 // the clips by name
+// tests
+static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0, lastDir = -1; } stats;   // (lastDir: 3.9.3 of the eight-way clips, the one most in the last pose)
+static int JOG8[8], CROUCH8[8], C_DEATH2;   // (3.9.3 the Pro pack's eight ways round: forward, then turning left, by 45 degrees)
 static int C_IDLE, C_WALK, C_JOG, C_SPRINT, C_CIDLE, C_CWALK, C_JSTART, C_JLOOP, C_JLAND, C_ROLL, C_PIDLE, C_HIT, C_DEATH, C_SIT, C_DANCE, C_SWIM; static bool named = false;
 static void name() { if (named) return; named = true;
     C_IDLE = clipIdx("Idle_Loop"); C_WALK = clipIdx("Walk_Loop"); C_JOG = clipIdx("Jog_Fwd_Loop"); C_SPRINT = clipIdx("Sprint_Loop"); C_CIDLE = clipIdx("Crouch_Idle_Loop"); C_CWALK = clipIdx("Crouch_Fwd_Loop");
     C_JSTART = clipIdx("Jump_Start"); C_JLOOP = clipIdx("Jump_Loop"); C_JLAND = clipIdx("Jump_Land"); C_ROLL = clipIdx("Roll"); C_PIDLE = clipIdx("Pistol_Idle_Loop"); C_HIT = clipIdx("Hit_Chest");
-    C_DEATH = clipIdx("Death01"); C_SIT = clipIdx("Driving_Loop"); C_DANCE = clipIdx("Dance_Loop"); C_SWIM = clipIdx("Swim_Fwd_Loop"); }
-// tests
-static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0; } stats;
+    C_DEATH = clipIdx("Death01"); C_SIT = clipIdx("Driving_Loop"); C_DANCE = clipIdx("Dance_Loop"); C_SWIM = clipIdx("Swim_Fwd_Loop"); C_DEATH2 = clipIdx("Death02");
+    const char* J[8] = { "Jog_Fwd_Loop", "Jog_Fwd_L_Loop", "Jog_Left_Loop", "Jog_Bwd_L_Loop", "Jog_Bwd_Loop", "Jog_Bwd_R_Loop", "Jog_Right_Loop", "Jog_Fwd_R_Loop" };
+    const char* K[8] = { "Crouch_Fwd_Loop", "Crouch_Fwd_L_Loop", "Crouch_Left_Loop", "Crouch_Bwd_L_Loop", "Crouch_Bwd_Loop", "Crouch_Bwd_R_Loop", "Crouch_Right_Loop", "Crouch_Fwd_R_Loop" };
+    for (int i = 0; i < 8; i++) { JOG8[i] = clipIdx(J[i]); CROUCH8[i] = clipIdx(K[i]); } }
+// 3.9.3 the way it moves, a (from its facing: + to its left), between the two nearest of eight clips, in step with the stride
+static void addDir(PoseL& acc, float& wsum, const int D[8], float a, float phase, float w) {
+    if (w <= 0.001f) return; float u = a / ((float)M_PI / 4); { float uu = fmodf(u, 8.0f); if (uu < 0) uu += 8; if (w > 0.3f) stats.lastDir = D[(int)(uu + 0.5f) % 8]; } u = fmodf(u, 8.0f); if (u < 0) u += 8; int i0 = (int)u % 8, i1 = (i0 + 1) % 8; float k = u - floorf(u);
+    addClip(acc, wsum, D[i0], phase * clipLen(D[i0]), w * (1 - k)); addClip(acc, wsum, D[i1], phase * clipLen(D[i1]), w * k); }
 // a fighter's pose: its clips, blended. legYaw: the legs turned from the chest toward the way it moves
 static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
     name(); float w = 0; float sp = f.run;
-    const bool back = fabsf(f.moveAng) > 1.7f;   // (3.9.2 backing away: the run clips played backwards, the legs turned to the way back, as foot.h's pose turns them)
-    const float phase = (back ? -1.0f : 1.0f) * f.stride / (2 * (float)M_PI);   // (a stride's whole cycle: two footfalls, as foot.h counts them)
+    const bool back = fabsf(f.moveAng) > 1.7f;   // (3.9.2 backing away. 3.9.3 its own clips: the jog and the crouched walk backwards, no longer played in reverse)
+    const float phase = f.stride / (2 * (float)M_PI);   // (a stride's whole cycle: two footfalls, as foot.h counts them)
+    const float ma = f.moveAng; const float fwdK = clampf(1 - fabsf(ma) / 0.6f, 0, 1);   // (how nearly forward: the walk and the sprint have one way only)
     int top = C_IDLE;
-    if (!f.alive) { sample(C_DEATH, f.deadT, o); top = C_DEATH; }
+    if (!f.alive) { int dc = (f.id & 1) ? C_DEATH2 : C_DEATH; sample(dc, f.deadT, o); top = dc; }   // (3.9.3 two ways to fall)
     else if (f.riding) { sample(C_SIT, T, o); top = C_SIT; }
     else if (f.rollT > 0) { sample(C_ROLL, (1 - f.rollT / ROLL_LEN) * clipLen(C_ROLL), o); top = C_ROLL; }
     else if (f.air) {
         addClip(o, w, C_JLOOP, f.airT, 1); if (f.airT < 0.25f) { PoseL s; sample(C_JSTART, clipLen(C_JSTART) * 0.55f + f.airT, s); blend(o, s, 1 - f.airT / 0.25f); } top = C_JLOOP;
     } else if (f.crouchK > 0.5f || f.slideT > 0) {
-        float k = clampf(sp / FOOT_CROUCH, 0, 1); addClip(o, w, C_CIDLE, T, 1 - k); addClip(o, w, C_CWALK, phase * clipLen(C_CWALK), k); top = k > 0.5f ? C_CWALK : C_CIDLE;
+        float k = clampf(sp / FOOT_CROUCH, 0, 1); addClip(o, w, C_CIDLE, T, 1 - k); addDir(o, w, CROUCH8, ma, phase, k); top = k > 0.5f ? C_CWALK : C_CIDLE;
     } else {   // on its feet: standing, walking, jogging, sprinting, by speed
         const float S[4] = { 0.0f, 1.6f, 4.2f, FOOT_SPRINT }; const int Cs[4] = { f.gun != G_FISTS ? C_PIDLE : C_IDLE, C_WALK, C_JOG, C_SPRINT };
         float best = 0;
         for (int i = 0; i < 4; i++) { float wi; if (i == 0) wi = clampf(1 - sp / S[1], 0, 1); else if (i == 3) wi = clampf((sp - S[2]) / (S[3] - S[2]), 0, 1);
             else { float lo = S[i - 1], hi = S[i + 1]; wi = sp < S[i] ? clampf((sp - lo) / (S[i] - lo), 0, 1) : clampf((hi - sp) / (hi - S[i]), 0, 1); }
             if (wi > best) { best = wi; top = Cs[i]; }
-            addClip(o, w, Cs[i], i == 0 ? T : phase * clipLen(Cs[i]), wi); }
+            if (i == 0) addClip(o, w, Cs[0], T, wi);
+            else if (i == 2) addDir(o, w, JOG8, ma, phase, wi);   // (the jog, any way round)
+            else { addClip(o, w, Cs[i], phase * clipLen(Cs[i]), wi * fwdK); addDir(o, w, JOG8, ma, phase, wi * (1 - fwdK)); } }   // (walking or sprinting not forward: the jog's way instead)
         if (w <= 0) sample(Cs[0], T, o);
         if (f.landK > 0.05f) { PoseL l; sample(C_JLAND, (1 - f.landK) * clipLen(C_JLAND), l); blend(o, l, f.landK * 0.8f); }
         if (f.hurtT > 0) { PoseL h; sample(C_HIT, (0.25f - f.hurtT) * 2.0f, h); blend(o, h, clampf(f.hurtT * 4, 0, 0.7f)); }
@@ -86,7 +97,7 @@ static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
     }
     stats.lastClip = top; if (back && f.alive && !f.air && sp > 0.5f) stats.backs++;
     // the legs the way it runs, the chest back to where it looks (about the up of the body: the root's own z in the mannequin's frame is up)
-    if (f.alive && !f.riding && f.rollT <= 0 && fabsf(P.legYaw) > 0.01f) {
+    if (f.alive && !f.riding && f.rollT <= 0 && f.air && fabsf(P.legYaw) > 0.01f) {   // (3.9.3 in the air only: on the ground the eight-way clips carry the legs the way it goes)
         Q yl = qaxis(V3(0, 1, 0), P.legYaw); o.r[0] = qmul(yl, o.r[0]);
         M4 G[NJ]; globals(o, G); Q gs = mq(G[2]); Q back = qaxis(V3(0, 1, 0), -P.legYaw); Q want = qmul(back, gs); Q par = mq(G[1]);
         Q inv{ -par.x, -par.y, -par.z, par.w }; o.r[2] = qmul(inv, want);

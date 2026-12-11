@@ -2529,7 +2529,7 @@ def render_people_move_with_real_animation():
     pose system holds it. --oldbody draws the old body. 3.9.2 drawn on the graphics card in two halves of ten bones each
     (the legs and hips; the chest, head and arms), so the 360 draws it too; backing away plays the run clips backwards."""
     u = open(os.path.join(ROOT, "src", "ualbody.h")).read()
-    check("const bool back = fabsf(f.moveAng) > 1.7f;" in u and "(back ? -1.0f : 1.0f) * f.stride" in u, "backing away: the clips run backwards")
+    check("static void addDir(" in u and '"Jog_Bwd_Loop"' in u, "3.9.3 backing away and sideways: their own clips (the Pro pack's eight ways)")
     h = open(os.path.join(ROOT, "src", "anim_ual.h")).read(1200)
     check("CC0" in h and "NJ = 23" in h, "the clips and the mannequin are baked in, CC0", h[:200])
     check(os.path.exists(os.path.join(ROOT, "tools", "bake_anims.py")), "the tool that bakes them")
@@ -2541,6 +2541,13 @@ def render_people_move_with_real_animation():
     _shot("anim_rifle", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--skip", 120)
     d = _shot.last[1]["ualBody"]
     check(d[0] > 0 and d[4] < 0.02, "a rifle in both hands: the right hand on its grip", d)
+    # 3.9.3 (the user's Pro pack): aiming, the legs go the way you move on clips of their own: left, back, back-right
+    import re
+    names = re.findall(r'\{ "(\w+)", \d+, (?:true|false), ROT_', open(os.path.join(ROOT, "src", "anim_ual.h")).read())
+    for keys, want in ((("--holdat", "0.4:A:5"), "Jog_Left_Loop"), (("--holdat", "0.4:S:5"), "Jog_Bwd_Loop"), (("--holdat", "0.4:S:5", "--holdat", "0.4:D:5"), "Jog_Bwd_R_Loop")):
+        _shot("anim_" + want, "--track", 4, "--state", 3, "--press", "0.05:G", "--gun", 1, "--aimhold", *keys, "--skip", 66, "--noui")
+        d = _shot.last[1]["ualBody"]
+        check(0 <= d[9] < len(names) and names[d[9]] == want, "aiming and moving that way: " + want, (d[9], names[d[9]] if 0 <= d[9] < len(names) else None))
     _shot("anim_old", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--oldbody", "--skip", 30)
     check(_shot.last[1]["ualBody"][0] == 0, "--oldbody: the old body", _shot.last[1]["ualBody"])
 

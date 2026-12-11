@@ -430,7 +430,7 @@ static void stepShells(float dt) {
 
 // ---- one step of one fighter ----
 static const float FOOT_CROUCH = 2.6f, JUMP_V = 7.2f, G_UP = 19, G_DOWN = 25;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (3.9.0 higher and floatier, the user's Narrow One: about 1.35 m, 0.7 s)
-static bool footOldMove = false;   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
+static bool footOldMove = false, footTestAim = false;   // (footTestAim: 3.9.3 --aimhold)   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
 // ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
 // Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
 // speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
@@ -516,7 +516,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.target >= 0 && !tgtAlive(f.target)) f.target = -1;
     if (f.target >= 0) { V3 d = tgtPos(f.target) - f.pos; aimYaw = atan2f(d.x, d.z); }
     if (trigger) f.aimHold = 0.6f; else f.aimHold = std::max(0.0f, f.aimHold - dt);
-    bool aiming = ((trigger || f.aimHold > 0) && !rolling && !mantling) || ads;
+    bool aiming = ((trigger || f.aimHold > 0 || (you && footTestAim)) && !rolling && !mantling) || ads;   // (3.9.3 footTestAim: --aimhold, held up for a test: strafing seen)
     { float want = 0; if (ads) want = footPitch * 0.8f; else if (f.target >= 0) { V3 d = tgtPos(f.target) - (f.pos + V3(0, 1.4f * bodyK(f), 0)); want = -atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z)); }
       f.aimPitch += (clampf(want, -0.9f, 0.9f) - f.aimPitch) * (1 - expf(-14 * dt)); }   // (where the gun points up or down: the body follows it)
     // speed: a roll is a burst; aiming slows you to a walk; sprinting drains stamina; crouched is slow; water drags

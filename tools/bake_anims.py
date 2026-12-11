@@ -3,8 +3,9 @@
 """Bake Quaternius' Universal Animation Library (CC0) into src/anim_ual.h.
 
 The game's people on foot are drawn as one skinned body moved by real animation clips (3.9.0, the user: "i just feel
-like our movement is from 1998"). This reads the library's glTF file (the Standard pack's
-Unreal-Godot/UAL1_Standard.glb, CC0 1.0 by Quaternius: quaternius.com) and writes a C++ header with:
+like our movement is from 1998"). This reads the library's glTF file (the Pro pack's
+Unreal-Godot/UAL1.glb, CC0 1.0 by Quaternius: quaternius.com; the Standard pack's UAL1_Standard.glb lacks the eight-way
+clips) and writes a C++ header with:
 
   - the skeleton, cut down to the 23 bones the game moves (the fingers and leaf bones folded into their hand or foot),
     each bone's parent, its rest place and its inverse bind matrix;
@@ -15,7 +16,7 @@ Unreal-Godot/UAL1_Standard.glb, CC0 1.0 by Quaternius: quaternius.com) and write
 
 Run it once after changing the clip list (it needs only Python 3 and numpy):
 
-    python3 tools/bake_anims.py path/to/UAL1_Standard.glb > src/anim_ual.h
+    python3 tools/bake_anims.py path/to/UAL1.glb > src/anim_ual.h
 
 The .glb stays out of the repository; the header is all the game needs.
 """
@@ -28,7 +29,11 @@ KEEP = ["root", "pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head",
 CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop",
          "Jump_Start", "Jump_Loop", "Jump_Land", "Roll", "Pistol_Idle_Loop", "Pistol_Aim_Neutral", "Pistol_Aim_Up",
          "Pistol_Aim_Down", "Pistol_Shoot", "Pistol_Reload", "Punch_Jab", "Punch_Cross", "Hit_Chest", "Death01",
-         "Swim_Fwd_Loop", "Swim_Idle_Loop", "Driving_Loop", "Sitting_Idle_Loop", "Dance_Loop"]
+         "Swim_Fwd_Loop", "Swim_Idle_Loop", "Driving_Loop", "Sitting_Idle_Loop", "Dance_Loop",
+         # 3.9.3 the Pro pack (the user's, CC0): the jog and the crouched walk in eight directions, more hits, a second fall
+         "Jog_Fwd_L_Loop", "Jog_Left_Loop", "Jog_Bwd_L_Loop", "Jog_Bwd_Loop", "Jog_Bwd_R_Loop", "Jog_Right_Loop", "Jog_Fwd_R_Loop",
+         "Crouch_Fwd_L_Loop", "Crouch_Left_Loop", "Crouch_Bwd_L_Loop", "Crouch_Bwd_Loop", "Crouch_Bwd_R_Loop", "Crouch_Right_Loop", "Crouch_Fwd_R_Loop",
+         "Death02", "Hit_Head", "Hit_Stomach", "Hit_Shoulder_L", "Hit_Shoulder_R"]
 FPS = 30.0
 
 def load(path):
