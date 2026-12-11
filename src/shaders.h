@@ -1099,6 +1099,11 @@ uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripple
 uniform float uUnder;   // 3.6.10.20 seen from under the surface
 uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr, uSSR; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
 float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
+// 3.7.6 (the user: the jetski seen in the water ahead of it and under it, a lensing of it) the copy the water looks through
+// holds the ski and its rider too, so the water showed them as if they were under it. A point of the copy is taken only if
+// it lies below the water here (its height from its depth: uIVP, the inverse of the camera's view and projection)
+uniform mat4 uIVP;
+bool under(vec2 uv, float surfY){ vec4 w = uIVP*vec4(uv*2.0 - 1.0, texture(uRefrDep, uv).r*2.0 - 1.0, 1.0); return w.y/w.w < surfY - 0.05; }
 uniform mat4 uVP;   // (3.6.10.22 for the reflections: where a point of the world is on the screen)
 // 3.7.1 ray-traced refraction (rt.h; trace.comp traceRefr): for each pixel under the sea, where the bent ray met something
 // (xyz) and its colour, packed (w; -1: nothing traced there). At the trace's size; uRtRScr the screen's
@@ -1188,6 +1193,9 @@ void main(){
   vec3 R = reflect(-V, n); R.y = abs(R.y)+0.02; R = normalize(R);
   float F = 0.03+0.97*pow(1.0-max(dot(n,V),0.0), 5.0);
   float sh = shadow(vP, vec3(0.0,1.0,0.0));
+#ifdef FCF_WSIM
+  if(uRefr > 0.5 || uRtRefrOn == 1) sh = mix(1.0, sh, 0.15);   // (3.7.6 seen through, the sea bed carries the shadows: the surface barely takes one, or each showed twice)
+#endif
   vec3 sky = skyColor(R);
   vec3 deep = vec3(0.012,0.07,0.11), shallow = vec3(0.07,0.30,0.30);
   vec3 body = mix(shallow, deep, smoothstep(0.0, 5.0, depth))*(ambient(n)*1.4 + uSunCol*0.35*sh);
@@ -1216,19 +1224,16 @@ void main(){
     if(r.w > -0.5){
       rtR = true; vec3 H = r.xyz; float thick = clamp(length(H - vP), 0.0, 60.0);
       vec3 src = unpackC(r.w);
+      // 3.7.6 (the user: the sea bed and the rider's shadow seen twice, a straight line across the water near the ski) the
+      // picture of the sea bed comes from one place only: the screen's, looked up a little to the side by the waves as
+      // before (not the bent point here and the straight one there, which doubled what was under the water and drew a
+      // seam where they met). The trace gives how far the light went through the water (the tint), and the colour where
+      // the screen has nothing behind the surface (a hull in the way, off the edge)
       if(uRefr > 0.5){
-        vec4 c0 = uVP*vec4(H, 1.0); vec3 s0 = c0.xyz/max(c0.w, 1e-3)*0.5 + 0.5;
-        if(c0.w > 0.05 && s0.x > 0.0 && s0.x < 1.0 && s0.y > 0.0 && s0.y < 1.0 && abs(linZ(texture(uRefrDep, s0.xy).r) - linZ(s0.z)) < 0.35 + 0.02*linZ(s0.z)){
-          vec3 Hw = H; Hw.xz += clamp(n.xz*0.25*thick, vec2(-1.5), vec2(1.5));
-          vec4 c1 = uVP*vec4(Hw, 1.0); vec2 s1 = clamp(c1.xy/max(c1.w, 1e-3)*0.5 + 0.5, vec2(0.002), vec2(0.998));
-          src = texture(uRefrTex, linZ(texture(uRefrDep, s1).r) > linZ(gl_FragCoord.z) ? s1 : s0.xy).rgb;   // (not where the wobble picks up something in front of the sea)
-        } else {
-          // 3.7.3 (the user: a half circle round the jetski with no sea bed in it) the point is hidden on the screen (behind a
-          // hull, a rider) or off it: the picture straight through the water here, which is the textured, lit sea bed, if
-          // it is behind the surface; only where that is something in front too, the trace's own plain colour
-          vec2 sp = gl_FragCoord.xy*uRefrPx.xy;
-          if(linZ(texture(uRefrDep, sp).r) > linZ(gl_FragCoord.z) + 0.05) src = texture(uRefrTex, sp).rgb;
-        }
+        vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
+        vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
+        if(linZ(texture(uRefrDep, s1).r) < zs || !under(s1, vP.y)) s1 = s0;
+        if(linZ(texture(uRefrDep, s1).r) > zs + 0.05 && under(s1, vP.y)) src = texture(uRefrTex, s1).rgb;
       }
       vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
       body = src*keep + body*(1.0 - dot(keep, vec3(0.3333)));
@@ -1237,10 +1242,10 @@ void main(){
   if(!rtR && uRefr > 0.5){
     vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
     vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
-    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
+    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs || !under(s1, vP.y)){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
     float thick = clamp(z1 - zs, 0.0, 60.0);
     vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
-    body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+    if(under(s1, vP.y)) body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));   // (3.7.6 nothing under the water to see there: the water's own colour)
   }
 #endif
 #ifdef FCF_WSIM

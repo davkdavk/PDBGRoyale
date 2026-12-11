@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.7.5
+
+- **No more dark band across the road on hills (every PC, phone and Xbox 360).** Round a corner, where the road climbs
+  ahead higher than your eyes, the road went almost black from a line onwards, and the line moved as the view tilted.
+  The road's surface was taken as facing down wherever it was above the camera; it now faces the way the road does.
+- **Phones and the 360: no dark squares of ground past 100 m.** The coarser ground drawn far off no longer falls in the
+  shadow of the finer ground the shadow map is drawn from.
+
 ## What's new in 3.7.4
 
 - **No band across the road at a distance (ray tracing).** Far ahead, where one pixel covers metres of road, the

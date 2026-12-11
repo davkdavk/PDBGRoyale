@@ -610,7 +610,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); }
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); pw.m4("uIVP", inverse(VP)); }
             // 3.7.1 the traced refraction (rt.h), on unit 13 (the people's materials' and the fog's: neither is drawn with the sea; each binds its own)
             bool rr = rtFrameOn && mainPass && !envPass && !underSea && (rt::features() & 4) && rt::bindRefr(13); rtRefrOn = rr; pw.i1("uRtRefrOn", rr ? 1 : 0);
             if (rr) { pw.i1("uRtRefr", 13); pw.f2("uRtRScr", rtScrW, rtScrH); } }

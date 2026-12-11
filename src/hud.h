@@ -617,6 +617,7 @@ static void render(int fbw, int fbh) {
         }
     }
     if (!chase) eye = camPos;
+    capEye = eye; capTgt = camTgt;   // (3.7.6 for a capture: the camera this frame)
     camFovNow = fov; camAspNow = asp; M4 V = lookAt(eye, camTgt, debugTop ? V3(0, 0, -1) : upv), P = perspective(fov * M_PI / 180, asp, 0.3f, 6000); lastVP = mul(P, V);
     scopeByPost = false;
     gfx::bind(0, shadowTex); gfx::bind(1, cubeTex); gfx::bind(2, W.htex);

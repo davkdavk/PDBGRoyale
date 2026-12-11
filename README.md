@@ -92,13 +92,17 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.5
+## What's new in 3.7.6
 
-- **No more dark band across the road on hills (every PC, phone and Xbox 360).** Round a corner, where the road climbs
-  ahead higher than your eyes, the road went almost black from a line onwards, and the line moved as the view tilted.
-  The road's surface was taken as facing down wherever it was above the camera; it now faces the way the road does.
-- **Phones and the 360: no dark squares of ground past 100 m.** The coarser ground drawn far off no longer falls in the
-  shadow of the finer ground the shadow map is drawn from.
+- **Capture a frame for a bug report (F12; on a phone, three fingers on the screen).** Saves the picture and a text file:
+  the command line that draws that frame again (track, mode, weather, ray tracing, detail, the camera's place and aim,
+  the size), where you and your ski are, and the game's whole report. On a PC they go in `fcf-captures` beside your
+  save; on Android in `Android/data/<the game>/files/captures`.
+- **The water by the bank: the sea bed and shadows once, not twice (ray tracing).** The sea bed's picture comes from one
+  place only, so nothing under the water is doubled and there is no line across it near you; the water's surface no
+  longer takes a shadow of its own as well as the sea bed's.
+- **No jetski seen in the water ahead of it or under it.** The water only shows what really lies below its surface, not
+  the ski and rider from the picture it looks through.
 
 ## For developers and AI models
 

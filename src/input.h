@@ -277,7 +277,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
-    fprintf(o, "\"shopRooms\":%d,", W.shopRooms);   // 3.7.3 real shops behind the street-level windows (a PC)
+    fprintf(o, "\"shopRooms\":%d,", W.shopRooms);
+    fprintf(o, "\"capsMade\":%d,", capsMade);   // 3.7.6 captures saved (F12, three fingers)   // 3.7.3 real shops behind the street-level windows (a PC)
     fprintf(o, "\"shopTris\":%d,", W.shopTris);
     fprintf(o, "\"shopSpot\":[%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopSpot[0], W.shopSpot[1], W.shopSpot[2], W.shopSpot[3], W.shopSpot[4]);
     fprintf(o, "\"cannonRounds\":%d,", wfx::rounds);
@@ -962,6 +963,7 @@ static void handleKey(SDL_Keycode k, int sc) {
     if (k == SDLK_AC_BACK) k = SDLK_ESCAPE;   // Android's back button
     if (state == TITLE && typeCode(k)) return;
     if (k == SDLK_F11) { vidFull = !vidFull; applyVideo(); saveCfg(); return; }
+    if (k == SDLK_F12) { capWant = true; return; }   // (3.7.6 a capture)
     if (state == OPTS && optCapture) {   // waiting for the key to bind; Esc backs out
         if (k != SDLK_ESCAPE && k != SDLK_F1 && sc > 0) { setBind(optRow, optCol, sc); saveCfg(); tone(520, 0.12f, 0.4f, 2); } optCapture = false; return;
     }

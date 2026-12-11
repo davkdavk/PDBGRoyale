@@ -628,8 +628,39 @@ static int edToolNow() { return -1; }
 #include "update.h"   // one step of the game: update(dt)
 #include "facades.h"   // 3.6.10.57 the façades' layers (a texture array drawn at start-up)
 #include "scene.h"   // drawing the 3D scene: cars, wreckage, fish, the world cells, grass, drawScene()
+// 3.7.6 a capture (the user: frames from where a bug shows, for me to load back): F12, or three fingers on a phone's
+// screen, saves this frame's picture and a text file: the command line that draws it again (track, mode, weather, ray
+// tracing, detail, the camera's place and aim, the size) and the whole report
+static V3 capEye, capTgt; static bool capWant = false; static int capFingers = 0, capsMade = 0;
 #include "hud.h"   // the 2D layer and the frame: map, logo, HUD and menus drawn, render()
 #include "input.h"   // menus and input: keys, touch, the --sim JSON report and dump, scripted test input, boot colours, branch scans
+static void doCapture(int fw, int fh) {
+#ifdef __ANDROID__
+    const char* base = plat::externalStorage(); if (!base) base = plat::internalStorage(); std::string dir = std::string(base ? base : ".") + "/captures";
+#else
+    std::string sp = savePath(); size_t cut = sp.find_last_of("/\\"); std::string dir = (cut == std::string::npos ? std::string(".") : sp.substr(0, cut)) + "/fcf-captures";
+#endif
+    trackMkdir(dir);
+    time_t now = time(nullptr); struct tm tmv; char stamp[32];
+#ifdef _WIN32
+    localtime_s(&tmv, &now);
+#else
+    localtime_r(&now, &tmv);
+#endif
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv); capsMade++;
+    std::string name = dir + "/fcf-" + stamp + "-" + std::to_string(capsMade), bmp = name + ".bmp", txt = name + ".txt";
+    gfx::finish(); writeBMP(bmp.c_str(), fw, fh);
+    FILE* f = fopen(txt.c_str(), "w"); if (!f) { say("COULD NOT SAVE THE CAPTURE", SAY_WARN, 3); return; }
+    int t = W.id; std::string trk = t >= 0 && t < NTRACKS ? "--track " + std::to_string(t) : "--trackfile \"" + (t >= 0 && t < (int)TRACKS.size() ? TRACKS[t].file : std::string()) + "\"";
+    fprintf(f, "# Fog City Fury capture: %s\n", stamp);
+    fprintf(f, "args: %s --state 3 --mode %d --weather %d --rt %d --detail %d --size %d %d --cam %.2f %.2f %.2f %.2f %.2f %.2f%s\n", trk.c_str(), selMode, weather, rt::active() ? rt::preset() : 0, optDetail, fw, fh,
+            capEye.x, capEye.y, capEye.z, capTgt.x, capTgt.y, capTgt.z, me.on ? " --onfoot" : "");
+    fprintf(f, "player: %.2f %.2f %.2f yaw %.3f  ski %d %.2f %.2f %.2f yaw %.3f  onfoot %d %.2f %.2f %.2f  cammode %d  rtAvail %d\n", player.pos.x, player.pos.y, player.pos.z, player.yaw,
+            (int)jet::isRiding(), jet::mine.pos.x, jet::mine.pos.y, jet::mine.pos.z, jet::mine.yaw, (int)me.on, me.pos.x, me.pos.y, me.pos.z, camMode, (int)rt::available());
+    fprintf(f, "report: "); printJSON(f); fclose(f);
+    char m[96]; snprintf(m, sizeof m, "CAPTURE SAVED: FCF-%s-%d", stamp, capsMade); say(m, SAY_COOL, 3);
+    fprintf(stderr, "capture: %s\n", txt.c_str());
+}
 // 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
 static void buildCarMeshes() {
     carFine = detailHigh();
@@ -864,7 +895,7 @@ int main(int argc, char** argv) {
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
-        else if (a == "--nofar") g_noFar = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
+        else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
@@ -1182,7 +1213,7 @@ int main(int argc, char** argv) {
             if (shotEvery > 0 && i % shotEvery == 0) { gfx::finish(); char nm[512]; snprintf(nm, sizeof nm, "%s.%03d", shot, i / shotEvery); writeBMP(nm, fw, fh); }
             plat::endFrame(display); }
         plat::beginFrame(display, fw, fh);
-        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout); rt::shutdown();
+        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } printJSON(stdout); rt::shutdown();   // (3.7.6 --capnow: a capture of this frame too, as F12)
         plat::endFrame(display);
         return 0;
     }
@@ -1296,9 +1327,9 @@ int main(int argc, char** argv) {
             }
 #endif
             if (e.type == plat::EV_PAD_ADDED && !pad) pad = plat::padOpen(e.padIndex);
-            if (e.type == plat::EV_FINGER_DOWN) touchDown((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720);
+            if (e.type == plat::EV_FINGER_DOWN) { if (++capFingers == 3) capWant = true; touchDown((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720); }   // (3.7.6 three fingers down at once: a capture)
             if (e.type == plat::EV_FINGER_MOVE) touchMove((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720);
-            if (e.type == plat::EV_FINGER_UP) touchUp((SDL_FingerID)e.fingerId);
+            if (e.type == plat::EV_FINGER_UP) { capFingers = std::max(0, capFingers - 1); touchUp((SDL_FingerID)e.fingerId); }
             if (touchMouse && (e.type == plat::EV_MOUSE_DOWN || e.type == plat::EV_MOUSE_UP || e.type == plat::EV_MOUSE_MOVE) && e.which != plat::touchMouseId()) {   // --touch on a desktop: the mouse is a finger
                 int ww = 1, wh = 1; plat::windowSize(plat::window(display), ww, wh); float mx = e.x * uiW / ww, my = e.y * 720.0f / wh;
                 if (e.type == plat::EV_MOUSE_DOWN) touchDown(-2, mx, my); else if (e.type == plat::EV_MOUSE_UP) touchUp(-2); else touchMove(-2, mx, my);
@@ -1343,12 +1374,12 @@ int main(int argc, char** argv) {
             // Three spans: beginFrame waits for the GPU to free the frame's stream memory, render is CPU work building
             // and sending draws, endFrame waits for the present (vsync) and resolves.
             uint64_t t0 = plat::ticks(); plat::beginFrame(display, fw, fh); uint64_t t1 = plat::ticks();
-            if (fw > 0 && fh > 0) render(fw, fh);
+            if (fw > 0 && fh > 0) { render(fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } }
             uint64_t t2 = plat::ticks(); plat::endFrame(display); uint64_t t3 = plat::ticks();
             runtimeBeginTicks += t1 - t0; runtimeEndTicks += t3 - t2; drawRenderTicks = t2 - t1;
         }
 #else
-        plat::beginFrame(display, fw, fh); if (fw > 0 && fh > 0) render(fw, fh); plat::endFrame(display);
+        plat::beginFrame(display, fw, fh); if (fw > 0 && fh > 0) { render(fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } } plat::endFrame(display);
 #endif
 #ifdef FCF_GFX_XSDK
         uint64_t frameDone = plat::ticks(); (void)drawBegin;
