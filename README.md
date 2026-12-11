@@ -92,16 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.8.0
+## What's new in 3.8.1
 
-- **Modelled window frames on the town's buildings.** Every window above the shops now has a real stone sill and head.
-  They stand out from the wall, catch the light and throw real shadows down the face. Only the streets near you are
-  drawn, so the frame rate stays the same.
-- **Shops on Midnight Mile.** The art deco towers have their ground floors opened into shops like the rest of the
-  town: 421 of them, each with a real room behind the glass. The fins up the towers now start above the shopfronts
-  instead of cutting across them.
-- **No painted room under the shop windows.** A strip under each shop's glass used to show a second, painted room with
-  a checked floor, as if it were outside on the footpath. It is now plain wall.
+- **Shops in the desert and at the docks.** The pueblos in Dust Bowl's town open onto market shops along the street, and
+  half the warehouses in a harbour town become a shop row (a chandler's, a fish market). Each has a real room behind the
+  glass, the same as the shops in town. A building on a gentle slope gets them too, with a step up at the low end.
 
 ## For developers and AI models
 

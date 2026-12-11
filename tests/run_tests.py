@@ -4125,6 +4125,20 @@ def shops_have_real_rooms_behind_their_windows():
     check(e["propTris"] < 400000, "Hilltop's props still within budget with its shopfronts opened", e["propTris"])
 
 
+
+@test
+def shops_in_every_district():
+    """3.8.1 (the user: shops in every district). The art deco towers (Midnight Mile) open their shops as the plain blocks
+    do (windowedBox), and the docks' warehouses and the desert's pueblos open their street face onto shops with a plain
+    wall round them (shopBox, shopFront with its wall's material), on level ground or a gentle slope."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("auto shopBox = [&]" in w and "shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, 3)" in w, "the styled buildings open shops")
+    d = sim("--track", 3, "--state", 3, seconds=0.1)
+    check(d["shopRooms"] >= 200, "Midnight Mile's art deco towers have shops", d["shopRooms"])
+    e = sim("--trackfile", os.path.join(ROOT, "tracks", "dust-bowl.fcft"), "--state", 3, seconds=0.1)
+    check(e["shopRooms"] >= 15, "the desert's pueblos have shops", e["shopRooms"])
+
+
 @test
 def town_windows_have_modelled_sills_heads_and_frames():
     """3.8.0 (the user: proper buildings). On a PC, every window the shader paints on a town block's wall above the shop

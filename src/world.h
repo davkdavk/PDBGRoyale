@@ -1702,6 +1702,19 @@ struct World {
             V3 c = at(u, v); float bx = sAlongX ? bu : bv, bz = sAlongX ? bv : bu;
             if (b0 < gy + 0.2f && bu > 0.1f && bv > 0.1f) { float lo, hi; footRange(c.x, c.z, bx, bz, 0, lo, hi); b0 = std::min(b0, lo - 0.4f); }   // (3.6.10.52 a piece standing on the ground, as its steps, a container: down to the ground under it on a slope, not stood on air)
             m.box(c.x, c.z, bx, bz, 0, b0, b1, wc, wm, rc, rm, ref, uOff, uS); if (hit) bo.box(c.x, c.z, bx, bz, 0, y0, b1); };
+        // 3.8.1 the main box with its street face opened into shops (shopFront, a plain wall round them), in town on level
+        // ground (or a gentle slope: the docks' and the desert's lots lean, their floor
+        // a step up at the low end) when the face is three bays wide or more and the box 5 m deep: else the box whole. True if it opened
+        auto shopBox = [&](float b1, V3 wc, V3 rc) -> bool {
+            static const int FACE[4] = { 1, 3, 2, 0 }; const int i = FACE[sf];
+            const float lx[4] = { -hx, hx, hx, -hx }, lz[4] = { -hz, -hz, hz, hz }; V3 a(x + lx[i], 0, z + lz[i]), b(x + lx[(i + 1) % 4], 0, z + lz[(i + 1) % 4]);
+            float L = len(b - a), du = std::max(1.0f, roundf(L / 3.4f)) * 3.4f, deep = 2 * (i == 0 || i == 2 ? hz : hx), vs = 1;
+            { float hg = b1 - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; }
+            bool open = SHOPS && ct && !icy() && street[sf] && gy - ref < 0.45f && roundf(du / 3.4f) >= 3 && deep >= 5.0f && b1 > ref + 3.2f && ref + 0.78f * 3.3f / vs - (gy + 0.9f) > 1.2f;
+            bo.mb.box(x, z, hx, hz, 0, y0, b1, wc, 3, rc, 3, ref, uOff, 1, open ? 1u << i : 0u); bo.box(x, z, hx, hz, 0, y0, b1);
+            if (open) { Rng sr; sr.s = ((uint32_t)(int)(x * 7 + 9000) * 2654435761u) ^ ((uint32_t)(int)(z * 7 + 9000) * 40503u) ^ ((uint32_t)i * 0x9e3779b9u) ^ ((uint32_t)def->seed * 2246822519u); sr.f();
+                shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, 3); }
+            return open; };
         if (style == ST_VICTORIAN) {
             static const V3 PASTEL[8] = { {0.74f,0.86f,0.78f},{0.84f,0.76f,0.88f},{0.95f,0.87f,0.58f},{0.94f,0.68f,0.60f},{0.62f,0.78f,0.92f},{0.92f,0.64f,0.72f},{0.78f,0.89f,0.66f},{0.97f,0.93f,0.84f} };
             const V3 trim(0.96f, 0.95f, 0.91f), slate(0.22f, 0.22f, 0.27f);
@@ -1779,10 +1792,11 @@ struct World {
             // a warehouse: walls in one colour, roller doors to the street, a sawtooth or a curved roof
             V3 wc = IND[(int)(br.f() * 4.99f)] * br.r(0.9f, 1.08f), roofC(0.40f, 0.41f, 0.43f), door(0.32f, 0.33f, 0.35f), glass(0.12f, 0.18f, 0.26f);
             float eave = gy + std::min(ht, 6.5f + br.f() * 3.5f);
-            lbox(bo.mb, 0, 0, hn, ha, y0, eave, wc, 3, roofC, 3, true);
-            for (int k = 0; k < 4; k++) lbox(S, 0, 0, hn + 0.06f, ha + 0.06f, gy + 1.2f + k * (eave - gy) * 0.22f, gy + 1.32f + k * (eave - gy) * 0.22f, wc * 0.72f, 3, wc * 0.72f, 3, false);   // (the cladding's rails)
+            const bool shop = br.f() < 0.5f && shopBox(eave, wc, roofC);   // (3.8.1 half of them on a street in town: a harbour shop row, a chandler's, a fish market)
+            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, eave, wc, 3, roofC, 3, true);
+            for (int k = shop ? 1 : 0; k < 4; k++) lbox(S, 0, 0, hn + 0.06f, ha + 0.06f, gy + 1.2f + k * (eave - gy) * 0.22f, gy + 1.32f + k * (eave - gy) * 0.22f, wc * 0.72f, 3, wc * 0.72f, 3, false);   // (the cladding's rails)
             int nd = std::max(1, (int)(ha / 4.5f));
-            for (int k = 0; k < nd; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nd; lbox(S, hn + 0.05f, v, 0.06f, 1.9f, gy - 0.2f, gy + 4.2f, door, 3, door, 3, false);
+            for (int k = 0; k < nd && !shop; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nd; lbox(S, hn + 0.05f, v, 0.06f, 1.9f, gy - 0.2f, gy + 4.2f, door, 3, door, 3, false);
                 lbox(S, hn + 0.12f, v, 0.1f, 2.05f, gy + 4.2f, gy + 4.5f, wc * 0.6f, 3, wc * 0.6f, 3, false); }
             if (br.f() < 0.55f) {   // the sawtooth: teeth along the street, their glass facing it
                 int nt = std::max(2, (int)(ha / 3.0f)); float tw = ha / nt;
@@ -1830,14 +1844,15 @@ struct World {
         if (style == ST_ADOBE) {   // a pueblo: smooth earth walls, a smaller storey stepped back on top, beams poking out under the roofs, small dark windows
             static const V3 EARTH[3] = { {0.80f,0.62f,0.44f},{0.74f,0.55f,0.40f},{0.86f,0.70f,0.52f} };
             V3 ec = EARTH[(int)(br.f() * 2.99f)] * br.r(0.92f, 1.05f), wood(0.30f, 0.20f, 0.12f), hole(0.06f, 0.05f, 0.04f), door(0.18f, 0.36f, 0.40f);
-            float e1 = gy + 3.4f + br.f() * 1.2f; lbox(bo.mb, 0, 0, hn, ha, y0, e1, ec, 3, ec * 0.9f, 3, true);
+            float e1 = gy + 3.4f + br.f() * 1.2f; const bool shop = shopBox(e1, ec, ec * 0.9f);   // (3.8.1 a market row on a street in town)
+            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, e1, ec, 3, ec * 0.9f, 3, true);
             lbox(S, 0, 0, hn + 0.05f, ha + 0.05f, e1, e1 + 0.6f, ec * 0.95f, 3, ec * 0.85f, 3, false);   // the parapet
             float e2 = e1 + 3.0f; bool two = br.f() < 0.65f;
             if (two) { lbox(bo.mb, -hn * 0.35f, ha * 0.2f, hn * 0.55f, ha * 0.6f, e1 - 0.2f, e2, ec * 1.03f, 3, ec * 0.9f, 3, true); lbox(S, -hn * 0.35f, ha * 0.2f, hn * 0.55f + 0.05f, ha * 0.6f + 0.05f, e2, e2 + 0.5f, ec, 3, ec * 0.85f, 3, false); }
             int nb = std::max(3, (int)(ha / 1.4f));
             for (int k = 0; k < nb; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nb; lbox(S, hn + 0.35f, v, 0.4f, 0.11f, e1 - 0.55f, e1 - 0.33f, wood, 3, wood, 3, false); }
-            for (int k = -1; k <= 1; k += 2) lbox(S, hn + 0.03f, k * ha * 0.55f, 0.04f, 0.45f, gy + 1.1f, gy + 2.0f, hole, 3, hole, 3, false);
-            lbox(S, hn + 0.03f, 0, 0.04f, 0.6f, gy - 0.1f, gy + 2.2f, door, 3, door, 3, false);
+            for (int k = -1; k <= 1 && !shop; k += 2) lbox(S, hn + 0.03f, k * ha * 0.55f, 0.04f, 0.45f, gy + 1.1f, gy + 2.0f, hole, 3, hole, 3, false);
+            if (!shop) lbox(S, hn + 0.03f, 0, 0.04f, 0.6f, gy - 0.1f, gy + 2.2f, door, 3, door, 3, false);
             if (two) lbox(S, -hn * 0.35f + hn * 0.55f + 0.03f, ha * 0.2f, 0.04f, 0.4f, e1 + 0.9f, e1 + 1.7f, hole, 3, hole, 3, false);
             return true;
         }
@@ -1984,13 +1999,13 @@ struct World {
     // most: floor, ceiling, walls, lights, and what each kind of shop has in it. Their surfaces are material 3.1 (shut)
     // or 3.15 (open: lit), so the shader knows them for rooms. Everything here comes from its own numbers (sr), so no
     // building or anything else changes
-    void shopFront(BOut& bo, V3 a, V3 b, V3 ctr, float u0, float du, float vs, float vRef, float y0, float y1, float gy, V3 wc, float depth, Rng sr) const {
+    void shopFront(BOut& bo, V3 a, V3 b, V3 ctr, float u0, float du, float vs, float vRef, float y0, float y1, float gy, V3 wc, float depth, Rng sr, float wm = 2) const {   // (wm: 3.8.1 the wall's material: 2 the window shader's, 3 plain for the docks and the desert)
         V3 e = b - a; float L = len(e); V3 al = e * (1 / L), mid = (a + b) * 0.5f, out = norm(V3(mid.x - ctr.x, 0, mid.z - ctr.z)), in = out * -1;
         int nb = std::max(1, (int)roundf(du / 3.4f)); float w = L / nb, h0 = gy + 0.9f, h1 = vRef + 0.78f * 3.3f / vs, fl = vRef + 3.3f / vs;
         auto P = [&](float s, float t, float y) { return a + al * s + in * t + V3(0, y, 0); };
         // the wall: below the openings, above them, and between them
         auto piece = [&](float s0, float s1, float ya, float yb, float dv = 0) { if (s1 - s0 < 1e-3f || yb - ya < 1e-3f) return;
-            bo.mb.quad(P(s1, 0, ya), P(s0, 0, ya), P(s0, 0, yb), P(s1, 0, yb), wc, 2, u0 + du * s1 / L, (ya - vRef) * vs + dv, u0 + du * s0 / L, (yb - vRef) * vs + dv); };
+            bo.mb.quad(P(s1, 0, ya), P(s0, 0, ya), P(s0, 0, yb), P(s1, 0, yb), wc, wm, u0 + du * s1 / L, (ya - vRef) * vs + dv, u0 + du * s0 / L, (yb - vRef) * vs + dv); };
         piece(0, L, y0, h0, -3.3f); piece(0, L, h1, y1);   // (3.8.0 under the openings a floor down in the shader's grid, where it paints no window: it painted the strip
                                                             //  between its window's foot and the real sill as a room, a floor in checks under the glass: the user's render)
         float prev = 0; const float T = 0.3f; V3 rv = wc * 0.62f, gl(0.5f, 0.55f, 0.58f);

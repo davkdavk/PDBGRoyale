@@ -870,6 +870,17 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.8.0
+
+- **Modelled window frames on the town's buildings.** Every window above the shops now has a real stone sill and head.
+  They stand out from the wall, catch the light and throw real shadows down the face. Only the streets near you are
+  drawn, so the frame rate stays the same.
+- **Shops on Midnight Mile.** The art deco towers have their ground floors opened into shops like the rest of the
+  town: 421 of them, each with a real room behind the glass. The fins up the towers now start above the shopfronts
+  instead of cutting across them.
+- **No painted room under the shop windows.** A strip under each shop's glass used to show a second, painted room with
+  a checked floor, as if it were outside on the footpath. It is now plain wall.
+
 ## What's new in 3.7.6
 
 - **Capture a frame for a bug report (F12; on a phone, three fingers on the screen).** Saves the picture and a text file:
