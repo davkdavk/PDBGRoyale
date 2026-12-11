@@ -992,6 +992,18 @@ void main(){
     alb = mix(vec3(0.95,0.72,0.02), vec3(0.04), s);
   }
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
+  // 3.8.4 the styled buildings' walls (world.h: material 3.3 adobe's earth render, 3.35 corrugated iron): their textures
+  // (facades.h buildWalls, layers 17 and 18), in the wall's own metres, the building's colour multiplied in
+  if(m==3 && vMat > 3.25 && vMat < 3.45 && uWallTex > 0.5){
+    bool iron = vMat > 3.325; float L = iron ? 18.0 : 17.0; vec2 tile = iron ? vec2(1.0) : vec2(2.0);
+    vec2 dUx = dFdx(vUV), dUy = dFdy(vUV), tu = vUV/tile, gx = dUx/tile, gy = dUy/tile; const float px = 1.0/256.0;
+    vec4 t0 = textureGrad(uFacade, vec3(tu, L), gx, gy);
+    float hx = textureGrad(uFacade, vec3(tu + vec2(px, 0.0), L), gx, gy).a, hy = textureGrad(uFacade, vec3(tu + vec2(0.0, px), L), gx, gy).a;
+    vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-5)); float su = dot(dFdx(vP), Tw)*dUx.x + dot(dFdy(vP), Tw)*dUy.x;
+    float see = 1.0 - smoothstep(0.10, 0.6, max(fwidth(vUV.x), fwidth(vUV.y)));
+    alb = mix(alb, alb*t0.rgb*1.15, see); n = normalize(n - (Tw*(hx - t0.a)*sign(su + 1e-6) + vec3(0.0, 1.0, 0.0)*(hy - t0.a))*(iron ? 1.6 : 1.0)*see);
+    if(iron){ spec = max(spec, 0.35*see); gloss = mix(gloss, 60.0, see); }
+  }
   vec3 H = normalize(V+uSunDir);
   // 3.7.3 inside a shop (world.h shopFront: material 3.1 shut, 3.15 open): the sky's light comes in only through the
   // windows. Traced, the sky light already knows that; without it, a share of it. An open shop's own lights: some by day,

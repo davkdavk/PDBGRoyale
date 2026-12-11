@@ -870,6 +870,13 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.8.3
+
+- **Real textures on the town's walls.** Brick, cut stone, cast concrete, steel cladding and weatherboard are now
+  proper textures, not a pattern the graphics card works out pixel by pixel. Each brick and block has its own colour,
+  with chipped edges, pitted faces, mortar set into the wall and broad patches of soot. The light catches the joints and
+  edges, and the detail holds further away without shimmering.
+
 ## What's new in 3.8.2
 
 - **Real windows on the street.** On the first three floors above the shops, the windows facing a street are real holes

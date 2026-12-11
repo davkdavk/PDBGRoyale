@@ -277,7 +277,10 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
-    fprintf(o, "\"propPc\":%d,", W.propPc);   // 3.8.2 of the props, the PC's shopfronts and real windows (the 360 builds none)
+    fprintf(o, "\"propPc\":%d,", W.propPc);
+    {   // 3.8.5 the shops you can walk into: how many doors; along the first one's middle from 1.5 m out to 2 m in, 1 m up, how many points are solid (0: you walk in); whether its glass is
+        const float* d = W.shopDoor; int blocked = 0; for (int k = 0; k <= 14; k++) { float t = -1.5f + 3.5f * k / 14; if (solidAt(V3(d[0] + d[3] * t, d[1] + 1.0f, d[2] + d[4] * t), false)) blocked++; }
+        fprintf(o, "\"shopDoors\":[%d,%d,%d,%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopDoors, W.shopDoors ? blocked : -1, W.shopDoors ? solidAt(V3(d[5], d[6], d[7]), false) : -1, d[0], d[1], d[2], d[3], d[4]); }   // (and the door's middle, the way in)   // 3.8.2 of the props, the PC's shopfronts and real windows (the 360 builds none)
     fprintf(o, "\"shopRooms\":%d,", W.shopRooms);
     fprintf(o, "\"capsMade\":%d,", capsMade);   // 3.7.6 captures saved (F12, three fingers)   // 3.7.3 real shops behind the street-level windows (a PC)
     fprintf(o, "\"shopTris\":%d,", W.shopTris);

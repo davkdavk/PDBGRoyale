@@ -1542,6 +1542,8 @@ struct World {
     enum { B_PLAIN, B_SETBACK, B_PODIUM, B_GLASS, B_ROUND, B_FLATS, B_SHED };
     struct BOut {   // 3.1 what one building adds to the world, made apart from it (buildings on the workers)
         MB mb, small; std::vector<Box> boxes; std::vector<Lot> lots; int kinds[7] = {};
+        float door[8] = {};   // (3.8.5 the first shop door: its middle at the floor x y z, the way in x z, a point in a pane of glass x y z... see shopFront)
+        int doors = 0;
         MB shop, glass, fac; int shops = 0, pcTris = 0; float facX = 0, facZ = 0;   // (3.8.2 pcTris: what the PC's shopfronts and real windows add to mb over the plain walls they replace: none on the 360)
           // (3.8.0 fac: the façade's sills, heads and frames; facX, facZ: where, for its square)
         float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
@@ -1580,9 +1582,10 @@ struct World {
                 if (!facCells.empty() && facCells.back().kx == k.first && facCells.back().kz == k.second) facCells.back().count += n;
                 else facCells.push_back({ k.first, k.second, (int)at, n }); at += n; }
         }
-        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
+        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; shopDoors += o->doors; if (o->doors && shopDoor[3] == 0 && shopDoor[4] == 0) for (int q = 0; q < 8; q++) shopDoor[q] = o->door[q]; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
         for (const BOut* o : parts) { for (const Box& x : o->boxes) addBox(x.cx, x.cz, x.hx, x.hz, x.ca, x.y0, x.top); lots.insert(lots.end(), o->lots.begin(), o->lots.end()); neon.insert(neon.end(), o->neon.begin(), o->neon.end()); for (int k = 0; k < 7; k++) kinds[k] += o->kinds[k]; }
     }
+    int shopDoors = 0; float shopDoor[8] = {};   // (3.8.5 the shops' doors, and the first: its middle at the floor, the way in, a point in the glass beside it)
     int kinds[7] = {}, propTris = 0, propPc = 0;   // (3.8.2 propPc: of the props, the PC's alone: shopfronts, real windows)   // (tests) how many of each kind this track has; the props' triangles
     // 3.7.3 real shops behind the street-level windows (the user: build the real interior, so the glass can be seen
     // through and traced). A PC only: the 360's props have a budget, a phone's GPU and the web too little to spare
@@ -1599,7 +1602,7 @@ struct World {
         if (ct && fr.f() < 0.30f) {   // a dumpster or a stack of pallets against one wall, on the backstreet side (it leaves the middle of the street clear)
             int sdn = (int)(fr.f() * 4) & 3; float ox = sdn == 0 ? hx + 0.85f : sdn == 1 ? -hx - 0.85f : fr.r(-hx + 2, hx - 2), oz = sdn == 2 ? hz + 0.85f : sdn == 3 ? -hz - 0.85f : fr.r(-hz + 2, hz - 2);
             float px = x + ox, pz = z + oz, py = H(px, pz); bool bin = fr.f() < 0.65f; V3 col = bin ? (fr.f() < 0.5f ? V3(0.10f, 0.26f, 0.16f) : V3(0.12f, 0.18f, 0.32f)) : V3(0.50f, 0.38f, 0.22f);
-            if (cityGround(px, pz) && py > 2.6f) { float bx = sdn < 2 ? 0.7f : 1.3f, bz = sdn < 2 ? 1.3f : 0.7f; 
+            if (cityGround(px, pz) && py > 2.6f && (!SHOPS || RD(px, pz) > ROADW + 5.0f)) { float bx = sdn < 2 ? 0.7f : 1.3f, bz = sdn < 2 ? 1.3f : 0.7f;   // (3.8.5 a PC: never on a street side, where the shops' doors are)
 #ifdef FCF_XENOS_CULL
                 bo.small.cellTag = worldCell(px, pz);
 #endif
@@ -1690,11 +1693,12 @@ struct World {
         unsigned real = 0; const float FL = 3.3f / vs; const int kTop = std::min(REAL_FLOORS, (int)floorf((b1 - ref) / FL - 0.9f));
         if (grid && ct && kTop >= 1 && b1 - b0 > FL && b0 < ref + kTop * FL) { static const int FACE[4] = { 1, 3, 2, 0 };
             for (int f = 0; f < 4; f++) { int i = FACE[f]; if (street[f] && 2 * (i == 0 || i == 2 ? bz : bx) >= 4.0f && roundf(dU[i] / 3.4f) >= 1) real |= 1u << i; } }
-        bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, roofC, 3, ref, uOff, uScale, skip | real); bo.box(cx, cz, bx, bz, 0, y0, b1);
+        const int wf = __builtin_popcount(skip) == 1 ? __builtin_ctz(skip) : -1;   // (3.8.5 a building with shops on one face only: you can walk into them, its collision boxes made by shopFront)
+        bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, roofC, 3, ref, uOff, uScale, skip | real); if (wf < 0) bo.box(cx, cz, bx, bz, 0, y0, b1);
         for (int i = 0; i < 4; i++) if (real >> i & 1) { Rng wr; wr.s = ((uint32_t)(int)(cx * 5 + 7000) * 2246822519u) ^ ((uint32_t)(int)(cz * 5 + 7000) * 3266489917u) ^ ((uint32_t)i * 668265263u) ^ ((uint32_t)def->seed * 374761393u); wr.f();
             float fl1 = ref + FL; windowFace(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, (skip >> i & 1) ? fl1 : b0, b1, c, 2 * (i == 0 || i == 2 ? bz : bx), wr, std::max(1, (int)ceilf((b0 - ref) / FL - 0.01f)), kTop); }
         for (int i = 0; i < 4; i++) if (skip >> i & 1) { Rng sr; sr.s = ((uint32_t)(int)(cx * 7 + 9000) * 2654435761u) ^ ((uint32_t)(int)(cz * 7 + 9000) * 40503u) ^ ((uint32_t)i * 0x9e3779b9u) ^ ((uint32_t)def->seed * 2246822519u); sr.f();
-            shopFront(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, (real >> i & 1) ? ref + FL : b1, gy, c, 2 * (i == 0 || i == 2 ? bz : bx), sr); }   // (3.8.2 up to the first floor when windowFace builds the rest)
+            shopFront(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, (real >> i & 1) ? ref + FL : b1, gy, c, 2 * (i == 0 || i == 2 ? bz : bx), sr, 2, i == wf ? b1 : -1.0f); }   // (3.8.2 up to the first floor when windowFace builds the rest)
         if (grid) { V3 trim = (c * 0.35f + V3(0.62f, 0.6f, 0.56f)); for (int i = 0; i < 4; i++) facadeFace(bo.fac, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, b1, trim);
             bo.facX = cx; bo.facZ = cz; }
     }
@@ -1712,15 +1716,15 @@ struct World {
         // 3.8.1 the main box with its street face opened into shops (shopFront, a plain wall round them), in town on level
         // ground (or a gentle slope: the docks' and the desert's lots lean, their floor
         // a step up at the low end) when the face is three bays wide or more and the box 5 m deep: else the box whole. True if it opened
-        auto shopBox = [&](float b1, V3 wc, V3 rc) -> bool {
+        auto shopBox = [&](float b1, V3 wc, V3 rc, float wm) -> bool {   // (wm: 3.8.4 the wall's material: 3.3 adobe, 3.35 iron)
             static const int FACE[4] = { 1, 3, 2, 0 }; const int i = FACE[sf];
             const float lx[4] = { -hx, hx, hx, -hx }, lz[4] = { -hz, -hz, hz, hz }; V3 a(x + lx[i], 0, z + lz[i]), b(x + lx[(i + 1) % 4], 0, z + lz[(i + 1) % 4]);
             float L = len(b - a), du = std::max(1.0f, roundf(L / 3.4f)) * 3.4f, deep = 2 * (i == 0 || i == 2 ? hz : hx), vs = 1;
             { float hg = b1 - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; }
             bool open = SHOPS && ct && !icy() && street[sf] && gy - ref < 0.45f && roundf(du / 3.4f) >= 3 && deep >= 5.0f && b1 > ref + 3.2f && ref + 0.78f * 3.3f / vs - (gy + 0.9f) > 1.2f;
-            bo.mb.box(x, z, hx, hz, 0, y0, b1, wc, 3, rc, 3, ref, uOff, 1, open ? 1u << i : 0u); bo.box(x, z, hx, hz, 0, y0, b1);
+            bo.mb.box(x, z, hx, hz, 0, y0, b1, wc, wm, rc, 3, ref, uOff, 1, open ? 1u << i : 0u); if (!open) bo.box(x, z, hx, hz, 0, y0, b1);   // (3.8.5 opened: you can walk in, shopFront makes its boxes)
             if (open) { Rng sr; sr.s = ((uint32_t)(int)(x * 7 + 9000) * 2654435761u) ^ ((uint32_t)(int)(z * 7 + 9000) * 40503u) ^ ((uint32_t)i * 0x9e3779b9u) ^ ((uint32_t)def->seed * 2246822519u); sr.f();
-                shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, 3); }
+                shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, wm, b1); }
             return open; };
         if (style == ST_VICTORIAN) {
             static const V3 PASTEL[8] = { {0.74f,0.86f,0.78f},{0.84f,0.76f,0.88f},{0.95f,0.87f,0.58f},{0.94f,0.68f,0.60f},{0.62f,0.78f,0.92f},{0.92f,0.64f,0.72f},{0.78f,0.89f,0.66f},{0.97f,0.93f,0.84f} };
@@ -1799,8 +1803,8 @@ struct World {
             // a warehouse: walls in one colour, roller doors to the street, a sawtooth or a curved roof
             V3 wc = IND[(int)(br.f() * 4.99f)] * br.r(0.9f, 1.08f), roofC(0.40f, 0.41f, 0.43f), door(0.32f, 0.33f, 0.35f), glass(0.12f, 0.18f, 0.26f);
             float eave = gy + std::min(ht, 6.5f + br.f() * 3.5f);
-            const bool shop = br.f() < 0.5f && shopBox(eave, wc, roofC);   // (3.8.1 half of them on a street in town: a harbour shop row, a chandler's, a fish market)
-            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, eave, wc, 3, roofC, 3, true);
+            const bool shop = br.f() < 0.5f && shopBox(eave, wc, roofC, 3.35f);   // (3.8.1 half of them on a street in town: a harbour shop row, a chandler's, a fish market)
+            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, eave, wc, 3.35f, roofC, 3, true);   // (3.8.4 corrugated iron)
             for (int k = shop ? 1 : 0; k < 4; k++) lbox(S, 0, 0, hn + 0.06f, ha + 0.06f, gy + 1.2f + k * (eave - gy) * 0.22f, gy + 1.32f + k * (eave - gy) * 0.22f, wc * 0.72f, 3, wc * 0.72f, 3, false);   // (the cladding's rails)
             int nd = std::max(1, (int)(ha / 4.5f));
             for (int k = 0; k < nd && !shop; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nd; lbox(S, hn + 0.05f, v, 0.06f, 1.9f, gy - 0.2f, gy + 4.2f, door, 3, door, 3, false);
@@ -1851,11 +1855,11 @@ struct World {
         if (style == ST_ADOBE) {   // a pueblo: smooth earth walls, a smaller storey stepped back on top, beams poking out under the roofs, small dark windows
             static const V3 EARTH[3] = { {0.80f,0.62f,0.44f},{0.74f,0.55f,0.40f},{0.86f,0.70f,0.52f} };
             V3 ec = EARTH[(int)(br.f() * 2.99f)] * br.r(0.92f, 1.05f), wood(0.30f, 0.20f, 0.12f), hole(0.06f, 0.05f, 0.04f), door(0.18f, 0.36f, 0.40f);
-            float e1 = gy + 3.4f + br.f() * 1.2f; const bool shop = shopBox(e1, ec, ec * 0.9f);   // (3.8.1 a market row on a street in town)
-            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, e1, ec, 3, ec * 0.9f, 3, true);
+            float e1 = gy + 3.4f + br.f() * 1.2f; const bool shop = shopBox(e1, ec, ec * 0.9f, 3.3f);   // (3.8.1 a market row on a street in town)
+            if (!shop) lbox(bo.mb, 0, 0, hn, ha, y0, e1, ec, 3.3f, ec * 0.9f, 3, true);   // (3.8.4 earth render)
             lbox(S, 0, 0, hn + 0.05f, ha + 0.05f, e1, e1 + 0.6f, ec * 0.95f, 3, ec * 0.85f, 3, false);   // the parapet
             float e2 = e1 + 3.0f; bool two = br.f() < 0.65f;
-            if (two) { lbox(bo.mb, -hn * 0.35f, ha * 0.2f, hn * 0.55f, ha * 0.6f, e1 - 0.2f, e2, ec * 1.03f, 3, ec * 0.9f, 3, true); lbox(S, -hn * 0.35f, ha * 0.2f, hn * 0.55f + 0.05f, ha * 0.6f + 0.05f, e2, e2 + 0.5f, ec, 3, ec * 0.85f, 3, false); }
+            if (two) { lbox(bo.mb, -hn * 0.35f, ha * 0.2f, hn * 0.55f, ha * 0.6f, e1 - 0.2f, e2, ec * 1.03f, 3.3f, ec * 0.9f, 3, true); lbox(S, -hn * 0.35f, ha * 0.2f, hn * 0.55f + 0.05f, ha * 0.6f + 0.05f, e2, e2 + 0.5f, ec, 3, ec * 0.85f, 3, false); }
             int nb = std::max(3, (int)(ha / 1.4f));
             for (int k = 0; k < nb; k++) { float v = -ha + 2 * ha * (k + 0.5f) / nb; lbox(S, hn + 0.35f, v, 0.4f, 0.11f, e1 - 0.55f, e1 - 0.33f, wood, 3, wood, 3, false); }
             for (int k = -1; k <= 1 && !shop; k += 2) lbox(S, hn + 0.03f, k * ha * 0.55f, 0.04f, 0.45f, gy + 1.1f, gy + 2.0f, hole, 3, hole, 3, false);
@@ -1993,6 +1997,8 @@ struct World {
         auto tv = [&](MB& m) { for (Vtx& v : m.v) { float lx = v.px - cx, lz = v.pz - cz; v.px = cx + c * lx + sn * lz; v.pz = cz - sn * lx + c * lz;
                                                   float nx = v.nx, nz = v.nz; v.nx = c * nx + sn * nz; v.nz = -sn * nx + c * nz; } };
         tv(bo.mb); tv(bo.small); tv(bo.shop); tv(bo.glass); tv(bo.fac);
+        if (bo.doors) { float lx = bo.door[0] - cx, lz = bo.door[2] - cz, ox = bo.door[3], oz = bo.door[4], gx = bo.door[5] - cx, gz = bo.door[7] - cz;   // (3.8.5 the door)
+            bo.door[0] = cx + c * lx + sn * lz; bo.door[2] = cz - sn * lx + c * lz; bo.door[3] = c * ox + sn * oz; bo.door[4] = -sn * ox + c * oz; bo.door[5] = cx + c * gx + sn * gz; bo.door[7] = cz - sn * gx + c * gz; }
         if (bo.shops) { float lx = bo.spot[0] - cx, lz = bo.spot[2] - cz, ox = bo.spot[3], oz = bo.spot[4]; bo.spot[0] = cx + c * lx + sn * lz; bo.spot[2] = cz - sn * lx + c * lz; bo.spot[3] = c * ox + sn * oz; bo.spot[4] = -sn * ox + c * oz; }
         for (auto& b : bo.boxes) { float lx = b.cx - cx, lz = b.cz - cz; b.cx = cx + c * lx + sn * lz; b.cz = cz - sn * lx + c * lz; b.ca += ang; }
         for (auto& l : bo.lots) { float lx = l.x - cx, lz = l.z - cz; l.x = cx + c * lx + sn * lz; l.z = cz - sn * lx + c * lz; l.ang += ang; }
@@ -2062,7 +2068,7 @@ struct World {
         }
         piece(0, L, cur, y1);
     }
-    void shopFront(BOut& bo, V3 a, V3 b, V3 ctr, float u0, float du, float vs, float vRef, float y0, float y1, float gy, V3 wc, float depth, Rng sr, float wm = 2) const {   // (wm: 3.8.1 the wall's material: 2 the window shader's, 3 plain for the docks and the desert)
+    void shopFront(BOut& bo, V3 a, V3 b, V3 ctr, float u0, float du, float vs, float vRef, float y0, float y1, float gy, V3 wc, float depth, Rng sr, float wm = 2, float walkTop = -1) const {   // (walkTop: 3.8.5 the shops you can walk into: the building's top, and its collision boxes made here, its face's own left out)   // (wm: 3.8.1 the wall's material: 2 the window shader's, 3 plain for the docks and the desert)
         V3 e = b - a; float L = len(e); V3 al = e * (1 / L), mid = (a + b) * 0.5f, out = norm(V3(mid.x - ctr.x, 0, mid.z - ctr.z)), in = out * -1;
         const size_t i0 = bo.mb.idx.size(); struct Cnt { BOut& o; const size_t& i; ~Cnt() { o.pcTris += (int)((o.mb.idx.size() - i) / 3) - 2; } } cnt{ bo, i0 };   // (3.8.2 counted for the 360's budget: the PC's alone)
         int nb = std::max(1, (int)roundf(du / 3.4f)); float w = L / nb, h0 = gy + 0.9f, h1 = vRef + 0.78f * 3.3f / vs, fl = vRef + 3.3f / vs;
@@ -2070,14 +2076,31 @@ struct World {
         // the wall: below the openings, above them, and between them
         auto piece = [&](float s0, float s1, float ya, float yb, float dv = 0) { if (s1 - s0 < 1e-3f || yb - ya < 1e-3f) return;
             bo.mb.quad(P(s1, 0, ya), P(s0, 0, ya), P(s0, 0, yb), P(s1, 0, yb), wc, wm, u0 + du * s1 / L, (ya - vRef) * vs + dv, u0 + du * s0 / L, (yb - vRef) * vs + dv); };
-        piece(0, L, y0, h0, -3.3f); piece(0, L, h1, y1);   // (3.8.0 under the openings a floor down in the shader's grid, where it paints no window: it painted the strip
+        // 3.8.5 the shops shared out first (two or three bays each, their own numbers), so each one's door is known: in its
+        // last bay, 1.1 m wide (a person, not a car), from the floor to the window's head
+        const bool walk = walkTop > 0; const float fy0 = gy + 0.03f;
+        std::vector<std::pair<int, int>> spans; { Rng spR = sr; spR.s ^= 0x6a09e667u; spR.f(); for (int k = 1; k <= nb - 2;) { int left = nb - 1 - k, span = left <= 3 ? left : (spR.f() < 0.5f ? 2 : 3); spans.push_back({ k, k + span - 1 }); k += span; } }
+        auto doorAt = [&](int k, float& dl, float& dr) { if (!walk) return false; for (auto& sp : spans) if (sp.second == k) { float dc = (k + 0.5f) * w; dl = dc - 0.55f; dr = dc + 0.55f; return true; } return false; };
+        { float cur = 0; for (int k = 1; k <= nb - 2; k++) { float dl, dr; if (doorAt(k, dl, dr)) { piece(cur, dl, y0, h0, -3.3f); piece(dl, dr, y0, fy0, -3.3f); cur = dr; } } piece(cur, L, y0, h0, -3.3f); }
+        piece(0, L, h1, y1);   // (3.8.0 under the openings a floor down in the shader's grid, where it paints no window: it painted the strip
                                                             //  between its window's foot and the real sill as a room, a floor in checks under the glass: the user's render)
         float prev = 0; const float T = 0.3f; V3 rv = wc * 0.62f, gl(0.5f, 0.55f, 0.58f);
         for (int k = 1; k <= nb - 2; k++) {
             float s0 = (k + 0.08f) * w, s1 = (k + 0.92f) * w; piece(prev, s0, h0, h1); prev = s1;
             bo.mb.quad(P(s0, 0, h0), P(s0, 0, h1), P(s0, T, h1), P(s0, T, h0), rv, 3); bo.mb.quad(P(s1, T, h0), P(s1, T, h1), P(s1, 0, h1), P(s1, 0, h0), rv, 3);   // (the reveal: its sides,
-            bo.mb.quad(P(s0, 0, h0), P(s0, T, h0), P(s1, T, h0), P(s1, 0, h0), rv * 0.9f, 3); bo.mb.quad(P(s1, 0, h1), P(s1, T, h1), P(s0, T, h1), P(s0, 0, h1), rv * 0.8f, 3);   // the sill, the head)
-            bo.glass.quad(P(s1, 0.14f, h0), P(s0, 0.14f, h0), P(s0, 0.14f, h1), P(s1, 0.14f, h1), gl, 7, 1, 0, 0, 1);
+            bo.mb.quad(P(s1, 0, h1), P(s1, T, h1), P(s0, T, h1), P(s0, 0, h1), rv * 0.8f, 3);   // the head)
+            float dl, dr;
+            if (doorAt(k, dl, dr)) {   // 3.8.5 the door: the sill and the glass either side of it, its jambs, its threshold
+                bo.mb.quad(P(s0, 0, h0), P(s0, T, h0), P(dl, T, h0), P(dl, 0, h0), rv * 0.9f, 3); bo.mb.quad(P(dr, 0, h0), P(dr, T, h0), P(s1, T, h0), P(s1, 0, h0), rv * 0.9f, 3);
+                bo.glass.quad(P(dl, 0.14f, h0), P(s0, 0.14f, h0), P(s0, 0.14f, h1), P(dl, 0.14f, h1), gl, 7, 1, 0, 0, 1); bo.glass.quad(P(s1, 0.14f, h0), P(dr, 0.14f, h0), P(dr, 0.14f, h1), P(s1, 0.14f, h1), gl, 7, 1, 0, 0, 1);
+                V3 jc = rv * 0.75f; bo.mb.quad(P(dl, T, fy0), P(dl, T, h1), P(dl, 0, h1), P(dl, 0, fy0), jc, 3); bo.mb.quad(P(dr, 0, fy0), P(dr, 0, h1), P(dr, T, h1), P(dr, T, fy0), jc, 3);
+                bo.mb.quad(P(dl, 0, fy0), P(dl, T, fy0), P(dr, T, fy0), P(dr, 0, fy0), V3(0.5f, 0.48f, 0.45f), 3);
+                if (!bo.doors) { V3 c = P((dl + dr) * 0.5f, 0, fy0), g = P((s0 + dl) * 0.5f, 0.14f, (h0 + h1) * 0.5f); float d8[8] = { c.x, c.y, c.z, in.x, in.z, g.x, g.y, g.z }; for (int q = 0; q < 8; q++) bo.door[q] = d8[q]; }
+                bo.doors++;
+            } else {
+                bo.mb.quad(P(s0, 0, h0), P(s0, T, h0), P(s1, T, h0), P(s1, 0, h0), rv * 0.9f, 3);   // (the sill)
+                bo.glass.quad(P(s1, 0.14f, h0), P(s0, 0.14f, h0), P(s0, 0.14f, h1), P(s1, 0.14f, h1), gl, 7, 1, 0, 0, 1);
+            }
             if (k == 1) { V3 c = P((s0 + s1) * 0.5f, 0, (h0 + h1) * 0.5f); bo.spot[0] = c.x; bo.spot[1] = c.y; bo.spot[2] = c.z; bo.spot[3] = out.x; bo.spot[4] = out.z; }
         }
         piece(prev, L, h0, h1);
@@ -2086,11 +2109,21 @@ struct World {
         static const V3 PAINT[6] = { {0.90f,0.88f,0.83f}, {0.82f,0.88f,0.86f}, {0.93f,0.86f,0.76f}, {0.78f,0.80f,0.86f}, {0.95f,0.93f,0.90f}, {0.70f,0.78f,0.70f} };
         static const V3 GOODS[8] = { {0.85f,0.18f,0.12f}, {0.95f,0.75f,0.15f}, {0.15f,0.45f,0.80f}, {0.20f,0.65f,0.25f}, {0.92f,0.90f,0.85f}, {0.55f,0.25f,0.60f}, {0.95f,0.50f,0.15f}, {0.30f,0.20f,0.15f} };
         auto bx = [&](MB& m, float sa, float sb, float ta, float tb, float ya, float yb, V3 c, float mt) {   // (a box by shop coordinates: s along, t in, y up)
-            V3 p = P(sa, ta, 0), q = P(sb, tb, 0); m.box((p.x + q.x) * 0.5f, (p.z + q.z) * 0.5f, fabsf(p.x - q.x) * 0.5f, fabsf(p.z - q.z) * 0.5f, 0, ya, yb, c, mt, c * 0.9f, mt); };
+            V3 p = P(sa, ta, 0), q = P(sb, tb, 0); m.box((p.x + q.x) * 0.5f, (p.z + q.z) * 0.5f, fabsf(p.x - q.x) * 0.5f, fabsf(p.z - q.z) * 0.5f, 0, ya, yb, c, mt, c * 0.9f, mt);
+            if (walk && yb - ya > 0.5f && fabsf(sb - sa) > 0.15f && fabsf(tb - ta) > 0.15f) bo.box((p.x + q.x) * 0.5f, (p.z + q.z) * 0.5f, fabsf(p.x - q.x) * 0.5f, fabsf(p.z - q.z) * 0.5f, 0, ya, yb); };   // (3.8.5 a counter, a gondola: solid)
+        auto cbox = [&](float sa, float sb, float ta, float tb, float ya, float yb) { if (sb - sa < 1e-3f || tb - ta < 1e-3f || yb - ya < 1e-3f) return; V3 p = P(sa, ta, 0), q = P(sb, tb, 0);
+            bo.box((p.x + q.x) * 0.5f, (p.z + q.z) * 0.5f, fabsf(p.x - q.x) * 0.5f, fabsf(p.z - q.z) * 0.5f, 0, ya, yb); };   // (3.8.5 a collision box by shop coordinates)
         auto face = [&](float sa, float sb, float t, float ya, float yb, V3 c, float mt, bool front) {   // (a flat face across, at depth t, facing the street (front) or back)
             if (front) bo.shop.quad(P(sb, t, ya), P(sa, t, ya), P(sa, t, yb), P(sb, t, yb), c, mt); else bo.shop.quad(P(sa, t, ya), P(sb, t, ya), P(sb, t, yb), P(sa, t, yb), c, mt); };
-        for (int k = 1; k <= nb - 2;) {
-            int left = nb - 1 - k, span = left <= 3 ? left : (sr.f() < 0.5f ? 2 : 3); int ka = k, kb = k + span - 1; k += span;
+        if (walk) {   // 3.8.5 the building's collision boxes, now you can walk in: behind the shops, the bays at either end, over them, the front's glass and wall each side of the doors, the floor
+            const float top = walkTop, e0 = w, e1 = (nb - 1) * w;
+            cbox(0, L, t1, depth, y0, top); cbox(0, e0, 0, t1, y0, top); cbox(e1, L, 0, t1, y0, top);
+            cbox(e0, e1, 0, T, h1, top); cbox(e0, e1, T, t1, cy, top); cbox(e0, e1, T, t1, y0, fy);
+            for (int k = 1; k <= nb - 2; k++) { float dl, dr; if (doorAt(k, dl, dr)) { cbox(k * w, dl, 0, T, y0, h1); cbox(dr, (k + 1) * w, 0, T, y0, h1); cbox(dl, dr, 0, T, y0, fy); } else cbox(k * w, (k + 1) * w, 0, T, y0, h1); }
+            for (size_t i = 0; i + 1 < spans.size(); i++) { float s = (spans[i].second + 1) * w; cbox(s - 0.06f, s + 0.06f, T, t1, fy, cy); }   // (the wall between two shops)
+        }
+        for (const auto& spn : spans) {
+            int ka = spn.first, kb = spn.second;
             const float sA = ka * w + 0.02f, sB = (kb + 1) * w - 0.02f, W = sB - sA, D = t1 - t0;
             const bool open = sr.f() < 0.8f; const float mt = open ? 3.15f : 3.1f; int kind = (int)(sr.f() * 2.999f);   // 0 a grocer, 1 a cafe, 2 clothes
             V3 paint = PAINT[(int)(sr.f() * 5.999f)], fa = kind == 1 ? V3(0.45f, 0.30f, 0.20f) : V3(0.78f, 0.76f, 0.72f), fb = kind == 1 ? V3(0.38f, 0.25f, 0.17f) : V3(0.36f, 0.37f, 0.40f);
@@ -2101,7 +2134,8 @@ struct World {
             bo.shop.quad(P(sA, t0, cy), P(sB, t0, cy), P(sB, t1, cy), P(sA, t1, cy), V3(0.92f, 0.92f, 0.90f), mt);
             face(sA, sB, t1, fy, cy, paint, mt, true);
             bo.shop.quad(P(sA, t1, fy), P(sA, t0, fy), P(sA, t0, cy), P(sA, t1, cy), paint * 0.94f, mt); bo.shop.quad(P(sB, t0, fy), P(sB, t1, fy), P(sB, t1, cy), P(sB, t0, cy), paint * 0.94f, mt);
-            face(sA, sB, t0, fy, h0, paint * 0.8f, mt, false); face(sA, sB, t0, h1, cy, paint * 0.8f, mt, false);
+            { float dl, dr; if (doorAt(kb, dl, dr)) { face(sA, dl, t0, fy, h0, paint * 0.8f, mt, false); face(dr, sB, t0, fy, h0, paint * 0.8f, mt, false); } else face(sA, sB, t0, fy, h0, paint * 0.8f, mt, false); }
+            face(sA, sB, t0, h1, cy, paint * 0.8f, mt, false);
             for (int q = ka; q <= kb + 1; q++) { float pa = std::max(sA, (q - 0.08f) * w), pb = std::min(sB, (q + 0.08f) * w); if (pb > pa) face(pa, pb, t0, h0, h1, paint * 0.8f, mt, false); }
             // its lights: panels in the ceiling (lit: they glow, and at night light the room for the ray tracer)
             int nl = std::max(1, (int)roundf(W / 2.6f)); V3 lc = open ? V3(1.0f, 0.95f, 0.86f) : V3(0.55f, 0.55f, 0.55f);
@@ -2123,6 +2157,7 @@ struct World {
                 bx(bo.shop, sA + W * 0.3f, sA + W * 0.3f + 0.6f, t1 - 0.95f, t1 - 0.6f, fy + 1.05f, fy + 1.55f, steel, mt);
                 face(sA + W * 0.2f, sB - W * 0.2f, t1 - 0.02f, cy - 0.9f, cy - 0.25f, dark * 1.6f, mt, true);
                 for (int i = 0; i < 4 && (i + 0.5f) * 1.7f < W; i++) { float sc = sA + 0.9f + i * 1.7f; if (sc > sB - 0.6f) break; float tc = t0 + 1.0f + (i & 1) * 0.9f;
+                    { float dl, dr; if (doorAt(kb, dl, dr) && fabsf(sc - (dl + dr) * 0.5f) < 1.5f) continue; }   // (3.8.5 none in the way in)
                     bx(bo.shop, sc - 0.35f, sc + 0.35f, tc - 0.35f, tc + 0.35f, fy + 0.70f, fy + 0.74f, V3(0.88f, 0.86f, 0.82f), mt); bx(bo.shop, sc - 0.04f, sc + 0.04f, tc - 0.04f, tc + 0.04f, fy, fy + 0.70f, dark, mt);
                     for (int c = -1; c <= 1; c += 2) bx(bo.shop, sc + c * 0.62f - 0.2f, sc + c * 0.62f + 0.2f, tc - 0.2f, tc + 0.2f, fy, fy + 0.45f, wood, mt); }
             } else {   // clothes: rails along the walls hung with clothes, a table of folded things, the till at the back

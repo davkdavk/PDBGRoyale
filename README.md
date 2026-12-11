@@ -92,12 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.8.3
+## What's new in 3.8.4
 
-- **Real textures on the town's walls.** Brick, cut stone, cast concrete, steel cladding and weatherboard are now
-  proper textures, not a pattern the graphics card works out pixel by pixel. Each brick and block has its own colour,
-  with chipped edges, pitted faces, mortar set into the wall and broad patches of soot. The light catches the joints and
-  edges, and the detail holds further away without shimmering.
+- **Walk into the shops.** Each shop now has a doorway you can walk through on foot. It's a person's width, so cars
+  can't get in. Inside, the walls, the glass, the walls between shops, the counters and the shelf units are all
+  solid. Dumpsters are kept off the shop side of a building so they don't block a door.
+- **Textures on the desert's and the docks' walls.** The pueblos are rendered in smooth earth plaster with trowel marks
+  and fine cracks. The warehouses are clad in corrugated iron with rust running down from the nail lines.
 
 ## For developers and AI models
 

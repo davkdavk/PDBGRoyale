@@ -3242,7 +3242,7 @@ def render_the_facades_are_drawn_at_start():
     shutters, air conditioners, ivy, cracked plaster, drainpipes, window boxes, an old painted advert, rising damp), a
     texture array made at start-up and laid over the walls by the world's shader (PC, phones, web; not the 360)."""
     _shot("facades", "--track", 0, "--state", 3)
-    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 17, "twelve layers made, and (3.8.3) the walls' five textures", _shot.last[1]["facadeLayers"])
+    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 19, "twelve layers made, and (3.8.3, 3.8.4) the walls' seven textures", _shot.last[1]["facadeLayers"])
 
 
 @test
@@ -4151,10 +4151,24 @@ def render_walls_have_real_textures():
     check("if(uWallTex > 0.5){" in sh and "textureGrad(uFacade, vec3(tu, L), gx, gy)" in sh, "the shader reads them")
     _shot("walltex_on", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--cam", 512, 10.0, -247, 521, 11.5, -252); a = _shot.last[0]
     _shot("walltex_off", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--nowalltex", "--cam", 512, 10.0, -247, 521, 11.5, -252); b = _shot.last[0]
-    check(_shot.last[1]["facadeLayers"] == 17, "seventeen layers", _shot.last[1]["facadeLayers"])
+    check(_shot.last[1]["facadeLayers"] == 19, "nineteen layers", _shot.last[1]["facadeLayers"])
     if a is not b:
         diff = sum(1 for p, q in zip(a, b) if abs(p - q) > 12)
         check(diff > 2000, "the textured walls look different from the old pattern", diff)
+
+
+@test
+def shops_can_be_walked_into():
+    """3.8.5 (the user: walk-in interiors). On a PC a building with shops on one face has a door in each shop (1.1 m:
+    a person, not a car) and collision boxes made around them: the glass and the wall either side of the doors, the
+    bays at the ends, over the shops, behind them, the walls between shops, counters and gondolas. Along the first
+    door's middle, from 1.5 m out to 2 m in, nothing is solid at 1 m up; its glass is."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("auto doorAt = [&]" in w and "cbox(0, L, t1, depth, y0, top)" in w, "the shops have doors and their boxes")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["shopDoors"][0] >= 10, "Harbour Deep's shops have doors", d["shopDoors"])
+    check(d["shopDoors"][1] == 0, "the way in through the first door is clear", d["shopDoors"])
+    check(d["shopDoors"][2] == 1, "the glass beside it is solid", d["shopDoors"])
 
 
 @test
@@ -4163,7 +4177,7 @@ def shops_in_every_district():
     do (windowedBox), and the docks' warehouses and the desert's pueblos open their street face onto shops with a plain
     wall round them (shopBox, shopFront with its wall's material), on level ground or a gentle slope."""
     w = open(os.path.join(ROOT, "src", "world.h")).read()
-    check("auto shopBox = [&]" in w and "shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, 3)" in w, "the styled buildings open shops")
+    check("auto shopBox = [&]" in w and "shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, wm, b1)" in w, "the styled buildings open shops")
     d = sim("--track", 3, "--state", 3, seconds=0.1)
     check(d["shopRooms"] >= 200, "Midnight Mile's art deco towers have shops", d["shopRooms"])
     e = sim("--trackfile", os.path.join(ROOT, "tracks", "dust-bowl.fcft"), "--state", 3, seconds=0.1)

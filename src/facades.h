@@ -129,7 +129,7 @@ static void damp(Img& m, Rng& r) {
 //   brick (4 bricks by 8 courses, 1.16 m by 0.84 m), cut stone (3 blocks by 4 courses, 1.86 m by 1.24 m), cast concrete
 //   (a panel, 3.4 m by 3.3 m), steel cladding (1 m square), weatherboard (1 m by 0.9 m). Each brick, block and board its
 //   own: its colour, chips off its corners, the grain of its face. A PC only (the 360's layers are packed in one texture)
-enum { BRICK, STONE, CONCRETE, STEEL, BOARD, NWALL };
+enum { BRICK, STONE, CONCRETE, STEEL, BOARD, ADOBE, IRON, NWALL };   // (3.8.4 adobe: earth render, 2 m square; iron: corrugated sheets, 1 m square: the styled buildings' walls, material 3.3 and 3.35)
 static const int WALL0 = N;
 static float vlat(int x, int y, int px, int py, uint32_t seed) { x = ((x % px) + px) % px; y = ((y % py) + py) % py; uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + seed * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffffff) / 16777216.0f; }
 static float tnoise(float x, float y, int px, int py, uint32_t seed) {   // value noise that tiles every px by py
@@ -185,11 +185,28 @@ static void wBoard(WImg& m) {
         float g = (0.9f + 0.1f * t) * (0.92f + 0.12f * grain) * (1 - 0.4f * lap) * (wear > 0.68f ? 0.8f : 1.0f);
         m.set(x, y, V3(g, g, g * 0.97f), 0.3f + 0.6f * bf + 0.05f * grain); }
 }
+static void wAdobe(WImg& m) {
+    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+        float u = (x + 0.5f) / S, v = (y + 0.5f) / S, trowel = tfbm(u, v, 6, 801, 4), fine = tfbm(u, v, 48, 802, 3);
+        float cr = fabsf(tfbm(u, v, 5, 803, 4) - 0.5f), crack = (1 - edgeK(cr - 0.002f, 0.004f)) * clampf((tfbm(u, v, 3, 805, 3) - 0.55f) * 6, 0, 1);   // (hairline cracks where the noise crosses its middle, here and there)
+        float straw = (tnoise(u * 160, v * 40, 160, 40, 804) > 0.86f) ? 1.0f : 0.0f;
+        float g = (0.86f + 0.18f * trowel) * (0.95f + 0.08f * fine) * (1 - 0.35f * crack) * (1 + 0.12f * straw);
+        m.set(x, y, V3(g, g * 0.97f, g * 0.93f), 0.5f + 0.22f * trowel + 0.05f * fine - 0.25f * crack); }
+}
+static void wIron(WImg& m) {
+    for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
+        float u = (x + 0.5f) / S, v = (y + 0.5f) / S, cor = 0.5f + 0.5f * cosf(u * 13 * 6.2832f);
+        float nail = 0; { float nu = fmodf(u * 13, 1), nv = fabsf(fmodf(v * 1.25f, 1) - 0.5f); if (nu < 0.12f && nv < 0.012f) nail = 1; }
+        float streak = std::max(0.0f, tfbm(u * 0.5f, v * 0.03f, 16, 901, 3) - 0.5f) * 2.4f, patch = std::max(0.0f, tfbm(u, v, 6, 902, 4) - 0.6f) * 2.5f, rust = clampf(streak * (0.4f + 0.6f * v) + patch, 0, 1);
+        V3 c = V3(0.74f, 0.76f, 0.78f) * (0.86f + 0.18f * cor) * (0.92f + 0.1f * tfbm(u, v, 32, 903, 2));
+        c = c * (1 - rust) + V3(0.52f, 0.28f, 0.14f) * (0.8f + 0.3f * tfbm(u, v, 64, 904, 2)) * rust; c = c * (1 - 0.5f * nail);
+        m.set(x, y, c, 0.25f + 0.55f * cor + 0.1f * nail); }
+}
 static void buildWalls(std::vector<uint8_t>& all) {
     for (int L = 0; L < NWALL; L++) { WImg m;
         switch (L) { case BRICK: wBlocks(m, 4, 8, 0.5f, 0.012f, 0.016f, V3(0.64f, 0.62f, 0.58f), V3(0.60f, 0.26f, 0.19f), V3(0.76f, 0.42f, 0.28f), 1.0f, 701); break;
                      case STONE: wBlocks(m, 3, 4, 0.37f, 0.006f, 0.008f, V3(0.48f, 0.47f, 0.45f), V3(0.84f, 0.80f, 0.72f), V3(0.78f, 0.74f, 0.66f), 0.6f, 702); break;
-                     case CONCRETE: wConcrete(m); break; case STEEL: wSteel(m); break; case BOARD: wBoard(m); break; }
+                     case CONCRETE: wConcrete(m); break; case STEEL: wSteel(m); break; case BOARD: wBoard(m); break; case ADOBE: wAdobe(m); break; case IRON: wIron(m); break; }
         memcpy(&all[(size_t)S * S * 4 * (WALL0 + L)], m.p.data(), m.p.size()); layersMade++; }
 }
 
