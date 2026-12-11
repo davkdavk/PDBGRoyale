@@ -870,6 +870,14 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.8.4
+
+- **Walk into the shops.** Each shop now has a doorway you can walk through on foot. It's a person's width, so cars
+  can't get in. Inside, the walls, the glass, the walls between shops, the counters and the shelf units are all
+  solid. Dumpsters are kept off the shop side of a building so they don't block a door.
+- **Textures on the desert's and the docks' walls.** The pueblos are rendered in smooth earth plaster with trowel marks
+  and fine cracks. The warehouses are clad in corrugated iron with rust running down from the nail lines.
+
 ## What's new in 3.8.3
 
 - **Real textures on the town's walls.** Brick, cut stone, cast concrete, steel cladding and weatherboard are now

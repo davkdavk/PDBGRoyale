@@ -150,7 +150,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
 // Drawn with the car shader's glow (mat 3), which every platform draws, the 360 included (where the flame particles
 // alone did not read). The particles still fly off behind them
 static void drawJets(const Car& c, Prog& p) {
-    if (c.boost < 0.25f || c.dead) return; const CarSpec& S = SPECS[c.type];
+    if (c.boost < 0.25f || c.dead || marine::on()) return; const CarSpec& S = SPECS[c.type];   // (3.8.6 a race on the water: the cars are skis, and a ski has no exhausts to burn (the user: "nitro flames are all wrong over water"))
     gfx::blend(gfx::B_ADD); gfx::depthWrite(false); p.f1("uBrake", 0);
     for (int w = -1; w <= 1; w += 2) {
         float fl = 0.75f + 0.35f * sinf(T * 61.0f + w * 1.7f) * sinf(T * 23.0f + w) + 0.15f * sinf(T * 97.0f);   // flicker
@@ -505,6 +505,9 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #else
         drawWorldCells((DRAW_MASK & DM_TERRAIN) != 0, (DRAW_MASK & DM_PROPS) != 0, cam, &terrainIndices, &propIndices);
 #endif
+        if ((DRAW_MASK & DM_PROPS) && World::SHOPS) {   // 3.8.5 phones and the web: the shops' rooms and the real windows' (the façade's squares near you), their glass over them
+            W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 150.0f);
+            if (W.shopGlass.n) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); } }
 #endif
 #ifdef FCF_GFX_XSDK   // the cull log (once a second): the 360 only
         static float nextCullLog = 0;
@@ -536,7 +539,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #else
         setCommon(pWorld, VP, cam, hdr);
         if(DRAW_MASK & DM_TERRAIN) W.terrain.draw();
-        if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 280.0f); }   // (3.7.3 the shops behind the windows; 3.8.0 the façades near you)
+        if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : World::LITE ? 150.0f : 280.0f); }   // (3.8.5 phones: nearer)   // (3.7.3 the shops behind the windows; 3.8.0 the façades near you)
 #ifndef FCF_XENOS_CULL
         if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); pGrass.i1("uHeight", 2); grass::draw(cam); }
         if ((DRAW_MASK & DM_PROPS) && W.shopGlass.n) { setCommon(pWorld, VP, cam, hdr); gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }   // (3.7.3 their glass, over them)   // (3.7.1 the grass: the traced light of the ground it grows from)

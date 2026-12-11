@@ -2896,13 +2896,25 @@ def the_buildings_line_the_road():
 
 
 @test
+def no_nitro_flames_off_a_jetski():
+    """3.8.6 (the user: "nitro flames are all wrong over water. could probably be taken off the jetski"). In a race on the
+    water the cars are the skis' stand-ins: their nitro draws no jets of flame and throws no sparks or smoke. The
+    boost's shove on the camera, its sound and the HUD stay."""
+    sc = open(os.path.join(ROOT, "src", "scene.h")).read(); up = open(os.path.join(ROOT, "src", "update.h")).read()
+    check("if (c.boost < 0.25f || c.dead || marine::on()) return;" in sc, "no jets drawn on a ski")
+    check("if (!marine::on()) for (int w = -1; w <= 1; w += 2) {" in up and "r.car.boost < 0.25f || marine::on()" in up, "no flames thrown off yours or another player's")
+    check("fovKick = std::max(fovKick, 7.5f * player.boost);" in up, "the boost's shove stays")
+
+
+@test
 def the_jetski_sits_in_the_water():
     # 3.6.10.69 (the user: the jetski needs to look slightly submerged, it looked above the water). Every ski and its
-    # rider are drawn through jet::shownAt, lower than the physics floats it, and less so up on the plane
+    # rider are drawn through jet::shownAt, offset from where the physics floats it, and less so up on the plane.
+    # 3.8.6 the user's own tuning (their jetski.cfg, "check the ride height"): drawn 17 cm higher than it floats
     out = subprocess.run([BIN, "--jetcfg"], capture_output=True, text=True, timeout=30).stdout
     vals = dict(l.split(" = ") for l in out.splitlines() if " = " in l)
     sink, plane = float(vals["DRAW_SINK"]), float(vals["DRAW_SINK_PLANE"])
-    check(0.12 <= sink <= 0.35 and 0 < plane < sink, f"drawn {sink} m low, {plane} m of it back on the plane")
+    check(-0.3 <= sink <= 0.0 and 0 < plane < 0.3, f"drawn {sink} m low (above, as the user tuned it), {plane} m less on the plane")
     doc = open(os.path.join(ROOT, "docs", "jetski.cfg")).read()
     check("DRAW_SINK =" in doc and "DRAW_SINK_PLANE =" in doc, "jetski.cfg documents both")
     for f in ("jetski.h", "marine.h"):
@@ -3174,6 +3186,9 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
     check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
     check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
+    # 3.8.6 (the user: "i can ride through the jumps") from its tall end it is a steel block: you run into it and stop
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3 reverse", True), *at, seconds=9)
+    check(d["seaJumps"][2] >= 1 and d["jskiMaxAir"] < 0.1 and d["jskiPos"][0] < 260, "a jump's end: stopped by it, not through it", (d["seaJumps"], d["jskiMaxAir"], d["jskiPos"]))
     # the swell bares a shallow one now and then: some runs at it fly, some skim
     hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
     check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
@@ -4169,6 +4184,27 @@ def shops_can_be_walked_into():
     check(d["shopDoors"][0] >= 10, "Harbour Deep's shops have doors", d["shopDoors"])
     check(d["shopDoors"][1] == 0, "the way in through the first door is clear", d["shopDoors"])
     check(d["shopDoors"][2] == 1, "the glass beside it is solid", d["shopDoors"])
+
+
+
+@test
+def render_phones_have_the_shops_too():
+    """3.8.5 (the user: "phones and 360 too"). The OpenGL ES build (Android; the web) builds the shops, their doors and
+    one real floor of windows, lighter: the rooms in the façade's squares, drawn near you in the chunked world, the
+    goods on the shelves as one block each, the sills on the street faces' lowest floors. The 360 keeps none (its
+    props' budget). Looking into a shop on Bayside it draws the room, not the street behind it."""
+    gles = os.path.join(ROOT, "fogcityfury-gles")
+    if not os.path.exists(gles):
+        check(False, "fogcityfury-gles is built (make gles)")
+        return
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sc = open(os.path.join(ROOT, "src", "scene.h")).read()
+    check("static constexpr bool LITE = true;" in w and "MB& room = LITE ? bo.fac : bo.shop;" in w, "the phones' shops are lighter")
+    check("W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 150.0f);" in sc, "and drawn in the chunked world")
+    p = subprocess.run([gles, "--sim", "--seconds", "0.1", "--track", "1", "--state", "3"], capture_output=True, text=True, timeout=120)
+    d = json.loads(p.stdout.strip().splitlines()[-1])
+    check(d["shopRooms"] >= 20 and d["shopDoors"][0] >= 5 and d["shopDoors"][1] == 0, "Bayside has shops and doors on a phone", (d["shopRooms"], d["shopDoors"][:3]))
+    check(0 < d["facade"][0] < 400000, "the phone's façades and rooms are light", d["facade"])
+    _shot("es_shop", "--track", 1, "--state", 3, "--noeyes", "--cam", -93, 8.6, -539, -89.7, 8.0, -546, binary=gles)
 
 
 @test

@@ -63,7 +63,7 @@ static float DEPTH_MAX = 0.5f;    // m: deeper than this a patch pushes no harde
 static float LIFT_OUT = 0.6f;     // the water's hold on a hull rising out of it, against 1 going in: let go a little,
                                   // so it leaves the water off a crest
 static float PLANE_LIFT = 0.16f, BOOST_LIFT = 0.05f, BOW_LIFT = 0.25f;   // m: up on the plane, the bow the most
-static float DRAW_SINK = 0.22f, DRAW_SINK_PLANE = 0.12f;   // 3.6.10.69 drawn this far lower than it floats (less up on the plane): it sat on the water, not in it (the user)
+static float DRAW_SINK = -0.17f, DRAW_SINK_PLANE = 0.12f;   // 3.6.10.69 drawn this far lower than it floats (less up on the plane): it sat on the water, not in it (the user). 3.8.6 the user's own tuning (their jetski.cfg): drawn 17 cm higher, the hull out of the water
 static float PLANE_BITE = 0.3f;   // more damping on the plane (more and it lags the waves)
 // what you do to it: the lean into a turn and the nose up under power
 static float BANK_PER = 0.045f, BANK_MAX = 0.55f;   // rad of lean per m/s^2 sideways, and the most
@@ -566,7 +566,7 @@ static void skiTone(const Ski& s, float f, float d, float v, int type) { if (s.m
 // 3.6.10.52 a jump standing in the sea (World::Ramp sea): where its deck is above the water it is ground the hull rides up,
 // and off its lip it flies; under a crest the hull skims over it. Its deck under (x, z) for a hull at y, or -1e9 (none,
 // or the hull is well under it: from behind or the side it is not climbed)
-static int seaDecks = 0, seaLaunches = 0; static float seaDeckGen = -1;
+static int seaDecks = 0, seaLaunches = 0, seaBlocks = 0; static float seaDeckGen = -1;   // (3.8.6 seaBlocks: yours run into one from its end or side)
 static float deckAt(float x, float z, float y) {
     float best = -1e9f; if (!seaDecks) return best;
     for (const Ramp& r : W.ramps) { if (!r.sea) continue; float dx = x - r.x, dz = z - r.z, R = r.len + r.hw; if (dx * dx + dz * dz > R * R) continue;
@@ -607,13 +607,14 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
         float lift = PLANE_LIFT * s.plane + BOOST_LIFT * s.boostT, bite = 1 + PLANE_BITE * s.plane;
         float bankTo = clampf(-s.yawRate * sp * BANK_PER, -BANK_MAX, BANK_MAX), noseTo = NOSE_GAS * s.gasS * (1 - NOSE_PLANE * s.plane) + NOSE_BOOST * s.boostT - LEAN_NOSE * s.leanS;
         int n = std::max(1, (int)ceilf(dt / STEP)); float h = dt / n, sub = 0;
+        const float sink = std::max(0.0f, DRAW_SINK - DRAW_SINK_PLANE * clampf(s.plane, 0, 1));   // (3.8.6 how far the hull is drawn below where it floats: a sea jump's deck meets the hull you see (the user: "i can ride through the jumps"))
         for (int st = 0; st < n; st++) {
             M4 hb = mul(mul(mul(translate(V3(s.pos.x, newY, s.pos.z)), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll));
             float Fy = 0, Tp = 0, Tr = 0; sub = 0;
             for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
                 float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, KEEL, z));
                 float d = surfaceFor(s.trail, q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y;
-                if (seaDecks) { float dd = deckAt(q.x, q.z, q.y) - q.y; if (dd > -0.05f && dd >= d) { sub += 1.0f / 15; continue; } }   // (3.6.10.52 on a sea jump's bared deck: held by it (below), not the water)
+                if (seaDecks) { float dd = deckAt(q.x, q.z, q.y - sink) + sink - q.y; if (dd > -0.05f && dd >= d) { sub += 1.0f / 15; continue; } }   // (3.6.10.52 on a sea jump's bared deck: held by it (below), not the water)
                 if (d <= 0) continue;
                 float spin = s.pitchRate * z + s.rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
                 float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (s.vy < 0 ? bite : LIFT_OUT) * s.vy);
@@ -633,8 +634,8 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
             lean.add(bankTo, s.roll); leanOff += fabsf(s.roll - bankTo); follow.add(wp, s.pitch);
         }
         if (seaDecks) {   // (3.6.10.52 on a sea jump's deck it follows the deck up: the keel never in it, rising as fast as the deck under it does)
-            float dk = deckAt(s.pos.x, s.pos.z, newY + KEEL);   // (the hull's patches sit KEEL above its middle)
-            if (dk > -1e8f && newY + KEEL < dk) { newY = dk - KEEL; for (const Ramp& r : W.ramps) { if (!r.sea) continue; bool in; World::rampH(r, s.pos.x, s.pos.z, in); if (!in) continue;
+            float dk = deckAt(s.pos.x, s.pos.z, newY + KEEL - sink);   // (the hull's patches sit KEEL above its middle; 3.8.6 the hull you see, sink lower)
+            if (dk > -1e8f && newY + KEEL - sink < dk) { newY = dk - KEEL + sink; for (const Ramp& r : W.ramps) { if (!r.sea) continue; bool in; World::rampH(r, s.pos.x, s.pos.z, in); if (!in) continue;
                     float up = dot(s.vel, V3(r.sa, 0, r.ca)) * r.rise / r.len; if (up > s.vy) { s.vy = up; if (rd && s.mine) seaLaunches++; } float want = atanf(r.rise / r.len) * (dot(fw, V3(r.sa, 0, r.ca)) > 0 ? 1 : -1); s.pitch += (want - s.pitch) * std::min(1.0f, 12 * dt); s.pitchRate *= expf(-20 * dt); } sub = std::max(sub, 1.0f / 15); }   // (it lies along the deck, leaving it as it lies)
         }
         bool out = sub <= 0;
@@ -652,6 +653,12 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
         if (out) { if (!s.inAir) { s.inAir = true; s.airT = 0; } s.airT += dt; s.maxAirT = std::max(s.maxAirT, s.airT); if (s.airT > 0.3f && s.airT - dt <= 0.3f) s.airs++; }
     }
     V3 np = s.pos + s.vel * dt; np.y = newY;
+    if (seaDecks) for (const Ramp& r : W.ramps) {   // 3.8.6 a sea jump from its end or its sides is a steel block, not a ghost (the user: "i can ride through the jumps"): run into it and stop, as at the shore
+        if (!r.sea) continue; bool in; float h = World::rampH(r, np.x, np.z, in);
+        if (in && np.y + hull::KEEL < h - 0.3f) { bool was; World::rampH(r, s.pos.x, s.pos.z, was); if (!was || s.pos.y + hull::KEEL >= h - 0.3f - 0.2f) {
+            if (fabsf(f) > 6) { s.beachings++; skiTone(s, 150, 0.12f, 0.35f, 2); spray(s, s.pos + fw * 1.2f, 0.6f); }
+            s.vel = s.vel * -0.15f; s.yawRate *= 0.3f; np.x = s.pos.x; np.z = s.pos.z; if (rd && s.mine) seaBlocks++; break; } }
+    }
     {   // the shore: it runs aground and stops
         V3 ah = np + fw * (f >= 0 ? 1.6f : -1.6f);
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {

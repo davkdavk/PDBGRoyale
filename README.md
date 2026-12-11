@@ -92,13 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.8.4
+## What's new in 3.8.5
 
-- **Walk into the shops.** Each shop now has a doorway you can walk through on foot. It's a person's width, so cars
-  can't get in. Inside, the walls, the glass, the walls between shops, the counters and the shelf units are all
-  solid. Dumpsters are kept off the shop side of a building so they don't block a door.
-- **Textures on the desert's and the docks' walls.** The pueblos are rendered in smooth earth plaster with trowel marks
-  and fine cracks. The warehouses are clad in corrugated iron with rust running down from the nail lines.
+- **Shops on phones and the web.** The Android and web versions now have the shops too: real rooms behind the glass,
+  doors you can walk through, and the first floor of real windows above. They're lighter than on a PC: the rooms are
+  only drawn near you, the goods on the shelves are simpler, and the window sills are only on the lower floors facing
+  the street. The 360 doesn't have room for them, so it keeps the painted shopfronts.
+- **The jetski rides higher.** Your own tuning from jetski.cfg is now the default: the ski is drawn 17 cm higher, so
+  the hull sits on the water instead of sinking into it.
+- **You can't ride through a jump in the sea any more.** Ride at one from its tall end or its sides and it's a steel
+  block: you hit it and stop, just like running onto the shore.
+- **No nitro flames off a jetski.** Boosting on the water still shoves the camera and makes its sound, but no jets of
+  flame shoot out of the back of the ski.
 
 ## For developers and AI models
 
