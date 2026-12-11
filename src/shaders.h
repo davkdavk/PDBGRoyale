@@ -591,7 +591,7 @@ void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.
 // terrain, road, buildings and props. vMat: 0 terrain 1 road 2 building wall 3 flat 4 checker 5 hazard stripes
 static const char* FS_WORLD = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
-uniform sampler2DArray uFacade; uniform float uFacadeOn;   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
+uniform sampler2DArray uFacade; uniform float uFacadeOn, uWallTex;   // (3.8.3 uWallTex: the walls' textures are in it, layers 12 on: a PC)   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
 #ifdef FCF_HIGH
@@ -912,7 +912,8 @@ void main(){
     // wall's own metres (vUV), its relief bending the light (the normal follows the pattern's height), and its shine.
     // Drawn only as near as it can be seen: past that it fades to the plain wall, so nothing shimmers far off
     {
-      float see = 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none)
+      float see = uWallTex > 0.5 ? 1.0 - smoothstep(0.10, 0.6, max(fwidth(vUV.x), fwidth(vUV.y))) : 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none. 3.8.3 a texture, mipmapped, holds on to 60 cm)
+      vec2 dUx = dFdx(vUV), dUy = dFdy(vUV);   // (3.8.3 the wall's texture is read in a branch: its mip from these)
       see *= uHiMat;
       if(see > 0.0 && vUV.y >= 0.0){
         float bh = hash(floor(vC.xy*91.0) + 5.7); bool warm = vC.r > vC.b*1.25;
@@ -953,6 +954,15 @@ void main(){
           tint = vec3(0.62, 0.66, 0.70)*(0.9 + 0.12*vnoise(vec2(vUV.x*0.7, vUV.y*9.0)))*(1.0 - 0.35*joint) + 0.15*rivet;
           tone = 0.55; sp = 0.9; gl = 90.0;
           vec3 Rm = reflect(-V, normalize(n - Tw*g.x*0.25)); refl += skyColor(vec3(Rm.x, abs(Rm.y), Rm.z))*0.22*see*(1.0 - win);
+        }
+        if(uWallTex > 0.5){   // 3.8.3 the wall's own texture (facades.h buildWalls: layers 12 on), in place of the pattern above: its colours, and its height's slope bending the light
+          float L = 12.0 + float(kind == 4 ? 4 : kind);
+          vec2 tile = kind == 0 ? vec2(1.16, 0.84) : kind == 1 ? vec2(1.86, 1.24) : kind == 2 ? vec2(3.4, 3.3) : kind == 3 ? vec2(1.0) : vec2(1.0, 0.9);
+          vec2 tu = vUV/tile, gx = dUx/tile, gy = dUy/tile; const float px = 1.0/256.0;
+          vec4 t0 = textureGrad(uFacade, vec3(tu, L), gx, gy);
+          float hx = textureGrad(uFacade, vec3(tu + vec2(px, 0.0), L), gx, gy).a, hy = textureGrad(uFacade, vec3(tu + vec2(0.0, px), L), gx, gy).a;
+          float su = dot(dFdx(vP), Tw)*dUx.x + dot(dFdy(vP), Tw)*dUy.x;   // (the way u runs along the wall: Tw or back)
+          tint = t0.rgb; g = vec2((hx - t0.a)*sign(su + 1e-6), hy - t0.a)*4.0;
         }
         vec3 wallC = mix(alb, alb*tint*1.25, tone);
         alb = mix(alb, wallC, see*(1.0 - win));

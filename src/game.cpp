@@ -896,6 +896,7 @@ int main(int argc, char** argv) {
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
+        else if (a == "--nowalltex") g_noWallTex = true;   // (3.8.3 the walls' patterns from the shader, to compare)
         else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)

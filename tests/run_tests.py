@@ -3242,7 +3242,7 @@ def render_the_facades_are_drawn_at_start():
     shutters, air conditioners, ivy, cracked plaster, drainpipes, window boxes, an old painted advert, rising damp), a
     texture array made at start-up and laid over the walls by the world's shader (PC, phones, web; not the 360)."""
     _shot("facades", "--track", 0, "--state", 3)
-    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 12, "twelve layers made", _shot.last[1]["facadeLayers"])
+    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 17, "twelve layers made, and (3.8.3) the walls' five textures", _shot.last[1]["facadeLayers"])
 
 
 @test
@@ -4138,6 +4138,23 @@ def town_windows_are_real_on_the_street():
     check("vec3 dir = -V;" not in sh and "vec3 d = normalize(vec3((f.x - 0.5)*cell.x, (f.y - 0.62)*cell.y, 2.6));" in sh, "the painted rooms are still pictures")
     d = sim("--track", 4, "--state", 3, seconds=0.1)
     check(d["facade"][0] > 500000, "the rooms add to the façade's mesh", d["facade"])
+
+
+@test
+def render_walls_have_real_textures():
+    """3.8.3 (the user: "actually having textures and walls in the buildings"). On a PC the walls' brick, stone, concrete,
+    steel and weatherboard are textures drawn once at the start (facades.h buildWalls: colour, and height for the
+    light to fall across), tiling in the wall's own metres and mipmapped, in place of the pattern the shader worked out
+    pixel by pixel. --nowalltex draws the old way, to compare: the two pictures differ on the walls."""
+    f = open(os.path.join(ROOT, "src", "facades.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("static void buildWalls(" in f and "WALL0 = N" in f, "the walls' textures are drawn")
+    check("if(uWallTex > 0.5){" in sh and "textureGrad(uFacade, vec3(tu, L), gx, gy)" in sh, "the shader reads them")
+    _shot("walltex_on", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--cam", 512, 10.0, -247, 521, 11.5, -252); a = _shot.last[0]
+    _shot("walltex_off", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--nowalltex", "--cam", 512, 10.0, -247, 521, 11.5, -252); b = _shot.last[0]
+    check(_shot.last[1]["facadeLayers"] == 17, "seventeen layers", _shot.last[1]["facadeLayers"])
+    if a is not b:
+        diff = sum(1 for p, q in zip(a, b) if abs(p - q) > 12)
+        check(diff > 2000, "the textured walls look different from the old pattern", diff)
 
 
 @test

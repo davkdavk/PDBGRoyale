@@ -10,6 +10,7 @@ static bool showAI();
 static M4 ssrVP, ssrVPnext; static bool ssrHave = false, ssrCopied = false, ssrPass = false;
 static bool g_noCarTess = false, carTessPass = false; static int carTessDrawn = 0;   // --nocartess: the cars as their meshes are (to compare); this pass tessellates them; how many were (tests)
 static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
+static bool g_noWallTex = false; // --nowalltex: 3.8.3 the walls' patterns worked out by the shader, not their textures (to compare)
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
 #ifdef FCF_RT
@@ -48,7 +49,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
 #else
-    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f);   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
 #endif   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers
