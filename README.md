@@ -92,15 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.4
+## What's new in 3.7.5
 
-- **No band across the road at a distance (ray tracing).** Far ahead, where one pixel covers metres of road, the
-  picture could not find the traced light for it and fell back to the shadow map, in a band that slid down the road as
-  you looked up. It now matches by how much ground the pixel covers, so the traced light reaches the horizon.
-- **The bonnet view gets traced light past the bonnet (ray tracing).** With the camera inside your car, the car itself
-  was in what the ray tracer saw and hid the road from it, so the sunlight seemed to stop just past the bonnet.
-- **The sea bed shows right round your jetski (ray tracing).** Where the point seen through the water was hidden behind
-  the ski or its rider, the water showed a plain colour in a half circle; it now shows the sea bed straight through.
+- **No more dark band across the road on hills (every PC, phone and Xbox 360).** Round a corner, where the road climbs
+  ahead higher than your eyes, the road went almost black from a line onwards, and the line moved as the view tilted.
+  The road's surface was taken as facing down wherever it was above the camera; it now faces the way the road does.
+- **Phones and the 360: no dark squares of ground past 100 m.** The coarser ground drawn far off no longer falls in the
+  shadow of the finer ground the shadow map is drawn from.
 
 ## For developers and AI models
 

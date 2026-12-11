@@ -422,7 +422,12 @@ float shadow(vec3 wp, vec3 n){
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
   if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0){ )" FCF_GLSL_RT_SRC_FAR R"( gSun = FCF_FAR(wp, n); return gSun; }   // (3.7.1 past the near map: the far one)
   float r = 0.0; vec2 t = vec2(1.0/2048.0);
-  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z-0.0012));
+  // (3.7.5 the user, on a phone: a dark band across the road ahead. Phones and the 360 draw the ground in 96 m cells, coarser
+  // past 120 m (scene.h FCF_XENOS_LOD_NEAR), but the shadow map is drawn from the finest ground; where the coarse ground lay
+  // below the fine, the fine shadowed it, up to the map's edge at about 130 m. Past 100 m the bias takes a coarse cell's
+  // error, about 2.3 m)
+  float lodB = 0.0026*smoothstep(100.0, 125.0, length(wp - uCamPos));
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z - 0.0012 - lodB));
   float edge = 1.0-smoothstep(0.30, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));   // (3.7.1 a wider hand-over, 0.30 from 0.42: the far map's softer shadow blends in)
   )" FCF_GLSL_RT_SRC_NEAR R"( gSun = mix(FCF_FAR(wp, n), r/9.0, edge); return gSun;
 }
@@ -619,7 +624,13 @@ void main(){
   // 3.6.10.73 the normal turned towards the camera by direction, not by winding: the road ribbon's triangles are wound
   // facing down, so the gl_FrontFacing test pointed the dry road's normal into the ground and it never had the sun on it
   // (nor cars' shadows). Found by the ray-tracing work (docs/RT.md); it brightens the dry road everywhere
-  vec3 n = normalize(vN); if(dot(n, uCamPos - vP) < 0.0) n = -n;
+  // 3.7.5 (the user: a dark band across the road ahead, round a corner on a hill, on every machine) turned by the surface
+  // itself (its slope across the pixel), not the stored normal against the line of sight: the road's stored normal is
+  // straight down, so wherever the road was higher than the camera (climbing ahead) the test kept it facing down, and the
+  // road went dark from the height of your eyes on
+  vec3 n = normalize(vN);
+  { vec3 g = cross(dFdx(vP), dFdy(vP)); float gl = length(g);
+    if(gl > 1e-12){ g /= gl; if(dot(g, uCamPos - vP) < 0.0) g = -g; if(dot(n, g) < 0.0) n = -n; } else if(dot(n, uCamPos - vP) < 0.0) n = -n; }
   vec3 V = normalize(uCamPos-vP); float dist = length(uCamPos-vP);
   vec3 alb = vC; float spec = 0.0; float gloss = 40.0; vec3 emis = vec3(0.0); vec3 refl = vec3(0.0); float alpha = 1.0;
   int m = int(vMat+0.5);

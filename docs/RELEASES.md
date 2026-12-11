@@ -870,6 +870,16 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.7.4
+
+- **No band across the road at a distance (ray tracing).** Far ahead, where one pixel covers metres of road, the
+  picture could not find the traced light for it and fell back to the shadow map, in a band that slid down the road as
+  you looked up. It now matches by how much ground the pixel covers, so the traced light reaches the horizon.
+- **The bonnet view gets traced light past the bonnet (ray tracing).** With the camera inside your car, the car itself
+  was in what the ray tracer saw and hid the road from it, so the sunlight seemed to stop just past the bonnet.
+- **The sea bed shows right round your jetski (ray tracing).** Where the point seen through the water was hidden behind
+  the ski or its rider, the water showed a plain colour in a half circle; it now shows the sea bed straight through.
+
 ## What's new in 3.7.3
 
 - **Real shops behind the windows (PC).** Along the town's streets, the shop windows at street level are real openings
