@@ -277,6 +277,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
+    fprintf(o, "\"propPc\":%d,", W.propPc);   // 3.8.2 of the props, the PC's shopfronts and real windows (the 360 builds none)
     fprintf(o, "\"shopRooms\":%d,", W.shopRooms);
     fprintf(o, "\"capsMade\":%d,", capsMade);   // 3.7.6 captures saved (F12, three fingers)   // 3.7.3 real shops behind the street-level windows (a PC)
     fprintf(o, "\"shopTris\":%d,", W.shopTris);

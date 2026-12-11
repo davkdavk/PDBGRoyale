@@ -4105,7 +4105,7 @@ def the_town_has_all_kinds_of_buildings():
     n = 0
     for t in range(NTRACKS):
         e = sim("--track", t, "--state", 3, seconds=0.1); n += e["buildingKinds"][6]
-        check(e["propTris"] < 400000, "track %d: props within budget" % t, e["propTris"])
+        check(e["propTris"] - e["propPc"] < 400000 and e["propTris"] < 520000, "track %d: props within budget (the 360's: without the PC's shopfronts and real windows)" % t, (e["propTris"], e["propPc"]))
     check(n > 0, "warehouses by the water somewhere", n)
 
 @test
@@ -4122,8 +4122,22 @@ def shops_have_real_rooms_behind_their_windows():
     check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 250000, "Harbour Deep's town has shops, within their own budget", (d["shopRooms"], d["shopTris"]))
     check(d["shopSpot"][3] ** 2 + d["shopSpot"][4] ** 2 > 0.9, "a shop window faces out to the street", d["shopSpot"])
     e = sim("--track", 0, "--state", 3, seconds=0.1)
-    check(e["propTris"] < 400000, "Hilltop's props still within budget with its shopfronts opened", e["propTris"])
+    check(e["propTris"] - e["propPc"] < 400000, "Hilltop's props still within the 360's budget with its shopfronts opened", (e["propTris"], e["propPc"]))
 
+
+
+@test
+def town_windows_are_real_on_the_street():
+    """3.8.2 (the user: "are we moving away from shaders and actually having textures and walls in the buildings. at the
+    moment it looks like glass distortion"). On a PC the street faces' lower floors (REAL_FLOORS) are built again with a
+    real hole where the shader painted each window: a reveal, a pane of glass and a room behind (windowFace), its back
+    wall in the world's mesh so a far window is never a hole. Every other window's painted room is seen from a fixed
+    point out from the glass, not from the camera, so it is a still picture and no longer swims as you move."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("void windowFace(" in w and "skip | real" in w and "in4(bo.mb, 0.04f, L - 0.04f, D + 0.02f" in w, "the street faces get real windows and rooms")
+    check("vec3 dir = -V;" not in sh and "vec3 d = normalize(vec3((f.x - 0.5)*cell.x, (f.y - 0.62)*cell.y, 2.6));" in sh, "the painted rooms are still pictures")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["facade"][0] > 500000, "the rooms add to the façade's mesh", d["facade"])
 
 
 @test

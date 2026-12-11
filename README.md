@@ -92,11 +92,14 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.8.1
+## What's new in 3.8.2
 
-- **Shops in the desert and at the docks.** The pueblos in Dust Bowl's town open onto market shops along the street, and
-  half the warehouses in a harbour town become a shop row (a chandler's, a fish market). Each has a real room behind the
-  glass, the same as the shops in town. A building on a gentle slope gets them too, with a step up at the low end.
+- **Real windows on the street.** On the first three floors above the shops, the windows facing a street are real holes
+  in the wall now. Each one has the wall's thickness round it, a pane of glass, and a room behind: an office with a
+  desk and a screen, a flat with a sofa or a bookcase, or a hotel room with a bed. There's a lamp in the ceiling (on in
+  some rooms, off in others), and blinds or curtains in some windows.
+- **No more swimming windows.** The rooms the game still paints behind the windows higher up are now drawn from a fixed
+  point, like a photo, so they don't slide and stretch as you move.
 
 ## For developers and AI models
 

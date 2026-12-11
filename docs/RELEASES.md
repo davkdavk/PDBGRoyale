@@ -870,6 +870,12 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.8.1
+
+- **Shops in the desert and at the docks.** The pueblos in Dust Bowl's town open onto market shops along the street, and
+  half the warehouses in a harbour town become a shop row (a chandler's, a fish market). Each has a real room behind the
+  glass, the same as the shops in town. A building on a gentle slope gets them too, with a step up at the low end.
+
 ## What's new in 3.8.0
 
 - **Modelled window frames on the town's buildings.** Every window above the shops now has a real stone sill and head.

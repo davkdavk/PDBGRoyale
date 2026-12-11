@@ -847,7 +847,9 @@ void main(){
       // brick back wall, beams, a concrete floor); and at street level SHOPS, deep, with shelves and a counter
       vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
-      vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
+      // 3.8.2 seen from a fixed point 2.6 m out from the glass, not from the camera: a still picture with depth in it, not one
+      // that swims as you move (the user: "it looks like glass distortion"). The street faces' lower floors are real rooms
+      vec3 d = normalize(vec3((f.x - 0.5)*cell.x, (f.y - 0.62)*cell.y, 2.6));
       vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3 && !home;
       float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
       // (3.6.10.59 a few bays at most: the shader can't know where the building ends, so a room as wide as the floor ran
