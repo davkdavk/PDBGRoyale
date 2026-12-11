@@ -278,6 +278,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
     fprintf(o, "\"propPc\":%d,", W.propPc);
+    fprintf(o, "\"ladders\":[%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.2f,%d,%.2f,%.2f,%.2f,%.2f],", (int)W.ladders.size(), W.skyWalks, fmv.ladderTops, fmv.climbs, W.ladders.empty() ? 0.0f : W.ladders[0].x, W.ladders.empty() ? 0.0f : W.ladders[0].z, W.ladders.empty() ? 0.0f : W.ladders[0].y0, W.ladders.empty() ? 0.0f : W.ladders[0].nx, W.ladders.empty() ? 0.0f : W.ladders[0].nz, W.ladders.empty() ? 0.0f : W.ladders[0].y1, me.ladder, W.skyWalk0[0], W.skyWalk0[1], W.skyWalk0[2], W.skyWalks ? W.ground(W.skyWalk0[0], W.skyWalk0[2], W.skyWalk0[1] + 1) : 0.0f);   // (and what you stand on there)   // 3.9.4 ladders, boardwalks, hauls over the top, metres climbed; the first ladder: where to stand, its foot, the wall's outward way, its roof; yours
     {   // 3.8.5 the shops you can walk into: how many doors; along the first one's middle from 1.5 m out to 2 m in, 1 m up, how many points are solid (0: you walk in); whether its glass is
         const float* d = W.shopDoor; int blocked = 0; for (int k = 0; k <= 14; k++) { float t = -1.5f + 3.5f * k / 14; if (solidAt(V3(d[0] + d[3] * t, d[1] + 1.0f, d[2] + d[4] * t), false)) blocked++; }
         fprintf(o, "\"shopDoors\":[%d,%d,%d,%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopDoors, W.shopDoors ? blocked : -1, W.shopDoors ? solidAt(V3(d[5], d[6], d[7]), false) : -1, d[0], d[1], d[2], d[3], d[4]); }   // (and the door's middle, the way in)   // 3.8.2 of the props, the PC's shopfronts and real windows (the 360 builds none)
@@ -791,7 +792,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"camMoments\":[%d,%d,%.2f,%.2f],", crashCams, camPulls, camAir, camSlide);
     fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
     fprintf(o, "\"facadeLayers\":%d,", facade::layersMade);
-    fprintf(o, "\"ualBody\":[%d,%d,%d,%d,%.3f,%d,%d,%d,%d,%d],", ualb::stats.drawn, ualb::stats.posed, ualb::stats.bad, ualb::stats.lastClip, ualb::stats.handErr, ualb::stats.gpu, ualb::halfTris[0], ualb::halfTris[1], ualb::stats.backs, ualb::stats.lastDir);   // (3.9.2 drawn on the graphics card, its halves' triangles, poses backing away)   // 3.9.0 the animated body: drawn, posed, bad vertices, the main clip last posed, how far the right hand fell short of the gun
+    fprintf(o, "\"ualBody\":[%d,%d,%d,%d,%.3f,%d,%d,%d,%d,%d,%d,%d],", ualb::stats.drawn, ualb::stats.posed, ualb::stats.bad, ualb::stats.lastClip, ualb::stats.handErr, ualb::stats.gpu, ualb::halfTris[0], ualb::halfTris[1], ualb::stats.backs, ualb::stats.lastDir, ualb::stats.carried, ualb::stats.rtBodies);   // (3.9.2 drawn on the graphics card, its halves' triangles, poses backing away)   // 3.9.0 the animated body: drawn, posed, bad vertices, the main clip last posed, how far the right hand fell short of the gun
     fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
     fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
@@ -944,7 +945,7 @@ static void printDump(FILE* o) {
         for (size_t i = 0; i < br.ts.size(); i += 4) fprintf(o, "%s[%.1f,%.1f,%.1f]", i ? "," : "", br.ts[i].x, br.ts[i].y, br.ts[i].z); fprintf(o, "]}"); }
     fprintf(o, "],\"crates\":["); for (size_t k = 0; k < crates.size(); k++) fprintf(o, "%s{\"x\":%.1f,\"z\":%.1f}", k ? "," : "", crates[k].p.x, crates[k].p.z);
     fprintf(o, "],\"onStreet\":["); { int cnt = 0;   // buildings (not street furniture) whose footprint reaches past the kerb of a backstreet: should be none
-        for (auto& b : W.boxes) { if (b.hx < 1.5f && b.hz < 1.5f) continue; bool hit = false;
+        for (auto& b : W.boxes) { if ((b.hx < 1.5f && b.hz < 1.5f) || b.y0 > W.H(b.cx, b.cz) + 3) continue; bool hit = false;   // (3.9.4 nor a rooftop boardwalk high over one)
             for (float u = -1; u <= 1.001f && !hit; u += 0.1f) for (float v = -1; v <= 1.001f; v += 0.1f) { float lx = u * b.hx, lz = v * b.hz, x = b.cx + b.ca * lx + b.sa * lz, z = b.cz - b.sa * lx + b.ca * lz;
                 float rd = W.RD(x, z); if (W.cityGround(x, z) && !W.inKeyLot(x, z) && ((rd > World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f) || (rd > World::FRONT0 && rd <= World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f && World::sideStreet(x, z)) || fabsf(rd - 0.5f * (World::LANE0 + World::LANE1)) < 2.9f)) { hit = true; break; } }   // (3.6.10.70 the backstreets start behind the service lane; nothing on the lane)
             if (hit) fprintf(o, "%s[%.0f,%.0f,%.1f,%.1f]", cnt++ ? "," : "", b.cx, b.cz, b.hx, b.hz); } }

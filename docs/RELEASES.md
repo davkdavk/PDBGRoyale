@@ -2,6 +2,14 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 3.9.3
+
+- **Real strafing and backpedalling.** With Quaternius' Pro animation pack (CC0), the jog and the crouched walk now
+  go eight ways round: forward, back, left, right and the diagonals. While you aim, your legs step the way you're
+  actually moving and your chest stays on the target, blending smoothly between directions. Sprinting and walking stay
+  forward, and anything off to the side uses the jog.
+- **Two ways to go down.** Some fighters fall one way and some the other.
+
 ## What's new in 2.9.9.14
 
 - **Real engine sounds.** Every car has its own engine, synthesised: the Stallion's lopey V8, the Katana's screaming

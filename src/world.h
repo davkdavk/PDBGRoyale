@@ -9,6 +9,7 @@ static const int GN = 513, GCN = 32, NCP = 8, NKEYS = 5, NTRACKS = 7, NTRACKS_OR
 struct Gauss { float x, z, a, s; };
 struct TS { float x, z, y, tx, tz, curv; bool br = false, tun = false; };   // br: this sample is on a bridge deck, not on the ground; tun: inside the undersea tunnel
 struct Box { float cx, cz, hx, hz, ca, sa, y0, top; };
+struct Ladder { float x, z, nx, nz, y0, y1; };   // (3.9.4 where a person stands to climb it, the wall's outward way, its foot, the roof it reaches)
 struct Ramp { float x, z, ca, sa, len, hw, base, rise; float thick = 1e9f; bool sea = false; };   // (3.6.10.52 sea: a jump standing in a water track's sea, its lip under the calm water: jetski.h rides it)   // thick: bridge decks are this deep and open underneath; ordinary ramps are solid
 static const int GRID_SLOTS = 10; static float gridS(int k) { return -8.0f * (k + 1); } static float gridLat(int k) { return (k % 2) ? 3.2f : -3.2f; }   // starting grid: slot 0 is pole
 // the space track: the road's height (it rises and falls a little round the ring); far below (no ground); the edge of
@@ -267,6 +268,7 @@ struct World {
     struct Disc { float x, z, r, y0, top; }; std::vector<Disc> discs;   // round solids the game sets each frame (World::collide; foot.h solidAt)
     struct Lot { float x, z, hx, hz, gy, top; V3 col; float ang = 0; };   // (3.6.10.71 ang: turned with its building, MB::box's sense)   // a town building, for bringing it down (collapse.h): its lot, ground, roof, colour
     std::vector<Lot> lots;
+    std::vector<Ladder> ladders; int skyWalks = 0; float skyWalk0[3] = {};   // (3.9.4 ladders up buildings, boardwalks between their roofs)
     std::vector<Box> boxes; std::vector<Ramp> ramps; std::vector<V3> keys; std::vector<Recipe> recipes; std::vector<Excl> excl; std::vector<int> cross;   // cross: middle sample of each bridge
     std::vector<float> keyStreet;   // x0, z0, x1, z1 of the backstreet that leads to the warehouse (empty if it stands by the road)
     std::vector<int> grid[GCN * GCN];
@@ -1570,6 +1572,70 @@ struct World {
 #endif
         } });
     }
+    // 3.9.4 (the user: "where are the building internals, ladders, sky boardwalks"). Ladders: a third of the town's
+    // buildings 5 to 40 m tall get one, up a wall onto a lane or a yard (not the road, not against another building),
+    // from the ground to over the roof's edge. Boardwalks: between the roofs of two buildings 8 m tall or more, 4 to 22 m
+    // apart, roofs within a metre of each other's height, nothing in the way: a deck of planks 1.6 m wide on beams with a
+    // rail each side, solid to walk on, the rails to lean on. Each building has one of each at most; laid out in lot order
+    // from its own numbers, so the same world each time
+    static bool inAnyBox(const std::vector<BOut>& outs, float x, float z, float y, float pad, int skip) {
+        for (int k = 0; k < (int)outs.size(); k++) { if (k == skip) continue; for (const Box& b : outs[k].boxes) { float r = b.hx + b.hz + pad;
+            if (fabsf(x - b.cx) > r || fabsf(z - b.cz) > r || y > b.top || y < b.y0 - 0.5f) continue; float dx = x - b.cx, dz = z - b.cz, c = cosf(b.ca), sn = sinf(b.ca);   // (a BOut's box holds its turn in ca until joined)
+            if (fabsf(dx * c - dz * sn) < b.hx + pad && fabsf(dx * sn + dz * c) < b.hz + pad) return true; } }
+        return false; }
+    void skyways(const std::vector<BOut>& outs, BOut& sky) {
+        Rng r; r.s = 0x51ad0e5u ^ ((uint32_t)def->seed * 2654435761u); r.f();
+        const V3 steel(0.30f, 0.31f, 0.33f), wood(0.46f, 0.33f, 0.21f), rung(0.55f, 0.56f, 0.58f);
+        std::vector<int> tall(outs.size(), -1);   // (each building's tallest box)
+        for (size_t k = 0; k < outs.size(); k++) { float best = -1e9f; for (int i = 0; i < (int)outs[k].boxes.size(); i++) if (outs[k].boxes[i].top > best) { best = outs[k].boxes[i].top; tall[k] = i; } }
+        int nLad = 0, nWalk = 0; std::vector<char> walked(outs.size(), 0);
+        for (size_t k = 0; k < outs.size(); k++) {
+            if (tall[k] < 0) continue; const Box& b = outs[k].boxes[tall[k]]; float g = H(b.cx, b.cz), ht = b.top - g;
+            const float bc = cosf(b.ca), bs = sinf(b.ca); const V3 ax(bc, 0, -bs), az(bs, 0, bc); const float rl = r.f(), rw = r.f(); const int face0 = (int)(r.f() * 3.999f);
+            // a ladder
+            if (rl < 0.34f && ht >= 5 && ht <= 40 && nLad < 90) for (int q = 0; q < 4; q++) { int fq = (face0 + q) % 4;
+                V3 n = fq == 0 ? ax : fq == 1 ? ax * -1 : fq == 2 ? az : az * -1; float h = fq < 2 ? b.hx : b.hz, along = (fq < 2 ? b.hz : b.hx) * 0.45f;
+                V3 side = fq < 2 ? az : ax; V3 wall = V3(b.cx, 0, b.cz) + n * h + side * along, out = wall + n * 1.2f;
+                float gy = H(out.x, out.z); if (!cityGround(out.x, out.z) || RD(out.x, out.z) < ROADW + 1.5f || fabsf(gy - H(wall.x, wall.z)) > 0.5f) continue;
+                if (inAnyBox(outs, out.x, out.z, gy + 1, 0.3f, -1) || inAnyBox(outs, wall.x + n.x * 0.4f, wall.z + n.z * 0.4f, gy + 1, 0.0f, (int)k)) continue;
+                const float off = 0.16f, wdt = 0.26f, top = b.top + 1.0f; V3 base = wall + n * off;
+                for (int s = -1; s <= 1; s += 2) { V3 p = base + side * (wdt * s); sky.mb.box(p.x, p.z, 0.025f, 0.025f, 0, gy - 0.1f, top, steel, 3, steel, 3); }   // (its rails)
+                for (float y = gy + 0.3f; y < top - 0.05f; y += 0.3f) { float a = atan2f(side.x, side.z); sky.mb.box(base.x, base.z, 0.015f, wdt, a, y, y + 0.03f, rung, 3, rung, 3); }   // (its rungs)
+                { V3 p = base + n * 0.05f; float a = atan2f(n.x, n.z); sky.mb.box(p.x, p.z, wdt + 0.03f, 0.04f, a, top - 0.06f, top, steel, 3, steel, 3); }   // (the grab bar over the top)
+                V3 st = wall + n * 0.42f; ladders.push_back({ st.x, st.z, n.x, n.z, gy, b.top }); nLad++; break; }
+            // a boardwalk to a neighbour's roof
+            if (rw < 0.5f && ht >= 8 && !walked[k] && nWalk < 30) {
+                int bestK = -1; float bestD = 1e9f; V3 pa, pb; float deckY = 0;
+                for (size_t m = 0; m < outs.size(); m++) { if (m == k || walked[m] || tall[m] < 0) continue; const Box& c = outs[m].boxes[tall[m]];
+                    float dx = c.cx - b.cx, dz = c.cz - b.cz, d = sqrtf(dx * dx + dz * dz); if (d < 8 || d > 48 || d > bestD || fabsf(c.top - b.top) > 1.0f || c.top - H(c.cx, c.cz) < 8) continue;
+                    V3 dir(dx / d, 0, dz / d);
+                    auto exitAt = [&](const Box& bx, V3 from, V3 dd) { float t = 0, c = cosf(bx.ca), sn = sinf(bx.ca); for (; t < 60; t += 0.1f) { float x = from.x + dd.x * t, z = from.z + dd.z * t, ex = x - bx.cx, ez = z - bx.cz;
+                        if (fabsf(ex * c - ez * sn) >= bx.hx || fabsf(ex * sn + ez * c) >= bx.hz) break; } return from + dd * t; };
+                    V3 e1 = exitAt(b, V3(b.cx, 0, b.cz), dir), e2 = exitAt(c, V3(c.cx, 0, c.cz), dir * -1); float gap = len(e2 - e1);
+                    if (gap < 4 || gap > 22 || dot(e2 - e1, dir) <= 0) continue;
+                    float y = std::min(b.top, c.top); bool clear = true;
+                    for (float t = 0.5f; t < gap - 0.5f && clear; t += 1.0f) for (int s = -1; s <= 1; s++) { V3 p = e1 + dir * t + V3(-dir.z, 0, dir.x) * (0.8f * s); if (inAnyBox(outs, p.x, p.z, y - 0.6f, 0.2f, -1) || inAnyBox(outs, p.x, p.z, y + 1.5f, 0.2f, -1) || RD(p.x, p.z) < ROADW + 8 || sideStreet(p.x, p.z)) clear = false; }   // (not over the main road or a side street through to it: only the backstreets)
+                    if (!clear) continue; bestK = (int)m; bestD = d; pa = e1; pb = e2; deckY = y; }
+                if (bestK >= 0) { walked[k] = walked[bestK] = 1; nWalk++; if (nWalk == 1) { skyWalk0[0] = (pa.x + pb.x) * 0.5f; skyWalk0[1] = deckY; skyWalk0[2] = (pa.z + pb.z) * 0.5f; }   // (the first one's middle, for tests)
+                    V3 dir = norm(pb - pa); V3 a0 = pa - dir * 0.8f, b0 = pb + dir * 0.8f; V3 mid = (a0 + b0) * 0.5f; float hl = len(b0 - a0) * 0.5f, ang = atan2f(dir.x, dir.z); V3 sd(-dir.z, 0, dir.x);
+                    sky.mb.box(mid.x, mid.z, 0.8f, hl, ang, deckY - 0.1f, deckY + 0.04f, wood, 3, wood, 3); sky.box(mid.x, mid.z, 0.8f, hl, ang, deckY - 0.12f, deckY + 0.04f);   // (the deck)
+                    for (int s = -1; s <= 1; s += 2) { V3 p = mid + sd * (0.72f * s); sky.mb.box(p.x, p.z, 0.06f, hl, ang, deckY - 0.45f, deckY - 0.1f, steel, 3, steel, 3);   // (a beam under each edge,
+                        V3 rr = mid + sd * (0.84f * s); sky.mb.box(rr.x, rr.z, 0.03f, hl - 0.8f, ang, deckY + 0.98f, deckY + 1.04f, steel, 3, steel, 3); sky.box(rr.x, rr.z, 0.05f, hl - 0.8f, ang, deckY + 0.04f, deckY + 1.05f);   // a rail along it,
+                        for (float t = -hl + 0.8f; t <= hl - 0.8f + 1e-3f; t += 1.5f) { V3 pp = rr + dir * t; sky.mb.box(pp.x, pp.z, 0.03f, 0.03f, ang, deckY + 0.04f, deckY + 1.0f, steel, 3, steel, 3); } }   // its posts)
+                }
+            }
+        }
+        skyWalks = nWalk;
+    }
+    // 3.9.4 a ladder to climb from p going dir: at its foot facing the wall, or on the roof at its top walking off the edge.
+    // -1: none; top: from the roof
+    int ladderNear(V3 p, V3 dir, bool& top) const {
+        for (int i = 0; i < (int)ladders.size(); i++) { const Ladder& L = ladders[i]; V3 n(L.nx, 0, L.nz);
+            float d = sqrtf((p.x - L.x) * (p.x - L.x) + (p.z - L.z) * (p.z - L.z));
+            if (d < 0.7f && p.y > L.y0 - 0.4f && p.y < L.y1 - 1.3f && dot(dir, n) < -0.6f) { top = false; return i; }
+            float rx = L.x - n.x * 0.8f, rz = L.z - n.z * 0.8f, dr = sqrtf((p.x - rx) * (p.x - rx) + (p.z - rz) * (p.z - rz));
+            if (dr < 0.7f && fabsf(p.y - L.y1) < 0.4f && dot(dir, n) > 0.6f) { top = true; return i; } }
+        return -1; }
     void joinAll(const std::vector<const BOut*>& parts) {
         std::vector<const MB*> a, b; a.reserve(parts.size()); b.reserve(parts.size()); for (const BOut* o : parts) { a.push_back(&o->mb); b.push_back(&o->small); }
         joinMeshes(mb, a); joinMeshes(smallMb, b);
@@ -2754,7 +2820,12 @@ struct World {
           jobs::parallelFor((int)plan.size(), 4, [&](int a, int b) { for (int k = a; k < b; k++) { const Plan& p = plan[k]; if (inWin(p.x, p.z, 40)) cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k], p.front, p.ang); } });   // (a preview: only the window's)
           bldTris = 0; for (const BOut& o : outs) bldTris += (int)((o.mb.idx.size() + o.small.idx.size()) / 3);   // (3.6.10.62 the buildings' triangles: tests watch the cost)
           std::vector<BOut> furn(plan.size()); for (size_t k = 0; k < plan.size(); k++) { furniture(plan[k].x, plan[k].z, plan[k].hx, plan[k].hz, plan[k].ct, furn[k]); if (plan[k].ang != 0) turnOut(furn[k], plan[k].x, plan[k].z, plan[k].ang); }   // (its numbers in lot order)
-          std::vector<const BOut*> parts; parts.reserve(plan.size() * 2); for (size_t k = 0; k < plan.size(); k++) { parts.push_back(&outs[k]); parts.push_back(&furn[k]); }
+          std::vector<const BOut*> parts; parts.reserve(plan.size() * 2 + 1); for (size_t k = 0; k < plan.size(); k++) { parts.push_back(&outs[k]); parts.push_back(&furn[k]); }
+          BOut sky;   // (3.9.4 ladders and boardwalks, from every building's boxes; not on the 360, whose props budget they'd break)
+#ifndef FCF_GFX_XSDK
+          skyways(outs, sky); sky.pcTris = (int)(sky.mb.idx.size() / 3);
+#endif
+          parts.push_back(&sky);
           joinAll(parts); }
 #endif
         lampY.assign(49 * 49, NAN);   // (3.6 where the lamps are, for HIGH's lights: scene.h uLamps)

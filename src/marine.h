@@ -101,7 +101,7 @@ static void takeSki() {   // (on foot by it)
     footEnterCar();
 }
 static float cliFootT = -1, cliFootX = 0, cliFootZ = 0;   // (tests: --footto T X Z, you on foot moved there at T)
-static void cliFootTo() { if (cliFootT >= 0 && T >= cliFootT && me.on) { me.pos = V3(cliFootX, W.ground(cliFootX, cliFootZ, 60), cliFootZ); me.vel = V3(); cliFootT = -1; } }
+static void cliFootTo() { if (cliFootT >= 0 && T >= cliFootT && me.on) { me.pos = V3(cliFootX, W.ground(cliFootX, cliFootZ, W.H(cliFootX, cliFootZ) + 1.0f), cliFootZ); me.vel = V3(); cliFootT = -1; } }   // (3.9.4 on the ground, not on a rooftop boardwalk over it)
 static void idleSki(float dt) { jet::ride(jet::mine, Input(), dt, true); }   // (yours, left floating while you drive or walk)
 
 // ---- yours: the race's controls ride it; the car follows ----

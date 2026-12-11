@@ -53,13 +53,13 @@ static void globals(const PoseL& P, M4 G[NJ]) {
 }
 // the clips by name
 // tests
-static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0, lastDir = -1; } stats;   // (lastDir: 3.9.3 of the eight-way clips, the one most in the last pose)
-static int JOG8[8], CROUCH8[8], C_DEATH2;   // (3.9.3 the Pro pack's eight ways round: forward, then turning left, by 45 degrees)
+static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0, lastDir = -1, carried = 0, rtBodies = 0; } stats;   // (carried: 3.9.4 drawn with the gun in the right hand alone; rtBodies: posed for the ray tracer)   // (lastDir: 3.9.3 of the eight-way clips, the one most in the last pose)
+static int JOG8[8], CROUCH8[8], C_DEATH2, C_CLIDLE, C_CLUP, C_CLDOWN;   // (3.9.3 the Pro pack's eight ways round: forward, then turning left, by 45 degrees)
 static int C_IDLE, C_WALK, C_JOG, C_SPRINT, C_CIDLE, C_CWALK, C_JSTART, C_JLOOP, C_JLAND, C_ROLL, C_PIDLE, C_HIT, C_DEATH, C_SIT, C_DANCE, C_SWIM; static bool named = false;
 static void name() { if (named) return; named = true;
     C_IDLE = clipIdx("Idle_Loop"); C_WALK = clipIdx("Walk_Loop"); C_JOG = clipIdx("Jog_Fwd_Loop"); C_SPRINT = clipIdx("Sprint_Loop"); C_CIDLE = clipIdx("Crouch_Idle_Loop"); C_CWALK = clipIdx("Crouch_Fwd_Loop");
     C_JSTART = clipIdx("Jump_Start"); C_JLOOP = clipIdx("Jump_Loop"); C_JLAND = clipIdx("Jump_Land"); C_ROLL = clipIdx("Roll"); C_PIDLE = clipIdx("Pistol_Idle_Loop"); C_HIT = clipIdx("Hit_Chest");
-    C_DEATH = clipIdx("Death01"); C_SIT = clipIdx("Driving_Loop"); C_DANCE = clipIdx("Dance_Loop"); C_SWIM = clipIdx("Swim_Fwd_Loop"); C_DEATH2 = clipIdx("Death02");
+    C_DEATH = clipIdx("Death01"); C_SIT = clipIdx("Driving_Loop"); C_DANCE = clipIdx("Dance_Loop"); C_SWIM = clipIdx("Swim_Fwd_Loop"); C_DEATH2 = clipIdx("Death02"); C_CLIDLE = clipIdx("Climb_Idle_Loop"); C_CLUP = clipIdx("Climb_Up_Loop"); C_CLDOWN = clipIdx("Climb_Down_Loop");
     const char* J[8] = { "Jog_Fwd_Loop", "Jog_Fwd_L_Loop", "Jog_Left_Loop", "Jog_Bwd_L_Loop", "Jog_Bwd_Loop", "Jog_Bwd_R_Loop", "Jog_Right_Loop", "Jog_Fwd_R_Loop" };
     const char* K[8] = { "Crouch_Fwd_Loop", "Crouch_Fwd_L_Loop", "Crouch_Left_Loop", "Crouch_Bwd_L_Loop", "Crouch_Bwd_Loop", "Crouch_Bwd_R_Loop", "Crouch_Right_Loop", "Crouch_Fwd_R_Loop" };
     for (int i = 0; i < 8; i++) { JOG8[i] = clipIdx(J[i]); CROUCH8[i] = clipIdx(K[i]); } }
@@ -76,6 +76,8 @@ static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
     int top = C_IDLE;
     if (!f.alive) { int dc = (f.id & 1) ? C_DEATH2 : C_DEATH; sample(dc, f.deadT, o); top = dc; }   // (3.9.3 two ways to fall)
     else if (f.riding) { sample(C_SIT, T, o); top = C_SIT; }
+    else if (f.ladder >= 0) {   // 3.9.4 on a ladder: up, down or holding on, the hands and feet in step with how far it has climbed (a loop a 1.2 m)
+        top = f.climbV > 0.05f ? C_CLUP : f.climbV < -0.05f ? C_CLDOWN : C_CLIDLE; float ph = f.climbPh / 1.2f; sample(top, top == C_CLIDLE ? T : (top == C_CLDOWN ? -ph : ph) * clipLen(top), o); }
     else if (f.rollT > 0) { sample(C_ROLL, (1 - f.rollT / ROLL_LEN) * clipLen(C_ROLL), o); top = C_ROLL; }
     else if (f.air) {
         addClip(o, w, C_JLOOP, f.airT, 1); if (f.airT < 0.25f) { PoseL s; sample(C_JSTART, clipLen(C_JSTART) * 0.55f + f.airT, s); blend(o, s, 1 - f.airT / 0.25f); } top = C_JLOOP;
@@ -104,10 +106,10 @@ static void poseFighter(const Fighter& f, const Pose& P, PoseL& o) {
     }
 }
 // two bones from s reach for t: the elbow stays on the side it was (pole); turns G[a], G[b], G[c] (and the hand with them)
-static void reach(M4 G[NJ], int a, int b, int c, V3 t) {
+static void reach(M4 G[NJ], int a, int b, int c, V3 t, V3 hint = V3()) {   // (hint: 3.9.4 the way the elbow should point; none: where the clip has it)
     V3 s(G[a].m[12], G[a].m[13], G[a].m[14]), e(G[b].m[12], G[b].m[13], G[b].m[14]), h(G[c].m[12], G[c].m[13], G[c].m[14]);
     float l1 = len(e - s), l2 = len(h - e), d = clampf(len(t - s), 0.05f, (l1 + l2) * 0.999f); V3 dir = norm(t - s);
-    V3 pole = e - s - dir * dot(e - s, dir); if (len(pole) < 1e-3f) pole = V3(0, -1, 0); pole = norm(pole);
+    V3 pole = (len(hint) > 0.01f ? hint : e - s); pole = pole - dir * dot(pole, dir); if (len(pole) < 1e-3f) pole = V3(0, -1, 0); pole = norm(pole);
     float ca = clampf((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1), sa = sqrtf(1 - ca * ca); V3 e2 = s + dir * (ca * l1) + pole * (sa * l1);
     auto turnAbout = [&](int j, V3 pivot, V3 from, V3 to) { V3 ax = cross(from, to); float sn = len(ax), cs = dot(from, to); if (sn < 1e-6f) return; Q q = qaxis(ax, atan2f(sn, cs));
         M4 R = qm(q, V3()); M4 Mv = mul(translate(pivot), mul(R, translate(pivot * -1))); G[j] = mul(Mv, G[j]); };
@@ -140,7 +142,7 @@ static void buildGpu() {
     }
     for (int h = 0; h < 2; h++) { skin::upload(gm[h], hv[h], hi[h]); halfTris[h] = (int)hi[h].size() / 3; }
 }
-static const int SLOTS = 24; static Mesh meshes[SLOTS]; static float doneAt[SLOTS]; static std::vector<Vtx> scratch;
+static const int SLOTS = 24; static Mesh meshes[SLOTS], rtMesh[SLOTS]; static float doneAt[SLOTS]; static std::vector<Vtx> scratch;
 // draw a fighter's body; B: the old pose's matrices (the gun and the hands' places on it). false: draw it the old way
 static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot, bool lit) {
     if (off || g_noGL || slot < 0 || slot >= SLOTS) return false;
@@ -150,12 +152,77 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
     for (int j = 0; j < NJ; j++) G[j] = mul(base, G[j]);
     // the arms: on the gun where the pose system holds it (both hands, or the right alone), else as the clip has them
     const int UL = 8, LL = 9, HL = 10, UR = 12, LR = 13, HR = 14;
-    if (gunInHand(f) != G_FISTS && f.alive && f.rollT <= 0) {
-        if (!P.gunFree) { reach(G, UR, LR, HR, B.hand[1]); if (!P.oneHand) reach(G, UL, LL, HL, B.hand[0]); else if (f.riding) reach(G, UL, LL, HL, B.hand[0]); }
-        else B.gun = mul(G[HR], mul(translate(V3(0, 0.09f, 0.03f)), rotX(-(float)M_PI / 2)));   // (hanging in the right hand: along it, the barrel out of the fist)
-        stats.handErr = std::max(stats.handErr, P.gunFree ? 0.0f : len(V3(G[HR].m[12], G[HR].m[13], G[HR].m[14]) - B.hand[1]));
-    } else if (f.riding) { reach(G, UR, LR, HR, B.hand[1]); reach(G, UL, LL, HL, B.hand[0]); }   // (the jetski's bars)
+    const int gi = gunInHand(f);
+    if (gi != G_FISTS && f.alive && f.rollT <= 0 && !f.riding && f.ladder < 0) {
+        // 3.9.4 (the user: "looks really bad holding the weapon. when running he needs to hold the weapon in the right hand
+        // and when stopping grip it properly in 2 hands"). The gun placed from the mannequin's own shoulders and aim, not the
+        // old body's: up at the shoulder (a pistol out at arm's length) along the aim, or at the low ready when not aiming,
+        // both hands on it; running, in the right hand alone down by the side, the left arm swinging. Where each hand sits
+        // on each gun: measured from the gun models themselves (below)
+        V3 hR, hL;   // (the wrists' places in the gun's frame, set below from where the palms go)
+        const V3 up(0, 1, 0), fwd = V3(sinf(f.yaw), 0, cosf(f.yaw)), right(-cosf(f.yaw), 0, sinf(f.yaw)); const bool pistol = gi == G_PISTOL;
+        auto frame = [&](V3 z, V3 at) { z = norm(z); V3 y = norm(cross(right, z)), x = cross(y, z); M4 m = ident(); m.m[0] = x.x; m.m[1] = x.y; m.m[2] = x.z; m.m[4] = y.x; m.m[5] = y.y; m.m[6] = y.z; m.m[8] = z.x; m.m[9] = z.y; m.m[10] = z.z; m.m[12] = at.x; m.m[13] = at.y; m.m[14] = at.z; return m; };
+        const float aimK = clampf(f.aim, 0, 1), pitch = f.aimPitch * aimK - 0.55f * (1 - aimK);
+        V3 zt = fwd * cosf(pitch) + up * sinf(pitch), sh(G[UR].m[12], G[UR].m[13], G[UR].m[14]), ch(G[4].m[12], G[4].m[13], G[4].m[14]);
+        M4 two = pistol ? frame(zt, ch + zt * (0.30f + 0.14f * aimK) + up * (0.04f * aimK - 0.10f * (1 - aimK)) - right * 0.02f)
+                        : gi == G_LAUNCHER ? frame(zt, sh + up * (0.03f * aimK - 0.12f * (1 - aimK)) + right * (0.03f * aimK) - zt * (0.02f - 0.2f * (1 - aimK)))   // (its tube on the right shoulder, beside the head)
+                        : frame(zt, sh + zt * (0.17f + 0.08f * (1 - aimK)) - up * (0.07f + 0.10f * (1 - aimK)) - right * (0.05f + 0.06f * (1 - aimK)));   // (the stock in at the shoulder)
+        V3 wr(G[HR].m[12], G[HR].m[13], G[HR].m[14]), hy = norm(V3(G[HR].m[4], G[HR].m[5], G[HR].m[6]));
+        M4 one = frame(pistol || gi == G_SMG ? fwd * 0.35f - up * 0.94f : fwd * 0.55f - up * 0.83f, wr + hy * 0.07f);
+        // how much it is carried: running and not aiming, eased (each body its own)
+        static float carry[SLOTS], carryT[SLOTS]; float dtc = clampf(T - carryT[slot], 0, 0.1f); carryT[slot] = T;
+        float want = clampf((f.run - 1.4f) / 1.2f, 0, 1) * (1 - aimK); if (P.oneHand) want = 1; carry[slot] += (want - carry[slot]) * (1 - expf(-10 * dtc)); const float k = carry[slot];
+        M4 gun; { Q qa = mq(two), qb = mq(one), qq = qlerp(qa, qb, k); V3 pa(two.m[12], two.m[13], two.m[14]), pb(one.m[12], one.m[13], one.m[14]); gun = qm(qq, pa + (pb - pa) * k); }
+        // a reload: eased over to the old pose's hold, which carries it (the hand to the magazine and back), and back after
+        static float rel[SLOTS]; rel[slot] += ((f.reloadT > 0 && !P.gunFree ? 1.0f : 0.0f) - rel[slot]) * (1 - expf(-14 * dtc)); const float rk = rel[slot];
+        if (rk > 0.01f) { Q qa = mq(gun), qb = mq(B.gun), qq = qlerp(qa, qb, rk); V3 pa(gun.m[12], gun.m[13], gun.m[14]), pb(B.gun.m[12], B.gun.m[13], B.gun.m[14]); gun = qm(qq, pa + (pb - pa) * rk); }
+        // 3.9.4 each hand turned onto the gun: its long way (wrist to knuckles, the bone's y) and its palm (the bone's -x, where
+        // the baked fingers close) set from the gun's own axes, the wrist placed so the palm, not the wrist, is on the grip
+        const V3 gx(gun.m[0], gun.m[1], gun.m[2]), gyv(gun.m[4], gun.m[5], gun.m[6]), gz(gun.m[8], gun.m[9], gun.m[10]);
+        // (the knuckles along the barrel, the fingers round the grip: their curl is about the hand's z, so z runs down the grip)
+        // (where the palms go on each model, measured from its vertices: the pistol grip, and under the handguard, which on
+        // these models runs well above the grip's top and ahead of the magazine)
+        static const V3 PALM_L[NGUNS] = { V3(), V3(), V3(0, 0.03f, 0.38f), V3(0, 0.0f, 0.30f), V3(0, -0.03f, 0.36f), V3(0, 0.03f, 0.28f), V3(0, 0.08f, 0.32f) };
+        V3 longR = norm(gz - gyv * 0.25f), palmR = gx, longL, palmL; V3 gripR = xfP(gun, pistol ? V3(-0.012f, -0.02f, -0.01f) : V3(-0.012f, -0.035f, -0.015f)), gripL;   // (the Makarov's grip is short: the hand up under its slide)
+        if (pistol) { longL = norm(gz - gyv * 0.35f); palmL = norm(gx * -1.0f + gyv * 0.3f); gripL = xfP(gun, V3(0.014f, -0.03f, -0.005f)); }
+        else { longL = norm(gz * 0.55f - gx * 0.8f); palmL = gyv; gripL = xfP(gun, PALM_L[gi]); }
+        // (the palm is the right hand's -x and the left hand's +x: the baked hands are mirrors, measured from their own vertices)
+        auto handRot = [&](V3 lw, V3 pw, float pl) { V3 y = norm(lw); V3 pp = norm(pw - y * dot(pw, y)); V3 x = pp * pl, z = cross(x, y); M4 m = ident();
+            m.m[0] = x.x; m.m[1] = x.y; m.m[2] = x.z; m.m[4] = y.x; m.m[5] = y.y; m.m[6] = y.z; m.m[8] = z.x; m.m[9] = z.y; m.m[10] = z.z; return m; };
+        const M4 rotR = handRot(longR, palmR, -1), rotL = handRot(longL, palmL, 1);
+        auto wristFor = [&](V3 grip, const M4& r, float pl) { return grip - skin::xfD(r, V3(0.03f * pl, 0.08f, 0)); };   // (the palm's middle: 8 cm along the hand, 3 cm in toward the palm)
+        hR = xfP(skin::invRigid(gun), wristFor(gripR, rotR, -1)); hL = xfP(skin::invRigid(gun), wristFor(gripL, rotL, 1));
+        if (k < 0.98f) { V3 tR = xfP(gun, hR), tL = xfP(gun, hL);
+            if (rk > 0.01f) { tR = tR + (B.hand[1] - tR) * rk; tL = tL + (B.hand[0] - tL) * rk; }
+            const V3 elR = norm(V3(0, -1, 0) + right * 0.55f - fwd * 0.25f), elL = norm(V3(0, -1, 0) - right * 0.55f - fwd * 0.25f);   // (3.9.4 the elbows down, out from the body and a little back: they bent the wrong way, the user)
+            reach(G, UR, LR, HR, tR + (wr - tR) * k, elR);
+            if (k < 0.5f) { V3 hl0(G[HL].m[12], G[HL].m[13], G[HL].m[14]); reach(G, UL, LL, HL, tL + (hl0 - tL) * (k * 2), elL); }
+            stats.handErr = std::max(stats.handErr, len(V3(G[HR].m[12], G[HR].m[13], G[HR].m[14]) - (tR + (wr - tR) * k)));
+            auto setRot = [&](int hb, const M4& r, float w) { if (w <= 0.01f) return; Q a = mq(G[hb]), b = mq(r), q = qlerp(a, b, w); V3 pz(G[hb].m[12], G[hb].m[13], G[hb].m[14]); G[hb] = qm(q, pz); };
+            setRot(HR, rotR, (1 - k) * (1 - rk)); if (k < 0.5f) setRot(HL, rotL, (1 - k * 2) * (1 - rk)); }
+        B.gun = gun; stats.carried += k > 0.5f ? 1 : 0;
+    } else if (f.riding) { const V3 fw(sinf(f.yaw), 0, cosf(f.yaw)), rt(-cosf(f.yaw), 0, sinf(f.yaw)), eR = norm(V3(0, -1, 0) + rt * 0.6f - fw * 0.3f), eL = norm(V3(0, -1, 0) - rt * 0.6f - fw * 0.3f);
+        reach(G, UR, LR, HR, B.hand[1], eR); reach(G, UL, LL, HL, B.hand[0], eL); }   // (the jetski's bars, or the gun on it as the old pose holds it)
+    // 3.9.4 the head up and looking where it aims (some clips hang it): turned from where the clip has it toward the aim, a part
+    if (f.alive && f.rollT <= 0 && !f.riding && f.ladder < 0) {
+        static V3 headFwd; static bool hfDone = false;
+        if (!hfDone) { hfDone = true; PoseL r0; sample(C_IDLE, 0, r0); M4 g0[NJ]; globals(r0, g0); M4 hr = g0[6]; hr.m[12] = hr.m[13] = hr.m[14] = 0; headFwd = norm(skin::xfD(skin::invRigid(hr), V3(0, 0, 1))); }
+        V3 hf = norm(skin::xfD(G[6], headFwd)); float pt = f.aimPitch * clampf(f.aim, 0, 1); V3 want = norm(V3(sinf(f.yaw) * cosf(pt), sinf(pt), cosf(f.yaw) * cosf(pt)));
+        V3 ax = cross(hf, want); float sn = len(ax), cs = dot(hf, want);
+        if (sn > 1e-4f) { float a = std::min(atan2f(sn, cs), 0.9f) * 0.85f; V3 pv(G[6].m[12], G[6].m[13], G[6].m[14]); M4 R = qm(qaxis(ax, a), V3()); G[6] = mul(mul(translate(pv), mul(R, translate(pv * -1))), G[6]); }
+    }
     stats.posed++;
+    // 3.9.4 (the user: "the shadow only shows the gun shadow"). The ray tracer keeps only meshes sent to it whole: the body bent
+    // on the graphics card never reached it. While its instances are being recorded (the shadow-map pass), a body near the
+    // camera is bent here and sent, so it casts its traced shadow
+#ifndef FCF_GFX_XSDK
+    if (g_rtRec && g_rtUpload && len(f.pos - camPos) < 90) {
+        M4 S[NJ]; for (int j = 0; j < NJ; j++) S[j] = mul(G[j], invB[j]); static MB rb; rb.v.resize(bindV.size()); rb.idx = idx;
+        for (size_t q = 0; q < bindV.size(); q++) { const SVt& s = bindV[q]; Vtx& o = rb.v[q]; V3 pq = xfP(S[s.b0], s.p); if (s.w1 > 0) pq = pq * (1 - s.w1) + xfP(S[s.b1], s.p) * s.w1;
+            o.px = pq.x; o.py = pq.y; o.pz = pq.z; o.nx = 0; o.ny = 1; o.nz = 0; o.r = o.g = o.b = 1; o.u = o.v = 0; o.mat = s.mat; }
+        rtMesh[slot].upload(rb); p.m4("uModel", ident()); rtMesh[slot].draw(); stats.rtBodies++; stats.drawn++; return true;
+    }
+#endif
     if (skin::gpu) {   // 3.9.2 on the graphics card, every platform the 360 too: two halves of ten bones (what the shaders take), the mesh sent once
         buildGpu(); M4 S[NJ]; for (int j = 0; j < NJ; j++) S[j] = mul(G[j], invB[j]);
         for (int h = 0; h < 2; h++) { M4 S10[skin::GPU_NB]; for (int i = 0; i < skin::GPU_NB; i++) S10[i] = S[HALF[h][i]]; skin::gpuDraw(p, gm[h], S10, skin::GPU_NB); }
