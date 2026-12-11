@@ -186,14 +186,16 @@ static void drawHUD() {
             }
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE    TAB: AUDIO    ESC: BACK", "{DPAD} PICK AND CHANGE    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         } else {
-            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD" };
+            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD", "RAY TRACED LIGHTING" };
             static const char* help[NVIDROWS] = {"F11 SWITCHES THIS AT ANY TIME", "", "MSAA: SMOOTHS THE EDGES OF CARS AND BUILDINGS",
                     "KEEPS THE ROAD AND GROUND SHARP INTO THE DISTANCE", "OFF: NO FRAME-RATE CAP, MAY TEAR",
                     "LOWER IT IF THE PICTURE LOOKS WASHED OUT (100%: THE OLD LOOK)",
                     "THE SIZE OF THE RINGS THAT CARS AND SPLASHES LEAVE ON THE WATER", "HOW MUCH SPRAY GOES UP WHEN SOMETHING LANDS IN THE WATER",
                     "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)",
                     "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)",
-                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)"};
+                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)", ""};
+            static const char* rtHelp[4] = { "SHADOW MAP: WORKS ON EVERY GPU", "SUN SHADOWS TRACED AT HALF RESOLUTION", "FULL SHADOWS, CONTACT SHADOWS, LAMPS NEON AND HEADLIGHTS CAST SHADOWS", "ALL OF MEDIUM, PLUS LIGHT BOUNCING OFF SURFACES" };   // (3.7)
+            if (rt::available()) snprintf(v[12], 48, "%s", RT_PRESET_NAME[rt::preset()]); else snprintf(v[12], 48, "NOT ON THIS MACHINE");
             snprintf(v[9], 48, "%s", !detailCanHigh ? "LEAN (THIS MACHINE)" : optDetail ? "HIGH" : "LEAN");
             snprintf(v[10], 48, "%s", optMB == 2 ? "HIGH" : optMB ? "LOW" : "OFF"); snprintf(v[11], 48, "%s", !depthCopyOK() ? "NOT ON THIS MACHINE" : optDof ? "ON" : "OFF");
             snprintf(v[0], 48, "%s", vidFull ? "FULL SCREEN" : "WINDOW"); snprintf(v[1], 48, "%d X %d", vidW, vidH);
@@ -202,10 +204,10 @@ static void drawHUD() {
             snprintf(v[4], 48, "%s", vidVsync ? "ON" : "OFF"); snprintf(v[5], 48, "%d%%", vidBright);
             int fx[3] = { optRings, optMist, optGrass }; for (int q = 0; q < 3; q++) { if (fx[q] > 0) snprintf(v[6 + q], 48, "%d%%", fx[q]); else snprintf(v[6 + q], 48, "OFF"); }
             for (int i = 0; i < NVIDROWS; i++) {
-                float y = 140 + i * 32.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 5, 1000, 30,   // (3.4: ten rows; 3.6.10.56 twelve)
+                float y = 140 + i * 30.0f; bool sel = i == optRow; ui.rect(Wd / 2 - 500, y - 5, 1000, 28,   // (3.4: ten rows; 3.6.10.56 twelve; 3.6.10.73 thirteen)
                      sel ? hi : V3(0.06f, 0.07f, 0.10f), sel ? 0.9f : 0.5f);
                 ui.text(Wd / 2 - 470, y + 4, 3, sel ? white : V3(0.8f, 0.82f, 0.86f), nm[i]); snprintf(b, sizeof b, "%s %.47s %s", sel ? "<" : " ", v[i], sel ? ">" : " "); ui.text(Wd / 2 + 250, y + 4, 3, sel ? yel : V3(0.75f, 0.85f, 1), b, 1);
-                const char* h = i == 1 ? (vidFull ? "FULL SCREEN: THE GAME IS DRAWN AT THIS SIZE AND SCALED TO THE SCREEN" : "THE SIZE OF THE WINDOW") : help[i]; if (sel) ui.text(Wd / 2, 538, 2.2f, dim, h, 1);
+                const char* h = i == 1 ? (vidFull ? "FULL SCREEN: THE GAME IS DRAWN AT THIS SIZE AND SCALED TO THE SCREEN" : "THE SIZE OF THE WINDOW") : i == 12 ? (rt::available() ? rtHelp[rt::preset()] : rt::status()) : help[i]; if (sel) ui.text(Wd / 2, 538, 2.2f, dim, h, 1);
             }
             snprintf(b, sizeof b, "DRAWING AT %d X %d", lastRW, lastRH); ui.text(Wd / 2, 574, 2, dim, b, 1);
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE (APPLIED AT ONCE)    TAB: STICKS    ESC: BACK", "{DPAD} PICK AND CHANGE (APPLIED AT ONCE)    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
@@ -619,9 +621,13 @@ static void render(int fbw, int fbh) {
         }
     }
     if (!chase) eye = camPos;
+    capEye = eye; capTgt = camTgt;   // (3.7.6 for a capture: the camera this frame)
     camFovNow = fov; camAspNow = asp; M4 V = lookAt(eye, camTgt, debugTop ? V3(0, 0, -1) : upv), P = perspective(fov * M_PI / 180, asp, 0.3f, 6000); lastVP = mul(P, V);
     scopeByPost = false;
     gfx::bind(0, shadowTex); gfx::bind(1, cubeTex); gfx::bind(2, W.htex);
+#ifdef FCF_FAR_SHADOW
+    gfx::bind(3, 0);   // (3.7.1 the far shadow map goes here once drawn; not bound while it is drawn into)
+#endif
 #ifdef FCF_GFX_XSDK
     if (xsdkPasses == 0) {
         if (DRAW_MASK == 0) traceDraw("clear only");
@@ -636,16 +642,32 @@ static void render(int fbw, int fbh) {
         lightVP = mul(ortho(-R, R, -R, R, 1, 900), lookAt(focus + W.def->sun * 400, focus, V3(0, 1, 0)));
         gfx::use(shadowFBO, SHADOW, SHADOW); gfx::clear(false, true);
         gfx::offset(2.0f, 4.0f);
+        rt::beginInstances();   // 3.6.10.73 ray tracing: every draw in this pass is also an instance rays can hit (RT and the shadow map agree on what casts)
         pDepth.use(); pDepth.m4("uVP", lightVP); pDepth.m4("uModel", ident()); fall::setHide(pDepth);
 #ifdef FCF_XENOS_CULL
         // chunked: the terrain buffer holds every level of detail; its finest level is one block (World::terrainLod0)
         gfx::drawMeshRange(W.terrain.buf, W.terrainLod0.first, W.terrainLod0.count); W.props.draw(); W.smallProps.draw();
 #else
-        W.terrain.draw(); W.props.draw();
+        W.terrain.draw(); W.props.draw(); W.shopIn.draw(); drawFacade(focus, 170.0f);   // (3.7.3 the shops: their shelves' shadows, and the ray tracer's rooms; 3.8.0 the façades)
 #endif
         if (pDepth.has("uHideN")) pDepth.f1("uHideN", 0);   // (the cars' and the UFO's shadows keep their shape)
         drawCars(pDepth, false, true); drawWreckage(pDepth, false);
+        rt::endInstances();
         gfx::offset(0, 0);
+#ifdef FCF_FAR_SHADOW
+        // 3.7.1 the far map: the land and everything on it (not the cars: too small to see at that range), 840 m across, its
+        // middle 230 m ahead of where you look, so it reaches well past the near map's edge and a little behind you
+        farOn = farFBO && !debugTop && !g_noFar && detailHigh();
+        if (farOn) { PROF("far shadow map");
+            V3 fl = camTgt - eye; fl.y = 0; float fll = len(fl); fl = fll > 1e-3f ? fl * (1 / fll) : V3(0, 0, 1);
+            V3 fc = eye + fl * (FAR_R * 0.55f); fc.y = 0;
+            lightVPFar = mul(ortho(-FAR_R, FAR_R, -FAR_R, FAR_R, 1, 1700), lookAt(fc + W.def->sun * 800, fc, V3(0, 1, 0)));
+            gfx::use(farFBO, 2048, 2048); gfx::clear(false, true); gfx::offset(2.0f, 4.0f);
+            pDepth.use(); pDepth.m4("uVP", lightVPFar); pDepth.m4("uModel", ident()); fall::setHide(pDepth);
+            W.terrain.draw(); W.props.draw(); if (pDepth.has("uHideN")) pDepth.f1("uHideN", 0);
+            gfx::offset(0, 0); gfx::bind(3, farTex);
+        }
+#endif
     }
     // ---- dynamic environment cubemap around the player's car (2 faces per frame) ----
     static const V3 dirs[6] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} }, ups[6] = { {0,-1,0},{0,-1,0},{0,0,1},{0,0,-1},{0,-1,0},{0,-1,0} };
@@ -692,8 +714,21 @@ static void render(int fbw, int fbh) {
 #else
     const bool volOn = false;
 #endif
+#ifdef FCF_RT
+    // 3.6.10.73 ray-traced lighting (rt.h, docs/RT.md): where and which way the surfaces the camera sees face, then the sun's
+    // rays (and occlusion rays) traced against them in Vulkan; the main pass's shadow() reads the result
+    if (!debugTop && rt::beginGbuffer(rw, rh)) { PROF("ray tracing");
+        M4 VPg = mul(P, V); gfx::blend(gfx::B_OFF); gfx::depthTest(true); gfx::depthWrite(true);
+        pGbuf.use(); pGbuf.m4("uVP", VPg); pGbuf.m4("uModel", ident()); pGbuf.v3("uCamPos", eye); fall::setHide(pGbuf);
+        W.terrain.draw(); W.props.draw(); W.shopIn.draw(); drawFacade(eye, 280.0f); if (pGbuf.has("uHideN")) pGbuf.f1("uHideN", 0);
+        drawCars(pGbuf, false, playerCarDrawn()); drawWreckage(pGbuf, false);   // (3.7.4 what the screen draws: in the bonnet view the car, drawn here round the camera, hid the whole road from the trace)
+        { float hb[24]; int hn = fall::hideFloats(hb); rt::setHide(hb, hn); }   // (3.7.1 a fallen building casts no traced shadow)
+        rtFeed(eye); rt::trace(VPg, eye, W.def->sun); rtFrameOn = rt::active(); rtFogOK = rtFrameOn; rtScrW = (float)rw; rtScrH = (float)rh; if (rtFrameOn) rtFrames++;
+    }
+#endif
     gfx::use(sceneFBO, rw, rh); gfx::clear(true, true);
-    volPass = volOn; drawScene(V, P, eye, true); volPass = false;
+    if (!rtFrameOn) rtFogOK = false;
+    volPass = volOn; drawScene(V, P, eye, true); volPass = false; rtFrameOn = false;
     gfx::resolve(sceneFBO, resFBO, rw, rh);
     bool haveDep = false;
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
@@ -705,6 +740,7 @@ static void render(int fbw, int fbh) {
         if (vw != vw0 || vh != vh0) { vw0 = vw; vh0 = vh; gfx::tex2D(vTex, hdrOK ? gfx::RGBA16F : gfx::RGBA8, vw, vh, nullptr, gfx::Sampler()); gfx::target(vFBO, vTex, -1, 0); }
         M4 VPm = mul(P, V); gfx::depthTest(false); gfx::blend(gfx::B_OFF); gfx::use(vFBO, vw, vh); pVol.use(); setCommon(pVol, VPm, eye, 1.0f);
         gfx::bind(13, camDep); pVol.i1("uVDep", 13); pVol.m4("uVInv", inverse(VPm));
+        { bool rf = rtFogOK && (rt::features() & 16) && rt::bindLit(12); rtFogOn = rf; pVol.i1("uRtFog", rf ? (W.def->night > 0.5f ? 2 : 1) : 0); pVol.i1("uRtFogT", 12); }   // (3.7.2 the fog's light traced: 1 the sun's shafts, 2 the lamps' and beams')
         { const WxDef& w = wx(); float a = 0.7f + T * 0.004f, k = W.space || underSea ? 0.0f : clampf(W.def->fogDen * w.fog * 9.0f + (weather == W_FOG ? 0.014f : 0.0f), 0.0f, 0.045f); pVol.f1("uBankK", k); pVol.f2("uWind", cosf(a) * (1 + 3 * w.wind), sinf(a) * (1 + 3 * w.wind)); }   // (the banks: thicker where the track is foggier, thickest in fog)
         gfx::drawFull();
         gfx::use(resFBO, rw, rh); pVolC.use(); gfx::bind(4, vTex); pVolC.i1("uVolT", 4); gfx::blend(gfx::B_FOG); gfx::drawFull(); gfx::blend(gfx::B_OFF); gfx::depthTest(true); volFrames++;

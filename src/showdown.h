@@ -736,7 +736,7 @@ static float footCamAboveNow() {   // (tests: how far the on-foot camera sits ab
 static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     if (br::camera(eye, tgt, up, fov, dt)) return;   // (in the plane: br.h)
     static V3 eyeS; static bool init = false; static float lastT = -1;
-    const Fighter* s = shdSpectate ? &fighters[shdWatch] : &me; float yaw = footYaw, pitch = footPitch - footKick * 0.035f, dist = 4.6f - 0.9f * s->aim + (s->sprinting ? 0.5f : 0.0f), shoulder = s->alive ? 0.55f : 0.0f;
+    const Fighter* s = shdSpectate ? &fighters[shdWatch] : &me; float yaw = footYaw, pitch = footPitch - footKick * 0.035f, dist = (footOldMove ? 4.6f : 3.7f) - 0.9f * s->aim + (s->sprinting ? 0.4f : 0.0f), shoulder = s->alive ? 0.6f : 0.0f;   // (3.9.0 in closer over the shoulder)
     if (br::air(0) && me.alive) { dist = 11; shoulder = 0; }   // (falling or under the canopy: further back, to see it and the ground)
     if (!shdSpectate && footAdsK > 0.01f) { dist += (2.1f - dist) * footAdsK; shoulder += 0.4f * footAdsK; }   // down the sights: in close over the shoulder
     if (showdownOn && !shdSpectate && !me.alive && me.deadT > 1.8f) for (auto& f : fighters) if (f.on && f.alive) { s = &f; break; }            // you are out: watch the others
@@ -746,14 +746,14 @@ static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     // 3.6.10.64 the point the camera follows trails the body a touch (more running, less aiming), rides over a kerb instead of
     // jumping it (stepOff), and bobs a little with each footfall; the view still turns straight with the mouse or stick
     { static V3 pv; static float pvT = -1; float run = clampf(s->run / FOOT_RUN, 0, 1.3f), aimK = std::max(s->aim, footAdsK);
-      pivot.y += s->stepOff * 0.8f - 0.022f * std::min(run, 1.0f) * (0.5f + 0.5f * cosf(2 * s->stride)) * (1 - aimK);
+      pivot.y += s->stepOff * 0.8f - 0.022f * std::min(run, 1.0f) * (0.5f + 0.5f * cosf(2 * s->stride)) * (1 - aimK) - (footOldMove ? 0.0f : 0.14f * s->landK);   // (3.9.0 a dip as you land)
       if (pvT < 0 || T - pvT > 0.25f || len(pivot - pv) > 3) pv = pivot; pvT = T;
-      float kh = 16 + 26 * aimK, kv = 10 + 20 * aimK; pv.x += (pivot.x - pv.x) * (1 - expf(-kh * dt)); pv.z += (pivot.z - pv.z) * (1 - expf(-kh * dt)); pv.y += (pivot.y - pv.y) * (1 - expf(-kv * dt));
-      if (s->alive && !s->riding && !br::air(s->id) && !(showdownOn && shdPhase == SH_OVER)) pivot = pv; }   // (Pub Dick's BG: nor falling: at 50 m/s it lagged past its 3 m reset and snapped back every few frames)   // (3.6.10.65 not on the jetski: at its speeds it lagged two metres and jumped back)
+      float kh = (footOldMove ? 16.0f : 30.0f) + 26 * aimK, kv = (footOldMove ? 10.0f : 16.0f) + 20 * aimK; pv.x += (pivot.x - pv.x) * (1 - expf(-kh * dt)); pv.z += (pivot.z - pv.z) * (1 - expf(-kh * dt)); pv.y += (pivot.y - pv.y) * (1 - expf(-kv * dt));   // (3.9.0 it keeps up with you)
+      if (s->alive && !s->riding && !br::air(s->id) && !(showdownOn && shdPhase == SH_OVER)) pivot = pv; }   // (Pub Dick's BG: nor falling: at 50 m/s it lagged past its reset and snapped back)   // (3.6.10.65 not on the jetski: at its speeds it lagged two metres and jumped back)
     dist = clampf(rayWorld(pivot, D * -1.0f, dist + 0.4f, false) - 0.4f, 0.7f, dist);
     V3 want = pivot - D * dist; want.y = std::max(want.y, W.H(want.x, want.z) + 0.35f);
     if (!init || T - lastT > 0.25f || len(want - eyeS) > 8) { eyeS = want; init = true; } lastT = T;
-    eyeS = eyeS + (want - eyeS) * (1 - expf(-22 * dt)); eye = eyeS; tgt = pivot + D * 12.0f; up = V3(0, 1, 0); fov = 60 + (me.sprinting ? 5.0f : 0.0f) + 6 * me.slideK - 6 * me.aim * (1 - footAdsK) - 24 * footAdsK + fovKick;
+    eyeS = eyeS + (want - eyeS) * (1 - expf(-22 * dt)); eye = eyeS; tgt = pivot + D * 12.0f; up = V3(0, 1, 0); static float sprintK = 0; sprintK += ((me.sprinting ? 1.0f : 0.0f) - sprintK) * (1 - expf(-6 * dt)); fov = 60 + (footOldMove ? 5.0f : 9.0f) * sprintK + 6 * me.slideK - 6 * me.aim * (1 - footAdsK) - 24 * footAdsK + fovKick;   // (3.9.0 the sprint widens the view, eased in and out)
     if (float k = scopeK(); k > 0.0f) {   // (2.9.9.27 the camera glides from over the shoulder up into your eye, and the zoom follows it in)
         V3 se = scopeEye(); eye = eye + (se - eye) * k; tgt = eye + D * 12.0f;
         float kz = clampf((k - 0.25f) / 0.75f, 0, 1); kz = kz * kz * (3 - 2 * kz); fov = expf(logf(std::max(fov, 1.0f)) + (logf(scopeFovOf(gunInHand(me)) + fovKick * 0.2f) - logf(std::max(fov, 1.0f))) * kz);

@@ -18,6 +18,22 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.63
+
+The engine is brought up to **Fog City Fury 3.9.2**:
+
+- **People move like people:** one skinned body moved by real animation clips (walking, jogging and sprinting blended
+  by speed, crouching, jumps and landings, rolls, going down), backing away plays the run backwards; snappier
+  movement (at speed in a tenth of a second, stopped as fast), higher, floatier jumps you can steer, and the camera in
+  closer over the shoulder with a dip as you land.
+- **Ray-traced lighting (PC, Vulkan):** sun and sky light that knows what is overhead, contact-sharp shadows, light
+  through the fog, lamps, neon and headlights, light bouncing off surfaces, and refraction through the sea. Turn it
+  on in the video options where the card supports it; without Vulkan the game runs as before.
+- **Towns that look lived in:** buildings line the roads with service lanes and side streets, houses that look like
+  houses, modelled window sills, real rooms behind street windows, real textures on the walls, and shops you can walk
+  into.
+- **Captures:** F12 saves a screenshot.
+
 ## What's new in 0.62
 
 - **Cars and jetskis:** eight cars parked by the roads and five jetskis at the shore of every island (green and blue

@@ -10,14 +10,46 @@ static bool showAI();
 static M4 ssrVP, ssrVPnext; static bool ssrHave = false, ssrCopied = false, ssrPass = false;
 static bool g_noCarTess = false, carTessPass = false; static int carTessDrawn = 0;   // --nocartess: the cars as their meshes are (to compare); this pass tessellates them; how many were (tests)
 static bool g_noSSR = false;     // --nossr: the sea and wet roads mirror only the sky (to compare)
+static bool g_noWallTex = false; // --nowalltex: 3.8.3 the walls' patterns worked out by the shader, not their textures (to compare)
 static bool g_noWalls = false;   // --nowalls: HIGH with the plain walls (to compare)
 static bool underSea = false, underSeaSeen = false;   // 3.6.10.20 this pass is seen from under the sea (drawSceneBody); the last main picture was
+#ifdef FCF_RT
+// 3.7 what the ray tracer lights with this frame: the street lamps, the neon, your headlights and the other cars',
+// as the shaders had them (nightLights, headlights; the same colours and strengths), the nearest that matter most; and
+// the sun's and sky's light, for the bounce
+static void rtFeed(V3 cam) {
+    const TrackDef& d = *W.def; const WxDef& w = wx(); float night = d.night;
+    float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3; V3 grey(lum * 0.85f, lum * 0.88f, lum * 0.95f);
+    V3 skyT = d.skyTop * (1 - w.grey) + grey * (w.grey * 0.85f), skyH = d.skyHor * (1 - w.grey) + grey * w.grey;
+    rt::setSky(d.sunCol * w.sun * (1 - 0.35f * w.grey), skyT * 0.6f + skyH * 0.35f + V3(0.05f, 0.045f, 0.04f));
+    struct L { float v[12]; float score; }; std::vector<L> ls;
+    auto add = [&](V3 p, float range, V3 c, float kind, V3 aim, float cone, float strength) {
+        float d2 = dot(p - cam, p - cam); if (d2 > 160.0f * 160.0f) return;
+        L l = { { p.x, p.y, p.z, range, c.x, c.y, c.z, kind, aim.x, aim.y, aim.z, cone }, strength / (d2 + 400.0f) }; ls.push_back(l); };
+    if (night > 0.5f) {
+        const float A = World::GRID0 + 3.6f + World::GRID * 0.5f;   // (scene.h uLampA; shaders.h lampAt)
+        for (int j = 0; j < 49; j++) for (int i = 0; i < 49; i++) { size_t k = (size_t)j * 49 + i; if (k >= W.lampY.size() || std::isnan(W.lampY[k])) continue;
+            add(V3(A + 27.0f * i - 0.45f, W.lampY[k] + 5.05f, A + 27.0f * j - 0.45f), 40, V3(0.85f, 0.92f, 1.0f), 0, V3(0, -1, 0), 0, 3); }
+        for (size_t i = 0; i + 5 < W.neon.size(); i += 6) add(V3(W.neon[i], W.neon[i + 1], W.neon[i + 2]), 25, V3(W.neon[i + 3], W.neon[i + 4], W.neon[i + 5]), 2, V3(0, 0, 0), 0, 1);
+        int idx[NAI]; int n = 0; for (int k = 0; k < NAI; k++) if (!ai[k].dead && !ai[k].sunk) idx[n++] = k;
+        for (int s = 0; s < n && showAI(); s++) { const Car& c = ai[idx[s]]; V3 f(sinf(c.yaw), 0, cosf(c.yaw));
+            add(c.pos + V3(0, 0.75f, 0) + f * 2.4f, 80, V3(1.0f, 0.93f, 0.78f), 1, norm(f + V3(0, -0.07f, 0)), 0.80f, 4); }   // (2.4 m ahead: out of the car's own body)
+        if (!player.dead) { V3 hf(sinf(player.yaw), 0, cosf(player.yaw));
+            add(player.pos + V3(0, 0.75f, 0) + hf * 2.4f, 80, V3(1.0f, 0.93f, 0.78f) * night, 1, norm(hf + V3(0, -0.07f + sinf(player.pitch), 0)), 0.78f, 20); }
+    }
+    std::sort(ls.begin(), ls.end(), [](const L& a, const L& b) { return a.score > b.score; });
+    std::vector<float> flat; for (size_t i = 0; i < ls.size() && i < 64; i++) flat.insert(flat.end(), ls[i].v, ls[i].v + 12);
+    rt::setLights(flat.data(), (int)(flat.size() / 12)); rtLightsN = (int)(flat.size() / 12);
+    rt::setNight(night > 0.5f);
+    rt::setSea(!W.space && W.water.n > 0, tideNow(T));   // (3.7.1 the refraction's sea level)
+}
+#endif
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
 #else
-    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f);   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
 #endif   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers
@@ -44,6 +76,13 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     p.v3("uCamPos", cam); p.f1("uTime", T); p.f1("uFogDen", debugTop ? 0.0f : underSea ? 0.014f : d.fogDen * w.fog);
     if (underSea) p.v3("uSkyHor", V3(0.03f, 0.20f, 0.25f));   // (3.6.10.20 under the sea: everything fades into the water's colour within some tens of metres)
     p.f1("uHDR", hdr); p.f1("uBright", vidBright * 0.01f); p.m4("uLightVP", lightVP); p.i1("uShadow", 0);
+#ifdef FCF_FAR_SHADOW
+    p.i1("uShadowFar", 3); p.m4("uLightVPFar", lightVPFar); p.i1("uFarOn", farOn ? 1 : 0);   // (3.7.1)
+#endif
+   
+#ifdef FCF_RT
+    p.f1("uRtLoose", 0); p.i1("uRtVis", RT_UNIT_VIS); p.i1("uRtPos", RT_UNIT_POS); p.i1("uRtLit", RT_UNIT_LIT); p.i1("uRtLights", rtFrameOn && !envPass && rt::features() ? 1 : 0); p.i1("uRtShadows", rtFrameOn && !envPass ? 1 : 0); p.i1("uRtView", envPass ? 0 : rtView); p.f2("uRtScr", rtScrW, rtScrH);   // (3.6.10.73 the cube map keeps the shadow map)
+#endif
 #ifdef FCF_PERF_NOISE
     p.i1("uNoise", 7);
 #endif
@@ -113,7 +152,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
 // Drawn with the car shader's glow (mat 3), which every platform draws, the 360 included (where the flame particles
 // alone did not read). The particles still fly off behind them
 static void drawJets(const Car& c, Prog& p) {
-    if (c.boost < 0.25f || c.dead) return; const CarSpec& S = SPECS[c.type];
+    if (c.boost < 0.25f || c.dead || marine::on()) return; const CarSpec& S = SPECS[c.type];   // (3.8.6 a race on the water: the cars are skis, and a ski has no exhausts to burn (the user: "nitro flames are all wrong over water"))
     gfx::blend(gfx::B_ADD); gfx::depthWrite(false); p.f1("uBrake", 0);
     for (int w = -1; w <= 1; w += 2) {
         float fl = 0.75f + 0.35f * sinf(T * 61.0f + w * 1.7f) * sinf(T * 23.0f + w) + 0.15f * sinf(T * 97.0f);   // flicker
@@ -222,6 +261,14 @@ static void keepInTube(V3& c) {
 // is our own car drawn in the main pass? Always, driven or parked, in every camera: only not from the bonnet while we
 // sit in it, and not when it is off the road for a spectator (carHidden). 2.6.3: on foot in the bonnet camera it vanished
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
+// 3.8.0 the façades' squares within R of p (world.h facadeFace); for the ray tracer, all of them as one instance
+static int facDrawn = 0;
+static void drawFacade(V3 p, float R) {
+    if (!W.facade.n) return;
+    if (g_rtRec && g_rtDraw && W.facade.rtKey) g_rtDraw((const void*)(uintptr_t)W.facade.rtKey);
+    float r2 = (R + 68) * (R + 68); facDrawn = 0;
+    for (const World::FacCell& c : W.facCells) { float dx = (c.kx + 0.5f) * 96 - p.x, dz = (c.kz + 0.5f) * 96 - p.z; if (dx * dx + dz * dz > r2) continue; gfx::drawMeshRange(W.facade.buf, c.first, c.count); facDrawn += c.count / 3; }
+}
 static void drawCars(Prog& p, bool lit, bool withPlayer) {
     marine::drawMine(p, lit);   // (3.6.10.44 in your car: your ski where you left it)
     { V3 pp; float py; if (marine::on() && !marine::inCar && state != TITLE && marine::carSpot(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start (3.6.10.44 or where you left it)
@@ -467,6 +514,9 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #else
         drawWorldCells((DRAW_MASK & DM_TERRAIN) != 0, (DRAW_MASK & DM_PROPS) != 0, cam, &terrainIndices, &propIndices);
 #endif
+        if ((DRAW_MASK & DM_PROPS) && World::SHOPS) {   // 3.8.5 phones and the web: the shops' rooms and the real windows' (the façade's squares near you), their glass over them
+            W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 150.0f);
+            if (W.shopGlass.n) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); } }
 #endif
 #ifdef FCF_GFX_XSDK   // the cull log (once a second): the 360 only
         static float nextCullLog = 0;
@@ -498,9 +548,10 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #else
         setCommon(pWorld, VP, cam, hdr);
         if(DRAW_MASK & DM_TERRAIN) W.terrain.draw();
-        if(DRAW_MASK & DM_PROPS) W.props.draw();
+        if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : World::LITE ? 150.0f : 280.0f); }   // (3.8.5 phones: nearer)   // (3.7.3 the shops behind the windows; 3.8.0 the façades near you)
 #ifndef FCF_XENOS_CULL
-        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); grass::draw(cam); }
+        if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); pGrass.i1("uHeight", 2); grass::draw(cam); }
+        if ((DRAW_MASK & DM_PROPS) && W.shopGlass.n) { setCommon(pWorld, VP, cam, hdr); gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }   // (3.7.3 their glass, over them)   // (3.7.1 the grass: the traced light of the ground it grows from)
 #endif
 #endif
     }
@@ -580,7 +631,10 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         Prog& pw = sim ? pWaterT : pWater; pw.use(); gfx::blend(gfx::B_ALPHA);
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
-        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); } }
+        if (sim) { pw.f1("uUnder", underSea ? 1.0f : 0.0f); pw.f1("uRefr", refr ? 1.0f : 0.0f); pw.f1("uSSR", g_noSSR ? 0.0f : 1.0f); if (refr) { gfx::bind(11, refrTex); gfx::bind(12, refrDep); pw.i1("uRefrTex", 11); pw.i1("uRefrDep", 12); pw.v4("uRefrPx", 1.0f / lastRW, 1.0f / lastRH, 0.3f, 6000.0f); pw.m4("uIVP", inverse(VP)); }
+            // 3.7.1 the traced refraction (rt.h), on unit 13 (the people's materials' and the fog's: neither is drawn with the sea; each binds its own)
+            bool rr = rtFrameOn && mainPass && !envPass && !underSea && (rt::features() & 4) && rt::bindRefr(13); rtRefrOn = rr; pw.i1("uRtRefrOn", rr ? 1 : 0);
+            if (rr) { pw.i1("uRtRefr", 13); pw.f2("uRtRScr", rtScrW, rtScrH); } }
 #endif
         setCommon(pw, VP, cam, hdr); pw.i1("uHeight", 2); pw.f1("uSea", seaNow()); pw.f1("uSwell", W.space ? 0.0f : swellNow()); pw.f1("uTide", W.space ? 0.0f : tideNow(T));
         {   // 3.6.10.34 a boat's wake: its points newest first (the 360's lean shader takes every other one, 8) and the stern

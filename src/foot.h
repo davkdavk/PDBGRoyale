@@ -431,7 +431,8 @@ static void stepShells(float dt) {
 }
 
 // ---- one step of one fighter ----
-static const float FOOT_CROUCH = 2.6f, JUMP_V = 6.8f, G_UP = 22, G_DOWN = 30;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (a snappy arc: about 1 m, 0.57 s)
+static const float FOOT_CROUCH = 2.6f, JUMP_V = 7.2f, G_UP = 19, G_DOWN = 25;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (3.9.0 higher and floatier, the user's Narrow One: about 1.35 m, 0.7 s)
+static bool footOldMove = false;   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
 // ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
 // Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
 // speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
@@ -527,14 +528,15 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= clampf(0.85f - 0.9f * (seaY(f.pos.x, f.pos.z, T, W.seaAmp(f.pos.x, f.pos.z)) - f.pos.y), 0.3f, 0.85f);   // (3.6.10.23 by its depth: ankle deep hardly slows you, waist deep is a slog; 32 cm as it was)
     if (f.crouch && !f.air && !sliding) top = std::min(top, aiming ? FOOT_CROUCH * 0.8f : FOOT_CROUCH);
     bool vyJet = false; V3 want = rolling ? yawDir(f.rollYaw) * top : mv * top, hv(f.vel.x, 0, f.vel.z), dv = want - hv; float dl = len(dv), acc = (rolling ? 70.0f : ml > 0.05f ? 38.0f : 30.0f) * dt;
-    if (f.air && !rolling) acc = (ml > 0.05f ? 10.0f : 2.0f) * dt;   // (in the air: a little control, and the run carries on)
+    if (f.air && !rolling) acc = (ml > 0.05f ? (footOldMove ? 10.0f : 26.0f) : 2.0f) * dt;   // (in the air: control, and the run carries on. 3.9.0 a good deal of it: steer a jump where you want it)
     if (f.mini && f.jetT > 0) { f.jetT -= dt; vyJet = true; }   // (a jetpack burst: it flies, it does not run)
     else if (sliding) {   // the slide: steer it a little; it slows from a burst down to a crouch
         if (ml > 0.2f) { float a = wrapPi(atan2f(mv.x, mv.z) - atan2f(f.slideDir.x, f.slideDir.z)), r = clampf(a, -1.5f * dt, 1.5f * dt), c = cosf(r), s = sinf(r); f.slideDir = V3(f.slideDir.x * c + f.slideDir.z * s, 0, -f.slideDir.x * s + f.slideDir.z * c); }
         f.slideV = std::max(3.5f, f.slideV - dt * 7.8f); hv = f.slideDir * f.slideV; f.slideT -= dt;
         fmv.slideT += dt;
     } else if (f.air || rolling || f.mini) hv = dl <= acc ? want : hv + dv * (acc / dl);
-    else hv = footSteer(f, hv, want, aiming || (you && footStrafeOnly && !f.sprinting), dt);   // 3.6.10.64 a run-up, a stop, an arc
+    else if (footOldMove) hv = footSteer(f, hv, want, aiming || (you && footStrafeOnly && !f.sprinting), dt);   // 3.6.10.64 a run-up, a stop, an arc
+    else { float a2 = (len(want) > 0.05f ? 60.0f : 48.0f) * dt; hv = dl <= a2 ? want : hv + dv * (a2 / dl); }   // 3.9.0 (the user: "our movement is from 1998"; "make it feel like" Narrow One): at speed in a tenth of a second, stopped as fast, any way at once
     // facing: the target while aiming, otherwise the way you run (or slide)
     bool faceView = you && footStrafeOnly && !f.sprinting && ml > 0.1f;   // (2.8 with the mouse or right stick to look: he faces where you look and sidesteps, he does not turn side-on)
     float tgtYaw = rolling ? f.rollYaw : aiming || faceView ? aimYaw : sliding ? atan2f(f.slideDir.x, f.slideDir.z) : ml > 0.1f ? atan2f(mv.x, mv.z) : f.yaw, turn = (aiming ? (&f == &me && !f.bot ? 26.0f : 16.0f) : 11.0f) * dt;   // (you snap round to aim)
@@ -1070,6 +1072,7 @@ static void holdPose(Fighter& q, int st, float u) {
 static void holdPoseFor(Fighter& q, int st, float u) { holdPose(q, st, u); }
 static bool scopeSeen();   // (showdown.h: looking through the AK's scope)
 #include "skin.h"   // 2.9.9.22 one smooth body, bent by the parts' matrices
+#include "ualbody.h"   // 3.9.0 the body moved by real animation clips (the user's Universal Animation Library)
 static int skinAuditN = -2; static float skinAuditS = 0;
 static void skinAuditRun() { if (skinAuditN == -2) skin::audit(skinAuditN, skinAuditS); }
 static int skinAuditBad() { skinAuditRun(); return skinAuditN; }
@@ -1084,8 +1087,10 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {  
     if (f.mini) { mech::drawMini(f.pos, f.yaw, f.stride, f.run, f.aim, f.alive, f.deadT, f.paint ? V3(0.05f, 0.20f, 0.30f) : V3(0.42f, 0.07f, 0.04f), f.id, p, lit, T); if (lit) { p.f1("uBurnt", 0); p.f1("uBrake", 0); } return; }   // the Warden itself, shrunk (mech.h)
     Pose P = drawPose(f); BodyMats B; bodyMats(f, P, B);
     Mesh* parts[FB_PARTS] = { &fTorso, &fHead, &fUpperArm, &fForeArm, &fThigh, &fShin };
-    if (!skin::draw(p, slot >= 0 ? slot : (int)(&f0 - &fighters[0]), B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
-    if (lit) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
+    const int sl = slot >= 0 ? slot : (int)(&f0 - &fighters[0]);
+    const bool anim = ualb::draw(p, f, P, B, sl, lit);   // (3.9.0 the animated body first: the plain mannequin, no number or gear on it)
+    if (!anim && !skin::draw(p, sl, B, T)) for (int i = 0; i < B.n; i++) { p.m4("uModel", B.m[i]); parts[B.mesh[i]]->draw(); }
+    if (lit && !anim) { int n = fighterNumber(f); p.m4("uModel", mul(B.number, translate(V3(0.034f, 0, 0)))); fDigit[n / 10 % 10].draw(); p.m4("uModel", mul(B.number, translate(V3(-0.034f, 0, 0)))); fDigit[n % 10].draw(); }   // (the number: not in the shadow)
     if (gunInHand(f) != G_FISTS && (!f.riding || f.rideGun)) { p.m4("uModel", B.gun); gtex::bind(gtex::gun[gunInHand(f)]); gunMesh[gunInHand(f)].draw(); }   // (2.7: mid-swap, the one going away or coming up)
     {   // 3.6.10.24 the magazine: in the gun, in the left hand on its way out or in, or falling; a shotgun's shell in the hand
         int g = gunInHand(f); float ru = g == f.gun && !P.gunFree ? reloadU(f) : -1.0f, fall = 0; int st = magState(f, ru, &fall);
@@ -1096,7 +1101,7 @@ static void drawFighter(Prog& p, const Fighter& f0, bool lit, int slot = -1) {  
             else if (st == 1) carried(B.hand[0]);
             else if (st == 2) { V3 o = xfP(B.gun, gunWell(g) + V3(0, -RL_DRAW, 0)) + V3(0, -4.9f * fall * fall, 0); if (o.y > f.pos.y + 0.03f) carried(o); }
         }
-        if (fGearOn) { p.m4("uModel", B.m[0]); fGear.draw(); }
+        if (fGearOn && !anim) { p.m4("uModel", B.m[0]); fGear.draw(); }
     }
     if (lit) p.f1("uGone", 0);
 }

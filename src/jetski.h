@@ -33,6 +33,7 @@ struct Ski {
     bool mine = false; // yours: you hear its landings, see WIPEOUT, and the tests measure it
 };
 static Ski mine = [] { Ski k; k.mine = true; return k; }();
+static V3 shownAt(const Ski& s);   // 3.6.10.69 where it is drawn
 static V3& pos = mine.pos; static float& yaw = mine.yaw; static float& vf = mine.vf; static float& wakeT = mine.wakeT; static float& roll = mine.roll; static float sprayT = 0;
 // 3.6.10.25 the handling: velocity apart from the heading (it slides in a hard turn), a yaw rate with inertia, the
 // hull up on the plane above about 7 m/s, the throttle steering it (a jet steers with its thrust: off the throttle it
@@ -62,6 +63,7 @@ static float DEPTH_MAX = 0.5f;    // m: deeper than this a patch pushes no harde
 static float LIFT_OUT = 0.6f;     // the water's hold on a hull rising out of it, against 1 going in: let go a little,
                                   // so it leaves the water off a crest
 static float PLANE_LIFT = 0.16f, BOOST_LIFT = 0.05f, BOW_LIFT = 0.25f;   // m: up on the plane, the bow the most
+static float DRAW_SINK = -0.17f, DRAW_SINK_PLANE = 0.12f;   // 3.6.10.69 drawn this far lower than it floats (less up on the plane): it sat on the water, not in it (the user). 3.8.6 the user's own tuning (their jetski.cfg): drawn 17 cm higher, the hull out of the water
 static float PLANE_BITE = 0.3f;   // more damping on the plane (more and it lags the waves)
 // what you do to it: the lean into a turn and the nose up under power
 static float BANK_PER = 0.045f, BANK_MAX = 0.55f;   // rad of lean per m/s^2 sideways, and the most
@@ -93,7 +95,7 @@ struct Setting { const char* name; float* v; };
 static const Setting ALL[] = {
     { "MASS", &MASS }, { "IP", &IP }, { "IR", &IR }, { "K", &K }, { "C", &C }, { "KEEL", &KEEL }, { "DEPTH_MAX", &DEPTH_MAX },
     { "LIFT_OUT", &LIFT_OUT }, { "PLANE_LIFT", &PLANE_LIFT }, { "BOOST_LIFT", &BOOST_LIFT }, { "BOW_LIFT", &BOW_LIFT },
-    { "PLANE_BITE", &PLANE_BITE }, { "BANK_PER", &BANK_PER }, { "BANK_MAX", &BANK_MAX }, { "NOSE_GAS", &NOSE_GAS },
+    { "PLANE_BITE", &PLANE_BITE }, { "DRAW_SINK", &DRAW_SINK }, { "DRAW_SINK_PLANE", &DRAW_SINK_PLANE }, { "BANK_PER", &BANK_PER }, { "BANK_MAX", &BANK_MAX }, { "NOSE_GAS", &NOSE_GAS },
     { "NOSE_PLANE", &NOSE_PLANE }, { "NOSE_BOOST", &NOSE_BOOST }, { "SKIM", &SKIM }, { "HOLD_K", &HOLD_K }, { "HOLD_C", &HOLD_C },
     { "AIR_NOSE", &AIR_NOSE }, { "AIR_PITCH_DAMP", &AIR_PITCH_DAMP }, { "AIR_LEVEL_K", &AIR_LEVEL_K }, { "AIR_LEVEL_C", &AIR_LEVEL_C },
     { "PITCH_MAX", &PITCH_MAX }, { "ROLL_MAX", &ROLL_MAX }, { "STEP", &STEP },
@@ -130,6 +132,7 @@ static void loadCfg() {
 // the settings as a file (--jetcfg prints it; docs/jetski.cfg is this)
 static void dumpCfg(FILE* o) { for (int i = 0; i < NALL; i++) fprintf(o, "%s = %g\n", ALL[i].name, *ALL[i].v); }
 }   // namespace hull
+static V3 shownAt(const Ski& s) { return s.pos - V3(0, hull::DRAW_SINK - hull::DRAW_SINK_PLANE * clampf(s.plane, 0, 1), 0); }
 
 // ---- measuring it (tests): how the hull follows the water, and its roll the lean ----
 struct Corr {   // a running correlation of a with b
@@ -567,7 +570,7 @@ static void skiTone(const Ski& s, float f, float d, float v, int type) { if (s.m
 // 3.6.10.52 a jump standing in the sea (World::Ramp sea): where its deck is above the water it is ground the hull rides up,
 // and off its lip it flies; under a crest the hull skims over it. Its deck under (x, z) for a hull at y, or -1e9 (none,
 // or the hull is well under it: from behind or the side it is not climbed)
-static int seaDecks = 0, seaLaunches = 0; static float seaDeckGen = -1;
+static int seaDecks = 0, seaLaunches = 0, seaBlocks = 0; static float seaDeckGen = -1;   // (3.8.6 seaBlocks: yours run into one from its end or side)
 static float deckAt(float x, float z, float y) {
     float best = -1e9f; if (!seaDecks) return best;
     for (const Ramp& r : W.ramps) { if (!r.sea) continue; float dx = x - r.x, dz = z - r.z, R = r.len + r.hw; if (dx * dx + dz * dz > R * R) continue;
@@ -608,13 +611,14 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
         float lift = PLANE_LIFT * s.plane + BOOST_LIFT * s.boostT, bite = 1 + PLANE_BITE * s.plane;
         float bankTo = clampf(-s.yawRate * sp * BANK_PER, -BANK_MAX, BANK_MAX), noseTo = NOSE_GAS * s.gasS * (1 - NOSE_PLANE * s.plane) + NOSE_BOOST * s.boostT - LEAN_NOSE * s.leanS;
         int n = std::max(1, (int)ceilf(dt / STEP)); float h = dt / n, sub = 0;
+        const float sink = std::max(0.0f, DRAW_SINK - DRAW_SINK_PLANE * clampf(s.plane, 0, 1));   // (3.8.6 how far the hull is drawn below where it floats: a sea jump's deck meets the hull you see (the user: "i can ride through the jumps"))
         for (int st = 0; st < n; st++) {
             M4 hb = mul(mul(mul(translate(V3(s.pos.x, newY, s.pos.z)), rotY(s.yaw)), rotX(-s.pitch)), rotZ(s.roll));
             float Fy = 0, Tp = 0, Tr = 0; sub = 0;
             for (int zi = 0; zi < 5; zi++) for (int xi = 0; xi < 3; xi++) {
                 float x = XS[xi], z = ZS[zi]; V3 q = xfP(hb, V3(x, KEEL, z));
                 float d = surfaceFor(s.trail, q.x, q.z) + lift * (1 + BOW_LIFT * z / 1.3f) - q.y;
-                if (seaDecks) { float dd = deckAt(q.x, q.z, q.y) - q.y; if (dd > -0.05f && dd >= d) { sub += 1.0f / 15; continue; } }   // (3.6.10.52 on a sea jump's bared deck: held by it (below), not the water)
+                if (seaDecks) { float dd = deckAt(q.x, q.z, q.y - sink) + sink - q.y; if (dd > -0.05f && dd >= d) { sub += 1.0f / 15; continue; } }   // (3.6.10.52 on a sea jump's bared deck: held by it (below), not the water)
                 if (d <= 0) continue;
                 float spin = s.pitchRate * z + s.rollRate * x;   // (its rocking: held back both ways; the whole hull: stopped hard going in, let go coming out)
                 float F = std::max(0.0f, K * std::min(d, DEPTH_MAX) - C * bite * spin - C * (s.vy < 0 ? bite : LIFT_OUT) * s.vy);
@@ -634,8 +638,8 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
             lean.add(bankTo, s.roll); leanOff += fabsf(s.roll - bankTo); follow.add(wp, s.pitch);
         }
         if (seaDecks) {   // (3.6.10.52 on a sea jump's deck it follows the deck up: the keel never in it, rising as fast as the deck under it does)
-            float dk = deckAt(s.pos.x, s.pos.z, newY + KEEL);   // (the hull's patches sit KEEL above its middle)
-            if (dk > -1e8f && newY + KEEL < dk) { newY = dk - KEEL; for (const Ramp& r : W.ramps) { if (!r.sea) continue; bool in; World::rampH(r, s.pos.x, s.pos.z, in); if (!in) continue;
+            float dk = deckAt(s.pos.x, s.pos.z, newY + KEEL - sink);   // (the hull's patches sit KEEL above its middle; 3.8.6 the hull you see, sink lower)
+            if (dk > -1e8f && newY + KEEL - sink < dk) { newY = dk - KEEL + sink; for (const Ramp& r : W.ramps) { if (!r.sea) continue; bool in; World::rampH(r, s.pos.x, s.pos.z, in); if (!in) continue;
                     float up = dot(s.vel, V3(r.sa, 0, r.ca)) * r.rise / r.len; if (up > s.vy) { s.vy = up; if (rd && s.mine) seaLaunches++; } float want = atanf(r.rise / r.len) * (dot(fw, V3(r.sa, 0, r.ca)) > 0 ? 1 : -1); s.pitch += (want - s.pitch) * std::min(1.0f, 12 * dt); s.pitchRate *= expf(-20 * dt); } sub = std::max(sub, 1.0f / 15); }   // (it lies along the deck, leaving it as it lies)
         }
         bool out = sub <= 0;
@@ -653,6 +657,12 @@ static void ride(Ski& s, Input in, float dt, bool rd) {
         if (out) { if (!s.inAir) { s.inAir = true; s.airT = 0; } s.airT += dt; s.maxAirT = std::max(s.maxAirT, s.airT); if (s.airT > 0.3f && s.airT - dt <= 0.3f) s.airs++; }
     }
     V3 np = s.pos + s.vel * dt; np.y = newY;
+    if (seaDecks) for (const Ramp& r : W.ramps) {   // 3.8.6 a sea jump from its end or its sides is a steel block, not a ghost (the user: "i can ride through the jumps"): run into it and stop, as at the shore
+        if (!r.sea) continue; bool in; float h = World::rampH(r, np.x, np.z, in);
+        if (in && np.y + hull::KEEL < h - 0.3f) { bool was; World::rampH(r, s.pos.x, s.pos.z, was); if (!was || s.pos.y + hull::KEEL >= h - 0.3f - 0.2f) {
+            if (fabsf(f) > 6) { s.beachings++; skiTone(s, 150, 0.12f, 0.35f, 2); spray(s, s.pos + fw * 1.2f, 0.6f); }
+            s.vel = s.vel * -0.15f; s.yawRate *= 0.3f; np.x = s.pos.x; np.z = s.pos.z; if (rd && s.mine) seaBlocks++; break; } }
+    }
     {   // the shore: it runs aground and stops
         V3 ah = np + fw * (f >= 0 ? 1.6f : -1.6f);
         if (!water(np.x, np.z) || !water(ah.x, ah.z)) {
@@ -708,7 +718,7 @@ static void step(float dt) {
     if (!br::on) { float out = course::stepCourse(dt, prevAlong); if (out > 0) vel = vel * expf(-0.9f * dt); }   // (outside the buoys: the course slows you as well as the clock)
     // (no spray thrown up behind it: from the camera, just behind, it was a wall of mist over the view)
     {   // you, sat on it: your hips on the seat (foot.h RIDE_HIP), carried with its pitch and bank; leaning into the turn
-        M4 b = mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
+        M4 b = mul(mul(mul(translate(shownAt(mine)), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
         me.pos = seat - V3(0, RIDE_HIP, 0); me.vel = V3(); me.yaw = yaw; me.crouch = false; me.crouchK = clampf(gasS, 0, 1); me.slideK = 0; me.run = 0; me.riding = true;
         steerS += (in.steer - steerS) * (1 - expf(-7 * dt)); float acc = dt > 0 ? (vy - lastVy) / dt : 0; lastVy = vy;
         bumpS += (clampf(acc / 25.0f, -1, 1) - bumpS) * (1 - expf(-12 * dt)); bumpS *= expf(-3 * dt);
@@ -718,7 +728,7 @@ static void step(float dt) {
 static void draw(Prog& p, bool lit) {
     JET_ONCE("draw: first");
     if (!have || !active() || (br::on && !riding)) return; course::draw(p, lit); if (lit && flatDist(pos, camPos) > 700) return; if (!meshBuilt) buildMesh();   // (Pub Dick's BG: parked ones are br.h's to draw)
-    p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(mul(mul(translate(pos), rotY(yaw)), rotX(-pitch)), rotZ(roll))); mesh.draw();
+    p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(mul(mul(translate(shownAt(mine)), rotY(yaw)), rotX(-pitch)), rotZ(roll))); mesh.draw();
 }
 // its engine: a small three-cylinder that screams, over-revving in the air (eng::in[0], in place of the car's)
 static void sound(eng::In& e) {

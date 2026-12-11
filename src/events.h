@@ -261,6 +261,10 @@ static void trigger(int ev, int lap) {
     if ((int)roll >= e.chance) return;
     pend.push_back({ ev, raceT + e.delay });
 }
+// 3.7.3 (the user: four tracks started in rain whatever the weather was set to: the event files' weather turning it) a
+// script's weather (an event, the race-start sky, the drift) is played where the race is the script's own: a career
+// race, a campaign event, the event editor's test drive. A quick race and free roam keep the weather you picked
+static bool wxScripted();
 static bool startSky(const Event& e) { return e.kind == WEATHER && e.on == ON_LAP && e.delay <= 0 && e.chance >= 100 && e.by != BYAI && (e.laps & 1u) && e.times == ONCE; }
 // 2.9.9.15 once a Warden has misfired, it takes a shot at a building near it every so often (20 to 40 s apart): it
 // turns its cannon on the building for a moment first, and the rocket brings it down while a collapse is to spare
@@ -287,7 +291,7 @@ static void happen(int ev) {
     case SAY: { char t[96]; snprintf(t, sizeof t, "%s", e.text.c_str()); for (char* c = t; *c; c++) *c = (char)toupper((unsigned char)*c); say(t, SAY_WARN, 2.2f); break; }   // (a scripted moment: a warning, upper case: the font has no lower case)
     case COLLAPSE: fall::collapse(e.at); break;
     case DOLPHIN: dolphin::spawn(e.at, e.to, e.k); break;
-    case WEATHER: if (!netRace && !W.space) turnWeather(e.wx, e.over); break;   // (online the server's weather holds)
+    case WEATHER: if (!netRace && !W.space && wxScripted()) turnWeather(e.wx, e.over); break;   // (online the server's weather holds)
     case MINIS: jetdrop::spawn(e.at, e.to, std::max(1, std::min(4, (int)lroundf(e.k))), e.stay, e.gun); break;
     }
     for (int k = 0; k < (int)evs.size(); k++) if (evs[k].on == ON_AFTER && evs[k].ref == e.id) trigger(k, lapNo(-1));
@@ -334,7 +338,7 @@ static void reset() {
     // 2.9.9.3 the race begins in the weather its file starts it in: a weather event set off by lap 1 starting (no
     // delay, sure to fire) is the sky from the grid on, settled now rather than turned to as the race starts. The
     // later ones turn smoothly from there. (Online the server does the same for everyone.)
-    if (!netRace && !W.space) for (Event& e : evs) if (startSky(e)) { weather = e.wx & 3; settleWeather(); e.fired = 1; e.lastLap = 1; break; }
+    if (!netRace && !W.space && wxScripted()) for (Event& e : evs) if (startSky(e)) { weather = e.wx & 3; settleWeather(); e.fired = 1; e.lastLap = 1; break; }
 }
 static void wardenShots() {
     if (nc.on || netRace || mech::fixed || W.lots.empty()) return;
@@ -370,7 +374,7 @@ static void step(float dt) {
     }
     havePrev = true;
     for (int k = 0; k < (int)evs.size(); k++) if (evs[k].on == ON_TIME && !evs[k].fired && raceT >= evs[k].time) trigger(k, lapNo(-1));
-    if (drift > 0 && raceT >= driftAt && !netRace && !W.space) {   // the weather drifts: to a neighbour (clear-rain-storm, clear-fog), the turn from the track and the count
+    if (drift > 0 && raceT >= driftAt && !netRace && !W.space && wxScripted()) {   // the weather drifts: to a neighbour (clear-rain-storm, clear-fog), the turn from the track and the count
         unsigned h = hashU((unsigned)W.id * 31337u + (unsigned)turns * 7919u); int to;
         switch (weather) { case W_CLEAR: to = h % 3 == 0 ? W_FOG : W_RAIN; break; case W_RAIN: to = h % 2 ? W_STORM : W_CLEAR; break; case W_STORM: to = W_RAIN; break; default: to = W_CLEAR; }
         turnWeather(to, 12); turns++; driftAt = raceT + drift * (0.75f + 0.5f * (float)((h >> 8) % 100) / 100.0f);

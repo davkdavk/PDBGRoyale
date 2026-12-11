@@ -74,6 +74,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             if (optRow == 2) vidAA = cycle(AA_OPT, 4, vidAA, maxAA); if (optRow == 3) vidAF = cycle(AF_OPT, 5, vidAF, maxAF); if (optRow == 4) vidVsync = !vidVsync; if (optRow == 5) vidBright = std::max(50, std::min(150, vidBright + d * 5));
             if (optRow == 6) optRings = std::max(0, std::min(300, optRings + d * 25)); if (optRow == 7) optMist = std::max(0, std::min(200, optMist + d * 25)); if (optRow == 8) optGrass = std::max(0, std::min(150, optGrass + d * 25)); if (optRow == 9 && detailCanHigh) { optDetail ^= 1; detailChanged(); }   // (3.4)
             if (optRow == 10) optMB = (optMB + d + 3) % 3; if (optRow == 11 && depthCopyOK()) optDof ^= 1;   // (3.6.10.56)
+            if (optRow == 12 && rt::available()) { rt::setPreset((rt::preset() + d + 4) % 4); rtWant = rt::preset(); }   // (3.6.10.73)
             applyVideo(); saveCfg();
         }
         break; }
@@ -286,6 +287,15 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"buildingKinds\":[%d,%d,%d,%d,%d,%d,%d],", W.kinds[0], W.kinds[1], W.kinds[2], W.kinds[3], W.kinds[4], W.kinds[5], W.kinds[6]);
     fprintf(o, "\"boxes\":%d,", (int)W.boxes.size());
     fprintf(o, "\"propTris\":%d,", W.propTris);
+    fprintf(o, "\"propPc\":%d,", W.propPc);
+    {   // 3.8.5 the shops you can walk into: how many doors; along the first one's middle from 1.5 m out to 2 m in, 1 m up, how many points are solid (0: you walk in); whether its glass is
+        const float* d = W.shopDoor; int blocked = 0; for (int k = 0; k <= 14; k++) { float t = -1.5f + 3.5f * k / 14; if (solidAt(V3(d[0] + d[3] * t, d[1] + 1.0f, d[2] + d[4] * t), false)) blocked++; }
+        fprintf(o, "\"shopDoors\":[%d,%d,%d,%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopDoors, W.shopDoors ? blocked : -1, W.shopDoors ? solidAt(V3(d[5], d[6], d[7]), false) : -1, d[0], d[1], d[2], d[3], d[4]); }   // (and the door's middle, the way in)   // 3.8.2 of the props, the PC's shopfronts and real windows (the 360 builds none)
+    fprintf(o, "\"shopRooms\":%d,", W.shopRooms);
+    fprintf(o, "\"capsMade\":%d,", capsMade);   // 3.7.6 captures saved (F12, three fingers)   // 3.7.3 real shops behind the street-level windows (a PC)
+    fprintf(o, "\"shopTris\":%d,", W.shopTris);
+    fprintf(o, "\"facade\":[%d,%d,%d],", W.facTris, (int)W.facCells.size(), facDrawn);   // 3.8.0 the façades: triangles, squares, drawn last frame
+    fprintf(o, "\"shopSpot\":[%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopSpot[0], W.shopSpot[1], W.shopSpot[2], W.shopSpot[3], W.shopSpot[4]);
     fprintf(o, "\"cannonRounds\":%d,", wfx::rounds);
     fprintf(o, "\"cannonAimErr\":%.1f,", wfx::aimErr);
     fprintf(o, "\"ufos\":%d,", (int)wfx::ufos.size());
@@ -411,6 +421,7 @@ static void printJSON(FILE* o) {
 #endif
     fprintf(o, "\"fallen\":%d,", fall::fallenTotal);
     fprintf(o, "\"lots\":%d,", (int)W.lots.size());
+    fprintf(o, "\"frontRow\":%d,", W.frontN);   // 3.6.10.70 buildings in the rows that face the road
     fprintf(o, "\"leaps\":%d,", dolphin::leaps);
     fprintf(o, "\"dolphinSplashes\":%d,", dolphin::splashesIn);
     fprintf(o, "\"dolphinRings\":%d,", dolphin::ringsOut);
@@ -782,7 +793,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"mmInCar\":%d,", (int)marine::inCar);
     fprintf(o, "\"rolls\":[%d,%d,%.2f,%.2f,%.0f,%.0f],", jet::lake::rolls, jet::lake::rollKind, lakeW.a2, lakeW.a3, lakeW.d2, lakeW.d3);
     fprintf(o, "\"seaKinds\":[%.0f,%d,%.2f,%.2f],", lakeW.defK, (int)(W.def ? W.def->seas.size() / 4 : 0), lakeW.a0, lakeW.a1);
-    fprintf(o, "\"seaJumps\":[%d,%d],", jet::seaDecks, jet::seaLaunches);
+    fprintf(o, "\"seaJumps\":[%d,%d,%d],", jet::seaDecks, jet::seaLaunches, jet::seaBlocks);   // (3.8.6 and how often yours ran into one from its end or side)
     fprintf(o, "\"airFlowers\":%d,", obj::airFlowers);
     fprintf(o, "\"camThuds\":%d,", camThuds);
     fprintf(o, "\"bldTris\":%d,", W.bldTris);
@@ -790,6 +801,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"camMoments\":[%d,%d,%.2f,%.2f],", crashCams, camPulls, camAir, camSlide);
     fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
     fprintf(o, "\"facadeLayers\":%d,", facade::layersMade);
+    fprintf(o, "\"ualBody\":[%d,%d,%d,%d,%.3f,%d,%d,%d,%d],", ualb::stats.drawn, ualb::stats.posed, ualb::stats.bad, ualb::stats.lastClip, ualb::stats.handErr, ualb::stats.gpu, ualb::halfTris[0], ualb::halfTris[1], ualb::stats.backs);   // (3.9.2 drawn on the graphics card, its halves' triangles, poses backing away)   // 3.9.0 the animated body: drawn, posed, bad vertices, the main clip last posed, how far the right hand fell short of the gun
     fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
     fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
@@ -878,6 +890,14 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"heading\":%.3f,", tm.heading);
     fprintf(o, "\"simT\":%.2f,", tm.simT);
     fprintf(o, "\"bright\":%d,", vidBright);
+    fprintf(o, "\"rt\":%d,", rt::active() ? rt::preset() : 0);   // 3.6.10.73 the ray-tracing preset in use
+    fprintf(o, "\"rtAvail\":%d,", (int)rt::available());
+    fprintf(o, "\"rtMs\":%.3f,", rt::gpuMs());
+    fprintf(o, "\"rtFrames\":%d,", rtFrames);
+    fprintf(o, "\"rtLights\":%d,", rtLightsN);   // 3.7 the lights traced this frame
+    fprintf(o, "\"rtFeat\":%d,", rt::features());
+    fprintf(o, "\"rtFog\":%d,", (int)rtFogOn);   // 3.7.2 the fog took its light from the trace
+    fprintf(o, "\"rtRefr\":%d,", (int)rtRefrOn);   // 3.7.1 the sea drew the traced refraction
     fprintf(o, "\"aa\":%d,", vidAA);
     fprintf(o, "\"af\":%d,", vidAF);
     fprintf(o, "\"full\":%d,", (int)vidFull);
@@ -936,7 +956,7 @@ static void printDump(FILE* o) {
     fprintf(o, "],\"onStreet\":["); { int cnt = 0;   // buildings (not street furniture) whose footprint reaches past the kerb of a backstreet: should be none
         for (auto& b : W.boxes) { if (b.hx < 1.5f && b.hz < 1.5f) continue; bool hit = false;
             for (float u = -1; u <= 1.001f && !hit; u += 0.1f) for (float v = -1; v <= 1.001f; v += 0.1f) { float lx = u * b.hx, lz = v * b.hz, x = b.cx + b.ca * lx + b.sa * lz, z = b.cz - b.sa * lx + b.ca * lz;
-                if (W.cityGround(x, z) && !W.inKeyLot(x, z) && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f) { hit = true; break; } }
+                float rd = W.RD(x, z); if (W.cityGround(x, z) && !W.inKeyLot(x, z) && ((rd > World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f) || (rd > World::FRONT0 && rd <= World::LANE1 && std::min(World::alleyDist(x), World::alleyDist(z)) < 3.9f && World::sideStreet(x, z)) || fabsf(rd - 0.5f * (World::LANE0 + World::LANE1)) < 2.9f)) { hit = true; break; } }   // (3.6.10.70 the backstreets start behind the service lane; nothing on the lane)
             if (hit) fprintf(o, "%s[%.0f,%.0f,%.1f,%.1f]", cnt++ ? "," : "", b.cx, b.cz, b.hx, b.hz); } }
     fprintf(o, "],\"keyStreet\":["); for (size_t k = 0; k < W.keyStreet.size(); k++) fprintf(o, "%s%.1f", k ? "," : "", W.keyStreet[k]);
     fprintf(o, "],\"boxes\":%d}\n", (int)W.boxes.size());
@@ -959,6 +979,7 @@ static void handleKey(SDL_Keycode k, int sc) {
     if (k == SDLK_AC_BACK) k = SDLK_ESCAPE;   // Android's back button
     if (state == TITLE && typeCode(k)) return;
     if (k == SDLK_F11) { vidFull = !vidFull; applyVideo(); saveCfg(); return; }
+    if (k == SDLK_F12) { capWant = true; return; }   // (3.7.6 a capture)
     if (state == OPTS && optCapture) {   // waiting for the key to bind; Esc backs out
         if (k != SDLK_ESCAPE && k != SDLK_F1 && sc > 0) { setBind(optRow, optCol, sc); saveCfg(); tone(520, 0.12f, 0.4f, 2); } optCapture = false; return;
     }

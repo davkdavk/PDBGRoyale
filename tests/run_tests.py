@@ -349,6 +349,70 @@ def render_the_fog_has_banks_and_light_in_it():
 
 
 @test
+def render_ray_traced_lighting():
+    """3.6.10.73 (the user: ray-traced lighting with Vulkan). On a PC built with the Vulkan headers (-DFCF_RT), Vulkan is
+    opened at run time beside OpenGL and shares images with it; the sun's rays and short occlusion rays are traced
+    (ray queries) against the town from every pixel, and shadow() reads them. --rt picks the preset, --rtview 1 shows
+    the sun's visibility. Where this machine has no Vulkan ray queries the game keeps the shadow map (rtAvail 0)."""
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read(); rt = open(os.path.join(ROOT, "src", "rt.h")).read()
+    check("FCF_GLSL_RT_SHADOW" in src and "static const char* FS_GBUF" in src, "shadow() reads the traced light; the G-buffer shader")
+    check("RT_UNIT_VIS = 8, RT_UNIT_POS = 4" in rt, "its units clear of the car paint (9) and the facades (10)")
+    check("if(dot(n, uCamPos - vP) < 0.0) n = -n;" in src, "the road's normal faces up (it never had the sun)")
+    _shot("rt_vis", "--track", 0, "--state", 3, "--noeyes", "--rt", 2, "--rtview", 1, "--frames", 4, dark_ok=True); a = _shot.last
+    if not a[1]["rtAvail"]:
+        print("    (no Vulkan ray queries here: the shadow map only)"); check(a[1]["rt"] == 0, "off where it can't run"); return
+    check(a[1]["rt"] == 2 and a[1]["rtFrames"] >= 4, "traced every frame", (a[1]["rt"], a[1]["rtFrames"]))
+    px = a[0]; n = len(px) // 3; dark = bright = 0
+    for i in range(0, n, 7):
+        b, g, r = px[i * 3], px[i * 3 + 1], px[i * 3 + 2]
+        if r > 100 and b > 100 and g < 40: continue   # (magenta: the sky, nothing to shade)
+        if r < 30 and g < 30 and b < 30: dark += 1
+        elif r > 180 and g > 180 and b > 180: bright += 1
+    check(dark > n // 7 * 0.05 and bright > n // 7 * 0.1, "the sun's visibility: shadows and sunlit ground", (dark, bright, n // 7))
+    _shot("rt_off", "--track", 0, "--state", 3, "--noeyes", "--rt", 0); check(_shot.last[1]["rt"] == 0 and _shot.last[1]["rtFrames"] == 0, "--rt 0: the shadow map")
+    # 3.7 (the user: lamps, neon and headlights casting real shadows; light bouncing off surfaces). On Medium the lights
+    # near you are traced (each pixel picks two, weighted by the light they would give, and sends a shadow ray to each) and
+    # headlights() returns that; on High a bounce ray brings back the colour of what it meets, lit by the sun and sky
+    src2 = open(os.path.join(ROOT, "src", "rt", "trace.comp")).read()
+    check("vec3 traceLights(" in src2 and "vec3 traceBounce(" in src2 and "FCF_GLSL_RT_LIGHTS" in src, "lights and bounce traced; headlights() takes them")
+    _shot("rt_night_off", "--track", 3, "--state", 3, "--noeyes", "--rt", 0, "--frames", 8); a0 = _shot.last
+    _shot("rt_night_med", "--track", 3, "--state", 3, "--noeyes", "--rt", 2, "--frames", 8); a2 = _shot.last
+    check(a2[1]["rtFeat"] & 3 == 1 and a2[1]["rtLights"] >= 8, "Medium at night: the lights near you traced", (a2[1]["rtFeat"], a2[1]["rtLights"]))
+    n = min(len(a0[0]), len(a2[0])); moved = sum(1 for i in range(0, n - 2, 21) if max(abs(a0[0][i + k] - a2[0][i + k]) for k in range(3)) > 30) / (n / 21)
+    check(moved > 0.01, "the neon and lamps light the street differently once their light is traced (share of the picture)", round(moved, 3))
+    _shot("rt_day_high", "--track", 0, "--state", 3, "--noeyes", "--rt", 3, "--frames", 6); a3 = _shot.last
+    check(a3[1]["rtFeat"] & 3 == 3 and a3[1]["rtLights"] == 0, "High by day: the bounce, and no lamps lit", (a3[1]["rtFeat"], a3[1]["rtLights"]))
+    # 3.7.1 (the user: refraction through the water, traced; a line of sunlight across the grass; building shadows where no
+    # building stands). Where there is a sea, Medium and High bend the camera's ray into the water and follow it (rtFeat 4);
+    # the grass takes the traced light of the ground under it; rays pass a fallen building; and with tracing off a far
+    # shadow map carries the shadows on where the near one ends
+    vk = open(os.path.join(ROOT, "src", "rt_vk.h")).read(); sc = open(os.path.join(ROOT, "src", "scene.h")).read()
+    check("vec4 traceRefr(" in src2 and "refract(I, vec3(0.0, 1.0, 0.0), 1.0 / 1.333)" in src2 and "uRtRefrOn" in src, "the ray bends into the water; the sea's shader takes what it met")
+    check("bool hidden(vec3 p)" in src2 and "rt::setHide" in open(os.path.join(ROOT, "src", "hud.h")).read(), "rays pass what stood on a fallen building's lot")
+    check('pGrass.f1("uRtLoose", 2.5f)' in sc and "uRtLoose" in src, "the grass takes the ground's traced light")
+    check("float shadowFar(" in src and "FCF_FAR_SHADOW" in open(os.path.join(ROOT, "src", "game.cpp")).read(), "a far shadow map past the near one")
+    check("it->second.as) { vkDeviceWaitIdle" in vk, "a mesh never traced (the grass's squares) does not stall the GPU when it is made again")
+    sea = ("--track", 6, "--state", 3, "--mode", 1, "--detail", 1, "--noeyes", "--skip", 300, "--frames", 5, "--cam", 600, 12, 20, 590, -3, 64)
+    _shot("rt_sea_off", *sea, "--rt", 0); s0 = _shot.last
+    _shot("rt_sea_med", *sea, "--rt", 2); s2 = _shot.last
+    check(s2[1]["rtFeat"] & 7 == 5 and s2[1]["rtRefr"] == 1 and s0[1]["rtRefr"] == 0, "Medium over the shallows: the sea drew the traced refraction", (s2[1]["rtFeat"], s2[1]["rtRefr"], s0[1]["rtRefr"]))
+    n = min(len(s0[0]), len(s2[0])); blue = sum(1 for i in range(0, n - 2, 21) if s2[0][i] > s2[0][i + 2] + 15) / (n / 21)
+    check(blue > 0.25, "and the sea is still sea (share of the picture bluer than red)", round(blue, 3))
+    # 3.7.2 (the user's 3, 4 and 7): the sky's light knows what is overhead (feat 8: the occlusion ray looks 25-40 m); the
+    # fog's light is traced (feat 16: buildings and cars cut shafts and shadows through it; FS_VOLFOG reads it); and on
+    # Medium and High the sun's disc is wider, so a shadow is sharp where a thing meets the ground and softer further off
+    check("float traceFog(" in src2 and "float hitT(" in src2 and "uRtFog" in src, "the fog's light and the sky's reach traced")
+    check("0.010f, 1 | 4 | 8 | 16, 25" in vk and "0.010f, 3 | 4 | 8 | 16, 40" in vk, "Medium and High: sky light, fog light, a wider sun")
+    check(s2[1]["rtFeat"] & 24 == 24, "Medium traces the sky's light and the fog's", s2[1]["rtFeat"])
+    fg = ("--track", 3, "--state", 3, "--noeyes", "--weather", 3, "--frames", 6)
+    _shot("rt_fog_off", *fg, "--rt", 0); f0 = _shot.last
+    _shot("rt_fog_med", *fg, "--rt", 2); f2 = _shot.last
+    check(f2[1]["rtFog"] == 1 and f0[1]["rtFog"] == 0, "night fog on Medium takes its light from the trace", (f2[1]["rtFog"], f0[1]["rtFog"]))
+    n = min(len(f0[0]), len(f2[0])); moved = sum(1 for i in range(0, n - 2, 21) if max(abs(f0[0][i + k] - f2[0][i + k]) for k in range(3)) > 12) / (n / 21)
+    check(moved > 0.01, "things in the way cut the lamps' glow in the fog (share of the picture changed)", round(moved, 3))
+
+
+@test
 def water_races_are_made_in_the_editor_with_channels_and_shoals():
     """3.6.10.66 (the user: how do I make a marine event; channels through land; sandbars): W in the editor makes the
     track a water race; on one, the ROAD tool's 9 and 0 widen or narrow the channel the course is dug into at a point;
@@ -793,13 +857,17 @@ def weather_turns_in_a_race():
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
     open(f, "w").write("event w1 weather  wx storm  over 4  on time 2\n")
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=4)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=4)
     check(d["wxNow"] == 3 and 0.2 < d["wxMix"] < 0.8, "half way through turning to storm", (d["wxNow"], d["wxMix"]))
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=9)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=9)
     check(d["wxNow"] == 3 and d["wxMix"] == 1 and d["sea"] > 0.95, "a storm, and a rough sea", (d["wxNow"], d["wxMix"], d["sea"]))
     open(f, "w").write("drift 20\n")
-    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=70)
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--wxscript", "--events", f, seconds=70)
     check(d["drift"] == 20 and d["wxTurns"] >= 2, "drifting weather turns by itself", (d["drift"], d["wxTurns"]))
+    # 3.7.3 (the user: four tracks rained whatever the weather was set to) outside a career race, a campaign event or
+    # the editor's test drive, the weather you picked holds: no event, drift or starting sky of the file's turns it
+    d = sim("--track", 1, "--state", 3, "--weather", 0, "--events", f, seconds=70)
+    check(d["wxTurns"] == 0 and d["weather"] == 0, "a quick race keeps the weather picked: the file's drift does not turn it", (d["wxTurns"], d["weather"]))
 
 
 @test
@@ -837,7 +905,7 @@ def aim_down_the_sights_and_drop_the_rooftop_snipers():
     sights (--ads: aiming, firing) a shot goes to the middle of the view, up on to the roof, and brings them down."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -464 70 -193  to -480 9 -185  k 2  stay  on time 1\n")   # (3.6.10.70 the tall one in the row along the road)
     d = sim("--track", 0, "--state", 3, "--onfoot", "--events", f, seconds=25)
     check(d["meOn"] == 1 and d["jetNow"] == 2 and d["jetLanded"] == 0, "on foot; two snipers stay up", (d["meOn"], d["jetNow"], d["jetLanded"]))
     check(d["snipes"] >= 10 and 0 < d["snipeHits"] < d["snipes"] and d["meHp"] < 100, "they shoot at you, some hit", (d["snipes"], d["snipeHits"], d["meHp"]))
@@ -900,7 +968,7 @@ def headshots_numbers_bloom_and_recoil():
     hit you land puts up a number; firing opens the crosshair (bloom) and the view climbs (recoil), both settling."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -464 70 -193  to -480 9 -185  k 2  stay  on time 1\n")   # (3.6.10.70 the tall one in the row along the road)
     body = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimmini", "--gun", 2, "--events", f, seconds=20)
     head = sim("--track", 0, "--state", 3, "--onfoot", "--ads", "--aimhead", "--gun", 2, "--events", f, seconds=20)
     # (2.9.9.30 the AK is automatic: its quick hits run together into fewer numbers, so it's the rounds it took that tell)
@@ -1397,7 +1465,7 @@ def race_starts_in_the_files_weather():
         open(f, "w").write("event sky weather  wx storm  over 0.5  laps 1  delay 0  times once  chance 100  by player  on lap\n"
                            "event later weather  wx clear  over 20  laps 2  delay 0  times once  chance 100  by player  on lap\n")
         for secs in (0.2, 6):
-            r = sim("--track", 3, "--weather", 0, "--state", 3, "--auto", "--events", f, seconds=secs)
+            r = sim("--track", 3, "--weather", 0, "--state", 3, "--auto", "--wxscript", "--events", f, seconds=secs)
             check(r["weather"] == 3 and r["wxMix"] >= 1, "%.1f s in: in the storm the file starts in, not turning to it" % secs, (r["weather"], r["wxMix"]))
         out = subprocess.run(["timeout", "3", SERVER, "--port", "27993", "--track", "3", "--weather", "0", "--events", d], capture_output=True, text=True).stdout
         check("phase LOBBY  track 3 (MIDNIGHT MILE)  weather 3" in out, "the lobby waits in the file's starting sky", out[-300:])
@@ -1664,19 +1732,19 @@ def options_video_settings_change_and_are_remembered():
     d = run(*_presses("F1", "TAB", "RIGHT", "ESCAPE"))
     check(d["full"] == 1, "display toggles to full screen", d["full"])
     check(d["bright"] == 85, "brightness starts at 85%", d["bright"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.4: DETAIL; 3.6.10.56 MOTION BLUR and DEPTH OF FIELD after it, the last rows)
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "ESCAPE"))   # (3.6.10.73 one UP more: RAY TRACED LIGHTING is the last row now)   # (3.4: DETAIL; 3.6.10.56 MOTION BLUR and DEPTH OF FIELD after it, the last rows)
     check(d["bright"] == 75, "brightness: two steps down is 75%", d["bright"])
     d = run()
     check(d["bright"] == 75, "and it is remembered", d["bright"])
     check(d["fx"] == [100, 100, 100], "water rings, splash mist and grass start at 100%", d["fx"])
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "UP", "LEFT", "LEFT", "UP", "RIGHT", "UP", "LEFT", "LEFT", "LEFT", "LEFT", "ESCAPE"))
     check(d["fx"] == [0, 125, 50], "grass two steps down, mist one up, rings off", d["fx"])
     d = run()
     check(d["fx"] == [0, 125, 50], "and they are remembered", d["fx"])
     d = run("--state", 3, "--mode", 1, *_presses("ESCAPE", "F1", "ESCAPE"))
     check(d["state"] == 4, "from the pause menu, options return to the pause menu", d["state"])
     check(d["detail"] == 1 and d["gunTexVerts"] > 3000, "3.4 DETAIL starts at HIGH on a desktop: the AK, sniper and grenade wear their textures", (d["detail"], d["gunTexVerts"]))
-    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "RIGHT", "ESCAPE"))
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "UP", "RIGHT", "ESCAPE"))
     check(d["detail"] == 0 and d["gunTexVerts"] == 0, "DETAIL to LEAN: the plain models (what the 360, phones and the web always use)", (d["detail"], d["gunTexVerts"]))
     d = run()
     check(d["detail"] == 0, "and it is remembered", d["detail"])
@@ -1717,11 +1785,11 @@ def touch_buttons_drive_the_car_and_the_menus():
     d = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", seconds=5)
     check({"GAS", "BRAKE", "NITRO", "DRIFT", "II"} <= set(d["touchBtns"].split(",")) and "<" not in d["touchBtns"] and "ROCKET" not in d["touchBtns"] and "WEAPON" not in d["touchBtns"], "the race screen has gas, brake, nitro and drift buttons (2.9.5 a steering stick, not < >); ROCKET only with rockets, no WEAPON in the car", d["touchBtns"])
     check(d["dist"] > 40, "a finger held on GAS drives the car", d["dist"])
-    left = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", -1, seconds=4)
-    right = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 1, seconds=4)
+    left = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", -1, seconds=3)
+    right = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 1, seconds=3)
     check(left["heading"] > 0.5 and right["heading"] < -0.5, "2.9.5 the steering stick: thumb left and right steer opposite ways", (left["heading"], right["heading"]))
-    part = [sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 0.3, "--steersens", s, seconds=4)["heading"] for s in (50, 100, 200)]
-    check(part[0] > part[1] > part[2] and part[2] < right["heading"] + 0.5, "a third of the way: STEERING SENSITIVITY turns it less, more and nearly fully", part)
+    part = [sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--touchhold", "GAS", "--touchsteer", 0.3, "--steersens", s, seconds=3)["heading"] for s in (50, 100, 200)]
+    check(part[0] > part[1] > part[2] and part[2] < right["heading"] + 0.5, "(3.6.10.70 three seconds: by four the circle reached the houses by the road) a third of the way: STEERING SENSITIVITY turns it less, more and nearly fully", part)
     b = sim("--touch", "--state", 3, "--mode", 1, "--track", 1, "--steerbuttons", "--touchhold", "GAS", "--touchhold", "<", seconds=4)
     check("<" in b["touchBtns"].split(",") and b["heading"] > 0.5, "TOUCH STEERING: BUTTONS brings back < and >", (b["touchBtns"], b["heading"]))
     o = sim("--touch", "--tap", "0.3:OPTIONS", "--tap", "0.6:VIDEO", "--tap", "0.9:STICKS", "--tap", "1.2:>", "--tap", "1.5:DOWN", "--tap", "1.8:DOWN", "--tap", "2.1:>", seconds=2.5)
@@ -2203,13 +2271,13 @@ def render_high_detail_puts_textures_on_the_guns():
     _shot("detail_high", *(args + ("--detail", 1))); a, ja = _shot.last
     _shot("detail_lean", *(args + ("--detail", 0))); b, jb = _shot.last
     check(ja["gunTexMade"] >= 18 and jb["gunTexMade"] == 0, "HIGH makes the textures (three each for all six guns of the pack: 3.6.7); LEAN makes none", (ja["gunTexMade"], jb["gunTexMade"]))
-    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+    n = min(len(a), len(b)); diff = sum(1 for i in range(0, n - 2, 3) if max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2])) > 40) / (n / 3)   # (3.6.10.73 any channel: blue alone was barely over the floor, and the road lit by the sun at last tipped it under)
     between(diff, 0.002, 0.12, "the gun looks different, the rest of the picture does not (share of pixels apart)")
     for g, name in ((1, "Makarov"), (3, "Suomi"), (4, "shotgun")):   # (3.6.7 the other three in your hands)
         ga = args[:args.index("--gun") + 1] + (g,) + args[args.index("--gun") + 2:]
         _shot("detail_high_%d" % g, *(ga + ("--detail", 1))); a = _shot.last[0]
         _shot("detail_lean_%d" % g, *(ga + ("--detail", 0))); b = _shot.last[0]
-        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n, 3) if abs(a[i] - b[i]) > 40) / (n / 3)
+        n = min(len(a), len(b)); diff = sum(1 for i in range(0, n - 2, 3) if max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2])) > 40) / (n / 3)   # (3.6.10.73 any channel: blue alone was barely over the floor, and the road lit by the sun at last tipped it under)
         between(diff, 0.002, 0.12, "the %s looks different on HIGH, the rest of the picture does not" % name)
 
 
@@ -2398,15 +2466,15 @@ def foot_sprint_and_roll_cost_stamina():
 def foot_jump_is_a_snappy_arc():
     d = sim(*FOOT, "--holdat", "1.0:Space", seconds=2.5)
     check(d["fJumps"] == 1 and d["fMantles"] == 0, "Space jumps (nothing in front to climb)", (d["fJumps"], d["fMantles"]))
-    between(d["fPeak"], 0.85, 1.15, "jump height (m)")
-    between(d["fAirT"], 0.45, 0.65, "time in the air (s)")
+    between(d["fPeak"], 1.15, 1.45, "jump height (m; 3.9.0 higher and floatier, the user's Narrow One)")
+    between(d["fAirT"], 0.6, 0.8, "time in the air (s)")
     check(d["fLands"] == 1 and d["fAir"] == 0 and abs(d["walkY"] - d["fGround"]) < 0.05, "and lands back on the ground", (d["fLands"], d["walkY"], d["fGround"]))
     held = sim(*FOOT, "--hold", "Space", seconds=2.5)
     check(held["fJumps"] == 1, "one jump per press", held["fJumps"])
     still = sim(*FOOT, "--holdat", "1.0:Space", seconds=1.05)
     air = sim(*FOOT, "--holdat", "1.0:Space", "--holdat", "1.05:A:0.5", seconds=1.55)
     side = math.hypot(air["walkX"] - still["walkX"], air["walkZ"] - still["walkZ"])
-    between(side, 0.2, 2.0, "a little air control: steering mid-jump moves you, but not like running (m)")
+    between(side, 1.0, 3.0, "3.9.0 real air control: steering mid-jump takes you a good way (m)")
     run = sim(*FOOT, "--hold", "W", "--holdat", "1.5:Space", seconds=1.75)
     check(run["fAir"] == 1 and run["walkSpeed"] > 4.5, "a running jump keeps its speed", (run["fAir"], run["walkSpeed"]))
 
@@ -2454,20 +2522,46 @@ def foot_mantle_onto_a_car():
 
 
 @test
+def render_people_move_with_real_animation():
+    """3.9.0 (the user: "i just feel like our movement is from 1998"; his Universal Animation Library, Quaternius, CC0):
+    people on foot are one skinned mannequin moved by baked clips (anim_ual.h from tools/bake_anims.py): standing,
+    walking, jogging and sprinting blended by speed in step with the stride, the arms reaching for the gun where the
+    pose system holds it. --oldbody draws the old body. 3.9.2 drawn on the graphics card in two halves of ten bones each
+    (the legs and hips; the chest, head and arms), so the 360 draws it too; backing away plays the run clips backwards."""
+    u = open(os.path.join(ROOT, "src", "ualbody.h")).read()
+    check("const bool back = fabsf(f.moveAng) > 1.7f;" in u and "(back ? -1.0f : 1.0f) * f.stride" in u, "backing away: the clips run backwards")
+    h = open(os.path.join(ROOT, "src", "anim_ual.h")).read(1200)
+    check("CC0" in h and "NJ = 23" in h, "the clips and the mannequin are baked in, CC0", h[:200])
+    check(os.path.exists(os.path.join(ROOT, "tools", "bake_anims.py")), "the tool that bakes them")
+    _shot("anim_run", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--hold", "UP", "--skip", 70)
+    d = _shot.last[1]["ualBody"]
+    check(d[0] > 0 and d[2] == 0, "the animated body drawn, every vertex sound", d)
+    check(d[3] in (2, 3), "running: the jog or the sprint clip", d)
+    check(d[5] > 0 and d[6] > 500 and d[7] > 5000, "3.9.2 bent on the graphics card in two halves of ten bones (the 360's way too)", d)
+    _shot("anim_rifle", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--skip", 120)
+    d = _shot.last[1]["ualBody"]
+    check(d[0] > 0 and d[4] < 0.02, "a rifle in both hands: the right hand on its grip", d)
+    _shot("anim_old", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--oldbody", "--skip", 30)
+    check(_shot.last[1]["ualBody"][0] == 0, "--oldbody: the old body", _shot.last[1]["ualBody"])
+
+
+@test
 def on_foot_you_move_like_a_person():
-    """3.6.10.64 (the user: the player feels super clanky around the world now that everything else is good): a run-up to
-    speed and a stop that takes a step (were a seventh and a sixth of a second), a change of way that arcs round, a plant
-    when you turn right round at a run, the body leaning into a turn, feet set on the ground under them, and footsteps
-    that sound like the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground."""
+    """3.6.10.64 (the user: the player feels super clanky): feet set on the ground under them, and footsteps that sound like
+    the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground. 3.9.0 (the user:
+    "our movement is from 1998", make it feel like Narrow One): at running speed in a tenth of a second, stopped as fast,
+    a reversal straight back with no plant. --oldmove keeps the 3.6.10.64 run-up, stop, plant and arcing turn to compare."""
     d = sim(*FOOT, "--holdat", "0.8:W:2.0", seconds=4.5)
     t90, stop = d["footFeel"][0], d["footFeel"][1]
-    between(t90, 0.18, 0.40, "a run-up to nine-tenths of running speed (s)")
-    between(stop, 0.15, 0.40, "and a stop that takes a step or two (s)")
+    between(t90, 0.03, 0.15, "at nine-tenths of running speed at once (s)")
+    between(stop, 0.03, 0.15, "and stopped at once (s)")
     check(d["footSteps"][0] >= 5 and sum(d["footSteps"][1:]) == 0, "footsteps on the road: hard ground", d["footSteps"])
     r = sim(*FOOT, "--holdat", "0.8:W:2.0", "--holdat", "2.8:S:1.0", seconds=4.5)
-    check(r["footFeel"][4] >= 1, "turned right round at a run: a plant and a push back", r["footFeel"])
-    t = sim(*FOOT, "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
-    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "a turn at a run arcs round, the body leaning in (not over)", t["footFeel"])
+    check(r["footFeel"][4] == 0, "turned right round at a run: straight back, no plant", r["footFeel"])
+    o = sim(*FOOT, "--oldmove", "--holdat", "0.8:W:2.0", seconds=4.5)
+    between(o["footFeel"][0], 0.18, 0.40, "--oldmove: the old run-up (s)")
+    t = sim(*FOOT, "--oldmove", "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
+    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "--oldmove: a turn at a run arcs round, the body leaning in", t["footFeel"])
     g = sim("--track", 1, "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
     check(g["footSteps"][1] >= 2 and g["footDust"] >= 1, "off the road: grass underfoot, and a sprint kicks up a little dust", (g["footSteps"], g["footDust"]))
     check(g["footPlant"][0] > 20 and g["footPlant"][1] < 0.46, "the feet are set on the ground under them", g["footPlant"])
@@ -2563,7 +2657,7 @@ def rarity_tiers_on_the_guns_lying_about():
     a = sim(*SHOW, "--seed", 7, seconds=3); b = sim(*SHOW, "--seed", 7, seconds=3); c = sim(*SHOW, "--seed", 8, seconds=3)
     tiers = lambda d: [tuple(int(v) for v in x.split(":")) for x in d["dropRar"].split(";")]
     check(a["dropRar"] == b["dropRar"] and len(tiers(a)) == 12, "the same seed, the same tiers", (a["dropRar"], b["dropRar"]))
-    check(all(r == 0 for k, r in tiers(a) if k >= 6), "medkits and armour have no tier", a["dropRar"])
+    check(all(r == 0 for k, r in tiers(a) if k >= 7), "medkits and armour have no tier", a["dropRar"])   # (3.6.10.70 7 and up: kind 6 is the sniper rifle since 2.9.9.29, and may have a tier; it had drawn none till now)
     check(a["x"] == b["x"] and a["z"] == b["z"], "and the same drive", (a["x"], b["x"]))
     allt = set()
     for t in range(4):
@@ -2793,6 +2887,67 @@ def free_roam_builds_ramps_with_flowers():
     check(a["maxAir"] > 0.4 and b["maxAir"] < 0.1, "driving over it: airborne (s in the air, with and without)", (a["maxAir"], b["maxAir"]))
     d = sim("--track", 0, "--state", 3, "--mode", 0, "--flowers", 50, "--holdat", "4:V:0.1", seconds=6)
     check(d["craftMade"] == 0 and d["roamFlowers"] == 50, "not in a race", (d["craftMade"], d["roamFlowers"]))
+
+
+@test
+def houses_look_like_houses():
+    """3.6.10.72 (the user: the breaks and badly lined-up textures spoil it). A Victorian house's walls are a home's
+    (material 2.25): no shopfront on its ground floor, windows there too; its bay window its own colour (the shader
+    picks a wall's finish from the colour, and the bay's was a shade off, so brick met plaster); a painted door in a
+    white surround with a fanlight, up stone steps (it was a pale slab the steps' colour). Every window not in a
+    shopfront has a frame and a sill, a house's its glazing bars; most houses are painted weatherboard."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("const float HOME = 2.25f;" in w and "eave, pc, HOME, slate, 3, true)" in w and "pc * 1.05f, 2, trim" not in w, "a house's walls and bay are a home's, the bay in the house's own colour")
+    check("DOOR[(int)(br.f() * 5.99f)]" in w and "(the fanlight's glass)" in w, "a painted door in a surround")
+    check("bool home = vMat > 2.15;" in sh and "if(vUV.y < 3.3 && !home){" in sh and "bool street = vUV.y < 3.3 && !home;" in sh, "no shopfront on a house")
+    check("float frame = 0.0, sill = 0.0;" in sh and "kind == 4){   // 3.6.10.72 weatherboard" in sh, "window frames and sills; weatherboard")
+    d = sim("--track", 0, "--state", 3, seconds=0.2)
+    check(d["styled"][0] > 100, "Hilltop's houses are still built", d["styled"])
+
+
+@test
+def the_buildings_line_the_road():
+    """3.6.10.70 (the user: the buildings should run along the road, not stand in a grid, and the paths should make
+    sense and serve them). Along both sides of the road a row of buildings faces it, turned to its line, fronts on the
+    promenade, a passage between each two; a service lane runs behind the row all along the road, and the grid's
+    backstreets start behind that. Nothing stands on a backstreet or on the lane (world_dump_has_secrets checks that)."""
+    for tr, least in ((0, 120), (1, 40), (3, 120)):
+        d = sim("--track", tr, "--state", 3, seconds=0.2)
+        check(d["frontRow"] >= least, "track %d: a row of buildings along the road" % tr, d["frontRow"])
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("cityBuilding(p.x, p.z, p.hx, p.hz, p.ht, p.col, p.ct, p.uOff, outs[k], p.front, p.ang)" in w, "each built turned to the road")
+    sh = open(os.path.join(ROOT, "src", "shaders.h")).read(); lean = open(os.path.join(ROOT, "xenon", "lean_shaders.py")).read()
+    check("smoothstep(46.5, 47.5, vUV.y)" in sh and "abs(vUV.y - 44.0)" in sh, "the backstreets start behind the service lane, which follows the road")
+    check("abs(vUV.y - 44.0)" in lean, "the 360 paints the lane too")
+
+
+@test
+def no_nitro_flames_off_a_jetski():
+    """3.8.6 (the user: "nitro flames are all wrong over water. could probably be taken off the jetski"). In a race on the
+    water the cars are the skis' stand-ins: their nitro draws no jets of flame and throws no sparks or smoke. The
+    boost's shove on the camera, its sound and the HUD stay."""
+    sc = open(os.path.join(ROOT, "src", "scene.h")).read(); up = open(os.path.join(ROOT, "src", "update.h")).read()
+    check("if (c.boost < 0.25f || c.dead || marine::on()) return;" in sc, "no jets drawn on a ski")
+    check("if (!marine::on()) for (int w = -1; w <= 1; w += 2) {" in up and "r.car.boost < 0.25f || marine::on()" in up, "no flames thrown off yours or another player's")
+    check("fovKick = std::max(fovKick, 7.5f * player.boost);" in up, "the boost's shove stays")
+
+
+@test
+def the_jetski_sits_in_the_water():
+    # 3.6.10.69 (the user: the jetski needs to look slightly submerged, it looked above the water). Every ski and its
+    # rider are drawn through jet::shownAt, offset from where the physics floats it, and less so up on the plane.
+    # 3.8.6 the user's own tuning (their jetski.cfg, "check the ride height"): drawn 17 cm higher than it floats
+    out = subprocess.run([BIN, "--jetcfg"], capture_output=True, text=True, timeout=30).stdout
+    vals = dict(l.split(" = ") for l in out.splitlines() if " = " in l)
+    sink, plane = float(vals["DRAW_SINK"]), float(vals["DRAW_SINK_PLANE"])
+    check(-0.3 <= sink <= 0.0 and 0 < plane < 0.3, f"drawn {sink} m low (above, as the user tuned it), {plane} m less on the plane")
+    doc = open(os.path.join(ROOT, "docs", "jetski.cfg")).read()
+    check("DRAW_SINK =" in doc and "DRAW_SINK_PLANE =" in doc, "jetski.cfg documents both")
+    for f in ("jetski.h", "marine.h"):
+        s = open(os.path.join(ROOT, "src", f)).read()
+        check("translate(pos), rotY(yaw)" not in s and "translate(s.pos), rotY" not in s and "translate(s->pos), rotY" not in s,
+              f"{f}: no ski or rider placed at its floating height")
+        check(s.count("shownAt(") >= 3, f"{f}: drawn through shownAt")
 
 
 @test
@@ -3057,6 +3212,9 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
     check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
     check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
+    # 3.8.6 (the user: "i can ride through the jumps") from its tall end it is a steel block: you run into it and stop
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3 reverse", True), *at, seconds=9)
+    check(d["seaJumps"][2] >= 1 and d["jskiMaxAir"] < 0.1 and d["jskiPos"][0] < 260, "a jump's end: stopped by it, not through it", (d["seaJumps"], d["jskiMaxAir"], d["jskiPos"]))
     # the swell bares a shallow one now and then: some runs at it fly, some skim
     hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
     check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
@@ -3113,7 +3271,7 @@ def motion_blur_and_depth_of_field_are_settings_that_keep():
     d = sim("--track", 0, "--state", 3, "--mb", 2, 0, seconds=0.2)
     check(d["camfx"] == [2, 0], "--mb sets them", d["camfx"])
     run = _home()
-    d = run(*_presses("F1", "TAB", "UP", "UP", "RIGHT", "UP", "LEFT", "ESCAPE"))   # (the last two rows: MOTION BLUR up to HIGH; DEPTH OF FIELD can't change without OpenGL 4, as in these headless runs)
+    d = run(*_presses("F1", "TAB", "UP", "UP", "UP", "RIGHT", "UP", "LEFT", "ESCAPE"))   # (the last two rows: MOTION BLUR up to HIGH; DEPTH OF FIELD can't change without OpenGL 4, as in these headless runs)
     check(d["camfx"] == [2, 1], "MOTION BLUR to HIGH on the video page; DEPTH OF FIELD stays (no OpenGL 4 here)", d["camfx"])
     d = run()
     check(d["camfx"] == [2, 1], "and remembered", d["camfx"])
@@ -3125,7 +3283,7 @@ def render_the_facades_are_drawn_at_start():
     shutters, air conditioners, ivy, cracked plaster, drainpipes, window boxes, an old painted advert, rising damp), a
     texture array made at start-up and laid over the walls by the world's shader (PC, phones, web; not the 360)."""
     _shot("facades", "--track", 0, "--state", 3)
-    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 12, "twelve layers made", _shot.last[1]["facadeLayers"])
+    if getattr(_shot, "last", None): check(_shot.last[1]["facadeLayers"] == 19, "twelve layers made, and (3.8.3, 3.8.4) the walls' seven textures", _shot.last[1]["facadeLayers"])
 
 
 @test
@@ -3502,7 +3660,7 @@ def free_roam_puts_snipers_on_the_roofs():
     check(d["lasers"] >= 1, "and paints you with its laser", d["lasers"])
     j = d["jetPos"]; m = d["mePos"]
     check(j[1] - m[1] > 6, "up on a roof", j[1] - m[1])
-    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=75)
+    c = sim("--noeyes", "--track", 1, "--state", 3, "--mode", 1, "--roofnow", seconds=66)   # (3.6.10.70 the next is due at 66.7 s, and now finds a roof that sees you)
     check(c["roofSnipers"] == 1 and c["jetNow"] == 0 and c["snipes"] == 0, "you in the car: no shots, and it leaves", (c["roofSnipers"], c["jetNow"], c["snipes"]))
 
 
@@ -3543,7 +3701,7 @@ def the_sand_elemental():
     n = sim("--trackfile", os.path.join(ROOT, "tracks", "frostbite.fcft"), "--state", 3, "--auto", seconds=60)
     check(n["elemRises"] == 0, "no Sand Elemental on the ice", n["elemRises"])
     check(d["elemBodyVerts"] > 1500, "2.9.9.23 one skinned body of sand and rock", d["elemBodyVerts"])
-    check(d["elemWaded"] > 5, "2.9.9.23 it wades through the sand to the ruins it smashes", d["elemWaded"])
+    check(d["elemWaded"] > 2, "2.9.9.23 it wades through the sand to the ruins it smashes", d["elemWaded"])   # (3.6.10.70 the ruins stand in rows by the road now: a shorter wade to them)
 
 
 @test
@@ -3755,15 +3913,21 @@ def buildings_come_down():
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
     def run(body, track=0, secs=6):
         open(f, "w").write(body); return sim("--track", track, "--state", 3, "--events", f, seconds=secs)
-    d = run("event c1 collapse at -147 0 -93 on time 1\nevent c2 collapse at -147 0 -93 on time 2\n")
+    # (3.6.10.70 the buildings face the road now: the one at -147 -93 stands at -144 -110)
+    d = run("event c1 collapse at -144 0 -110 on time 1\nevent c2 collapse at -144 0 -110 on time 2\n")
     check(d["lots"] > 100 and d["fallen"] == 1, "a building comes down on its cue, and only once", (d["lots"], d["fallen"]))
-    d = run("event r rocket at -200 30 -150 to -147 21 -93 fells on time 1\n")
+    d = run("event r rocket at -200 30 -150 to -144 21 -110 fells on time 1\n")
     check(d["fallen"] == 1, "a rocket aimed at it with fells brings it down", d["fallen"])
-    d = run("event r rocket at -200 30 -150 to -147 21 -93 on time 1\n")
+    d = run("event r rocket at -200 30 -150 to -144 21 -110 on time 1\n")
     check(d["fallen"] == 0, "without fells it only blows up", d["fallen"])
-    d = run("event r rocket to -147 21 -93 fells from nearest on time 1\n", secs=8)
+    d = run("event r rocket to -144 21 -110 fells from nearest on time 1\n", secs=8)
     check(d["fallen"] == 1, "a rocket from the nearest Warden's cannon brings it down", d["fallen"])
-    d = run("".join("event c%d collapse at %d 0 %d on time 1\n" % (i, x, z) for i, (x, z) in enumerate([(-147, -93), (-12, 69), (-93, -39), (-66, 15), (-12, -66), (-120, -66)])))
+    # 3.6.10.71 (the user: a falling building dragged its neighbours' corners to the ground). Lots turn with their
+    # buildings, and the shaders flatten only inside the turned lot (1 m to the sides, where the next stands 2 m off)
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); c = open(os.path.join(ROOT, "src", "collapse.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("l.ang += ang" in w and "l.hx = ax * hx" not in w, "a lot turns with its building (not the square round it)")
+    check("float hideAt(vec3 p, vec4 b, float gy, float a)" in sh and "uHideA" in c and "l.hx + 1.0f" in c, "the flattening is turned with the lot and stops 1 m to its sides")
+    d = run("".join("event c%d collapse at %d 0 %d on time 1\n" % (i, x, z) for i, (x, z) in enumerate([(-144, -110), (-129, -93), (-12, 69), (-93, -39), (-66, 15), (-12, -66), (-120, -66)])))   # (3.6.10.71 buildings that stand there now)
     check(d["fallen"] == 4, "four a race at most", d["fallen"])
     open(f, "w").write("event c collapse at 0 0 0 on time 1\n"); e = sim("--space", "--state", 3, "--events", f, seconds=6)
     check(e["lots"] == 0 and e["fallen"] == 0, "the space track has no town to bring down", (e["lots"], e["fallen"]))
@@ -3795,7 +3959,7 @@ def wardens_shoot_buildings_after_a_misfire():
     A Warden that never misfires never does."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event r rocket to -147 21 -93 fells from nearest on time 1\n")
+    open(f, "w").write("event r rocket to -144 21 -110 fells from nearest on time 1\n")
     d = sim("--track", 0, "--state", 3, "--auto", "--nobotguns", "--events", f, seconds=100)
     check(d["wardenShots"] >= 2, "after its misfire it keeps shooting at buildings", d["wardenShots"])
     check(1 <= d["wardenFells"] <= 2 and d["fallen"] == 1 + d["wardenFells"], "they come down, but one collapse is kept back", (d["wardenFells"], d["fallen"]))
@@ -3908,6 +4072,9 @@ def no_code_is_swallowed_by_a_comment():
             # 3.6.10.66 also an if, a for, a return, or a plain call after a note's closing bracket (the landing's rumble and a sea
             # jump's clearing had gone that way, unseen since 3.6.10.52)
             elif re.search(r'\)\s+(if \(|for \(|while \(|return\b[^.]*;|[A-Za-z_][\w:]*\([^()]*(\([^()]*\))?[^()]*\);)\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.6.10.70 and assignments: a note at the end of `continue; Eye e;` took the new eyeball's whole set-up with it
+            elif re.search(r'\)\s+[A-Za-z_][\w.]*\s*[-+*/]?=\s*[^;=]+;.*;\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.9.1 and a compound one: `(3.9.0 it keeps up with you) pv.x += ...;` took the camera's follow with it (the user: it moved in chunks)
     check(not bad, "no calls inside a trailing comment", bad[:5])
 
 
@@ -3980,8 +4147,126 @@ def the_town_has_all_kinds_of_buildings():
     n = 0
     for t in range(NTRACKS):
         e = sim("--track", t, "--state", 3, seconds=0.1); n += e["buildingKinds"][6]
-        check(e["propTris"] < 400000, "track %d: props within budget" % t, e["propTris"])
+        check(e["propTris"] - e["propPc"] < 400000 and e["propTris"] < 520000, "track %d: props within budget (the 360's: without the PC's shopfronts and real windows)" % t, (e["propTris"], e["propPc"]))
     check(n > 0, "warehouses by the water somewhere", n)
+
+@test
+def shops_have_real_rooms_behind_their_windows():
+    """3.7.3 (the user: build the real interior). On a PC, the street walls of town buildings on level ground open where
+    the shader drew the shop windows: real openings, each with its reveal and a pane of glass (material 7, drawn
+    see-through), and shops behind two or three bays wide (a grocer, a cafe, a clothes shop), lit, that the ray tracer
+    sees. In their own mesh, so the props' budget (the 360's) is untouched; kept in the track cache with the neon."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read(); tc = open(os.path.join(ROOT, "src", "trackcache.h")).read()
+    check("void shopFront(" in w and "bo.glass.quad(" in w and "skip |= 1u << i" in w, "the shopfront is opened and the shops built behind it")
+    check("} else if(m==7){" in sh and "vMat > 3.05 && vMat < 3.2" in sh, "the glass and the rooms have their own shading")
+    check("&w.shopIn, &w.shopGlass" in tc and "a.vec(w.neon)" in tc, "the shops and the neon are kept in the track cache")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 250000, "Harbour Deep's town has shops, within their own budget", (d["shopRooms"], d["shopTris"]))
+    check(d["shopSpot"][3] ** 2 + d["shopSpot"][4] ** 2 > 0.9, "a shop window faces out to the street", d["shopSpot"])
+    e = sim("--track", 0, "--state", 3, seconds=0.1)
+    check(e["propTris"] - e["propPc"] < 400000, "Hilltop's props still within the 360's budget with its shopfronts opened", (e["propTris"], e["propPc"]))
+
+
+
+@test
+def town_windows_are_real_on_the_street():
+    """3.8.2 (the user: "are we moving away from shaders and actually having textures and walls in the buildings. at the
+    moment it looks like glass distortion"). On a PC the street faces' lower floors (REAL_FLOORS) are built again with a
+    real hole where the shader painted each window: a reveal, a pane of glass and a room behind (windowFace), its back
+    wall in the world's mesh so a far window is never a hole. Every other window's painted room is seen from a fixed
+    point out from the glass, not from the camera, so it is a still picture and no longer swims as you move."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("void windowFace(" in w and "skip | real" in w and "in4(bo.mb, 0.04f, L - 0.04f, D + 0.02f" in w, "the street faces get real windows and rooms")
+    check("vec3 dir = -V;" not in sh and "vec3 d = normalize(vec3((f.x - 0.5)*cell.x, (f.y - 0.62)*cell.y, 2.6));" in sh, "the painted rooms are still pictures")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["facade"][0] > 500000, "the rooms add to the façade's mesh", d["facade"])
+
+
+@test
+def render_walls_have_real_textures():
+    """3.8.3 (the user: "actually having textures and walls in the buildings"). On a PC the walls' brick, stone, concrete,
+    steel and weatherboard are textures drawn once at the start (facades.h buildWalls: colour, and height for the
+    light to fall across), tiling in the wall's own metres and mipmapped, in place of the pattern the shader worked out
+    pixel by pixel. --nowalltex draws the old way, to compare: the two pictures differ on the walls."""
+    f = open(os.path.join(ROOT, "src", "facades.h")).read(); sh = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check("static void buildWalls(" in f and "WALL0 = N" in f, "the walls' textures are drawn")
+    check("if(uWallTex > 0.5){" in sh and "textureGrad(uFacade, vec3(tu, L), gx, gy)" in sh, "the shader reads them")
+    _shot("walltex_on", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--cam", 512, 10.0, -247, 521, 11.5, -252); a = _shot.last[0]
+    _shot("walltex_off", "--track", 4, "--state", 3, "--noeyes", "--rt", 0, "--nowalltex", "--cam", 512, 10.0, -247, 521, 11.5, -252); b = _shot.last[0]
+    check(_shot.last[1]["facadeLayers"] == 19, "nineteen layers", _shot.last[1]["facadeLayers"])
+    if a is not b:
+        diff = sum(1 for p, q in zip(a, b) if abs(p - q) > 12)
+        check(diff > 2000, "the textured walls look different from the old pattern", diff)
+
+
+@test
+def shops_can_be_walked_into():
+    """3.8.5 (the user: walk-in interiors). On a PC a building with shops on one face has a door in each shop (1.1 m:
+    a person, not a car) and collision boxes made around them: the glass and the wall either side of the doors, the
+    bays at the ends, over the shops, behind them, the walls between shops, counters and gondolas. Along the first
+    door's middle, from 1.5 m out to 2 m in, nothing is solid at 1 m up; its glass is."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("auto doorAt = [&]" in w and "cbox(0, L, t1, depth, y0, top)" in w, "the shops have doors and their boxes")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    check(d["shopDoors"][0] >= 10, "Harbour Deep's shops have doors", d["shopDoors"])
+    check(d["shopDoors"][1] == 0, "the way in through the first door is clear", d["shopDoors"])
+    check(d["shopDoors"][2] == 1, "the glass beside it is solid", d["shopDoors"])
+
+
+
+@test
+def render_phones_have_the_shops_too():
+    """3.8.5 (the user: "phones and 360 too"). The OpenGL ES build (Android; the web) builds the shops, their doors and
+    one real floor of windows, lighter: the rooms in the façade's squares, drawn near you in the chunked world, the
+    goods on the shelves as one block each, the sills on the street faces' lowest floors. The 360 keeps none (its
+    props' budget). Looking into a shop on Bayside it draws the room, not the street behind it."""
+    gles = os.path.join(ROOT, "fogcityfury-gles")
+    if not os.path.exists(gles):
+        check(False, "fogcityfury-gles is built (make gles)")
+        return
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); sc = open(os.path.join(ROOT, "src", "scene.h")).read()
+    check("static constexpr bool LITE = true;" in w and "MB& room = LITE ? bo.fac : bo.shop;" in w, "the phones' shops are lighter")
+    check("W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 150.0f);" in sc, "and drawn in the chunked world")
+    p = subprocess.run([gles, "--sim", "--seconds", "0.1", "--track", "1", "--state", "3"], capture_output=True, text=True, timeout=120)
+    d = json.loads(p.stdout.strip().splitlines()[-1])
+    check(d["shopRooms"] >= 20 and d["shopDoors"][0] >= 5 and d["shopDoors"][1] == 0, "Bayside has shops and doors on a phone", (d["shopRooms"], d["shopDoors"][:3]))
+    check(0 < d["facade"][0] < 400000, "the phone's façades and rooms are light", d["facade"])
+    _shot("es_shop", "--track", 1, "--state", 3, "--noeyes", "--cam", -93, 8.6, -539, -89.7, 8.0, -546, binary=gles)
+
+
+@test
+def shops_in_every_district():
+    """3.8.1 (the user: shops in every district). The art deco towers (Midnight Mile) open their shops as the plain blocks
+    do (windowedBox), and the docks' warehouses and the desert's pueblos open their street face onto shops with a plain
+    wall round them (shopBox, shopFront with its wall's material), on level ground or a gentle slope."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("auto shopBox = [&]" in w and "shopFront(bo, a, b, V3(x, 0, z), 0, du, vs, ref, y0, b1, gy, wc, deep, sr, wm, b1)" in w, "the styled buildings open shops")
+    d = sim("--track", 3, "--state", 3, seconds=0.1)
+    check(d["shopRooms"] >= 200, "Midnight Mile's art deco towers have shops", d["shopRooms"])
+    e = sim("--trackfile", os.path.join(ROOT, "tracks", "dust-bowl.fcft"), "--state", 3, seconds=0.1)
+    check(e["shopRooms"] >= 15, "the desert's pueblos have shops", e["shopRooms"])
+
+
+@test
+def town_windows_have_modelled_sills_heads_and_frames():
+    """3.8.0 (the user: proper buildings). On a PC, every window the shader paints on a town block's wall above the shop
+    row gets a real sill, a head and the sides of its frame, standing off the wall on the same 3.4 m by 3.3 m grid, so
+    they line up with the glass. A mesh of their own in 96 m squares, only the near ones drawn; in the track cache."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); tc = open(os.path.join(ROOT, "src", "trackcache.h")).read()
+    check("void facadeFace(" in w and "facadeFace(bo.fac" in w, "the façade is built on each windowed face")
+    check("&w.facade" in tc and "a.vec(w.facCells)" in tc, "and kept in the track cache")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    tris, cells, drawn = d["facade"]
+    check(tris > 100000 and cells > 10, "Harbour Deep's town has its façades, in squares", (tris, cells))
+
+
+
+@test
+def render_town_windows_drawn_near_you():
+    """3.8.0 the façades' squares near the camera are drawn, not the whole town's."""
+    _shot("facade_near", "--track", 4, "--state", 3, "--noeyes"); d = _shot.last[1]
+    check(0 < d["facade"][2] < d["facade"][0], "only the squares near you are drawn", d["facade"])
+
 
 @test
 def the_wardens_feet_are_solid():
@@ -4242,7 +4527,7 @@ def fcfedit_places_pickups_and_single_minis():
     import tempfile
     tmp = tempfile.mkdtemp()
     subprocess.run([EDIT, "--sim", "--seconds", "0.1", "--evedit", "--track", "0", "--evscript",
-                    "moment 8; lapstart; click -147 -93; click -170 -110; split; gun mg; pickup rocket -480 -175; pickup shield -470 -170; save"],
+                    "moment 8; lapstart; click -144 -110; click -146 -130; split; gun mg; pickup rocket -480 -175; pickup shield -470 -170; save"],
                    cwd=tmp, capture_output=True, timeout=120)
     f = os.path.join(tmp, "events", "track0.fcfe"); t = open(f).read() if os.path.exists(f) else ""
     check(t.count(" minis ") == 3 and t.count("  k 1 ") == 3 and t.count("gun mg") == 1, "split into three single minis, the first with a machine gun", t[:600])
@@ -4329,11 +4614,11 @@ def rooftop_snipers_warn_with_a_laser():
     run across it and it trails you and misses."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event s1 minis  at -471 70 -174  to -480 9 -175  k 2  stay  on time 1\n")
+    open(f, "w").write("event s1 minis  at -476 70 -164  to -495 9 -170  k 2  stay  on time 1\n")   # (3.6.10.70 a tall one in the row along the road)
     still = sim("--track", 0, "--state", 3, "--onfoot", "--events", f, seconds=14)
     check(still["snipes"] >= 6 and still["lasers"] >= still["snipes"] and still["minLaser"] >= 0.95, "every shot comes after a second of laser", (still["snipes"], still["lasers"], still["minLaser"]))
     check(still["laserTones"] >= still["snipes"] and still["snipeHits"] >= 1, "the note sounds as it lands on you; standing in it, you are hit", (still["laserTones"], still["snipeHits"]))
-    duck = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "4.5:W", "--events", f, seconds=14)
+    duck = sim("--track", 0, "--state", 3, "--onfoot", "--pos", -512, -190, 0, "--hold", "4.5:A", "--events", f, seconds=14)   # (3.6.10.70 across the road and in behind the far row, out of its sight)
     check(duck["laserDodged"] >= 1, "out of its sight while the laser is on you: that shot is off", duck["laserDodged"])
     across = sim("--track", 0, "--state", 3, "--onfoot", "--hold", "3:D", "--events", f, seconds=14)
     check(across["snipes"] >= 3 and across["snipeHits"] < still["snipeHits"], "running across the laser shakes it off", (across["snipes"], across["snipeHits"], still["snipeHits"]))
@@ -4346,7 +4631,7 @@ def landed_mini_wardens_fight_from_cover():
     group goes round your flank. Shooting at one in cover mostly hits the wall. All of it is the same every run."""
     import tempfile
     tmp = tempfile.mkdtemp(); f = os.path.join(tmp, "e.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -170 0 -110  k 3  on time 1\n")
+    open(f, "w").write("event m1 minis  at -147 30 -93  to -176 0 -112  k 3  on time 1\n")   # (3.6.10.70 the buildings face the road now: a landing among the new cover)
     a = ["--track", 0, "--state", 3, "--mode", 1, "--pos", -170, -80, 0, "--onfoot", "--ads", "--aimmini", "--gun", 1, "--keys", 5, "--events", f]
     d = sim(*a, seconds=30)
     check(d["covers"] >= 3 and d["flanks"] >= 1 and d["coverT"] > 3, "they take cover, move between covers, and one flanks", (d["covers"], d["flanks"], d["coverT"]))
@@ -4392,7 +4677,7 @@ def every_weapon_hurts_mini_wardens():
     d = sim("--track", 1, "--state", 3, "--mode", 1, "--minisnow", "--minishold", "--rockets", 2, "--fire", 3, seconds=8)
     check(d["rocketsFired"] == 1 and d["miniKilled"] == 1, "a rocket from the car takes it down", (d["rocketsFired"], d["miniKilled"]))
     f = os.path.join(tempfile.mkdtemp(), "ev.fcfe")
-    open(f, "w").write("event m1 minis  at -147 30 -93  to -165 0 -120  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line)
+    open(f, "w").write("event m1 minis  at -144 40 -110  to -170 0 -100  k 3  on time 1\n")   # (3.6.10.49 -170 -110 is among the new row houses now, out of hip fire's line; 3.6.10.70 the buildings face the road now: the roof at -147 -93 is gone)
     for g in range(1, 6):
         h = sim("--track", 0, "--state", 3, "--pos", -160, -98, 3.9, "--onfoot", "--hipfire", "--gun", g, "--events", f, seconds=20)
         check(h["jetDowned"] >= 2, "jetted down, gun %d from the hip: they go down" % g, h["jetDowned"])

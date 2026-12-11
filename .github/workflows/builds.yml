@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-22.04   # (glibc 2.35: older distros may need to build it themselves with make)
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev
+      - run: sudo apt-get update && sudo apt-get install -y g++ make pkg-config libsdl2-dev libgl1-mesa-dev libvulkan-dev   # (fcf 3.7: the Vulkan headers, so the Linux build has ray-traced lighting; the loader is opened at run time)
       - run: make pubdicksbg
       - name: Test (whole matches, headless)
         run: python3 tests/br_tests.py

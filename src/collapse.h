@@ -17,11 +17,14 @@ static Mesh block[MAXFALL], rubble[MAXFALL];
 static std::vector<std::pair<int, float>> keepTop;   // collision boxes cut down, and their old tops (put back at a race start)
 static int fallenTotal = 0;                          // test metric
 
+// a point in a lot's own frame (3.6.10.71 lots turn with their buildings): x along its front, z away from the road
+static void inLot(const World::Lot& l, float x, float z, float& lx, float& lz) { float c = cosf(l.ang), s = sinf(l.ang), dx = x - l.x, dz = z - l.z; lx = c * dx - s * dz; lz = s * dx + c * dz; }
+static V3 fromLot(const World::Lot& l, float lx, float lz) { float c = cosf(l.ang), s = sinf(l.ang); return V3(l.x + c * lx + s * lz, 0, l.z - s * lx + c * lz); }
 // the building under a point (its lot, 2.5 m of pavement round it), or the nearest within 14 m
 static int lotAt(V3 at) {
     int best = -1; float bd = 14;
     for (int i = 0; i < (int)W.lots.size(); i++) {
-        const World::Lot& l = W.lots[i]; float ox = std::max(fabsf(at.x - l.x) - l.hx, 0.0f), oz = std::max(fabsf(at.z - l.z) - l.hz, 0.0f), d = sqrtf(ox * ox + oz * oz);
+        const World::Lot& l = W.lots[i]; float ax, az; inLot(l, at.x, at.z, ax, az); float ox = std::max(fabsf(ax) - l.hx, 0.0f), oz = std::max(fabsf(az) - l.hz, 0.0f), d = sqrtf(ox * ox + oz * oz);
         if (d < bd) { bd = d; best = i; }
     }
     return best;
@@ -41,11 +44,11 @@ static bool collapse(V3 at) {
     if (getenv("FCF_TRACE")) fprintf(stderr, "collapse: lot %d (%.0f %.0f, %.0f m) at raceT %.2f\n", li, l.x, l.z, l.top - l.gy, raceT);
     float h = l.top - l.gy, rh = rubbleH(l);
     if (!g_noGL) {
-        MB m; m.box(l.x, l.z, l.hx, l.hz, 0, l.gy - 2, l.top, l.col, 2, l.col * 0.8f, 3); block[n].upload(m);   // (wall material: its windows)
+        MB m; m.box(l.x, l.z, l.hx, l.hz, l.ang, l.gy - 2, l.top, l.col, 2, l.col * 0.8f, 3); block[n].upload(m);   // (wall material: its windows)
         MB r; unsigned s = (unsigned)li * 2654435761u; auto rnd = [&]() { s = s * 1664525u + 1013904223u; return (s >> 8) / 16777216.0f; };
         V3 con(0.42f, 0.40f, 0.37f);
         for (int k = 0; k < 16; k++) {   // a heap: slabs and blocks, highest in the middle
-            float u = rnd() * 2 - 1, v = rnd() * 2 - 1, cx = l.x + u * l.hx * 0.85f, cz = l.z + v * l.hz * 0.85f, mid = 1 - 0.6f * std::max(fabsf(u), fabsf(v));
+            float u = rnd() * 2 - 1, v = rnd() * 2 - 1; V3 at = fromLot(l, u * l.hx * 0.85f, v * l.hz * 0.85f); float cx = at.x, cz = at.z, mid = 1 - 0.6f * std::max(fabsf(u), fabsf(v));
             float sx = 1.2f + rnd() * 3.2f, sz = 1.2f + rnd() * 3.2f, top = l.gy + rh * mid * (0.5f + 0.6f * rnd());
             r.box(cx, cz, sx, sz, rnd() * 3.14f, l.gy - 0.5f, top, (k % 3 ? con : l.col) * (0.6f + 0.35f * rnd()), 3, con * 0.7f, 3);
         }
@@ -53,7 +56,7 @@ static bool collapse(V3 at) {
     }
     n++;
     for (int i = 0; i < (int)W.boxes.size(); i++) {   // what stood on the lot is now as high as the rubble
-        Box& b = W.boxes[i]; if (fabsf(b.cx - l.x) > l.hx + 0.5f || fabsf(b.cz - l.z) > l.hz + 0.5f || b.top <= l.gy + rh) continue;
+        Box& b = W.boxes[i]; float bx, bz; inLot(l, b.cx, b.cz, bx, bz); if (fabsf(bx) > l.hx + 0.5f || fabsf(bz) > l.hz + 0.5f || b.top <= l.gy + rh) continue;
         keepTop.push_back({ i, b.top }); b.top = l.gy + rh;
     }
     blast(V3(l.x, l.gy + h * 0.3f, l.z), V3(), nearK(V3(l.x, l.gy, l.z)) * 1.2f); shake = std::max(shake, 0.6f * nearK(V3(l.x, l.gy, l.z)));
@@ -92,13 +95,20 @@ static void step(float dt) {
 // the shaders' uniforms: every program that draws the world sets them (scene.h setCommon, and both depth passes)
 static void setHide(Prog& p) {
     if (!p.has("uHideN")) return;
-    p.f1("uHideN", (float)n); float gy[4] = { 0, 0, 0, 0 };
+    p.f1("uHideN", (float)n); float gy[4] = { 0, 0, 0, 0 }, an[4] = { 0, 0, 0, 0 };
     static const char* NM[4] = { "uHide0", "uHide1", "uHide2", "uHide3" };
     for (int k = 0; k < MAXFALL; k++) {
-        if (k < n) { const World::Lot& l = W.lots[f[k].lot]; p.v4(NM[k], l.x, l.z, l.hx + 2.5f, l.hz + 2.5f); gy[k] = l.gy; }
+        if (k < n) { const World::Lot& l = W.lots[f[k].lot]; p.v4(NM[k], l.x, l.z, l.hx + 1.0f, l.hz + 2.5f); gy[k] = l.gy; an[k] = l.ang; }   // (3.6.10.71 1 m to the sides, where the next one stands 2 m off; 2.5 m front and back for steps and porches)
         else p.v4(NM[k], 0, 0, 0, 0);
     }
     p.v4("uHideY", gy[0], gy[1], gy[2], gy[3]);
+    if (p.has("uHideA")) p.v4("uHideA", an[0], an[1], an[2], an[3]);
+}
+// 3.7.1 the same for the ray tracer (rt.h setHide): 6 x 4 floats (the four boxes, their grounds, their turns); how many
+static int hideFloats(float* o) {
+    for (int i = 0; i < 24; i++) o[i] = 0;
+    for (int k = 0; k < MAXFALL && k < n && k < 4; k++) { const World::Lot& l = W.lots[f[k].lot]; o[k * 4] = l.x; o[k * 4 + 1] = l.z; o[k * 4 + 2] = l.hx + 1.0f; o[k * 4 + 3] = l.hz + 2.5f; o[16 + k] = l.gy; o[20 + k] = l.ang; }
+    return std::min(n, 4);
 }
 // the sinking blocks and the rubble, drawn with the world's programs (blocks are wall material, rubble plain)
 static void draw(Prog& walls, Prog& plain) {

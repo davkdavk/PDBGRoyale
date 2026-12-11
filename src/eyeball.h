@@ -93,7 +93,7 @@ static void step(float dt) {
         V3 me0 = me.on ? me.pos : player.pos, cf = V3(camTgt.x - camPos.x, 0, camTgt.z - camPos.z); float yw = me.on ? me.yaw : player.yaw;
         if (len(cf) < 0.1f || len(camPos - me0) > 40) cf = V3(sinf(yw), 0, cosf(yw)); cf = norm(cf); bool ok = false;   // (no camera, as in the tests: the way you face)
         for (int k = 0; k < 16 && !ok; k++) { float a = atan2f(cf.x, cf.z) + r.r(-0.9f, 0.9f), d = r.r(35, 90); float x = me0.x + sinf(a) * d, z = me0.z + cosf(a) * d;
-            if (!sandy(x, z)) continue; Eye e; e.p = V3(x, W.H(x, z) + HOVER - DEEP, z); e.seed = r.r(0, 100); e.life = r.r(10, 18); V3 to = player.pos - e.p; e.yaw = atan2f(to.x, to.z);
+            if (!sandy(x, z) || (k < 12 && !canSee(V3(x, W.H(x, z) + HOVER, z), you(), false))) continue; Eye e; e.p = V3(x, W.H(x, z) + HOVER - DEEP, z); e.seed = r.r(0, 100); e.life = r.r(10, 18); V3 to = player.pos - e.p; e.yaw = atan2f(to.x, to.z);   // (3.6.10.70 where it can see you: a row of buildings along the road hid many spots)
             eyes.push_back(e); made++; puff(V3(x, W.H(x, z), z), 40); growl(e.p, 1.0f); ok = true; }
         nextT = ok ? r.r(25, 45) : 2;
     }

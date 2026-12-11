@@ -81,15 +81,15 @@ layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel;
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos; uniform float uFogDen, uWet, uOvercast;
 uniform float uHideN; uniform vec4 uHide0, uHide1, uHide2, uHide3;   // fallen buildings (collapse.h): x, z, half sizes; ground in uHideY
-uniform vec4 uHideY;
+uniform vec4 uHideY, uHideA;   // (3.6.10.71 uHideA: each lot's turn)
 uniform float uSkin; uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5, uB6, uB7, uB8, uB9, uB10, uB11, uB12, uB13, uB14, uB15, uB16, uB17, uB18, uB19, uB20, uB21, uB22, uB23, uB24, uB25, uB26, uB27, uB28, uB29;   // (2.9.9.29 skin.h: ten bones, three rows each)
 out vec3 vP, vL, vC; out vec2 vUV; out float vMat; out vec2 vFx; out vec4 vFog;
 // a fallen building: whatever stood on its lot (above its ground) is flattened onto the ground; its rubble is drawn apart
-float hideAt(vec3 p, vec4 b, float gy){ vec2 d = abs(p.xz - b.xy); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
+float hideAt(vec3 p, vec4 b, float gy, float a){ vec2 o = p.xz - b.xy, cs = vec2(cos(a), sin(a)); vec2 d = abs(vec2(cs.x*o.x - cs.y*o.y, cs.y*o.x + cs.x*o.y)); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
 void hide(inout vec4 w){
   float g = w.y; vec3 p = w.xyz;
-  float h0 = hideAt(p, uHide0, uHideY.x)*step(0.5, uHideN), h1 = hideAt(p, uHide1, uHideY.y)*step(1.5, uHideN);
-  float h2 = hideAt(p, uHide2, uHideY.z)*step(2.5, uHideN), h3 = hideAt(p, uHide3, uHideY.w)*step(3.5, uHideN);
+  float h0 = hideAt(p, uHide0, uHideY.x, uHideA.x)*step(0.5, uHideN), h1 = hideAt(p, uHide1, uHideY.y, uHideA.y)*step(1.5, uHideN);
+  float h2 = hideAt(p, uHide2, uHideY.z, uHideA.z)*step(2.5, uHideN), h3 = hideAt(p, uHide3, uHideY.w, uHideA.w)*step(3.5, uHideN);
   g = mix(g, uHideY.x + 0.05, h0); g = mix(g, uHideY.y + 0.05, h1); g = mix(g, uHideY.z + 0.05, h2); g = mix(g, uHideY.w + 0.05, h3);
   w.y = g;
 }
@@ -161,7 +161,7 @@ _TAIL_DAY = '''  oCol = vec4(tone(mix(vFog.rgb, alb*lit + glow, vFx.x)), 1.0);
 '''
 _GROUND = '''  alb *= (0.72 + 0.56*nz)*(0.8 + 0.4*det);                    // grass, sand, rock; in town, paving with a backstreet every 27 m
   vec2 a = abs(mod(vP.xz + 660.0, 27.0) - 13.5);
-  vec3 cty = mix(vec3(0.27,0.262,0.25), vec3(0.078,0.078,0.088), clamp((3.7 - min(a.x, a.y))*4.0, 0.0, 1.0)*clamp(vUV.y - 16.5, 0.0, 1.0))*(0.6 + 0.8*det);   // vUV.y: metres to the main road; paving to its kerb
+  vec3 cty = mix(vec3(0.27,0.262,0.25), vec3(0.078,0.078,0.088), max(clamp((3.7 - min(a.x, a.y))*4.0, 0.0, 1.0)*clamp(vUV.y - 46.5, 0.0, 1.0), clamp((3.0 - abs(vUV.y - 44.0))*4.0, 0.0, 1.0)))*(0.6 + 0.8*det);   // vUV.y: metres to the main road; paving to its kerb
   float strip = clamp(vUV.x - 1.0, 0.0, 1.0);                       // the open strip along the main road: grass verge, then red brick
   vec3 prom = mix(vec3(0.40,0.20,0.14)*(0.7 + 0.6*det), alb, 1.0 - clamp(vUV.y - 13.8, 0.0, 1.0));
   cty = mix(cty, prom, strip);

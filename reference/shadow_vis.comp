@@ -1,0 +1,48 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// Visibility for one sun. 1 = lit, 0 = shadowed.
+// Dispatch groups of 8x8 over the visibility target (half-res on Ultra Low).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uDepth;
+layout(set = 0, binding = 1) uniform accelerationStructureEXT uTlas;
+layout(set = 0, binding = 2, r8) uniform writeonly image2D uVis;
+
+layout(push_constant) uniform Push {
+    mat4  invViewProj;
+    vec3  sunDir;     // toward the light, world space
+    float sunAngle;   // radians; 0 = hard
+    vec2  depthSize;
+    float tMax;
+    float bias;
+} pc;
+
+vec3 worldFromDepth(vec2 uv, float d) {
+    vec4 c = pc.invViewProj * vec4(uv * 2.0 - 1.0, d, 1.0);
+    return c.xyz / c.w;
+}
+
+void main() {
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(uVis);
+    if (pix.x >= size.x || pix.y >= size.y) return;
+
+    vec2 uv = (vec2(pix) + 0.5) / vec2(size);
+    float d = texture(uDepth, uv).r;
+    if (d >= 1.0) { imageStore(uVis, pix, vec4(1.0)); return; }
+
+    vec3 P = worldFromDepth(uv, d);
+    // Depth prepass has no normals here. Bias along the sun so the surface does not self-hit.
+    vec3 origin = P + pc.sunDir * pc.bias;
+
+    // One extra ray inside the sun disc on High is a second dispatch, not a loop here.
+    // Low: a single ray along sunDir. sunAngle is recorded for the denoiser / future spp.
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, uTlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+                          0x3u, origin, 0.02, pc.sunDir, pc.tMax);
+    rayQueryProceedEXT(rq);
+    float vis = (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
+    imageStore(uVis, pix, vec4(vis));
+}

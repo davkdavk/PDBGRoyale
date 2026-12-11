@@ -37,7 +37,8 @@ static const int H_ROLL = 100, H_DUCK = 101;   // 2.8 touch buttons held for som
 // (2.9.9.10 the touch NITRO button accelerates too: one thumb for both)
 static bool touchHolds(int b) { for (auto& f : fingers) if (f.btn >= 0 && f.btn < (int)tbtn.size() && (tbtn[f.btn].hold == b || (b == B_GAS && tbtn[f.btn].hold == B_NITRO && tbtn[f.btn].style == TS_NITRO && strcmp(tbtn[f.btn].label, "RUN") != 0))) return true; return false; }                                                   // two keys per action (SDL scancodes, 0 = none)
 static const int RES[][2] = { { 854, 480 }, { 1024, 576 }, { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } }; static const int NRES = 8;
-static const int AA_OPT[4] = { 0, 2, 4, 8 }, AF_OPT[5] = { 1, 2, 4, 8, 16 }, NVIDROWS = 12;   // (3.4 the tenth: DETAIL; 3.6.10.56 MOTION BLUR, DEPTH OF FIELD)
+static const int AA_OPT[4] = { 0, 2, 4, 8 }, AF_OPT[5] = { 1, 2, 4, 8, 16 }, NVIDROWS = 13;   // (3.6.10.73 the thirteenth: RAY TRACED LIGHTING)
+static int rtWant = -1, cliRt = -1, rtView = 0, rtFrames = 0, rtLightsN = 0; static bool rtFrameOn = false, rtRefrOn = false, rtFogOK = false, rtFogOn = false; static float rtScrW = 1, rtScrH = 1;   // 3.6.10.73 ray tracing: the saved preset (-1: pick for this GPU), --rt, --rtview; traced this frame   // (3.4 the tenth: DETAIL; 3.6.10.56 MOTION BLUR, DEPTH OF FIELD)
 static int optMB = 1, optDof = 1;   // 3.6.10.56 motion blur 0 off, 1 low, 2 high; depth of field 0 off, 1 on (where there is a depth copy: OpenGL 4)
 // (2.29.1) the water sliders do three times what they did: the rings' waves stand 3x higher, a splash throws 3x the spray;
 // the 360 draws its spray at 1.5x (overlapping see-through puffs are what its GPU likes least)
@@ -318,7 +319,8 @@ static void loadCfg() {
         { char nm[200]; if (fscanf(f, " song %199s", nm) == 1) optSong = strcmp(nm, "-") ? nm : ""; }
         { int a = 0; if (fscanf(f, " shoulder %d", &a) == 1) optShoulder = a ? 1 : 0; }
         { int a = 0; if (fscanf(f, " detail %d", &a) == 1 && !cliDetail) optDetail = a ? 1 : 0; }
-        { int a = 1, b2 = 1; if (fscanf(f, " camfx %d %d", &a, &b2) == 2) { optMB = std::max(0, std::min(2, a)); optDof = b2 ? 1 : 0; } }   // (3.6.10.56)   // (3.4, after the shoulder line)   // (2.9.9.26, after the song line)   // (" CUBANO ...": the codes typed)
+        { int a = 1, b2 = 1; if (fscanf(f, " camfx %d %d", &a, &b2) == 2) { optMB = std::max(0, std::min(2, a)); optDof = b2 ? 1 : 0; } }
+        { int a = -1; if (fscanf(f, " rt %d", &a) == 1) rtWant = std::max(-1, std::min(3, a)); }   // (3.6.10.73, after the camfx line)   // (3.6.10.56)   // (3.4, after the shoulder line)   // (2.9.9.26, after the song line)   // (" CUBANO ...": the codes typed)
     }
     fclose(f);
     if (lobbiesAdd) {   // the lobbies a list saved before them lacks, after what is there (the list holds MAX_SERVERS)
@@ -374,7 +376,7 @@ static void saveCfg() {
     fprintf(f, "gfunk %d\n", mus::songsOn ? 1 : 0);
     fprintf(f, "audio %d %d %d %d %d %d\n", optVol[0], optVol[1], optVol[2], optVol[3], optVol[4], snd.musicOn ? 1 : 0);   // (2.9.9.9)
     fprintf(f, "song %s\n", optSong.empty() ? "-" : optSong.c_str());
-    fprintf(f, "shoulder %d\ndetail %d\ncamfx %d %d\n", optShoulder, optDetail, optMB, optDof);   // (2.9.9.26, after the song line)   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
+    fprintf(f, "shoulder %d\ndetail %d\ncamfx %d %d\nrt %d\n", optShoulder, optDetail, optMB, optDof, rtWant);   // (2.9.9.26, after the song line)   // (2.9.9.7 the built-in songs: 0 off)   // (2.9.9.3, after the lobbies line: fscanf reads in order)   // the added cars' codes typed (last: fscanf reads in order)
     fclose(f);
 }
 // make the window, the swap interval and the texture filter match the settings. Anti-aliasing and the

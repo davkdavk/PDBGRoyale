@@ -77,7 +77,28 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.10.24 | Reload animations (the user's ask of 2026-12-04; the weapon wheel left out at his word) and the cars' bodies tessellated on HIGH (was part of the 3.6.10.5 row's plan) | a reload's magazine out and in; a car's curves cut finer near the camera (small on HIGH's already fine bodies) | done |
 | 3.6.10.25 | The user's asks of 2026-12-04: ramps and jumps crafted with flowers; a jetski on Bayside Breaker's lake in free roam (his own licensed model baked privately, never committed: 3DLowPoly's licence allows it only inside a compiled game); the track select faster (the first part of 3.6.9.3: previews kept packed in memory) | a ramp built and jumped; the jetski ridden; a flicked-back preview from memory | done (online roam has neither ramps nor the jetski yet; the 360's flick times want its log) |
 | 3.6.10.26 | The user's asks of 2026-12-04 evening: the jetski buoyant, not stiff; random waves per lap like Wave Race; a 3-2-1 start once lined up; the rider natural; the hull's reflection | the course raced with the countdown, new waves each lap, airs off them | done (next if wanted: Kerner's whole-hull buoyancy; leaning, wipeouts) |
-| 3.6.10.68 | Waves over and behind shoals (the user) | rolls die in shallows; a lee behind each shoal, by the way the waves travel | done. Next: PC window reveals and grime, district landmarks |
+| 3.9.2 | Backward running and the 360's animated body (the user) | reversed clips backing away; GPU skinning in two halves | done. Next: the 360 through the Xenia gate; true strafe clips (the library's Pro pack has 8-way locomotion) |
+| 3.9.1 | The camera on foot moved in jumps (the user) | it follows steadily | done |
+| 3.9.0 | Movement (the user): real animation, a snappy controller, a tighter camera | the mannequin animated from the user's library; at speed and stopped at once; a floatier jump; the camera closer | done |
+| 3.8.5 | Buildings on phones and the web; the jetski (the user) | shops, doors and real windows on Android and the web; the ski's ride height, jumps solid, no flames | done |
+| 3.8.4 | Walk-in shops; textures on the styled buildings (the user) | doors and collision in the shops; earth render and corrugated iron | done |
+| 3.8.3 | Real wall textures, part one (the user) | the town's brick, stone, concrete, steel and weatherboard as textures | done |
+| 3.8.2 | Real windows and rooms (the user) | real holes, glass and rooms on the street faces' lower floors; the painted rooms still | done |
+| 3.8.1 | Shops in every district (the user) | shops in the desert's pueblos and the docks' warehouses | done |
+| 3.8.0 | Proper buildings, part one (the user) | modelled window sills and heads; shops on Midnight Mile; no painted room under the shop glass | done |
+| 3.7.6 | Captures; the water by the bank (the user) | frames the user can send that draw again here; the sea bed and shadows once; no ski in the water | done |
+| 3.7.5 | The road on hills (the user) | one light up the hill and over the brow, on every machine | done |
+| 3.7.4 | The road ahead and the water round the jetski (the user) | the traced light to the horizon; past the bonnet; the sea bed round the ski | done |
+| 3.7.3 | Real shops behind the windows; the road ahead no longer goes black; the picked weather holds (the user) | shops seen through real glass, lit and traced; one light across the road; no surprise rain | done |
+| 3.7.2 | Traced sky light, light through the fog, contact-sharp shadows (the user: 3, 4, 7) | awnings, lanes and tunnels darken; shafts and shadows in the fog; shadows sharp where things meet the ground | done |
+| 3.7.1 | Traced refraction through the sea; the grass and fallen buildings agree with the traced light; a far shadow map (the user) | the sea bed where it really is; no line of sunlight across the grass; no shadow from a building that fell | done |
+| 3.7 | Traced lamps, neon and headlights; the bounce (the user) | shadows from every light at night; coloured bounced light by day | done |
+| 3.6.10.73 | Ray-traced lighting with Vulkan (the user) | sun shadows to the horizon and contact occlusion, traced every frame; the road lit at last | done |
+| 3.6.10.72 | The houses look like houses (the user) | painted doors, bays matching, no shopfronts on homes, framed windows, weatherboard | done |
+| 3.6.10.71 | Collapses stay on their own lot (the user) | the flattened area turns with the building | done |
+| 3.6.10.70 | Buildings along the road, a service lane and side streets (the user) | rows turned to the road, a lane behind, every third backstreet through to the road | done |
+| 3.6.10.69 | The jetski sits in the water (the user) | drawn 22 cm lower than it floats, 12 cm back up on the plane; the rider with it | done |
+| 3.6.10.68 | Waves over and behind shoals (the user) | rolls die in shallows; a lee behind each shoal, by the way the waves travel | done |
 | 3.6.10.67 | W in the track editor (the user) | W makes a water race, no longer read as up | done. |
 | 3.6.10.66 | Car feel and sound, volumetric fog, water races and shoals, 360 façades and water (the user) | springs, handbrake, tyre voices; banks of fog in a pass; W, channels, SHOALS; façade atlas and lean water on the 360 | done. |
 | 3.6.10.65 | Android water bands and jetski controls (the user) | wake strips follow the swell and fade; a jetski touch layout | done. |

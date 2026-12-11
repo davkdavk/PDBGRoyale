@@ -15,9 +15,11 @@
 #define FCF_XENOS_LOD
 #endif
 #endif
+#include <ctime>   // (3.7.6 the captures' time stamps: the Windows cross-compiler has them nowhere else)
 #include "base.h"
 #include "shaders.h"
 #include "world.h"
+#include "rt.h"   // 3.6.10.73 ray-traced lighting: Vulkan ray queries feeding the GL renderer (docs/RT.md; -DFCF_RT, else stubs)
 
 static const float GRAV = 18.0f, EXPLODE_SPEED = 30.0f;
 // Nitro: a full tank is NITRO_TANK seconds of boost, and an empty one refills in NITRO_REFILL seconds.
@@ -34,6 +36,7 @@ static const WxDef WX[NWX] = {
     { "RAIN",   "WET ROAD - LESS GRIP",        2.3f, 0.52f, 0.55f, 0.82f, 1.0f, 1.0f, 0.25f, false },
     { "FOG",    "YOU CANNOT SEE THE CORNERS",  9.0f, 0.70f, 0.80f, 1.00f, 0.0f, 0.3f, 0.00f, false },
     { "STORM",  "HEAVY RAIN AND LIGHTNING",    3.4f, 0.34f, 0.70f, 0.74f, 1.7f, 1.0f, 0.55f, true } };
+static bool g_wxAlways = false;   // 3.7.3 --wxscript: a script's weather plays in any race (tests)
 static int weather = W_CLEAR;                    // what is being rendered and driven on right now (while it is turning: where it is going)
 // Weather that turns in a race (a WEATHER event, or a track whose weather drifts: events.h): wx() blends from the
 // weather it was to the weather it is becoming, over wxTurn seconds, so the sky greys, the rain thickens and the road
@@ -259,6 +262,7 @@ static Mesh carMesh[NCARS], wheelMesh, keyMesh;
 static Mesh carWheel[NCARS][2];               // a Blender car's own wheel: [0] the +X side, [1] mirrored for -X
 static gfx::Tex carTex[NCARS] = {}, whiteTex = 0;   // its baked shading (unit 9; white: none)
 static Prog pGrass, pWorld, pCar, pSky, pWater, pPart, pDepth, pUI;
+static Prog pGbuf;   // 3.6.10.73 the ray-tracing G-buffer (rt.h; FCF_RT builds)
 static gfx::Target refrFBO = 0; static gfx::Tex refrTex = 0, refrDep = 0;   // 3.6.10.13 what is behind the sea, for its refraction (HIGH, OpenGL 4.x)
 static gfx::Target camDepFBO = 0; static gfx::Tex camDep = 0;   // 3.6.10.56 the scene's depth each frame, for motion blur and depth of field (OpenGL 4.x)
 #if !defined(FCF_GLES) && !defined(FCF_GFX_XSDK) && !defined(__EMSCRIPTEN__)
@@ -288,6 +292,15 @@ enum DrawMaskBits { DM_SKY=1, DM_TERRAIN=2, DM_PROPS=4, DM_WATER=8, DM_CARS=16, 
 #define DRAW_MASK 383
 #endif
 static M4 lightVP;
+// 3.7.1 the far shadow map (the user: a line across the grass where the sunlight starts, just past the bonnet). The sun's
+// shadow map covers ~105 m round the car (46 m on foot); past it everything was sunlit, so in a hill's or a building's
+// shadow the light switched on in a line. A second map, coarse (0.4 m a texel) and 840 m across round where you look,
+// takes over where the near one ends. A PC only (FCF_HIGH shaders); on unit 3, the menu font's, free while the scene is drawn
+#if !defined(FCF_GFX_XSDK) && !defined(FCF_MOBILE) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(FCF_GLES)
+#define FCF_FAR_SHADOW 1
+#endif
+static gfx::Target farFBO = 0; static gfx::Tex farTex = 0; static M4 lightVPFar; static bool farOn = false, g_noFar = false;
+static const float FAR_R = 420.0f;
 static float T = 0, raceT = 0, countdown = 0, timeLeft = 0, lapStart = 0, bestLapRace = 0, lastLap = 0, msgT = 0, wrongT = 0, shake = 0, resultsT = 0;
 static char msg[96] = ""; static V3 msgCol(1, 1, 1);
 static int selLaps = LAPS;   // laps for an offline race (1..9), chosen on the track screen
@@ -555,7 +568,8 @@ static void hud(float Wd, float Hd) {
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
 #define FCF_EDITOR 1
 #include "editor.h"
-#include "evedit.h"   // the event editor (fcfedit): trigger lines and scripted events on a track
+#include "evedit.h"
+namespace director { static bool wxScripted() { return career::on || camp::on || evx::testing || g_wxAlways; } }   // (3.7.3 events.h: the editor's test drive plays the script's weather)   // the event editor (fcfedit): trigger lines and scripted events on a track
 static bool selIsCustom() { return state == TRACKSEL && selTrack >= NTRACKS; }
 static bool edTesting() { return ed::testing; } static int edToolNow() { return state == EDIT ? ed::tool : -1; }
 // the editor by touch: one finger is the mouse (on empty map it moves the map); a second finger turns it into moving and
@@ -606,6 +620,9 @@ static void edPadFrame(float dt) {
 }
 #endif
 #ifndef FCF_EDITOR
+namespace director { static bool wxScripted() { return career::on || camp::on || g_wxAlways; } }   // (3.7.3 events.h)
+#endif
+#ifndef FCF_EDITOR
 // the editor is PC-only; these keep the shared HUD / touch code linking on the 360
 static bool selIsCustom() { return false; }
 static bool edTesting() { return false; }
@@ -614,8 +631,39 @@ static int edToolNow() { return -1; }
 #include "update.h"   // one step of the game: update(dt)
 #include "facades.h"   // 3.6.10.57 the façades' layers (a texture array drawn at start-up)
 #include "scene.h"   // drawing the 3D scene: cars, wreckage, fish, the world cells, grass, drawScene()
+// 3.7.6 a capture (the user: frames from where a bug shows, for me to load back): F12, or three fingers on a phone's
+// screen, saves this frame's picture and a text file: the command line that draws it again (track, mode, weather, ray
+// tracing, detail, the camera's place and aim, the size) and the whole report
+static V3 capEye, capTgt; static bool capWant = false; static int capFingers = 0, capsMade = 0;
 #include "hud.h"   // the 2D layer and the frame: map, logo, HUD and menus drawn, render()
 #include "input.h"   // menus and input: keys, touch, the --sim JSON report and dump, scripted test input, boot colours, branch scans
+static void doCapture(int fw, int fh) {
+#ifdef __ANDROID__
+    const char* base = plat::externalStorage(); if (!base) base = plat::internalStorage(); std::string dir = std::string(base ? base : ".") + "/captures";
+#else
+    std::string sp = savePath(); size_t cut = sp.find_last_of("/\\"); std::string dir = (cut == std::string::npos ? std::string(".") : sp.substr(0, cut)) + "/fcf-captures";
+#endif
+    trackMkdir(dir);
+    time_t now = time(nullptr); struct tm tmv; char stamp[32];
+#ifdef _WIN32
+    localtime_s(&tmv, &now);
+#else
+    localtime_r(&now, &tmv);
+#endif
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv); capsMade++;
+    std::string name = dir + "/fcf-" + stamp + "-" + std::to_string(capsMade), bmp = name + ".bmp", txt = name + ".txt";
+    gfx::finish(); writeBMP(bmp.c_str(), fw, fh);
+    FILE* f = fopen(txt.c_str(), "w"); if (!f) { say("COULD NOT SAVE THE CAPTURE", SAY_WARN, 3); return; }
+    int t = W.id; std::string trk = t >= 0 && t < NTRACKS ? "--track " + std::to_string(t) : "--trackfile \"" + (t >= 0 && t < (int)TRACKS.size() ? TRACKS[t].file : std::string()) + "\"";
+    fprintf(f, "# Fog City Fury capture: %s\n", stamp);
+    fprintf(f, "args: %s --state 3 --mode %d --weather %d --rt %d --detail %d --size %d %d --cam %.2f %.2f %.2f %.2f %.2f %.2f%s\n", trk.c_str(), selMode, weather, rt::active() ? rt::preset() : 0, optDetail, fw, fh,
+            capEye.x, capEye.y, capEye.z, capTgt.x, capTgt.y, capTgt.z, me.on ? " --onfoot" : "");
+    fprintf(f, "player: %.2f %.2f %.2f yaw %.3f  ski %d %.2f %.2f %.2f yaw %.3f  onfoot %d %.2f %.2f %.2f  cammode %d  rtAvail %d\n", player.pos.x, player.pos.y, player.pos.z, player.yaw,
+            (int)jet::isRiding(), jet::mine.pos.x, jet::mine.pos.y, jet::mine.pos.z, jet::mine.yaw, (int)me.on, me.pos.x, me.pos.y, me.pos.z, camMode, (int)rt::available());
+    fprintf(f, "report: "); printJSON(f); fclose(f);
+    char m[96]; snprintf(m, sizeof m, "CAPTURE SAVED: FCF-%s-%d", stamp, capsMade); say(m, SAY_COOL, 3);
+    fprintf(stderr, "capture: %s\n", txt.c_str());
+}
 // 3.6.10.5 the cars' meshes and the wheel, for the DETAIL in force (cars.h carFine: HIGH builds them finer, glass lamps)
 static void buildCarMeshes() {
     carFine = detailHigh();
@@ -852,12 +900,18 @@ int main(int argc, char** argv) {
         else if (a == "--gl33") plat::glForce33 = true;   // (3.6.10.2 the old OpenGL 3.3 path)
         else if (a == "--wsplash") { wsim::cliDrop = true; wsim::dropX = (float)atof(argv[++i]); wsim::dropZ = (float)atof(argv[++i]); }
         else if (a == "--nossr") g_noSSR = true;   // (3.6.10.22 reflections of the sky only, to compare)
+        else if (a == "--nowalltex") g_noWallTex = true;   // (3.8.3 the walls' patterns from the shader, to compare)
+        else if (a == "--oldbody") ualb::off = true;   // (3.9.0 the old body, its parts posed by code, to compare)
+        else if (a == "--oldmove") footOldMove = true;   // (3.9.0 the old run-up and arcing turns, to compare)
+        else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)
         else if (a == "--norefr") wsim::cliNoRefr = true;   // (3.6.10.13 the sea without its refraction and fish)
         else if (a == "--nowsim") wsim::cliOff = true;   // (3.6.10.3 the sea without the simulated ripples and tessellation, to compare)
         else if (a == "--eyeshots") eyes::cliShots = atoi(argv[++i]);
         else if (a == "--noeyes") eyes::cliOff = true;
         else if (a == "--groundat" && i + 2 < argc) { cliGroundAt.push_back((float)atof(argv[i + 1])); cliGroundAt.push_back((float)atof(argv[i + 2])); i += 2; }   // (3.6.10.66 tests: the ground's height at x z, reported)
+        else if (a == "--rtview" && i + 1 < argc) rtView = atoi(argv[++i]);   // (3.6.10.73 debug: 1 the sun's visibility, traced or the shadow map's; 2 the traced occlusion)
+        else if (a == "--rt" && i + 1 < argc) cliRt = atoi(argv[++i]);   // (3.6.10.73 ray-traced lighting for this run: 0 off .. 3 high; not saved)
         else if (a == "--novolfog") volPassOff = true;   // (3.6.10.66 the volumetric fog pass off: the HIGH surfaces light the air themselves, as before)
         else if (a == "--mb" && i + 2 < argc) { optMB = atoi(argv[++i]); optDof = atoi(argv[++i]); }   // (3.6.10.56 tests and pictures: motion blur 0-2, depth of field 0-1)   // (3.6.10.55 tests: no Eye coming up)   // (tests: shots at Eyeball Nate's pupil)
         else if (a == "--viacache") cliViaCache = true;
@@ -1033,6 +1087,11 @@ int main(int argc, char** argv) {
     FCF_MAKE_PROG(pSky, "sky", VS_SKY, FS_COMMON, FS_SKY);
     FCF_MAKE_PROG(pPart, "part", VS_PART, FS_COMMON, FS_PART);
     FCF_MAKE_PROG(pDepth, "depth", VS_MESH, FS_COMMON, FS_DEPTH);
+#ifdef FCF_RT
+    // 3.6.10.73 ray-traced lighting: Vulkan opened now (the GL context exists, no mesh is uploaded yet); any failure leaves
+    // the shadow map, with the reason in the log and the options' help line
+    if (!g_noGL && rt::init()) { rt::setPreset(cliRt >= 0 ? cliRt : rtWant >= 0 ? rtWant : rt::autoPreset()); pGbuf = makeProg("gbuf", VS_MESH, "", FS_GBUF); }
+#endif
     FCF_MAKE_PROG(pUI, "ui", VS_UI, "", FS_UI_FULL);
     FCF_MAKE_PROG(pMark, "mark", VS_PART, FS_COMMON, FS_MARK);
     FCF_MAKE_PROG(pRing, "ring", VS_PART, FS_COMMON, FS_RING);
@@ -1069,6 +1128,9 @@ int main(int argc, char** argv) {
     gfx::buffer(partBuf, gfx::L_PART); gfx::buffer(markBuf, gfx::L_PART);
     // shadow map
     { gfx::Sampler s; s.compare = true; gfx::tex2D(shadowTex, gfx::DEPTH24, SHADOW, SHADOW, nullptr, s); } gfx::target(shadowFBO, 0, -1, shadowTex);
+#ifdef FCF_FAR_SHADOW
+    if (!g_noGL) { gfx::Sampler s; s.compare = true; gfx::tex2D(farTex, gfx::DEPTH24, 2048, 2048, nullptr, s); gfx::target(farFBO, 0, -1, farTex); }   // (3.7.1)
+#endif
 #ifdef FCF_GFX_XSDK
     xsdk_log_write("boot: shadow texture complete");
 #endif
@@ -1162,7 +1224,7 @@ int main(int argc, char** argv) {
             if (shotEvery > 0 && i % shotEvery == 0) { gfx::finish(); char nm[512]; snprintf(nm, sizeof nm, "%s.%03d", shot, i / shotEvery); writeBMP(nm, fw, fh); }
             plat::endFrame(display); }
         plat::beginFrame(display, fw, fh);
-        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); printJSON(stdout);
+        render(fw, fh); gfx::finish(); writeBMP(shot, fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } printJSON(stdout); rt::shutdown();   // (3.7.6 --capnow: a capture of this frame too, as F12)
         plat::endFrame(display);
         return 0;
     }
@@ -1276,9 +1338,9 @@ int main(int argc, char** argv) {
             }
 #endif
             if (e.type == plat::EV_PAD_ADDED && !pad) pad = plat::padOpen(e.padIndex);
-            if (e.type == plat::EV_FINGER_DOWN) touchDown((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720);
+            if (e.type == plat::EV_FINGER_DOWN) { if (++capFingers == 3) capWant = true; touchDown((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720); }   // (3.7.6 three fingers down at once: a capture)
             if (e.type == plat::EV_FINGER_MOVE) touchMove((SDL_FingerID)e.fingerId, e.x * uiW, e.y * 720);
-            if (e.type == plat::EV_FINGER_UP) touchUp((SDL_FingerID)e.fingerId);
+            if (e.type == plat::EV_FINGER_UP) { capFingers = std::max(0, capFingers - 1); touchUp((SDL_FingerID)e.fingerId); }
             if (touchMouse && (e.type == plat::EV_MOUSE_DOWN || e.type == plat::EV_MOUSE_UP || e.type == plat::EV_MOUSE_MOVE) && e.which != plat::touchMouseId()) {   // --touch on a desktop: the mouse is a finger
                 int ww = 1, wh = 1; plat::windowSize(plat::window(display), ww, wh); float mx = e.x * uiW / ww, my = e.y * 720.0f / wh;
                 if (e.type == plat::EV_MOUSE_DOWN) touchDown(-2, mx, my); else if (e.type == plat::EV_MOUSE_UP) touchUp(-2); else touchMove(-2, mx, my);
@@ -1323,12 +1385,12 @@ int main(int argc, char** argv) {
             // Three spans: beginFrame waits for the GPU to free the frame's stream memory, render is CPU work building
             // and sending draws, endFrame waits for the present (vsync) and resolves.
             uint64_t t0 = plat::ticks(); plat::beginFrame(display, fw, fh); uint64_t t1 = plat::ticks();
-            if (fw > 0 && fh > 0) render(fw, fh);
+            if (fw > 0 && fh > 0) { render(fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } }
             uint64_t t2 = plat::ticks(); plat::endFrame(display); uint64_t t3 = plat::ticks();
             runtimeBeginTicks += t1 - t0; runtimeEndTicks += t3 - t2; drawRenderTicks = t2 - t1;
         }
 #else
-        plat::beginFrame(display, fw, fh); if (fw > 0 && fh > 0) render(fw, fh); plat::endFrame(display);
+        plat::beginFrame(display, fw, fh); if (fw > 0 && fh > 0) { render(fw, fh); if (capWant) { capWant = false; doCapture(fw, fh); } } plat::endFrame(display);
 #endif
 #ifdef FCF_GFX_XSDK
         uint64_t frameDone = plat::ticks(); (void)drawBegin;

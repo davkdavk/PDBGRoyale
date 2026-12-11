@@ -300,14 +300,14 @@ static void update(float dt) {
         // --- nitro: afterburner flames, a shove on the camera and a jet hiss ---
         static bool wasBoost = false; bool nb = player.boost > 0.25f;
         if (nb) {
-            for (int w = -1; w <= 1; w += 2) {
+            if (!marine::on()) for (int w = -1; w <= 1; w += 2) {   // (3.8.6 no flames off a ski (the user): the boost's shove, its sound and the HUD stay)
                 V3 ep = player.pos - f * (S.wbR + 0.9f) + sd * (w * 0.42f) + V3(0, 0.50f, 0);   // at the exhaust tips
                 for (int i = 0; i < 2; i++) if (grng.f() < dt * 120 * player.boost) {   // sparks of flame off the end of the jet (the jet itself is drawn by drawJets)
                     float t = grng.f(); V3 col = V3(0.5f, 0.9f, 2.4f) * (1 - t) + V3(2.6f, 1.1f, 0.3f) * t;   // blue to orange; not so bright that they bloom into white puffs
                     spawn(ep - f * (1.2f + t * 1.0f), player.vel * 0.85f - f * grng.r(4, 9) + V3(grng.r(-0.5f, 0.5f), grng.r(-0.2f, 0.4f), grng.r(-0.5f, 0.5f)), grng.r(0.07f, 0.14f), grng.r(0.10f, 0.18f), 0.6f, col, 0.9f, 1, 0);
                 }
             }
-            if (grng.f() < dt * 14) spawn(player.pos - f * (S.wbR + 2.0f) + V3(0, 0.45f, 0), player.vel * 0.55f + V3(grng.r(-0.8f, 0.8f), grng.r(0.4f, 1.4f), grng.r(-0.8f, 0.8f)), grng.r(0.35f, 0.6f), 0.18f, 1.5f, V3(0.30f, 0.38f, 0.5f), 0.10f);
+            if (!marine::on() && grng.f() < dt * 14) spawn(player.pos - f * (S.wbR + 2.0f) + V3(0, 0.45f, 0), player.vel * 0.55f + V3(grng.r(-0.8f, 0.8f), grng.r(0.4f, 1.4f), grng.r(-0.8f, 0.8f)), grng.r(0.35f, 0.6f), 0.18f, 1.5f, V3(0.30f, 0.38f, 0.5f), 0.10f);
             fovKick = std::max(fovKick, 7.5f * player.boost); caT = std::max(caT, 0.3f * player.boost); shake = std::max(shake, 0.10f * player.boost);
             if (frameNo % 8 == 0) rumble(0.45f, 160);
         }
@@ -315,7 +315,7 @@ static void update(float dt) {
         if (!nb && wasBoost && player.nitro <= 0.001f) tone(900, 0.3f, 0.3f, 1, -1400);
         wasBoost = nb;
         if (netRace) for (auto& r : nc.r) {   // other players' flames
-            if (!r.present || !r.racing || r.car.boost < 0.25f) continue; const Car& a = r.car; V3 rf(sinf(a.yaw), 0, cosf(a.yaw)), rs(cosf(a.yaw), 0, -sinf(a.yaw));
+            if (!r.present || !r.racing || r.car.boost < 0.25f || marine::on()) continue; const Car& a = r.car; V3 rf(sinf(a.yaw), 0, cosf(a.yaw)), rs(cosf(a.yaw), 0, -sinf(a.yaw));
             for (int w = -1; w <= 1; w += 2) if (grng.f() < dt * 90 * a.boost) {
                 float t = grng.f(); V3 col = V3(0.5f, 0.9f, 2.4f) * (1 - t) + V3(2.6f, 1.1f, 0.3f) * t;
                 spawn(a.pos - rf * (SPECS[a.type].wbR + 0.9f) + rs * (w * 0.42f) + V3(0, 0.50f, 0) - rf * (1.2f + t * 1.0f), a.vel * 0.85f - rf * grng.r(4, 9), grng.r(0.07f, 0.14f), grng.r(0.10f, 0.18f), 0.6f, col, 0.9f, 1, 0);

@@ -6,15 +6,15 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel;
 uniform float uHideN; uniform vec4 uHide0, uHide1, uHide2, uHide3;   // fallen buildings (collapse.h): x, z, half sizes; ground in uHideY
-uniform vec4 uHideY;
+uniform vec4 uHideY, uHideA;   // (3.6.10.71 uHideA: each lot's turn)
 uniform float uSkin; uniform vec4 uB0, uB1, uB2, uB3, uB4, uB5, uB6, uB7, uB8, uB9, uB10, uB11, uB12, uB13, uB14, uB15, uB16, uB17, uB18, uB19, uB20, uB21, uB22, uB23, uB24, uB25, uB26, uB27, uB28, uB29;   // (2.9.9.29 skin.h: ten bones, three rows each)
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
 // a fallen building: whatever stood on its lot (above its ground) is flattened onto the ground; its rubble is drawn apart
-float hideAt(vec3 p, vec4 b, float gy){ vec2 d = abs(p.xz - b.xy); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
+float hideAt(vec3 p, vec4 b, float gy, float a){ vec2 o = p.xz - b.xy, cs = vec2(cos(a), sin(a)); vec2 d = abs(vec2(cs.x*o.x - cs.y*o.y, cs.y*o.x + cs.x*o.y)); return step(d.x, b.z)*step(d.y, b.w)*step(gy + 0.4, p.y); }
 void hide(inout vec4 w){
   float g = w.y; vec3 p = w.xyz;
-  float h0 = hideAt(p, uHide0, uHideY.x)*step(0.5, uHideN), h1 = hideAt(p, uHide1, uHideY.y)*step(1.5, uHideN);
-  float h2 = hideAt(p, uHide2, uHideY.z)*step(2.5, uHideN), h3 = hideAt(p, uHide3, uHideY.w)*step(3.5, uHideN);
+  float h0 = hideAt(p, uHide0, uHideY.x, uHideA.x)*step(0.5, uHideN), h1 = hideAt(p, uHide1, uHideY.y, uHideA.y)*step(1.5, uHideN);
+  float h2 = hideAt(p, uHide2, uHideY.z, uHideA.z)*step(2.5, uHideN), h3 = hideAt(p, uHide3, uHideY.w, uHideA.w)*step(3.5, uHideN);
   g = mix(g, uHideY.x + 0.05, h0); g = mix(g, uHideY.y + 0.05, h1); g = mix(g, uHideY.z + 0.05, h2); g = mix(g, uHideY.w + 0.05, h3);
   w.y = g;
 }
@@ -249,13 +249,19 @@ static const char* VS_GRASS = R"(#version 330 core
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC;
 layout(location=3) in vec2 aUV; layout(location=4) in float aM;
 uniform mat4 uVP, uModel; uniform float uTime; uniform vec3 uCamPos; uniform vec4 uGrassFade; uniform vec2 uGrassEnd;
+uniform sampler2D uHeight;   // 3.7.1 the land's heights (world.h htex, unit 2): the slope the tuft grows on
 out vec3 vP, vN, vC; out vec2 vUV; out float vMat;
+// 3.7.1 (the user: the grass lit more than the rest of the scene) the blades were lit as if they lay flat facing the sky: on a
+// slope turned from the sun, or in a dip, the ground darkened and the grass did not. Now they take the ground's own normal,
+// and a blade's lower part is shaded by the tuft round it
+float hAt(vec2 p){ return textureLod(uHeight, clamp((p + 768.0)/1536.0, 0.0, 1.0), 0.0).r; }
 void main(){
   vec3 root = aP - aN; float d = length(root.xz - uCamPos.xz);
   float sc = smoothstep(uGrassFade.x, uGrassFade.y, d)*(1.0 - smoothstep(uGrassFade.z, uGrassFade.w, d));
   float gust = 0.55 + 0.45*sin(uTime*0.9 + aP.x*0.07 + aP.z*0.05), k = aUV.x*aUV.x;
   vec3 p = root + aN*sc + (vec3(sin(uTime*2.3 + aP.x*0.6 + aUV.y), 0.0, cos(uTime*1.9 + aP.z*0.6 + aUV.y*1.7))*(0.07*gust*k) + vec3(0.16*gust*k, -0.03*gust*k, 0.07*gust*k))*sc;
-  vec4 w = uModel*vec4(p,1.0); vP = w.xyz; vN = vec3(0.0,1.0,0.0); float far = smoothstep(uGrassEnd.x, uGrassEnd.y, d); vC = mix(aC*(0.92 + 0.16*gust*aUV.x), aC/mix(0.78, 1.4, aUV.x), far); vUV = vec2(0.0); vMat = aM; gl_Position = uVP*w; }
+  vec4 w = uModel*vec4(p,1.0); vP = w.xyz; const float e = 3.0; vN = normalize(vec3(hAt(root.xz - vec2(e, 0.0)) - hAt(root.xz + vec2(e, 0.0)), 2.0*e, hAt(root.xz - vec2(0.0, e)) - hAt(root.xz + vec2(0.0, e))));
+  float far = smoothstep(uGrassEnd.x, uGrassEnd.y, d); vC = mix(aC*(0.92 + 0.16*gust*aUV.x)*mix(0.72, 1.0, aUV.x), aC/mix(0.78, 1.4, aUV.x), far); vUV = vec2(0.0); vMat = aM; gl_Position = uVP*w; }
 )";
 
 static const char* VS_SKY = R"(#version 330 core
@@ -282,6 +288,54 @@ void main(){ vUV = aUV; vC = aC; gl_Position = vec4(aP.x/uScr.x*2.0-1.0, 1.0-aP.
 #define FCF_GLSL_HIGH ""
 #else
 #define FCF_GLSL_HIGH "#define FCF_HIGH 1\n"
+#endif
+// 3.6.10.73 ray-traced lighting (rt.h, docs/RT.md; built with -DFCF_RT). When uRtShadows is set, shadow() reads the traced
+// sun visibility instead of the shadow map and leaves the traced ambient occlusion in gAO for ambient(). Units
+// RT_UNIT_VIS (8: r sun, g occlusion) and RT_UNIT_POS (4: the traced surfaces' positions); uRtScr: this pass's size.
+#ifdef FCF_RT
+/* (as plain strings, line by line: a raw string across lines inside #define is an error to older g++, even in a skipped #ifdef) */
+#define FCF_GLSL_RT \
+"uniform int uRtShadows; uniform sampler2D uRtVis, uRtPos; uniform vec2 uRtScr;\n" \
+"uniform float uRtLoose;   // 3.7.1 metres more to match by: the grass (not traced itself) takes the ground's light round it\n" \
+"uniform int uRtLights; uniform sampler2D uRtLit;   // 3.7 the lamps' neon's and headlights' light traced, and the bounce: headlights() returns it\n" \
+"vec3 gLit = vec3(0.0); bool gLitOk = false;\n" \
+"float gSrc = 0.0;   // 3.7.1 --rtview 3: where this pixel's sunlight came from (1 traced, 2 the near shadow map, 3 the far one)\n" \
+"uniform int uRtView;   // --rtview: 1 shows the sun's visibility, 2 the ambient occlusion\n" \
+"// the (perhaps half-size) visibility brought to this pixel: the four nearest texels, each weighted by how near the surface it\n" \
+"// traced is to this one, so a car's edge does not pick up the road's light. False if none is near\n" \
+"bool shadowRt(vec3 wp, out vec2 va){\n" \
+"  vec2 sz = vec2(textureSize(uRtVis, 0)), p = gl_FragCoord.xy/uRtScr*sz - 0.5, b = floor(p), f = p - b;\n" \
+"  // (3.7.4 the user: a band across the road that moved down it as you looked up. Far off, seen edge on, one pixel spans\n" \
+"  // metres of road, so the trace's texels round it missed by more than the tolerance and it fell back to the shadow map,\n" \
+"  // in a band at the distance where that began. The tolerance now grows with the ground a pixel (of the trace) covers)\n" \
+"  float tol = 0.06 + 0.004*length(wp - uCamPos) + uRtLoose + 1.5*length(fwidth(wp))*max(1.0, uRtScr.y/sz.y), ws = 0.0; va = vec2(0.0);\n" \
+"  for(int i=0;i<4;i++){\n" \
+"    ivec2 o = ivec2(i & 1, i >> 1), q = clamp(ivec2(b) + o, ivec2(0), ivec2(sz) - 1);\n" \
+"    vec4 gp = texelFetch(uRtPos, q, 0); vec3 d = gp.xyz - wp;\n" \
+"    float w = gp.w*((o.x == 1 ? f.x : 1.0 - f.x)*(o.y == 1 ? f.y : 1.0 - f.y) + 0.002)*exp(-dot(d, d)/(tol*tol));\n" \
+"    va += texelFetch(uRtVis, q, 0).rg*w; ws += w; gLit += texelFetch(uRtLit, q, 0).rgb*w;\n" \
+"  }\n" \
+"  if(ws < 1e-4) return false;\n" \
+"  va /= ws; gLit /= ws; gLitOk = uRtLights != 0; return true;\n" \
+"}\n" \
+"\n"
+#define FCF_GLSL_RT_LIGHTS "  if(gLitOk) return gLit;\n"   /* (3.7: shadow() has already been called, and fetched it) */
+#define FCF_GLSL_RT_SHADOW "  if(uRtShadows != 0){ vec2 va; if(shadowRt(wp, va)){ gAO = mix(0.35, 1.0, va.y); gSun = va.x; gSrc = 1.0; return va.x; } }\n"
+#define FCF_GLSL_RT_SRC_NEAR "gSrc = 2.0;"
+#define FCF_GLSL_RT_TRACED "(gSrc > 0.5 && gSrc < 1.5)"
+#define FCF_GLSL_RT_LITOK "gLitOk"
+#define FCF_GLSL_RT_SRC_FAR "gSrc = 3.0;"
+#define FCF_GLSL_RT_VIEW "  if(uRtView > 0){ float v = uRtView == 1 ? gSun : (gAO - 0.35)/0.65; c = v < 0.0 ? vec3(0.5, 0.0, 0.5) : vec3(v)*1.6;\n" \
+"    if(uRtView == 3) c = (gSrc > 2.5 ? vec3(0.1, 0.2, 1.0) : gSrc > 1.5 ? vec3(1.0, 0.15, 0.1) : gSrc > 0.5 ? vec3(0.1, 1.0, 0.2) : vec3(0.5, 0.0, 0.5))*(0.35 + 0.65*max(gSun, 0.0)); }\n"   /* (3.7.1 3: green traced, red the near shadow map, blue the far one; darker where shadowed) */   /* (magenta: no shadow() call: the sky, decals) */
+#else
+#define FCF_GLSL_RT ""
+#define FCF_GLSL_RT_LIGHTS ""
+#define FCF_GLSL_RT_SHADOW ""
+#define FCF_GLSL_RT_VIEW ""
+#define FCF_GLSL_RT_SRC_NEAR ""
+#define FCF_GLSL_RT_SRC_FAR ""
+#define FCF_GLSL_RT_TRACED "false"
+#define FCF_GLSL_RT_LITOK "false"
 #endif
 static const char* FS_COMMON = "#version 330 core\n" FCF_GLSL_HIGH R"(
 uniform vec3 uSunDir, uSunCol, uSkyTop, uSkyHor, uCamPos;
@@ -345,14 +399,37 @@ vec3 skyColor(vec3 d){
   }
   return c;
 }
-vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5); }
-float shadow(vec3 wp, vec3 n){
-  vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
+float gAO = 1.0, gSun = -1.0;   // (3.6.10.73 the traced occlusion, set by shadow(); and the sun's visibility, for --rtview)
+vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO; }
+)" FCF_GLSL_RT R"(
+#ifdef FCF_HIGH
+// 3.7.1 the far shadow map (game.cpp FCF_FAR_SHADOW): coarse, 840 m across, for where the near one does not reach
+uniform sampler2DShadow uShadowFar; uniform mat4 uLightVPFar; uniform int uFarOn;
+float shadowFar(vec3 wp, vec3 n){
+  if(uFarOn == 0) return 1.0;
+  vec4 lp = uLightVPFar*vec4(wp + n*0.7, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
   if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0) return 1.0;
   float r = 0.0; vec2 t = vec2(1.0/2048.0);
-  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z-0.0012));
-  float edge = 1.0-smoothstep(0.42, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));
-  return mix(1.0, r/9.0, edge);
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadowFar, vec3(s.xy + vec2(x,y)*t, s.z-0.0016));
+  return mix(1.0, r/9.0, 1.0-smoothstep(0.40, 0.5, max(abs(s.x-0.5), abs(s.y-0.5))));
+}
+#define FCF_FAR(wp, n) shadowFar(wp, n)
+#else
+#define FCF_FAR(wp, n) 1.0
+#endif
+float shadow(vec3 wp, vec3 n){
+)" FCF_GLSL_RT_SHADOW R"(
+  vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
+  if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0){ )" FCF_GLSL_RT_SRC_FAR R"( gSun = FCF_FAR(wp, n); return gSun; }   // (3.7.1 past the near map: the far one)
+  float r = 0.0; vec2 t = vec2(1.0/2048.0);
+  // (3.7.5 the user, on a phone: a dark band across the road ahead. Phones and the 360 draw the ground in 96 m cells, coarser
+  // past 120 m (scene.h FCF_XENOS_LOD_NEAR), but the shadow map is drawn from the finest ground; where the coarse ground lay
+  // below the fine, the fine shadowed it, up to the map's edge at about 130 m. Past 100 m the bias takes a coarse cell's
+  // error, about 2.3 m)
+  float lodB = 0.0026*smoothstep(100.0, 125.0, length(wp - uCamPos));
+  for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadow, vec3(s.xy + vec2(x,y)*t, s.z - 0.0012 - lodB));
+  float edge = 1.0-smoothstep(0.30, 0.5, max(abs(s.x-0.5), abs(s.y-0.5)));   // (3.7.1 a wider hand-over, 0.30 from 0.42: the far map's softer shadow blends in)
+  )" FCF_GLSL_RT_SRC_NEAR R"( gSun = mix(FCF_FAR(wp, n), r/9.0, edge); return gSun;
 }
 // the fog's optical depth to d along rd, from the eye: thickest at the ground where you are (uFogBase) and thinning upwards (half
 // as thick every 17 m), so roofs and hills stand out of it (3.5 HIGH; 3.6.10.66 every platform: a phone and the web had fog by
@@ -486,6 +563,7 @@ vec2 ripple(vec2 p, float sc, float seed){
 }
 // player's headlights (night tracks): a soft cone ahead of the car
 vec3 headlights(vec3 wp, vec3 n){
+)" FCF_GLSL_RT_LIGHTS R"(
   vec3 L = wp - uHeadPos; float d = length(L); L /= max(d, 0.001);
   float cone = smoothstep(0.78, 0.97, dot(L, uHeadDir));
   vec3 r = vec3(1.0,0.93,0.78)*uNight*uHeadOn*cone*max(dot(n,-L), 0.15)*22.0/(1.0+0.012*d*d);
@@ -494,7 +572,9 @@ vec3 headlights(vec3 wp, vec3 n){
 #endif
   return r;
 }
-void finish(vec3 c, float a){ if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
+void finish(vec3 c, float a){
+)" FCF_GLSL_RT_VIEW R"(
+  if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
 )";
 
 static const char* FS_SKY = R"(
@@ -511,7 +591,7 @@ void main(){ vec3 d = normalize(uCamF + uCamR*vNdc.x*uTan.x + uCamU*vNdc.y*uTan.
 // terrain, road, buildings and props. vMat: 0 terrain 1 road 2 building wall 3 flat 4 checker 5 hazard stripes
 static const char* FS_WORLD = R"(
 in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
-uniform sampler2DArray uFacade; uniform float uFacadeOn;   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
+uniform sampler2DArray uFacade; uniform float uFacadeOn, uWallTex;   // (3.8.3 uWallTex: the walls' textures are in it, layers 12 on: a PC)   // 3.6.10.57 the façades' layers (facades.h): 1 where they're made (not the 360)
 uniform vec4 uKeySt;         // the backstreet to the key warehouse: x0, z0, x1, z1 (all zero if there is none)
 uniform vec4 uKeyLot;        // the warehouse's plot (min x, min z, max x, max z): one paved yard, no streets through it
 #ifdef FCF_HIGH
@@ -541,7 +621,16 @@ uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while t
 #endif
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
 void main(){
-  vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+  // 3.6.10.73 the normal turned towards the camera by direction, not by winding: the road ribbon's triangles are wound
+  // facing down, so the gl_FrontFacing test pointed the dry road's normal into the ground and it never had the sun on it
+  // (nor cars' shadows). Found by the ray-tracing work (docs/RT.md); it brightens the dry road everywhere
+  // 3.7.5 (the user: a dark band across the road ahead, round a corner on a hill, on every machine) turned by the surface
+  // itself (its slope across the pixel), not the stored normal against the line of sight: the road's stored normal is
+  // straight down, so wherever the road was higher than the camera (climbing ahead) the test kept it facing down, and the
+  // road went dark from the height of your eyes on
+  vec3 n = normalize(vN);
+  { vec3 g = cross(dFdx(vP), dFdy(vP)); float gl = length(g);
+    if(gl > 1e-12){ g /= gl; if(dot(g, uCamPos - vP) < 0.0) g = -g; if(dot(n, g) < 0.0) n = -n; } else if(dot(n, uCamPos - vP) < 0.0) n = -n; }
   vec3 V = normalize(uCamPos-vP); float dist = length(uCamPos-vP);
   vec3 alb = vC; float spec = 0.0; float gloss = 40.0; vec3 emis = vec3(0.0); vec3 refl = vec3(0.0); float alpha = 1.0;
   int m = int(vMat+0.5);
@@ -612,8 +701,14 @@ void main(){
       vec3 pave = vec3(0.27,0.262,0.25)*(0.80 + 0.4*n2)*(1.0 - 0.4*joint)*(1.0 - 0.25*smoothstep(0.55, 0.7, fbm(vP.xz*0.31)));
       float road = 1.0 - smoothstep(3.5 - aw, 3.5 + aw, al), walk = smoothstep(3.9 - aw, 3.9 + aw, al);
       float yard = step(uKeyLot.x, vP.x)*step(vP.x, uKeyLot.z)*step(uKeyLot.y, vP.z)*step(vP.z, uKeyLot.w); road *= 1.0 - yard; walk = max(walk, yard);
-      float clear = smoothstep(16.5, 17.5, vUV.y); road *= clear; walk = max(walk, 1.0 - clear);   // along the main road: a clean band of paving to its kerb; the backstreets end at a kerbstone before it
+      vec2 thr = step(abs(mod(floor((vP.xz + 660.0)/27.0), 3.0) - 1.0), vec2(0.5)); float through = az ? thr.x : thr.y;   // every third backstreet runs on through the row to the road: a side street (World::throughLine)
+      float clear = max(smoothstep(46.5, 47.5, vUV.y), through*smoothstep(16.5, 17.5, vUV.y)); road *= clear; walk = max(walk, 1.0 - clear);   // 3.6.10.70 the backstreets end at the service lane: between it and the road, the row of buildings on paving
+      float ll = abs(vUV.y - 44.0), lane = 1.0 - smoothstep(3.0 - aw, 3.0 + aw, ll), lroad = 1.0 - smoothstep(2.6 - aw, 2.6 + aw, ll);   // the service lane behind the row, all the way along the road (World::LANE0..LANE1)
+      vec3 ltar = vec3(0.078,0.078,0.088)*(0.6 + 0.8*dt.r)*(1.0 + 0.8*dt.g)*mix(1.0, 0.62, worn)*(1.0 - 0.45*smoothstep(1.7, 2.5, ll));
+      vec3 lkerb = vec3(0.40,0.39,0.37)*(0.85 + 0.3*dt.r)*(1.0 - 0.55*smoothstep(0.44, 0.5, abs(fract((vP.x + vP.z)/1.7) - 0.5))*fade);
+      walk *= 1.0 - lane; road = max(road, lroad*(1.0 - yard));
       vec3 cty = mix(mix(tar, kerb, 1.0 - road), pave, walk);
+      cty = mix(cty, mix(lkerb, ltar, lroad), lane*(1.0 - yard));
       // Open strip from the kerb to the first buildings: grass verge, kerbstone and running-bond brick promenade.
       float strip = clamp(vUV.x - 1.0, 0.0, 1.0);
       if(strip > 0.001){
@@ -640,7 +735,7 @@ void main(){
       }
       if(uNight > 0.5){                                                                               // pools of light under the street lamps (3.6: on HIGH the lamps light it themselves)
         vec2 id = floor((vP.xz + 646.5)/27.0 + 0.5), lp = id*27.0 - 646.5 + 3.15, dl = vP.xz - lp;
-        float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0));
+        float gl = exp(-dot(dl, dl)/42.0)*(1.0 - mod(id.x + id.y, 2.0))*step(48.0, vUV.y);   // (3.6.10.70 the grid's lamps stand behind the service lane)
         vec2 ka = uKeySt.xy, kb = uKeySt.zw - ka; float kl = dot(kb, kb);                              // and the orange ones down the street to the warehouse
         if(kl > 1.0){ vec2 kd = vP.xz - ka - kb*clamp(dot(vP.xz - ka, kb)/kl, -0.4, 1.0); gl += 0.0; emis += cty*vec3(1.0,0.55,0.2)*exp(-dot(kd, kd)/20.0)*2.2*clamp(vUV.x, 0.0, 1.0); }
         emis += cty*vec3(0.85,0.92,1.0)*gl*4.0*clamp(vUV.x, 0.0, 1.0)*(1.0 - highOn());
@@ -696,8 +791,18 @@ void main(){
     vec2 cell = vec2(3.4, 3.3); vec2 q = vUV/cell; vec2 id = floor(q), f = fract(q);
     float aa = clamp(fwidth(q.x)*3.0, 0.0, 1.0);
     float win = step(0.2,f.x)*step(f.x,0.8)*step(0.28,f.y)*step(f.y,0.82);
-    if(vUV.y < 3.3) win = step(0.08,f.x)*step(f.x,0.92)*step(0.12,f.y)*step(f.y,0.78);
+    bool home = vMat > 2.15;   // 3.6.10.72 a house (World: HOME, 2.25): windows on its ground floor too, no shopfront
+    if(vUV.y < 3.3 && !home) win = step(0.08,f.x)*step(f.x,0.92)*step(0.12,f.y)*step(f.y,0.78);
     win *= step(0.0, vUV.y)*(1.0-aa);
+    // 3.6.10.72 each window in a frame with a sill under it, a house's sashes with glazing bars (they were bare grey holes
+    // in the wall: the user). The frame is a ring round the glass; a shopfront keeps its plain wide glass
+    bool shopRow = vUV.y < 3.3 && !home;
+    float frame = 0.0, sill = 0.0;
+    if(!shopRow){
+      frame = max(step(0.165,f.x)*step(f.x,0.835)*step(0.245,f.y)*step(f.y,0.855)*step(0.0, vUV.y)*(1.0-aa) - win, 0.0);
+      sill = step(0.15,f.x)*step(f.x,0.85)*step(0.21,f.y)*step(f.y,0.245)*step(0.0, vUV.y)*(1.0-aa);
+      if(home){ float bars = max(step(abs(f.x - 0.5), 0.014), step(abs(f.y - 0.56), 0.014))*win; win -= bars; frame = max(frame, bars); }
+    }
     float r = hash(id + floor(vC.xy*91.0));
     alb *= 0.85+0.3*vnoise(vP.xz*0.7+vP.y*0.9);
     alb *= 1.0 - 0.12*step(f.y, 0.06);
@@ -710,7 +815,7 @@ void main(){
       vec3 tint = bid2 < 0.25 ? vec3(0.72,0.12,0.12) : bid2 < 0.5 ? vec3(0.10,0.32,0.66) : bid2 < 0.75 ? vec3(0.10,0.46,0.24) : vec3(0.80,0.50,0.10);
       vec2 big = vUV/vec2(6.8, 6.6); float wall = 1.0 - win;
       vec4 gr = texture(uFacade, vec3(big, 0.0)); alb = mix(alb, gr.rgb, gr.a*(0.35 + 0.65*bid)*wall);
-      if(vUV.y < 3.3){
+      if(vUV.y < 3.3 && !home){
         vec4 dm = texture(uFacade, vec3(big, 11.0)); alb = mix(alb, dm.rgb, dm.a*wall);
         if(bid < 0.45){
           if(cid < 0.25 + 0.45*uNight){ vec4 sh = texture(uFacade, vec3(f, 4.0)); alb = mix(alb, sh.rgb, sh.a); win *= 1.0 - sh.a; }   // shut
@@ -742,8 +847,10 @@ void main(){
       // brick back wall, beams, a concrete floor); and at street level SHOPS, deep, with shelves and a counter
       vec3 Tr = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       float su = dot(dFdx(vP), Tr)*dFdx(vUV.x) + dot(dFdy(vP), Tr)*dFdy(vUV.x); if(su < 0.0) Tr = -Tr;   // (along the wall the way its u runs)
-      vec3 dir = -V; vec3 d = vec3(dot(dir, Tr), dir.y, max(-dot(dir, n), 0.05));
-      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3;
+      // 3.8.2 seen from a fixed point 2.6 m out from the glass, not from the camera: a still picture with depth in it, not one
+      // that swims as you move (the user: "it looks like glass distortion"). The street faces' lower floors are real rooms
+      vec3 d = normalize(vec3((f.x - 0.5)*cell.x, (f.y - 0.62)*cell.y, 2.6));
+      vec2 bk = floor(vC.xy*91.0); float kh = hash(bk + 31.7); bool street = vUV.y < 3.3 && !home;
       float kind = street ? 4.0 : kh < 0.32 ? 0.0 : kh < 0.62 ? 1.0 : kh < 0.84 ? 2.0 : 3.0;   // 0 offices 1 flats 2 hotel 3 loft 4 shop
       // (3.6.10.59 a few bays at most: the shader can't know where the building ends, so a room as wide as the floor ran
       // on past its end, floor and ceiling with no wall: the user. Offices 3 or 4 bays, a loft 4, a room's depth to suit)
@@ -798,18 +905,19 @@ void main(){
           room = cloth*mix(vec3(0.22 + 0.2*(1.0 - uNight)), lamp*0.5, lit); } }
       if(kind == 0.0 && rw > 0.8) room = mix(room, vec3(0.55,0.58,0.6)*(0.3 + 0.7*lit + 0.2*(1.0 - uNight)), step(fract(f.y*14.0), 0.55)*0.85);   // (some office windows behind blinds)
     }
-    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.04+0.7*F);
+    vec3 glass = skyColor(vec3(R.x,abs(R.y),R.z))*(0.12+0.62*F);   // (3.6.10.72 a little more sky in the glass head on, so a window reads as glass by day, not a grey hole)
 #ifdef FCF_HIGH
     // 3.6.10.21 HIGH: what the wall is made of, by the building (its colour picks it, as its windows' pattern is picked):
     // warm colours are brick or cut stone, the rest cast concrete or steel cladding. Each has its own pattern in the
     // wall's own metres (vUV), its relief bending the light (the normal follows the pattern's height), and its shine.
     // Drawn only as near as it can be seen: past that it fades to the plain wall, so nothing shimmers far off
     {
-      float see = 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none)
+      float see = uWallTex > 0.5 ? 1.0 - smoothstep(0.10, 0.6, max(fwidth(vUV.x), fwidth(vUV.y))) : 1.0 - smoothstep(0.025, 0.12, max(fwidth(vUV.x), fwidth(vUV.y)));   // (a pixel under about 2.5 cm: all of it; over 12 cm: none. 3.8.3 a texture, mipmapped, holds on to 60 cm)
+      vec2 dUx = dFdx(vUV), dUy = dFdy(vUV);   // (3.8.3 the wall's texture is read in a branch: its mip from these)
       see *= uHiMat;
       if(see > 0.0 && vUV.y >= 0.0){
         float bh = hash(floor(vC.xy*91.0) + 5.7); bool warm = vC.r > vC.b*1.25;
-        int kind = warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel
+        int kind = home ? (bh < 0.72 ? 4 : 0) : warm ? (bh < 0.6 ? 0 : 1) : (bh < 0.55 ? 2 : 3);   // 0 brick, 1 stone, 2 concrete, 3 steel, 4 weatherboard (3.6.10.72 most houses are timber, painted their own colour)
         vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n)); vec2 g = vec2(0.0); float tone = 1.0, sp = 0.0, gl = 40.0; vec3 tint = vec3(1.0);
         if(kind == 0){          // brick: courses 10.5 cm high, bricks 29 cm long (a little over life size, to read from the road), every other course shifted half a brick
           vec2 b = vUV/vec2(0.29, 0.105); b.x += 0.5*mod(floor(b.y), 2.0); vec2 bi = floor(b), bf = fract(b);
@@ -833,6 +941,12 @@ void main(){
           g = vec2(vnoise(vUV*14.0) - 0.5, vnoise(vUV*14.0 + 9.0) - 0.5)*0.3 + vec2(0.0, seam*0.5);
           tint = vec3(0.80, 0.80, 0.78)*(0.88 + 0.2*fbm(vUV*1.3))*(1.0 - 0.45*seam)*(1.0 - 0.6*hole)*(1.0 - streak);
           sp = 0.05; gl = 20.0;
+        } else if(kind == 4){   // 3.6.10.72 weatherboard: painted boards 18 cm high, each lapping the one below (a shadow line under each), the paint a little worn board by board
+          vec2 b = vec2(vUV.x/4.6, vUV.y/0.18); vec2 bi = floor(b); float bf = fract(b.y);
+          float lap = 1.0 - smoothstep(0.0, 0.14, bf);
+          g = vec2(0.0, lap*0.9) + vec2(vnoise(vec2(vUV.x*3.0, b.y*7.0)) - 0.5, 0.0)*0.12;
+          tint = vec3(1.0)*(0.94 + 0.08*hash(bi))*(1.0 - 0.38*lap)*(0.96 + 0.06*vnoise(vec2(vUV.x*0.8, vUV.y*12.0)));
+          tone = 0.82; sp = 0.07; gl = 28.0;
         } else {                // steel cladding: ribbed sheets a metre wide with riveted joints; it shines and shows the sky
           float rib = fract(vUV.x/0.25); float joint = 1.0 - smoothstep(0.0, 0.012, abs(fract(vUV.x/1.0 + 0.5) - 0.5));
           vec2 rq = vec2(fract(vUV.x/1.0 + 0.5) - 0.5, fract(vUV.y/0.6) - 0.5)*vec2(1.0, 0.6); float rivet = (1.0 - smoothstep(0.012, 0.02, length(rq - vec2(0.03, 0.0))));
@@ -840,6 +954,15 @@ void main(){
           tint = vec3(0.62, 0.66, 0.70)*(0.9 + 0.12*vnoise(vec2(vUV.x*0.7, vUV.y*9.0)))*(1.0 - 0.35*joint) + 0.15*rivet;
           tone = 0.55; sp = 0.9; gl = 90.0;
           vec3 Rm = reflect(-V, normalize(n - Tw*g.x*0.25)); refl += skyColor(vec3(Rm.x, abs(Rm.y), Rm.z))*0.22*see*(1.0 - win);
+        }
+        if(uWallTex > 0.5){   // 3.8.3 the wall's own texture (facades.h buildWalls: layers 12 on), in place of the pattern above: its colours, and its height's slope bending the light
+          float L = 12.0 + float(kind == 4 ? 4 : kind);
+          vec2 tile = kind == 0 ? vec2(1.16, 0.84) : kind == 1 ? vec2(1.86, 1.24) : kind == 2 ? vec2(3.4, 3.3) : kind == 3 ? vec2(1.0) : vec2(1.0, 0.9);
+          vec2 tu = vUV/tile, gx = dUx/tile, gy = dUy/tile; const float px = 1.0/256.0;
+          vec4 t0 = textureGrad(uFacade, vec3(tu, L), gx, gy);
+          float hx = textureGrad(uFacade, vec3(tu + vec2(px, 0.0), L), gx, gy).a, hy = textureGrad(uFacade, vec3(tu + vec2(0.0, px), L), gx, gy).a;
+          float su = dot(dFdx(vP), Tw)*dUx.x + dot(dFdy(vP), Tw)*dUy.x;   // (the way u runs along the wall: Tw or back)
+          tint = t0.rgb; g = vec2((hx - t0.a)*sign(su + 1e-6), hy - t0.a)*4.0;
         }
         vec3 wallC = mix(alb, alb*tint*1.25, tone);
         alb = mix(alb, wallC, see*(1.0 - win));
@@ -854,8 +977,14 @@ void main(){
     alb = mix(alb, vec3(0.02,0.025,0.03), win*0.999);
     refl = glass*win; spec = win; gloss = 200.0;
 #endif
+    alb = mix(alb, home ? vec3(0.93,0.92,0.88) : alb*0.55 + vec3(0.05), frame); alb = mix(alb, home ? vec3(0.95,0.94,0.9) : vec3(0.62,0.61,0.58), sill);   // (3.6.10.72 frames white on a house, a darker reveal on the rest; a pale sill)
     emis = room*win;   // (3.6.10.50 the room: lit or not)
     if(vUV.y < 0.0) alb = vec3(0.2,0.2,0.21);
+  } else if(m==7){
+    // 3.7.3 a shop's window (world.h shopFront): glass. The shop behind is real, drawn before it; the glass adds the sky as
+    // it reflects it (fresnel: little head on, much at a glance) and the sun's glint. Drawn see-through
+    vec3 R = reflect(-V, n); float F = 0.04 + 0.96*pow(1.0 - max(dot(n, V), 0.0), 5.0);
+    alb = vec3(0.0); refl = skyColor(vec3(R.x, abs(R.y), R.z))*0.6; spec = 2.0; gloss = 600.0; alpha = clamp(0.04 + 0.6*F, 0.0, 0.62);   // (a street's glass mirrors the buildings opposite more than the sky: kept dim, so the shop shows)
   } else if(m==4){
     vec2 c = floor(vUV/0.7); alb = mix(vec3(0.03), vec3(0.95), mod(c.x+c.y, 2.0));
   } else if(m==5){
@@ -863,8 +992,26 @@ void main(){
     alb = mix(vec3(0.95,0.72,0.02), vec3(0.04), s);
   }
   float ndl = max(dot(n,uSunDir),0.0); float sh = shadow(vP, n);
+  // 3.8.4 the styled buildings' walls (world.h: material 3.3 adobe's earth render, 3.35 corrugated iron): their textures
+  // (facades.h buildWalls, layers 17 and 18), in the wall's own metres, the building's colour multiplied in
+  if(m==3 && vMat > 3.25 && vMat < 3.45 && uWallTex > 0.5){
+    bool iron = vMat > 3.325; float L = iron ? 18.0 : 17.0; vec2 tile = iron ? vec2(1.0) : vec2(2.0);
+    vec2 dUx = dFdx(vUV), dUy = dFdy(vUV), tu = vUV/tile, gx = dUx/tile, gy = dUy/tile; const float px = 1.0/256.0;
+    vec4 t0 = textureGrad(uFacade, vec3(tu, L), gx, gy);
+    float hx = textureGrad(uFacade, vec3(tu + vec2(px, 0.0), L), gx, gy).a, hy = textureGrad(uFacade, vec3(tu + vec2(0.0, px), L), gx, gy).a;
+    vec3 Tw = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-5)); float su = dot(dFdx(vP), Tw)*dUx.x + dot(dFdy(vP), Tw)*dUy.x;
+    float see = 1.0 - smoothstep(0.10, 0.6, max(fwidth(vUV.x), fwidth(vUV.y)));
+    alb = mix(alb, alb*t0.rgb*1.15, see); n = normalize(n - (Tw*(hx - t0.a)*sign(su + 1e-6) + vec3(0.0, 1.0, 0.0)*(hy - t0.a))*(iron ? 1.6 : 1.0)*see);
+    if(iron){ spec = max(spec, 0.35*see); gloss = mix(gloss, 60.0, see); }
+  }
   vec3 H = normalize(V+uSunDir);
-  vec3 col = alb*(ambient(n)*aoHigh(vP) + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+  // 3.7.3 inside a shop (world.h shopFront: material 3.1 shut, 3.15 open): the sky's light comes in only through the
+  // windows. Traced, the sky light already knows that; without it, a share of it. An open shop's own lights: some by day,
+  // and at night, where the ray tracer does not trace them, all of them
+  vec3 amb = ambient(n)*aoHigh(vP), fill = vec3(0.0);
+  if(vMat > 3.05 && vMat < 3.2){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;
+    if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*(0.22 + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
+  vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
   finish(applyFog(col, vP), alpha);
 }
 )";
@@ -976,7 +1123,16 @@ uniform sampler2D uSim; uniform vec4 uSimWin;   // 3.6.10.3 the simulated ripple
 uniform float uUnder;   // 3.6.10.20 seen from under the surface
 uniform sampler2D uRefrTex, uRefrDep; uniform float uRefr, uSSR; uniform vec4 uRefrPx;   // 3.6.10.13 what is behind the sea and its depth; on or off; a pixel's size, the camera's near and far
 float linZ(float d){ return 2.0*uRefrPx.z*uRefrPx.w/(uRefrPx.w + uRefrPx.z - (2.0*d - 1.0)*(uRefrPx.w - uRefrPx.z)); }
+// 3.7.6 (the user: the jetski seen in the water ahead of it and under it, a lensing of it) the copy the water looks through
+// holds the ski and its rider too, so the water showed them as if they were under it. A point of the copy is taken only if
+// it lies below the water here (its height from its depth: uIVP, the inverse of the camera's view and projection)
+uniform mat4 uIVP;
+bool under(vec2 uv, float surfY){ vec4 w = uIVP*vec4(uv*2.0 - 1.0, texture(uRefrDep, uv).r*2.0 - 1.0, 1.0); return w.y/w.w < surfY - 0.05; }
 uniform mat4 uVP;   // (3.6.10.22 for the reflections: where a point of the world is on the screen)
+// 3.7.1 ray-traced refraction (rt.h; trace.comp traceRefr): for each pixel under the sea, where the bent ray met something
+// (xyz) and its colour, packed (w; -1: nothing traced there). At the trace's size; uRtRScr the screen's
+uniform sampler2D uRtRefr; uniform int uRtRefrOn; uniform vec2 uRtRScr;
+vec3 unpackC(float w){ uint u = uint(w); vec3 q = vec3(float(u & 255u), float((u >> 8) & 255u), float((u >> 16) & 255u))/255.0; return q*q*2.0; }
 // 3.6.10.22 reflections that show the world (HIGH, with the sea's refraction copy): the mirrored ray is walked through
 // the picture taken before the sea was drawn; where it passes behind something, that is what the water shows there.
 // xyz the colour, w how much of it (0: nothing hit, the sky stays)
@@ -1061,6 +1217,9 @@ void main(){
   vec3 R = reflect(-V, n); R.y = abs(R.y)+0.02; R = normalize(R);
   float F = 0.03+0.97*pow(1.0-max(dot(n,V),0.0), 5.0);
   float sh = shadow(vP, vec3(0.0,1.0,0.0));
+#ifdef FCF_WSIM
+  if(uRefr > 0.5 || uRtRefrOn == 1) sh = mix(1.0, sh, 0.15);   // (3.7.6 seen through, the sea bed carries the shadows: the surface barely takes one, or each showed twice)
+#endif
   vec3 sky = skyColor(R);
   vec3 deep = vec3(0.012,0.07,0.11), shallow = vec3(0.07,0.30,0.30);
   vec3 body = mix(shallow, deep, smoothstep(0.0, 5.0, depth))*(ambient(n)*1.4 + uSunCol*0.35*sh);
@@ -1079,13 +1238,38 @@ void main(){
     vec3 colU = mix(mirror, above*vec3(0.75, 0.95, 1.0) + uSunCol*pow(max(dot(-V, uSunDir), 0.0), 60.0)*1.5, win);
     finish(applyFog(colU, vP), 1.0); return;
   }
-  if(uRefr > 0.5){
+  bool rtR = false;
+  if(uRtRefrOn == 1){
+    // 3.7.1 traced: the ray bent where it entered the water and followed to what it met, so the sea bed shows where it
+    // really is (nearer and shallower than straight through), and what is hidden from the camera, or off the screen,
+    // still shows. The waves bend it a little more: a quarter of the surface's tilt, along the way through the water.
+    // Where the screen's picture shows that very point, its colour (textured, lit as drawn); elsewhere the trace's own
+    vec4 r = texelFetch(uRtRefr, ivec2(gl_FragCoord.xy/uRtRScr*vec2(textureSize(uRtRefr, 0))), 0);
+    if(r.w > -0.5){
+      rtR = true; vec3 H = r.xyz; float thick = clamp(length(H - vP), 0.0, 60.0);
+      vec3 src = unpackC(r.w);
+      // 3.7.6 (the user: the sea bed and the rider's shadow seen twice, a straight line across the water near the ski) the
+      // picture of the sea bed comes from one place only: the screen's, looked up a little to the side by the waves as
+      // before (not the bent point here and the straight one there, which doubled what was under the water and drew a
+      // seam where they met). The trace gives how far the light went through the water (the tint), and the colour where
+      // the screen has nothing behind the surface (a hull in the way, off the edge)
+      if(uRefr > 0.5){
+        vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
+        vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
+        if(linZ(texture(uRefrDep, s1).r) < zs || !under(s1, vP.y)) s1 = s0;
+        if(linZ(texture(uRefrDep, s1).r) > zs + 0.05 && under(s1, vP.y)) src = texture(uRefrTex, s1).rgb;
+      }
+      vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
+      body = src*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+    }
+  }
+  if(!rtR && uRefr > 0.5){
     vec2 s0 = gl_FragCoord.xy*uRefrPx.xy; float zs = linZ(gl_FragCoord.z);
     vec2 s1 = clamp(s0 + n.xz*0.05*clamp(depth*0.8, 0.0, 1.0)/(1.0 + zs*0.04), vec2(0.002), vec2(0.998));
-    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
+    float z1 = linZ(texture(uRefrDep, s1).r); if(z1 < zs || !under(s1, vP.y)){ s1 = s0; z1 = linZ(texture(uRefrDep, s0).r); }
     float thick = clamp(z1 - zs, 0.0, 60.0);
     vec3 keep = exp(-thick*vec3(0.42, 0.11, 0.085));
-    body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));
+    if(under(s1, vP.y)) body = texture(uRefrTex, s1).rgb*keep + body*(1.0 - dot(keep, vec3(0.3333)));   // (3.7.6 nothing under the water to see there: the water's own colour)
   }
 #endif
 #ifdef FCF_WSIM
@@ -1101,7 +1285,7 @@ void main(){
   col = mix(col, vec3(0.9)*(ambient(n)+uSunCol*0.6*sh), clamp(foam + crest*crest*0.6,0.0,1.0)*0.85);
   float a = clamp(depth*1.1+0.25, 0.0, 1.0);
 #ifdef FCF_WSIM
-  a = max(a, step(0.5, uRefr));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
+  a = max(a, max(step(0.5, uRefr), rtR ? 1.0 : 0.0));   // (with refraction the sea is drawn solid: what is behind it is already in its colour)
 #endif
   finish(applyFog(col, vP), a);
 }
@@ -1122,6 +1306,21 @@ void main(){
 }
 )";
 
+#ifdef FCF_RT
+// 3.6.10.73 the ray-tracing G-buffer (rt.h): the world position and normal of what the camera sees, at the trace's size
+static const char* FS_GBUF = "#version 330 core\n" R"(
+in vec3 vP, vN, vC; in vec2 vUV; in float vMat;
+layout(location=0) out vec4 oPos; layout(location=1) out vec4 oNrm;
+uniform vec3 uCamPos;
+// 3.7.3 (the user: a black band across the road ahead, the light changing in a line) the normal is turned to the side of
+// the surface the camera sees, found from the surface itself (its slope across the pixel), not from the stored normal
+// against the line of sight: far off, seen edge on, that test could pick the wrong side of the road (its triangles are
+// wound facing down), so the road ahead faced away from the sun and the trace left it in shadow
+void main(){ vec3 n = normalize(vN), g = cross(dFdx(vP), dFdy(vP)); float gl = length(g);
+  if(gl > 1e-12){ g /= gl; if(dot(g, uCamPos - vP) < 0.0) g = -g; if(dot(n, g) < 0.0) n = -n; } else if(dot(n, uCamPos - vP) < 0.0) n = -n;
+  oPos = vec4(vP, 1.0); oNrm = vec4(n, 0.0); }
+)";
+#endif
 static const char* FS_DEPTH = R"(
 void main(){ oCol = vec4(1.0); }
 )";
@@ -1157,6 +1356,7 @@ void main(){
 static const char* FS_VOLFOG = R"(
 in vec2 vNdc; out vec4 oF;
 uniform sampler2D uVDep; uniform mat4 uVInv; uniform float uBankK; uniform vec2 uWind;
+uniform int uRtFog; uniform sampler2D uRtFogT;   // 3.7.2 the fog's light traced (trace.comp traceFog): 1 the share of this line of sight the sun reaches, 2 the share of the lamps' and beams' glow that gets through
 float h1(float n){ return fract(sin(n)*43758.5453); }
 float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); float n = dot(i, vec3(1.0, 57.0, 113.0));
   return mix(mix(mix(h1(n), h1(n+1.0), f.x), mix(h1(n+57.0), h1(n+58.0), f.x), f.y), mix(mix(h1(n+113.0), h1(n+114.0), f.x), mix(h1(n+170.0), h1(n+171.0), f.x), f.y), f.z); }
@@ -1172,12 +1372,14 @@ void main(){
   float cs = dot(rd, uSunDir), g = 0.62, ph = (1.0 - g*g)/(12.566*pow(1.0 + g*g - 2.0*g*cs, 1.5));
   float haze = (0.0012 + uFogDen*(1.5 + 5.0*uFogNoise))*(1.0 - uSpace)*(1.0 - 0.7*uOvercast), head = uNight*uHeadOn;
   vec3 amb = (uSkyHor*0.5 + uSkyTop*0.3)*(1.0 - 0.6*uNight), acc = vec3(0.0); float T = 1.0;
+  float rf = uRtFog > 0 ? texture(uRtFogT, uv).a : 1.0;
   for(int i = 0; i < N; i++){
     vec3 p = uCamPos + rd*t; float b = uBankK*bankAt(p), w = exp(-haze*t)*dt*haze;
-    vec3 sun = uSunCol*(ph*sunVis(p)), lit = vec3(0.0);
+    vec3 sun = uSunCol*(ph*(uRtFog == 1 ? rf : sunVis(p))), lit = vec3(0.0);
     if(uNight > 0.5){ vec4 l = lampAt(lampCell(p.xz)); vec3 Ld = l.xyz - p; lit += LAMPC*(l.w*90.0*lampGlow(Ld, max(dot(Ld, Ld), 1e-3))*1.5);
       for(int k = 0; k < 4; k++) lit += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*4.0); }
     if(head > 0.0){ vec3 Lh = p - uHeadPos; float dh = length(Lh); lit += vec3(1.0, 0.93, 0.78)*(head*smoothstep(0.80, 0.97, dot(Lh/max(dh, 0.01), uHeadDir))*0.9/(1.0 + 0.012*dh*dh)*4.0); }
+    if(uRtFog == 2) lit *= rf;
     acc += T*((sun + lit)*w + (sun*0.5 + amb + lit*0.6)*(b*dt));
     T *= exp(-b*dt); t += dt;
   }

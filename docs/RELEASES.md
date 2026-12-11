@@ -870,6 +870,235 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.9.1
+
+- **The camera on foot follows you steadily again.** In 3.9.0 it moved in jumps: it went a metre, stopped, then went
+  another metre. A note in the code had swallowed the line that makes it keep up with you. That's fixed, and the
+  check that looks for this kind of slip now catches this case too.
+
+## What's new in 3.9.0
+
+- **People on foot move with real animation.** Everyone on foot is now a smooth mannequin moved by real animation
+  clips: Quaternius' Universal Animation Library (CC0), which you sent over. Standing, walking, jogging and sprinting
+  blend into each other by speed, with the feet in step with the ground. There are clips for crouching, jumping,
+  landing, rolling, getting hit, going down and riding. When a gun is held, the arms reach for it, and the legs turn
+  the way you run while the chest stays on where you're aiming. Start with `--oldbody` to see the old body.
+- **Snappy movement.** You get to full speed in under a tenth of a second and stop just as fast, and changes of
+  direction happen at once, with no run-up, slow arcs or plants. The jump is higher and floatier (about 1.3 m, 0.7 s),
+  and you can steer it properly in the air. Start with `--oldmove` to feel the old way.
+- **A tighter camera on foot.** It sits closer over your shoulder and keeps up with you. It also widens a little when
+  you sprint, easing in and out, and dips when you land.
+
+## What's new in 3.8.5
+
+- **Shops on phones and the web.** The Android and web versions now have the shops too: real rooms behind the glass,
+  doors you can walk through, and the first floor of real windows above. They're lighter than on a PC: the rooms are
+  only drawn near you, the goods on the shelves are simpler, and the window sills are only on the lower floors facing
+  the street. The 360 doesn't have room for them, so it keeps the painted shopfronts.
+- **The jetski rides higher.** Your own tuning from jetski.cfg is now the default: the ski is drawn 17 cm higher, so
+  the hull sits on the water instead of sinking into it.
+- **You can't ride through a jump in the sea any more.** Ride at one from its tall end or its sides and it's a steel
+  block: you hit it and stop, just like running onto the shore.
+- **No nitro flames off a jetski.** Boosting on the water still shoves the camera and makes its sound, but no jets of
+  flame shoot out of the back of the ski.
+
+## What's new in 3.8.4
+
+- **Walk into the shops.** Each shop now has a doorway you can walk through on foot. It's a person's width, so cars
+  can't get in. Inside, the walls, the glass, the walls between shops, the counters and the shelf units are all
+  solid. Dumpsters are kept off the shop side of a building so they don't block a door.
+- **Textures on the desert's and the docks' walls.** The pueblos are rendered in smooth earth plaster with trowel marks
+  and fine cracks. The warehouses are clad in corrugated iron with rust running down from the nail lines.
+
+## What's new in 3.8.3
+
+- **Real textures on the town's walls.** Brick, cut stone, cast concrete, steel cladding and weatherboard are now
+  proper textures, not a pattern the graphics card works out pixel by pixel. Each brick and block has its own colour,
+  with chipped edges, pitted faces, mortar set into the wall and broad patches of soot. The light catches the joints and
+  edges, and the detail holds further away without shimmering.
+
+## What's new in 3.8.2
+
+- **Real windows on the street.** On the first three floors above the shops, the windows facing a street are real holes
+  in the wall now. Each one has the wall's thickness round it, a pane of glass, and a room behind: an office with a
+  desk and a screen, a flat with a sofa or a bookcase, or a hotel room with a bed. There's a lamp in the ceiling (on in
+  some rooms, off in others), and blinds or curtains in some windows.
+- **No more swimming windows.** The rooms the game still paints behind the windows higher up are now drawn from a fixed
+  point, like a photo, so they don't slide and stretch as you move.
+
+## What's new in 3.8.1
+
+- **Shops in the desert and at the docks.** The pueblos in Dust Bowl's town open onto market shops along the street, and
+  half the warehouses in a harbour town become a shop row (a chandler's, a fish market). Each has a real room behind the
+  glass, the same as the shops in town. A building on a gentle slope gets them too, with a step up at the low end.
+
+## What's new in 3.8.0
+
+- **Modelled window frames on the town's buildings.** Every window above the shops now has a real stone sill and head.
+  They stand out from the wall, catch the light and throw real shadows down the face. Only the streets near you are
+  drawn, so the frame rate stays the same.
+- **Shops on Midnight Mile.** The art deco towers have their ground floors opened into shops like the rest of the
+  town: 421 of them, each with a real room behind the glass. The fins up the towers now start above the shopfronts
+  instead of cutting across them.
+- **No painted room under the shop windows.** A strip under each shop's glass used to show a second, painted room with
+  a checked floor, as if it were outside on the footpath. It is now plain wall.
+
+## What's new in 3.7.6
+
+- **Capture a frame for a bug report (F12; on a phone, three fingers on the screen).** Saves the picture and a text file:
+  the command line that draws that frame again (track, mode, weather, ray tracing, detail, the camera's place and aim,
+  the size), where you and your ski are, and the game's whole report. On a PC they go in `fcf-captures` beside your
+  save; on Android in `Android/data/<the game>/files/captures`.
+- **The water by the bank: the sea bed and shadows once, not twice (ray tracing).** The sea bed's picture comes from one
+  place only, so nothing under the water is doubled and there is no line across it near you; the water's surface no
+  longer takes a shadow of its own as well as the sea bed's.
+- **No jetski seen in the water ahead of it or under it.** The water only shows what really lies below its surface, not
+  the ski and rider from the picture it looks through.
+
+## What's new in 3.7.5
+
+- **No more dark band across the road on hills (every PC, phone and Xbox 360).** Round a corner, where the road climbs
+  ahead higher than your eyes, the road went almost black from a line onwards, and the line moved as the view tilted.
+  The road's surface was taken as facing down wherever it was above the camera; it now faces the way the road does.
+- **Phones and the 360: no dark squares of ground past 100 m.** The coarser ground drawn far off no longer falls in the
+  shadow of the finer ground the shadow map is drawn from.
+
+## What's new in 3.7.4
+
+- **No band across the road at a distance (ray tracing).** Far ahead, where one pixel covers metres of road, the
+  picture could not find the traced light for it and fell back to the shadow map, in a band that slid down the road as
+  you looked up. It now matches by how much ground the pixel covers, so the traced light reaches the horizon.
+- **The bonnet view gets traced light past the bonnet (ray tracing).** With the camera inside your car, the car itself
+  was in what the ray tracer saw and hid the road from it, so the sunlight seemed to stop just past the bonnet.
+- **The sea bed shows right round your jetski (ray tracing).** Where the point seen through the water was hidden behind
+  the ski or its rider, the water showed a plain colour in a half circle; it now shows the sea bed straight through.
+
+## What's new in 3.7.3
+
+- **Real shops behind the windows (PC).** Along the town's streets, the shop windows at street level are real openings
+  now, with glass in them, and real shops behind: a grocer's shelves of goods and a till, a cafe's counter, coffee
+  machine and tables, a clothes shop's rails. Their ceiling lights glow, and with ray tracing on they light the rooms at
+  night; by day the sun falls in through the glass onto the floor. The glass reflects the sky at a glance and lets you
+  see in head on.
+- **No more black band across the road ahead (ray tracing).** Far ahead, where the road is seen almost edge on, the ray
+  tracer could take it as facing away from the sun and leave it dark from a line onwards; that was also the dark
+  patches like building shadows where no building stands.
+- **The weather you pick stays (quick races and free roam).** An event file's weather (a starting sky, an event that
+  turns it, a drifting sky) plays only in career races, campaign events and the event editor's test drive, where the
+  race is the script's own. Elsewhere it had been turning tracks to rain whatever you chose.
+- **Neon lights are kept in the track cache**, so a track read from the cache lights its neon for the ray tracer.
+
+## What's new in 3.7.2
+
+- **The sky's light knows what's overhead (ray tracing, Medium and High).** The rays that found contact shadows now
+  look 25 m (40 on High) for what stands between a surface and the sky. Under an awning, down a narrow lane or in a
+  tunnel the sky's light is properly cut, so those places darken the way they do in life; a wide street hardly changes.
+- **Light through the fog is traced (ray tracing, Medium and High, with the fog on HIGH).** By day, buildings, bridges
+  and trees cut real shafts of sunlight through the haze as far as you can see. At night, cars and walls cast shadows
+  through the glow of the street lamps and headlights, so a beam in the fog shows the car's shadow inside it.
+- **The grass no longer glows (every PC setting).** Each blade was lit as if it lay flat facing the sky, so on a slope
+  turned from the sun, or in a dip, the ground darkened and the grass did not. Blades now take the slope of the ground
+  they grow from, and their lower halves are shaded by the tuft round them.
+- **Sharper shadows close in (ray tracing, Medium and High).** The sun is a wider disc, so a shadow is pin-sharp where
+  a pole meets the ground and softens the further it falls, as real shadows do.
+
+## What's new in 3.7.1
+
+- **You see through the water properly (ray tracing, Medium and High).** Each ray from the camera now bends where it
+  enters the sea and is followed to what it meets: the sea bed, a pile, a hull. So the bottom shows where it really is
+  (nearer and shallower than straight through), and things under the water show even where the picture had nothing to
+  copy from, such as the edge of the screen or behind a boat.
+- **No more line of sunlight across the grass.** With ray tracing on, the grass was the one thing still lit by the old
+  shadow map, which only reaches a short way; past its edge the grass was in full sun while the ground under it was in
+  traced shade. The grass now takes the traced light of the ground it grows from.
+- **A fallen building takes its shadow with it (ray tracing).** The ray tracer still had the building standing, so its
+  shadow stayed on the street after it came down.
+- **Shadows carry on into the distance with ray tracing off (PC, HIGH).** A second, wider shadow map covers 840 m, so a
+  hill's or a building's shadow no longer ends in a line a little way ahead of you.
+- **Smoother with ray tracing on.** Growing new grass as you move no longer makes the graphics card stop and wait.
+- `--rtview 3` shows where each pixel's sunlight came from: green traced, red the near shadow map, blue the far one.
+
+## What's new in 3.7
+
+- **Lamps, neon and headlights cast real shadows (ray tracing, Medium and High).** At night, every pixel now traces rays
+  to the lights round it: the street lamps, the neon on the Deco buildings, your headlights and the other cars'. Lamp
+  posts, cars, people and buildings block that light, so neon washes the front of the building it hangs on but not the
+  street round the corner, and a car in your headlights throws a long shadow ahead. The lights are as bright as before;
+  what's new is that things stand in their way.
+- **Light bounces (ray tracing, High).** One more ray per pixel picks up the colour of whatever is nearby, lit by the
+  sun, the sky or its own glow, and brings that light back. A sunlit wall warms the pavement beside it, shaded streets
+  get a little light from the buildings round them, and neon tints the ground near it.
+- **The Linux download has ray tracing.** GitHub's Linux build now has the Vulkan headers, so the Linux client on the
+  release page has it built in. The game still starts, with the shadow map, on a machine without Vulkan.
+
+## What's new in 3.6.10.73
+
+- **Ray-traced lighting, through Vulkan (PC, Linux).** On a card that can trace rays (RTX 20 and later, RX 6000 and
+  later, Intel Arc), Vulkan now runs beside OpenGL on the same card and fires real rays every frame. Each pixel sends a
+  ray at the sun, so shadows reach as far as you can see, not the ~100 m round the car the shadow map covers, and they
+  soften at the edges over a few frames. On Medium and High, a short ray into the space around each pixel also darkens
+  corners, kerbs and the ground under cars. Pick **Off, Low, Medium or High** under **VIDEO → RAY TRACED LIGHTING**. The
+  game picks Low on a dedicated card and Off otherwise, and falls back to the shadow map if anything goes wrong.
+  Windows, phones, the web and the 360 keep the shadow map for now. Details are in `docs/RT.md`.
+- **The road gets the sun.** The road's triangles face downward, so the dry road was lit as if it faced into the
+  ground: it never had direct sunlight, and cars never cast sun shadows on it. It does now, in every build, so dry roads
+  look brighter.
+
+## What's new in 3.6.10.72
+
+- **The houses look like houses.** Up close, the Victorian row houses broke the spell, and these fix that:
+  - **Front doors:** the door was a pale slab the colour of the steps, standing out like a headstone. It's now a
+    painted door (red, green, navy, black, ochre or plum) in a white surround with a fanlight over
+    it, up grey stone steps.
+  - **Bay windows:** a bay was a shade off its house's colour, and the shader picks a wall's finish from its colour,
+    so brick met plaster where the bay joined the house. The bay is now exactly its house's colour.
+  - **Ground floors:** houses no longer get shop awnings, roller shutters and shop windows. Their ground floor has
+    proper windows like the floors above.
+  - **Walls:** most houses are painted weatherboard, lapped boards in the house's own colour, as the real ones in
+    San Francisco are. The rest stay brick.
+- **Every window has a frame.** Windows used to read as bare grey holes by day. Every window that isn't a shopfront
+  now has a frame and a sill: white on houses, a darker reveal on other buildings. Houses' sash windows have glazing
+  bars, and all glass shows a little more sky, so it reads as glass. (PC, phones and web; the 360's leaner wall shader
+  is unchanged.)
+
+## What's new in 3.6.10.71
+
+- **A falling building no longer drags its neighbours down.** Since the buildings were turned to face the road in
+  3.6.10.70, the area flattened under a collapse was a square laid square to the map round the turned building, so it
+  reached into the next building along the row and pulled its corners to the ground. The area now turns with the
+  building and reaches only 1 m past its sides (2.5 m front and back, for its steps and porch). Only what stood on
+  the fallen lot loses its height for collisions too.
+
+## What's new in 3.6.10.70
+
+- **The buildings line the road.** They used to stand on a square grid that took no notice of the road. Now a row of
+  buildings runs along each side of it, every one turned to face the road, with its front on the promenade and a narrow
+  passage between each two. Out of town the houses by the road face it too, set further back behind a verge.
+- **Paths that serve the buildings.** A service lane runs behind each row, all the way along the road, so every
+  building has a way round the back. Every third backstreet goes on through the row as a side street and meets the
+  road. The other backstreets start at the service lane and run on into the blocks behind. The street lamps light the
+  blocks behind the lane. On the 360 the lane is painted too (the side streets are left as paving there, to keep its ground shader short).
+- **Snipers and the eye watch you from where they can see you.** A roaming rooftop sniper now picks a roof that can
+  see you, and Eyeball Nate comes up where he can see you. The rows along the road had hidden you from many spots.
+- **The editor:** a track you draw gets the same rows, lane and side streets along its road, in its town patches.
+  Nothing to set.
+
+## What's new in 3.6.10.69
+
+- **The jetski sits in the water.** It used to look as if it floated on top of the water. Now it is drawn about
+  22 cm lower, so the sides of the hull are wet and the waves wash along them. When it gets up on the plane at speed,
+  it rises about 12 cm of that back out. The rider moves down with it, and the rivals' skis sit the same way. Only
+  the drawing changed: it handles exactly as before. The two new numbers, `DRAW_SINK` and `DRAW_SINK_PLANE`, are in
+  `jetski.cfg` if you want to tune them.
+
+## What's new in 3.6.10.68
+
+- **Waves break over shoals and leave calm water behind them.** Rolling waves now die away in water shallower than
+  about 1.6 m, so they fade as they cross a sandbar, reef or rocks. Behind a shoal, in the direction the waves are
+  travelling, the water stays calm: calmest just behind it, spreading a little to the sides, with the waves building
+  back over about 250 m. The sea's long swell has its lee too. Shallower shoals shelter more, and rocks and reefs a
+  little more than sand. Your jetski rides the same calmer water you see.
+
 ## What's new in 3.6.10.67
 
 - **W makes a water race in the track editor.** In 3.6.10.66 it only panned the map, because outside a race the game

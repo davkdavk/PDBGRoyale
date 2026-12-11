@@ -335,6 +335,7 @@ inline void errorBox(const char* title, const char* msg) { SDL_ShowSimpleMessage
 // ---- storage (Android only: the app's private folder) ----
 #ifdef __ANDROID__
 inline const char* internalStorage() { return SDL_AndroidGetInternalStoragePath(); }
+inline const char* externalStorage() { return SDL_AndroidGetExternalStoragePath(); }   // (3.7.6 Android/data/<the app>/files: reachable over USB)
 #endif
 
 // ---- input events ----
