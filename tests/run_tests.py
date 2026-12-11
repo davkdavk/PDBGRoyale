@@ -4069,7 +4069,8 @@ def no_code_is_swallowed_by_a_comment():
             # jump's clearing had gone that way, unseen since 3.6.10.52)
             elif re.search(r'\)\s+(if \(|for \(|while \(|return\b[^.]*;|[A-Za-z_][\w:]*\([^()]*(\([^()]*\))?[^()]*\);)\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
             # 3.6.10.70 and assignments: a note at the end of `continue; Eye e;` took the new eyeball's whole set-up with it
-            elif re.search(r'\)\s+[A-Za-z_][\w.]*\s*=\s*[^;=]+;.*;\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            elif re.search(r'\)\s+[A-Za-z_][\w.]*\s*[-+*/]?=\s*[^;=]+;.*;\s*$', c): bad.append("%s:%d" % (os.path.basename(f), k))
+            # 3.9.1 and a compound one: `(3.9.0 it keeps up with you) pv.x += ...;` took the camera's follow with it (the user: it moved in chunks)
     check(not bad, "no calls inside a trailing comment", bad[:5])
 
 

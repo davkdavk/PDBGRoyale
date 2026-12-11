@@ -738,7 +738,7 @@ static void footCamera(V3& eye, V3& tgt, V3& up, float& fov, float dt) {
     { static V3 pv; static float pvT = -1; float run = clampf(s->run / FOOT_RUN, 0, 1.3f), aimK = std::max(s->aim, footAdsK);
       pivot.y += s->stepOff * 0.8f - 0.022f * std::min(run, 1.0f) * (0.5f + 0.5f * cosf(2 * s->stride)) * (1 - aimK) - (footOldMove ? 0.0f : 0.14f * s->landK);   // (3.9.0 a dip as you land)
       if (pvT < 0 || T - pvT > 0.25f || len(pivot - pv) > 3) pv = pivot; pvT = T;
-      float kh = (footOldMove ? 16.0f : 30.0f) + 26 * aimK, kv = (footOldMove ? 10.0f : 16.0f) + 20 * aimK;   // (3.9.0 it keeps up with you) pv.x += (pivot.x - pv.x) * (1 - expf(-kh * dt)); pv.z += (pivot.z - pv.z) * (1 - expf(-kh * dt)); pv.y += (pivot.y - pv.y) * (1 - expf(-kv * dt));
+      float kh = (footOldMove ? 16.0f : 30.0f) + 26 * aimK, kv = (footOldMove ? 10.0f : 16.0f) + 20 * aimK; pv.x += (pivot.x - pv.x) * (1 - expf(-kh * dt)); pv.z += (pivot.z - pv.z) * (1 - expf(-kh * dt)); pv.y += (pivot.y - pv.y) * (1 - expf(-kv * dt));   // (3.9.0 it keeps up with you)
       if (s->alive && !s->riding && !(showdownOn && shdPhase == SH_OVER)) pivot = pv; }   // (3.6.10.65 not on the jetski: at its speeds it lagged two metres and jumped back)
     dist = clampf(rayWorld(pivot, D * -1.0f, dist + 0.4f, false) - 0.4f, 0.7f, dist);
     V3 want = pivot - D * dist; want.y = std::max(want.y, W.H(want.x, want.z) + 0.35f);
