@@ -92,18 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.8.5
+## What's new in 3.9.0
 
-- **Shops on phones and the web.** The Android and web versions now have the shops too: real rooms behind the glass,
-  doors you can walk through, and the first floor of real windows above. They're lighter than on a PC: the rooms are
-  only drawn near you, the goods on the shelves are simpler, and the window sills are only on the lower floors facing
-  the street. The 360 doesn't have room for them, so it keeps the painted shopfronts.
-- **The jetski rides higher.** Your own tuning from jetski.cfg is now the default: the ski is drawn 17 cm higher, so
-  the hull sits on the water instead of sinking into it.
-- **You can't ride through a jump in the sea any more.** Ride at one from its tall end or its sides and it's a steel
-  block: you hit it and stop, just like running onto the shore.
-- **No nitro flames off a jetski.** Boosting on the water still shoves the camera and makes its sound, but no jets of
-  flame shoot out of the back of the ski.
+- **People on foot move with real animation.** Everyone on foot is now a smooth mannequin moved by real animation
+  clips: Quaternius' Universal Animation Library (CC0), which you sent over. Standing, walking, jogging and sprinting
+  blend into each other by speed, with the feet in step with the ground. There are clips for crouching, jumping,
+  landing, rolling, getting hit, going down and riding. When a gun is held, the arms reach for it, and the legs turn
+  the way you run while the chest stays on where you're aiming. Start with `--oldbody` to see the old body.
+- **Snappy movement.** You get to full speed in under a tenth of a second and stop just as fast, and changes of
+  direction happen at once, with no run-up, slow arcs or plants. The jump is higher and floatier (about 1.3 m, 0.7 s),
+  and you can steer it properly in the air. Start with `--oldmove` to feel the old way.
+- **A tighter camera on foot.** It sits closer over your shoulder and keeps up with you. It also widens a little when
+  you sprint, easing in and out, and dips when you land.
 
 ## For developers and AI models
 

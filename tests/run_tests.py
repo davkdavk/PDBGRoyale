@@ -2466,15 +2466,15 @@ def foot_sprint_and_roll_cost_stamina():
 def foot_jump_is_a_snappy_arc():
     d = sim(*FOOT, "--holdat", "1.0:Space", seconds=2.5)
     check(d["fJumps"] == 1 and d["fMantles"] == 0, "Space jumps (nothing in front to climb)", (d["fJumps"], d["fMantles"]))
-    between(d["fPeak"], 0.85, 1.15, "jump height (m)")
-    between(d["fAirT"], 0.45, 0.65, "time in the air (s)")
+    between(d["fPeak"], 1.15, 1.45, "jump height (m; 3.9.0 higher and floatier, the user's Narrow One)")
+    between(d["fAirT"], 0.6, 0.8, "time in the air (s)")
     check(d["fLands"] == 1 and d["fAir"] == 0 and abs(d["walkY"] - d["fGround"]) < 0.05, "and lands back on the ground", (d["fLands"], d["walkY"], d["fGround"]))
     held = sim(*FOOT, "--hold", "Space", seconds=2.5)
     check(held["fJumps"] == 1, "one jump per press", held["fJumps"])
     still = sim(*FOOT, "--holdat", "1.0:Space", seconds=1.05)
     air = sim(*FOOT, "--holdat", "1.0:Space", "--holdat", "1.05:A:0.5", seconds=1.55)
     side = math.hypot(air["walkX"] - still["walkX"], air["walkZ"] - still["walkZ"])
-    between(side, 0.2, 2.0, "a little air control: steering mid-jump moves you, but not like running (m)")
+    between(side, 1.0, 3.0, "3.9.0 real air control: steering mid-jump takes you a good way (m)")
     run = sim(*FOOT, "--hold", "W", "--holdat", "1.5:Space", seconds=1.75)
     check(run["fAir"] == 1 and run["walkSpeed"] > 4.5, "a running jump keeps its speed", (run["fAir"], run["walkSpeed"]))
 
@@ -2522,20 +2522,42 @@ def foot_mantle_onto_a_car():
 
 
 @test
+def render_people_move_with_real_animation():
+    """3.9.0 (the user: "i just feel like our movement is from 1998"; his Universal Animation Library, Quaternius, CC0):
+    people on foot are one skinned mannequin moved by baked clips (anim_ual.h from tools/bake_anims.py): standing,
+    walking, jogging and sprinting blended by speed in step with the stride, the arms reaching for the gun where the
+    pose system holds it. --oldbody draws the old body. The 360 keeps the old body."""
+    h = open(os.path.join(ROOT, "src", "anim_ual.h")).read(1200)
+    check("CC0" in h and "NJ = 23" in h, "the clips and the mannequin are baked in, CC0", h[:200])
+    check(os.path.exists(os.path.join(ROOT, "tools", "bake_anims.py")), "the tool that bakes them")
+    _shot("anim_run", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--hold", "UP", "--skip", 70)
+    d = _shot.last[1]["ualBody"]
+    check(d[0] > 0 and d[2] == 0, "the animated body drawn, every vertex sound", d)
+    check(d[3] in (2, 3), "running: the jog or the sprint clip", d)
+    _shot("anim_rifle", "--state", 3, "--press", "0.05:G", "--gun", 2, "--faceai", "--skip", 120)
+    d = _shot.last[1]["ualBody"]
+    check(d[0] > 0 and d[4] < 0.02, "a rifle in both hands: the right hand on its grip", d)
+    _shot("anim_old", "--track", 4, "--state", 3, "--onfoot", "--noeyes", "--oldbody", "--skip", 30)
+    check(_shot.last[1]["ualBody"][0] == 0, "--oldbody: the old body", _shot.last[1]["ualBody"])
+
+
+@test
 def on_foot_you_move_like_a_person():
-    """3.6.10.64 (the user: the player feels super clanky around the world now that everything else is good): a run-up to
-    speed and a stop that takes a step (were a seventh and a sixth of a second), a change of way that arcs round, a plant
-    when you turn right round at a run, the body leaning into a turn, feet set on the ground under them, and footsteps
-    that sound like the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground."""
+    """3.6.10.64 (the user: the player feels super clanky): feet set on the ground under them, and footsteps that sound like
+    the ground (made in gunsfx.h: hard, grass, sand or snow, water, a car's roof), dust off loose ground. 3.9.0 (the user:
+    "our movement is from 1998", make it feel like Narrow One): at running speed in a tenth of a second, stopped as fast,
+    a reversal straight back with no plant. --oldmove keeps the 3.6.10.64 run-up, stop, plant and arcing turn to compare."""
     d = sim(*FOOT, "--holdat", "0.8:W:2.0", seconds=4.5)
     t90, stop = d["footFeel"][0], d["footFeel"][1]
-    between(t90, 0.18, 0.40, "a run-up to nine-tenths of running speed (s)")
-    between(stop, 0.15, 0.40, "and a stop that takes a step or two (s)")
+    between(t90, 0.03, 0.15, "at nine-tenths of running speed at once (s)")
+    between(stop, 0.03, 0.15, "and stopped at once (s)")
     check(d["footSteps"][0] >= 5 and sum(d["footSteps"][1:]) == 0, "footsteps on the road: hard ground", d["footSteps"])
     r = sim(*FOOT, "--holdat", "0.8:W:2.0", "--holdat", "2.8:S:1.0", seconds=4.5)
-    check(r["footFeel"][4] >= 1, "turned right round at a run: a plant and a push back", r["footFeel"])
-    t = sim(*FOOT, "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
-    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "a turn at a run arcs round, the body leaning in (not over)", t["footFeel"])
+    check(r["footFeel"][4] == 0, "turned right round at a run: straight back, no plant", r["footFeel"])
+    o = sim(*FOOT, "--oldmove", "--holdat", "0.8:W:2.0", seconds=4.5)
+    between(o["footFeel"][0], 0.18, 0.40, "--oldmove: the old run-up (s)")
+    t = sim(*FOOT, "--oldmove", "--holdat", "0.8:W:3.0", "--holdat", "1.8:D:1.0", seconds=4.5)
+    check(0.05 < t["footFeel"][2] <= 0.21 and t["footFeel"][5] > 0.2, "--oldmove: a turn at a run arcs round, the body leaning in", t["footFeel"])
     g = sim("--track", 1, "--state", 3, "--mode", 1, "--press", "0.05:G", "--holdat", "0.8:A:7", "--hold", "Left Shift", seconds=8)
     check(g["footSteps"][1] >= 2 and g["footDust"] >= 1, "off the road: grass underfoot, and a sprint kicks up a little dust", (g["footSteps"], g["footDust"]))
     check(g["footPlant"][0] > 20 and g["footPlant"][1] < 0.46, "the feet are set on the ground under them", g["footPlant"])

@@ -870,6 +870,19 @@ Older releases: [docs/RELEASES.md](docs/RELEASES.md).
   ice, reeds at the water's edge; burnt-out cars and crashed Warden drones in scorched patches.
 - On the 360 the buildings are lighter (no fins or front steps) and there are half as many rocks and plants.
 
+## What's new in 3.8.5
+
+- **Shops on phones and the web.** The Android and web versions now have the shops too: real rooms behind the glass,
+  doors you can walk through, and the first floor of real windows above. They're lighter than on a PC: the rooms are
+  only drawn near you, the goods on the shelves are simpler, and the window sills are only on the lower floors facing
+  the street. The 360 doesn't have room for them, so it keeps the painted shopfronts.
+- **The jetski rides higher.** Your own tuning from jetski.cfg is now the default: the ski is drawn 17 cm higher, so
+  the hull sits on the water instead of sinking into it.
+- **You can't ride through a jump in the sea any more.** Ride at one from its tall end or its sides and it's a steel
+  block: you hit it and stop, just like running onto the shore.
+- **No nitro flames off a jetski.** Boosting on the water still shoves the camera and makes its sound, but no jets of
+  flame shoot out of the back of the ski.
+
 ## What's new in 3.8.4
 
 - **Walk into the shops.** Each shop now has a doorway you can walk through on foot. It's a person's width, so cars

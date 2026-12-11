@@ -791,6 +791,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"camMoments\":[%d,%d,%.2f,%.2f],", crashCams, camPulls, camAir, camSlide);
     fprintf(o, "\"camfx\":[%d,%d],", optMB, optDof);
     fprintf(o, "\"facadeLayers\":%d,", facade::layersMade);
+    fprintf(o, "\"ualBody\":[%d,%d,%d,%d,%.3f],", ualb::stats.drawn, ualb::stats.posed, ualb::stats.bad, ualb::stats.lastClip, ualb::stats.handErr);   // 3.9.0 the animated body: drawn, posed, bad vertices, the main clip last posed, how far the right hand fell short of the gun
     fprintf(o, "\"cactus\":[%d,%d,%.0f,%d,%d,%d,%d,%d,%d],", cactus::st, cactus::downed, cactus::hp, cactus::volleys, cactus::slams, cactus::spinesHit, cactus::shotsTaken, cactus::blastsTaken, cactus::rams);
     fprintf(o, "\"cactusAt\":[%.1f,%.1f,%.1f],", cactus::at.x, cactus::at.y, cactus::at.z);
     { fprintf(o, "\"objKinds\":["); for (size_t i = 0; i < obj::list.size(); i++) fprintf(o, "%s%d", i ? "," : "", (int)obj::list[i].k); fprintf(o, "],"); }
