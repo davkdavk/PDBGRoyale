@@ -258,6 +258,14 @@ static void keepInTube(V3& c) {
 // is our own car drawn in the main pass? Always, driven or parked, in every camera: only not from the bonnet while we
 // sit in it, and not when it is off the road for a spectator (carHidden). 2.6.3: on foot in the bonnet camera it vanished
 static bool playerCarDrawn() { return !carHidden && !(camMode == 2 && state == RACE && !footView()); }
+// 3.8.0 the façades' squares within R of p (world.h facadeFace); for the ray tracer, all of them as one instance
+static int facDrawn = 0;
+static void drawFacade(V3 p, float R) {
+    if (!W.facade.n) return;
+    if (g_rtRec && g_rtDraw && W.facade.rtKey) g_rtDraw((const void*)(uintptr_t)W.facade.rtKey);
+    float r2 = (R + 68) * (R + 68); facDrawn = 0;
+    for (const World::FacCell& c : W.facCells) { float dx = (c.kx + 0.5f) * 96 - p.x, dz = (c.kz + 0.5f) * 96 - p.z; if (dx * dx + dz * dz > r2) continue; gfx::drawMeshRange(W.facade.buf, c.first, c.count); facDrawn += c.count / 3; }
+}
 static void drawCars(Prog& p, bool lit, bool withPlayer) {
     marine::drawMine(p, lit);   // (3.6.10.44 in your car: your ski where you left it)
     { V3 pp; float py; if (marine::on() && !marine::inCar && state != TITLE && marine::carSpot(pp, py) && flatDist(pp, camPos) < 500) {   // 3.6.10.38 a water race: your car, parked on the shore by the start (3.6.10.44 or where you left it)
@@ -527,7 +535,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #else
         setCommon(pWorld, VP, cam, hdr);
         if(DRAW_MASK & DM_TERRAIN) W.terrain.draw();
-        if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); }   // (3.7.3 the shops behind the windows)
+        if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 280.0f); }   // (3.7.3 the shops behind the windows; 3.8.0 the façades near you)
 #ifndef FCF_XENOS_CULL
         if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); pGrass.i1("uHeight", 2); grass::draw(cam); }
         if ((DRAW_MASK & DM_PROPS) && W.shopGlass.n) { setCommon(pWorld, VP, cam, hdr); gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }   // (3.7.3 their glass, over them)   // (3.7.1 the grass: the traced light of the ground it grows from)

@@ -92,17 +92,16 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.7.6
+## What's new in 3.8.0
 
-- **Capture a frame for a bug report (F12; on a phone, three fingers on the screen).** Saves the picture and a text file:
-  the command line that draws that frame again (track, mode, weather, ray tracing, detail, the camera's place and aim,
-  the size), where you and your ski are, and the game's whole report. On a PC they go in `fcf-captures` beside your
-  save; on Android in `Android/data/<the game>/files/captures`.
-- **The water by the bank: the sea bed and shadows once, not twice (ray tracing).** The sea bed's picture comes from one
-  place only, so nothing under the water is doubled and there is no line across it near you; the water's surface no
-  longer takes a shadow of its own as well as the sea bed's.
-- **No jetski seen in the water ahead of it or under it.** The water only shows what really lies below its surface, not
-  the ski and rider from the picture it looks through.
+- **Modelled window frames on the town's buildings.** Every window above the shops now has a real stone sill and head.
+  They stand out from the wall, catch the light and throw real shadows down the face. Only the streets near you are
+  drawn, so the frame rate stays the same.
+- **Shops on Midnight Mile.** The art deco towers have their ground floors opened into shops like the rest of the
+  town: 421 of them, each with a real room behind the glass. The fins up the towers now start above the shopfronts
+  instead of cutting across them.
+- **No painted room under the shop windows.** A strip under each shop's glass used to show a second, painted room with
+  a checked floor, as if it were outside on the footpath. It is now plain wall.
 
 ## For developers and AI models
 

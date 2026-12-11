@@ -4126,6 +4126,27 @@ def shops_have_real_rooms_behind_their_windows():
 
 
 @test
+def town_windows_have_modelled_sills_heads_and_frames():
+    """3.8.0 (the user: proper buildings). On a PC, every window the shader paints on a town block's wall above the shop
+    row gets a real sill, a head and the sides of its frame, standing off the wall on the same 3.4 m by 3.3 m grid, so
+    they line up with the glass. A mesh of their own in 96 m squares, only the near ones drawn; in the track cache."""
+    w = open(os.path.join(ROOT, "src", "world.h")).read(); tc = open(os.path.join(ROOT, "src", "trackcache.h")).read()
+    check("void facadeFace(" in w and "facadeFace(bo.fac" in w, "the façade is built on each windowed face")
+    check("&w.facade" in tc and "a.vec(w.facCells)" in tc, "and kept in the track cache")
+    d = sim("--track", 4, "--state", 3, seconds=0.1)
+    tris, cells, drawn = d["facade"]
+    check(tris > 100000 and cells > 10, "Harbour Deep's town has its façades, in squares", (tris, cells))
+
+
+
+@test
+def render_town_windows_drawn_near_you():
+    """3.8.0 the façades' squares near the camera are drawn, not the whole town's."""
+    _shot("facade_near", "--track", 4, "--state", 3, "--noeyes"); d = _shot.last[1]
+    check(0 < d["facade"][2] < d["facade"][0], "only the squares near you are drawn", d["facade"])
+
+
+@test
 def the_wardens_feet_are_solid():
     # a Warden standing on the road at Hilltop's sample 400; we drive at its left foot at 30 m/s
     hit = sim("--track", 0, "--state", 3, "--mode", 1, "--nobotguns", "--mechat", -163, -174.2, 0.609, "--pos", -200.7, -219.8, 0.609, "--speed", 30, seconds=2.5)

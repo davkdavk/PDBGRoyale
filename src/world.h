@@ -1542,7 +1542,8 @@ struct World {
     enum { B_PLAIN, B_SETBACK, B_PODIUM, B_GLASS, B_ROUND, B_FLATS, B_SHED };
     struct BOut {   // 3.1 what one building adds to the world, made apart from it (buildings on the workers)
         MB mb, small; std::vector<Box> boxes; std::vector<Lot> lots; int kinds[7] = {};
-        MB shop, glass; int shops = 0; float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
+        MB shop, glass, fac; int shops = 0; float facX = 0, facZ = 0;   // (3.8.0 fac: the façade's sills, heads and frames; facX, facZ: where, for its square)
+        float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
         std::vector<float> neon;   // (3.7 its neon lights: x, y, z, r, g, b each)
         void light(float x, float y, float z, V3 c) { neon.insert(neon.end(), { x, y, z, c.x, c.y, c.z }); }
         void box(float cx, float cz, float hx, float hz, float ang, float y0, float top) { boxes.push_back({ cx, cz, hx, hz, ang, 0, y0, top }); }   // (ca holds the angle until it is joined)
@@ -1569,6 +1570,15 @@ struct World {
     void joinAll(const std::vector<const BOut*>& parts) {
         std::vector<const MB*> a, b; a.reserve(parts.size()); b.reserve(parts.size()); for (const BOut* o : parts) { a.push_back(&o->mb); b.push_back(&o->small); }
         joinMeshes(mb, a); joinMeshes(smallMb, b);
+        {   // 3.8.0 the façades, square by square (96 m): each square's triangles together, so the near ones are drawn alone
+            std::vector<const BOut*> fp; for (const BOut* o : parts) if (!o->fac.idx.empty()) fp.push_back(o);
+            auto sq = [](const BOut* o) { return std::make_pair((int)floorf(o->facX / 96.0f), (int)floorf(o->facZ / 96.0f)); };
+            std::stable_sort(fp.begin(), fp.end(), [&](const BOut* p, const BOut* q) { return sq(p) < sq(q); });
+            std::vector<const MB*> f; size_t at = facMb.idx.size(); for (const BOut* o : fp) f.push_back(&o->fac); joinMeshes(facMb, f);
+            for (const BOut* o : fp) { auto k = sq(o); int n = (int)o->fac.idx.size();
+                if (!facCells.empty() && facCells.back().kx == k.first && facCells.back().kz == k.second) facCells.back().count += n;
+                else facCells.push_back({ k.first, k.second, (int)at, n }); at += n; }
+        }
         { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
         for (const BOut* o : parts) { for (const Box& x : o->boxes) addBox(x.cx, x.cz, x.hx, x.hz, x.ca, x.y0, x.top); lots.insert(lots.end(), o->lots.begin(), o->lots.end()); neon.insert(neon.end(), o->neon.begin(), o->neon.end()); for (int k = 0; k < 7; k++) kinds[k] += o->kinds[k]; }
     }
@@ -1580,7 +1590,9 @@ struct World {
 #else
     static constexpr bool SHOPS = false;
 #endif
-    Mesh shopIn, shopGlass; MB shopMb, glassMb; int shopTris = 0, shopRooms = 0; float shopSpot[5] = {};
+    Mesh shopIn, shopGlass; MB shopMb, glassMb; int shopTris = 0, shopRooms = 0;
+    struct FacCell { int kx, kz, first, count; };   // 3.8.0 the façades' squares (96 m): their triangles in facade, drawn near you
+    Mesh facade; MB facMb; std::vector<FacCell> facCells; int facTris = 0; float shopSpot[5] = {};
     Rng fr;   // the street furniture's own random numbers (build)
     void furniture(float x, float z, float hx, float hz, bool ct, BOut& bo) {   // a dumpster or a stack of pallets by a town building (into bo; its own random numbers, fr, in lot order)
         if (ct && fr.f() < 0.30f) {   // a dumpster or a stack of pallets against one wall, on the backstreet side (it leaves the middle of the street clear)
@@ -1654,6 +1666,31 @@ struct World {
         for (int k = -1; k <= 1; k += 2) S.box(cx + a.x * k * W2 * 0.5f + f.x * 0.5f, cz + a.z * k * W2 * 0.5f + f.z * 0.5f, 0.15f, 0.15f, yaw, y + lift + 2 * H2, y + lift + 2 * H2 + 0.15f, V3(1, 0.9f, 0.7f), 6, V3(1, 0.9f, 0.7f), 6);   // its lamps
         (void)br;
     }
+    // 3.8.1 a windowed block (a town building's, or a styled one's on the same window grid: the art deco's): its walls,
+    // its box for the collisions, on level ground in town its street walls opened into shops (shopFront), and its
+    // façade modelled (facadeFace). (3.7.3-3.8.0 this was the plain blocks' own; the art deco's tiers use it too)
+    void windowedBox(BOut& bo, float cx, float cz, float bx, float bz, float b0, float b1, V3 c, V3 roofC, float uScale, float ref, float uOff,
+                 bool ct, float y0, float gy, float mn, float mx, const bool street[4]) const {
+        // 3.7.3 a town building's ground block on level ground: its street walls opened into shops (shopFront)
+        unsigned skip = 0; float vs = 1, uS[4] = {}, dU[4] = {}; V3 pc[4];
+        const bool grid = SHOPS && uScale == 1 && !icy();   // (3.8.0 the window grid of its faces, worked out as MB::box does: for the shops and the façade)
+        if (grid) {
+            { float hg = b1 - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; }
+            float lx[4] = { -bx, bx, bx, -bx }, lz[4] = { -bz, -bz, bz, bz }; for (int i = 0; i < 4; i++) pc[i] = V3(cx + lx[i], 0, cz + lz[i]);
+            float u = floorf(uOff / 3.4f) * 3.4f;
+            for (int i = 0; i < 4; i++) { float L = len(pc[(i + 1) % 4] - pc[i]); uS[i] = u; dU[i] = std::max(1.0f, roundf(L / 3.4f)) * 3.4f; u += dU[i]; }
+        }
+        if (grid && ct && b0 == y0 && mx - mn < 0.35f && b1 > ref + 4.0f) {
+            static const int FACE[4] = { 1, 3, 2, 0 };   // (street side f: the box's face)
+            for (int f = 0; f < 4; f++) { int i = FACE[f]; float deep = 2 * (i == 0 || i == 2 ? bz : bx);
+                if (street[f] && roundf(dU[i] / 3.4f) >= 3 && deep >= 5.0f && ref + 0.78f * 3.3f / vs - (gy + 0.9f) > 1.2f) skip |= 1u << i; }
+        }
+        bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, roofC, 3, ref, uOff, uScale, skip); bo.box(cx, cz, bx, bz, 0, y0, b1);
+        for (int i = 0; i < 4; i++) if (skip >> i & 1) { Rng sr; sr.s = ((uint32_t)(int)(cx * 7 + 9000) * 2654435761u) ^ ((uint32_t)(int)(cz * 7 + 9000) * 40503u) ^ ((uint32_t)i * 0x9e3779b9u) ^ ((uint32_t)def->seed * 2246822519u); sr.f();
+            shopFront(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, b1, gy, c, 2 * (i == 0 || i == 2 ? bz : bx), sr); }
+        if (grid) { V3 trim = (c * 0.35f + V3(0.62f, 0.6f, 0.56f)); for (int i = 0; i < 4; i++) facadeFace(bo.fac, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, b1, trim);
+            bo.facX = cx; bo.facZ = cz; }
+    }
     bool styledBuilding(int style, float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, MB& S, Rng& br,
                         float y0, float gy, float ref, const bool street[4], bool nearSea, bool rich) const {
         // the street face: the first that looks onto a road (else +x)
@@ -1700,11 +1737,11 @@ struct World {
             int nt = ht > 20 ? 3 : 1;
             for (int t = 0; t < nt; t++) {
                 float b0 = t == 0 ? y0 : tiers[t], b1 = t == nt - 1 ? top : tiers[t + 1], bx = hx * shrink[t], bz = hz * shrink[t];
-                bo.mb.box(x, z, bx, bz, 0, b0, b1, sc, 2, sc * 0.5f, 3, ref, uOff, 1); bo.box(x, z, bx, bz, 0, y0, b1);
+                windowedBox(bo, x, z, bx, bz, b0, b1, sc, sc * 0.5f, 1, ref, uOff, ct, y0, gy, y0 + 1.5f, gy, street);   // (3.8.0 its shops and its façade, as a plain block's)
                 if (rich && t < 2) for (int f = 0; f < 4; f++) {   // fins up the faces (not on the 360, nor the top step: most of the triangles)
                     bool fx = f < 2; float s2 = (f == 0 || f == 2) ? 1.f : -1.f, span = fx ? bz : bx, out = fx ? bx : bz; int nf = std::max(2, (int)(span / 3.6f));
                     for (int k = 0; k < nf; k++) { float o = -span + (2 * span) * (k + 0.5f) / nf; float px = fx ? x + s2 * (out + 0.15f) : x + o, pz = fx ? z + o : z + s2 * (out + 0.15f);
-                        S.box(px, pz, fx ? 0.15f : 0.22f, fx ? 0.22f : 0.15f, 0, b0 + 1.0f, b1 + 0.6f, fin, 3, fin, 3); } }
+                        S.box(px, pz, fx ? 0.15f : 0.22f, fx ? 0.22f : 0.15f, 0, t == 0 && ct ? ref + 3.4f : b0 + 1.0f, b1 + 0.6f, fin, 3, fin, 3); } }   // (3.8.0 in town from over the shops: they cut across their windows)
                 S.box(x, z, bx + 0.28f, bz + 0.28f, 0, b1 - 0.14f, b1 + 0.06f, neon, 6, neon, 6);   // neon round the top of the step
                 bo.light(x + bx + 0.9f, b1 - 0.04f, z, neon); bo.light(x - bx - 0.9f, b1 - 0.04f, z, neon); bo.light(x, b1 - 0.04f, z + bz + 0.9f, neon); bo.light(x, b1 - 0.04f, z - bz - 0.9f, neon);   // (3.7 as lights: the middle of each side, just off it)
                 S.box(x, z, bx + 0.2f, bz + 0.2f, 0, b1 + 0.06f, b1 + 0.7f, sc * 0.8f, 3, sc * 0.6f, 3);   // and its parapet
@@ -1933,7 +1970,7 @@ struct World {
         float c = cosf(ang), sn = sinf(ang);
         auto tv = [&](MB& m) { for (Vtx& v : m.v) { float lx = v.px - cx, lz = v.pz - cz; v.px = cx + c * lx + sn * lz; v.pz = cz - sn * lx + c * lz;
                                                   float nx = v.nx, nz = v.nz; v.nx = c * nx + sn * nz; v.nz = -sn * nx + c * nz; } };
-        tv(bo.mb); tv(bo.small); tv(bo.shop); tv(bo.glass);
+        tv(bo.mb); tv(bo.small); tv(bo.shop); tv(bo.glass); tv(bo.fac);
         if (bo.shops) { float lx = bo.spot[0] - cx, lz = bo.spot[2] - cz, ox = bo.spot[3], oz = bo.spot[4]; bo.spot[0] = cx + c * lx + sn * lz; bo.spot[2] = cz - sn * lx + c * lz; bo.spot[3] = c * ox + sn * oz; bo.spot[4] = -sn * ox + c * oz; }
         for (auto& b : bo.boxes) { float lx = b.cx - cx, lz = b.cz - cz; b.cx = cx + c * lx + sn * lz; b.cz = cz - sn * lx + c * lz; b.ca += ang; }
         for (auto& l : bo.lots) { float lx = l.x - cx, lz = l.z - cz; l.x = cx + c * lx + sn * lz; l.z = cz - sn * lx + c * lz; l.ang += ang; }
@@ -1952,9 +1989,10 @@ struct World {
         int nb = std::max(1, (int)roundf(du / 3.4f)); float w = L / nb, h0 = gy + 0.9f, h1 = vRef + 0.78f * 3.3f / vs, fl = vRef + 3.3f / vs;
         auto P = [&](float s, float t, float y) { return a + al * s + in * t + V3(0, y, 0); };
         // the wall: below the openings, above them, and between them
-        auto piece = [&](float s0, float s1, float ya, float yb) { if (s1 - s0 < 1e-3f || yb - ya < 1e-3f) return;
-            bo.mb.quad(P(s1, 0, ya), P(s0, 0, ya), P(s0, 0, yb), P(s1, 0, yb), wc, 2, u0 + du * s1 / L, (ya - vRef) * vs, u0 + du * s0 / L, (yb - vRef) * vs); };
-        piece(0, L, y0, h0); piece(0, L, h1, y1);
+        auto piece = [&](float s0, float s1, float ya, float yb, float dv = 0) { if (s1 - s0 < 1e-3f || yb - ya < 1e-3f) return;
+            bo.mb.quad(P(s1, 0, ya), P(s0, 0, ya), P(s0, 0, yb), P(s1, 0, yb), wc, 2, u0 + du * s1 / L, (ya - vRef) * vs + dv, u0 + du * s0 / L, (yb - vRef) * vs + dv); };
+        piece(0, L, y0, h0, -3.3f); piece(0, L, h1, y1);   // (3.8.0 under the openings a floor down in the shader's grid, where it paints no window: it painted the strip
+                                                            //  between its window's foot and the real sill as a room, a floor in checks under the glass: the user's render)
         float prev = 0; const float T = 0.3f; V3 rv = wc * 0.62f, gl(0.5f, 0.55f, 0.58f);
         for (int k = 1; k <= nb - 2; k++) {
             float s0 = (k + 0.08f) * w, s1 = (k + 0.92f) * w; piece(prev, s0, h0, h1); prev = s1;
@@ -2018,6 +2056,30 @@ struct World {
                 bx(bo.shop, sB - 2.2f, sB - 0.4f, t1 - 1.2f, t1 - 0.6f, fy, fy + 1.0f, wood * 0.85f, mt);
             }
             bo.shops++;
+        }
+    }
+    // 3.8.0 the façade modelled (the user: proper buildings). On a windowed wall (material 2) the shader paints a window in
+    // each bay (3.4 m of its u) of each floor (3.3 m of its v), a frame round it and a sill under it. Here those stand off
+    // the wall as geometry, on the same grid, so each painted window gets a real sill, a head over it and its sides,
+    // which catch the light, cast shadows (and the ray tracer's) and stand out against the sky at the corner. The face from
+    // a to b, u0 + du of the shader's u along it, vs its stretch up, vRef where its v starts; floors from y0 to y1; the
+    // ground floor's shop row left to the shopfront. Into its own mesh, in squares, drawn near you (scene.h drawFacade)
+    void facadeFace(MB& m, V3 a, V3 b, V3 ctr, float u0, float du, float vs, float vRef, float y0, float y1, V3 trim) const {
+        V3 e = b - a; float L = len(e); if (L < 2) return; V3 al = e * (1 / L), mid = (a + b) * 0.5f, out = norm(V3(mid.x - ctr.x, 0, mid.z - ctr.z));
+        int nb = std::max(1, (int)roundf(du / 3.4f)); float w = L / nb, fl = 3.3f / vs, vb = (y0 - vRef) * vs, vt = (y1 - vRef) * vs;
+        auto P = [&](float s, float d, float y) { return a + al * s + out * d + V3(0, y, 0); };
+        // a block standing off the wall: s along it, y up, d out; its front, top, bottom and ends (its back is the wall)
+        auto slab = [&](float sa, float sb, float ya, float yb, float d, V3 c, bool top) {   // (3.8.0 its front, its underside, and its top if asked: the small ends left off, a third of the triangles)
+            m.quad(P(sa, d, ya), P(sb, d, ya), P(sb, d, yb), P(sa, d, yb), c, 3);
+            if (top) m.quad(P(sa, 0, yb), P(sa, d, yb), P(sb, d, yb), P(sb, 0, yb), c * 1.06f, 3);
+            m.quad(P(sa, d, ya), P(sa, 0, ya), P(sb, 0, ya), P(sb, d, ya), c * 0.7f, 3); };
+        for (int k = std::max(1, (int)ceilf(vb / 3.3f)); (k + 0.9f) * 3.3f <= vt - 0.05f && k <= 12; k++) {   // (3.8.0 to the 12th floor: higher, too small to see from the street; the frame's sides are the shader's)
+            float yf = vRef + k * fl;
+            for (int j = 0; j < nb; j++) {
+                float s = j * w;
+                slab(s + 0.15f * w, s + 0.85f * w, yf + 0.205f * fl, yf + 0.245f * fl, 0.13f, trim, true);   // the sill
+                slab(s + 0.165f * w, s + 0.835f * w, yf + 0.855f * fl, yf + 0.9f * fl, 0.07f, trim * 0.96f, false);   // the head
+            }
         }
     }
     void cityBuilding0(float x, float z, float hx, float hz, float ht, V3 col, bool ct, float uOff, BOut& bo, int frontF, float ang) const {
@@ -2097,19 +2159,7 @@ struct World {
         bo.kinds[kind]++;
         float vs = 1; { float hg = top - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; } const float FL = 3.3f / vs;   // (the floor height the window shader will draw)
         auto block = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, float uScale) {
-            // 3.7.3 a town building's ground block on level ground: its street walls opened into shops (shopFront)
-            unsigned skip = 0; float vs = 1, uS[4] = {}, dU[4] = {}; V3 pc[4];
-            if (SHOPS && ct && uScale == 1 && b0 == y0 && mx - mn < 0.35f && b1 > ref + 4.0f) {
-                { float hg = b1 - ref; if (hg > 1) vs = std::max(1.0f, roundf(hg / 3.3f)) * 3.3f / hg; }
-                float lx[4] = { -bx, bx, bx, -bx }, lz[4] = { -bz, -bz, bz, bz }; for (int i = 0; i < 4; i++) pc[i] = V3(cx + lx[i], 0, cz + lz[i]);
-                float u = floorf(uOff / 3.4f) * 3.4f; static const int FACE[4] = { 1, 3, 2, 0 };   // (street side f: the box's face)
-                for (int i = 0; i < 4; i++) { float L = len(pc[(i + 1) % 4] - pc[i]); uS[i] = u; dU[i] = std::max(1.0f, roundf(L / 3.4f)) * 3.4f; u += dU[i]; }
-                for (int f = 0; f < 4; f++) { int i = FACE[f]; float deep = 2 * (i == 0 || i == 2 ? bz : bx);
-                    if (street[f] && roundf(dU[i] / 3.4f) >= 3 && deep >= 5.0f && ref + 0.78f * 3.3f / vs - (gy + 0.9f) > 1.2f) skip |= 1u << i; }
-            }
-            bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, icy() ? V3(0.86f, 0.89f, 0.94f) : c * 0.45f, 3, ref, uOff, uScale, skip); bo.box(cx, cz, bx, bz, 0, y0, b1);
-            for (int i = 0; i < 4; i++) if (skip >> i & 1) { Rng sr; sr.s = ((uint32_t)(int)(cx * 7 + 9000) * 2654435761u) ^ ((uint32_t)(int)(cz * 7 + 9000) * 40503u) ^ ((uint32_t)i * 0x9e3779b9u) ^ ((uint32_t)def->seed * 2246822519u); sr.f();
-                shopFront(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, b0, b1, gy, c, 2 * (i == 0 || i == 2 ? bz : bx), sr); } };   // (2.9.9.19 ice: snow on the roofs)
+            windowedBox(bo, cx, cz, bx, bz, b0, b1, c, icy() ? V3(0.86f, 0.89f, 0.94f) : c * 0.45f, uScale, ref, uOff, ct, y0, gy, mn, mx, street); };   // (2.9.9.19 ice: snow on the roofs)
         // a low wall round the edge of a roof
         auto parapet = [&](float cx, float cz, float bx, float bz, float y, V3 c) {
             if (!rich && bx < 7) return; V3 pc = c * 0.75f, tc = c * 0.55f;   // (its outer face and a band on top: 16 triangles)
@@ -2314,7 +2364,7 @@ struct World {
         id = id_; gen = ++worldBuilds; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         lmark("heights");
         tidyTown();
-        boxes.clear(); lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
+        boxes.clear(); lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; facMb = MB(); facCells.clear(); for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
 #ifdef FCF_XENOS_CULL
         for (auto& c : worldCells) c = WorldCell();
 #endif
@@ -2646,6 +2696,7 @@ struct World {
 #else
         propTris = (int)(mb.idx.size() / 3); upMesh(props, mb);
 #endif
+        facTris = (int)(facMb.idx.size() / 3); upMesh(facade, facMb); facMb = MB();   // (3.8.0)
         shopTris = (int)(shopMb.idx.size() / 3); upMesh(shopIn, shopMb); upMesh(shopGlass, glassMb); shopMb = MB(); glassMb = MB();   // (3.7.3)
         }
         mb = MB(); smallMb = MB();

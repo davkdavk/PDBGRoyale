@@ -280,6 +280,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"shopRooms\":%d,", W.shopRooms);
     fprintf(o, "\"capsMade\":%d,", capsMade);   // 3.7.6 captures saved (F12, three fingers)   // 3.7.3 real shops behind the street-level windows (a PC)
     fprintf(o, "\"shopTris\":%d,", W.shopTris);
+    fprintf(o, "\"facade\":[%d,%d,%d],", W.facTris, (int)W.facCells.size(), facDrawn);   // 3.8.0 the façades: triangles, squares, drawn last frame
     fprintf(o, "\"shopSpot\":[%.2f,%.2f,%.2f,%.3f,%.3f],", W.shopSpot[0], W.shopSpot[1], W.shopSpot[2], W.shopSpot[3], W.shopSpot[4]);
     fprintf(o, "\"cannonRounds\":%d,", wfx::rounds);
     fprintf(o, "\"cannonAimErr\":%.1f,", wfx::aimErr);
