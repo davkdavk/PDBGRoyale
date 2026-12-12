@@ -71,13 +71,14 @@ static bool roomAt(float x, float z, float r) {
     for (const Body& b : bodies) if (flatDist(b.p, V3(x, 0, z)) < 1.3f) return false;
     return true;
 }
-static void put(int kind, float x, float z, float yaw, int tint = 0) { kind = std::min(kind, NKIND - 1);
-    Body b; b.kind = kind; float h = groundAt(x, z, W.H(x, z) + 1); b.p = V3(x, h + KINDS[kind].h.y + 0.01f, z); b.home = b.p; b.yaw0 = yaw; b.tint = tint;
+static void put(int kind, float x, float z, float yaw, int tint = 0, float yHint = NAN) { kind = std::min(kind, NKIND - 1);
+    Body b; b.kind = kind; float h = groundAt(x, z, std::isfinite(yHint) ? yHint + 1 : W.H(x, z) + 1); b.p = V3(x, h + KINDS[kind].h.y + 0.01f, z); b.home = b.p; b.yaw0 = yaw; b.tint = tint;
     b.q = { cosf(yaw * 0.5f), 0, sinf(yaw * 0.5f), 0 }; bodies.push_back(b);
 }
 static void place() {
     bodies.clear(); rr.s = 99173u + (unsigned)W.id * 7919u; carHits = kicks = blasts = shots = 0;
     if (std::isfinite(testAt[0])) { put((int)testAt[2], testAt[0], testAt[1], testAt[3]); if (testAt[2] >= 9) { bodies.clear(); for (int k = 0; k < 8; k++) put(k % 4, testAt[0] + (k % 4) * 1.3f, testAt[1] + (k / 4) * 1.4f, k * 0.4f, k % 3); } }   // (KIND 9: two of each in a row, for a look)
+    for (size_t i = 0; i + 4 < W.iprops.size(); i += 5) put((int)W.iprops[i], W.iprops[i + 1], W.iprops[i + 3], W.iprops[i + 4], (int)(i / 5) % 3, W.iprops[i + 2]);   // (4.1 the interiors' stock, on their floors)
     if (W.space || W.flat || (W.def && W.def->water)) return;
     const int CAP = 260;
     for (const auto& l : W.lots) { if ((int)bodies.size() >= CAP) break; if (rr.f() > 0.32f) continue;   // by a third of the town's buildings: a bin or two, or crates and drums

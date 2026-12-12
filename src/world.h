@@ -15,7 +15,9 @@ struct Ladder { float x, z, nx, nz, y0, y1; };
 // shader's textured material, 9.505 + layer / 100), the rest as triangles in its own metres (x across, centred; z in from
 // the street, its back wall at fitD), each with its material and tint; its lamps. g_interiorLayers: their textures, in order
 struct ITri { V3 p[3], n[3]; float uv[6]; float mat; V3 col; };
-struct InteriorTpl { std::string name, kind; float fitW = 0, fitH = 3, fitD = 0, floorMat = 0, wallMat = 0, ceilMat = 0; std::vector<ITri> tris; std::vector<V3> lights, lightCol; };
+struct IMark { std::string name; V3 pos, scale{ 1, 1, 1 }, col{ 0.42f, 0.30f, 0.20f }; float yaw = 0; };   // (4.0 a door, a switch, a crate...: where, which way it faces (about +Y), its size)
+struct InteriorTpl { std::string name, kind; float fitW = 0, fitH = 3, fitD = 0, floorMat = 0, wallMat = 0, ceilMat = 0; std::vector<ITri> tris; std::vector<V3> lights, lightCol; std::vector<IMark> marks; };
+static std::vector<uint8_t> g_zoneOff; static int g_zoneEpoch = 0;   // (4.1 rooms whose lamps a switch turned off; bumped when one does)
 static std::vector<InteriorTpl> g_interiors; static std::vector<std::vector<uint8_t>> g_interiorLayers; static int g_interiorShops = 0; static float g_interiorAt[5] = {};   // (g_interiorShops: tests, shops fitted with one this build)   // (3.9.4 where a person stands to climb it, the wall's outward way, its foot, the roof it reaches)
 struct Ramp { float x, z, ca, sa, len, hw, base, rise; float thick = 1e9f; bool sea = false; };   // (3.6.10.52 sea: a jump standing in a water track's sea, its lip under the calm water: jetski.h rides it)   // thick: bridge decks are this deep and open underneath; ordinary ramps are solid
 static const int GRID_SLOTS = 10; static float gridS(int k) { return -8.0f * (k + 1); } static float gridLat(int k) { return (k % 2) ? 3.2f : -3.2f; }   // starting grid: slot 0 is pole
@@ -202,6 +204,7 @@ static void sumIn(unsigned& k, const void* p, size_t n) {   // FNV-1a over 32-bi
 struct World {
     std::vector<float> neon;   // 3.7 the neon signs and bands as lights for ray tracing (rt.h): x, y, z, r, g, b each
     std::vector<float> zones;   // 4.0 the rooms indoors (shop rooms): 11 floats each, BOut::zones
+    std::vector<float> idoors, iswitches, iprops;   // 4.0 the interiors' doors, switches and stock (BOut's): interior.h works them, physobj.h places the stock
     std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
     std::vector<float> h, hr, rd; std::vector<TS> ts; int n = 0;
@@ -1643,7 +1646,8 @@ struct World {
           // (3.8.0 fac: the façade's sills, heads and frames; facX, facZ: where, for its square)
         float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
         std::vector<float> neon;   // (3.7 its neon lights: x, y, z, r, g, b each)
-        std::vector<V3> col; int fitted = 0; float fitAt[5] = {}; std::vector<float> zones;   // (4.0 its rooms, indoors: middle x y z (on the floor), half width, half depth, floor, ceiling, along x z, in x z: 11 each)   // (4.0 an interior's furniture, solid on foot: three corners a triangle; shops fitted with one)
+        std::vector<V3> col; int fitted = 0; float fitAt[5] = {}; std::vector<float> idoors, iswitches, iprops;   // (4.0 its interiors' doors (hinge x y z, along x z, width, height, thickness, r g b: 11 each), switches (x y z, facing x z: 5), stock (kind, x y z, yaw: 5))
+        std::vector<float> zones;   // (4.0 its rooms, indoors: middle x y z (on the floor), half width, half depth, floor, ceiling, along x z, in x z: 11 each)   // (4.0 an interior's furniture, solid on foot: three corners a triangle; shops fitted with one)
         void light(float x, float y, float z, V3 c) { neon.insert(neon.end(), { x, y, z, c.x, c.y, c.z }); }
         void box(float cx, float cz, float hx, float hz, float ang, float y0, float top) { boxes.push_back({ cx, cz, hx, hz, ang, 0, y0, top }); }   // (ca holds the angle until it is joined)
     };
@@ -1742,7 +1746,7 @@ struct World {
                 if (!facCells.empty() && facCells.back().kx == k.first && facCells.back().kz == k.second) facCells.back().count += n;
                 else facCells.push_back({ k.first, k.second, (int)at, n }); at += n; }
         }
-        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; shopDoors += o->doors; if (o->doors && shopDoor[3] == 0 && shopDoor[4] == 0) for (int q = 0; q < 8; q++) shopDoor[q] = o->door[q]; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; for (size_t q = 0; q + 2 < o->col.size(); q += 3) addColTri(o->col[q], o->col[q + 1], o->col[q + 2]); if (o->fitted && !g_interiorShops) for (int q = 0; q < 5; q++) g_interiorAt[q] = o->fitAt[q]; g_interiorShops += o->fitted; zones.insert(zones.end(), o->zones.begin(), o->zones.end()); } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
+        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; shopDoors += o->doors; if (o->doors && shopDoor[3] == 0 && shopDoor[4] == 0) for (int q = 0; q < 8; q++) shopDoor[q] = o->door[q]; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; for (size_t q = 0; q + 2 < o->col.size(); q += 3) addColTri(o->col[q], o->col[q + 1], o->col[q + 2]); if ((o->fitAt[3] || o->fitAt[4]) && !g_interiorAt[3] && !g_interiorAt[4]) for (int q = 0; q < 5; q++) g_interiorAt[q] = o->fitAt[q]; g_interiorShops += o->fitted; zones.insert(zones.end(), o->zones.begin(), o->zones.end()); idoors.insert(idoors.end(), o->idoors.begin(), o->idoors.end()); iswitches.insert(iswitches.end(), o->iswitches.begin(), o->iswitches.end()); iprops.insert(iprops.end(), o->iprops.begin(), o->iprops.end()); } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
         for (const BOut* o : parts) { for (const Box& x : o->boxes) addBox(x.cx, x.cz, x.hx, x.hz, x.ca, x.y0, x.top); lots.insert(lots.end(), o->lots.begin(), o->lots.end()); neon.insert(neon.end(), o->neon.begin(), o->neon.end()); for (int k = 0; k < 7; k++) kinds[k] += o->kinds[k]; }
     }
     int shopDoors = 0; float shopDoor[8] = {};   // (3.8.5 the shops' doors, and the first: its middle at the floor, the way in, a point in the glass beside it)
@@ -2351,7 +2355,12 @@ struct World {
                     for (int c = 0; c < 3; c++) { w[c] = P(sm + q.p[c].x, tb + q.p[c].z, fy + q.p[c].y); nn[c] = norm(P(q.n[c].x, q.n[c].z, q.n[c].y) - o); }
                     unsigned k = (unsigned)room.v.size(); for (int c = 0; c < 3; c++) tv(w[c], nn[c], q.col, q.uv[c * 2], q.uv[c * 2 + 1], q.mat); room.idx.push_back(k); room.idx.push_back(k + 1); room.idx.push_back(k + 2);
                     if (walk && q.mat > 9.0f && len(::cross(w[1] - w[0], w[2] - w[0])) > 0.004f) { bo.col.push_back(w[0]); bo.col.push_back(w[1]); bo.col.push_back(w[2]); } }
-                if (!bo.fitted) { V3 c = P(sm, t0 + 0.8f, fy); bo.fitAt[0] = c.x; bo.fitAt[1] = c.y; bo.fitAt[2] = c.z; bo.fitAt[3] = in.x; bo.fitAt[4] = in.z; }   // (tests: just inside its window, and the way in)
+                if (walk) for (const IMark& mk : tp->marks) {   // 4.0 its doors, switch and stock, in the world (4.1 a shop you can walk into)
+                    V3 w = P(sm + mk.pos.x, tb + mk.pos.z, fy + mk.pos.y); V3 ax(cosf(mk.yaw), 0, -sinf(mk.yaw)), az(sinf(mk.yaw), 0, cosf(mk.yaw)); V3 wa = norm(P(ax.x, ax.z, 0) - o), wz = norm(P(az.x, az.z, 0) - o);
+                    if (mk.name == "door") { V3 h = w - wa * (mk.scale.x * 0.5f); bo.idoors.insert(bo.idoors.end(), { h.x, h.y, h.z, wa.x, wa.z, mk.scale.x, mk.scale.y, mk.scale.z, mk.col.x, mk.col.y, mk.col.z }); }
+                    else if (mk.name == "switch") bo.iswitches.insert(bo.iswitches.end(), { w.x, w.y, w.z, wz.x, wz.z });
+                    else { int k = mk.name == "crate" ? 2 : mk.name == "drum" ? 3 : mk.name == "bin" ? 1 : mk.name == "cone" ? 0 : -1; if (k >= 0) bo.iprops.insert(bo.iprops.end(), { (float)k, w.x, w.y, w.z, atan2f(wa.z, wa.x) }); } }
+                if (walk && !bo.fitAt[3] && !bo.fitAt[4]) { V3 c = P(sm, t0 + 0.8f, fy); bo.fitAt[0] = c.x; bo.fitAt[1] = c.y; bo.fitAt[2] = c.z; bo.fitAt[3] = in.x; bo.fitAt[4] = in.z; }   // (tests: just inside its window, and the way in)
                 bo.fitted++;
             } else if (kind == 0) {   // a grocer: shelves along the back, a gondola down the middle, the till by the window
                 for (int r = 0; r < 4; r++) { float y = fy + 0.2f + r * 0.48f; bx(room, sA + 0.1f, sB - 0.1f, t1 - 0.5f, t1, y - 0.03f, y, steel, mt); goods(sA + 0.15f, sB - 0.15f, t1 - 0.46f, true, y, y + 0.44f); }
@@ -2687,7 +2696,7 @@ struct World {
         id = id_; gen = ++worldBuilds; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         lmark("heights");
         tidyTown();
-        g_interiorShops = 0; zones.clear(); boxes.clear(); ctDyn.clear(); ctris.clear(); ctGrid.clear(); ctBuilt = (size_t)-1; lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; facMb = MB(); facCells.clear(); for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
+        g_interiorShops = 0; for (float& q : g_interiorAt) q = 0; zones.clear(); idoors.clear(); iswitches.clear(); iprops.clear(); boxes.clear(); ctDyn.clear(); ctris.clear(); ctGrid.clear(); ctBuilt = (size_t)-1; lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; facMb = MB(); facCells.clear(); for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
 #ifdef FCF_XENOS_CULL
         for (auto& c : worldCells) c = WorldCell();
 #endif

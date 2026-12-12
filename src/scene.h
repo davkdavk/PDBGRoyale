@@ -49,15 +49,15 @@ static int g_zoneN = 0, g_ilN = 0; static float g_zone[8][12], g_il[8][7], g_cam
 static bool inZone(const float* z, V3 p, float pad) { float dx = p.x - z[0], dz = p.z - z[2]; float lx = dx * z[7] + dz * z[8], lz = dx * z[9] + dz * z[10];
     return fabsf(lx) < z[3] + pad && fabsf(lz) < z[4] + pad && p.y > z[5] - 0.3f && p.y < z[6] + 0.3f; }
 static void pickIndoors(V3 cam) {
-    if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f) return; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
+    static int lastEpoch = -1; if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f && lastEpoch == g_zoneEpoch) return; lastEpoch = g_zoneEpoch; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
 #ifndef FCF_GFX_XSDK
     const std::vector<float>& Z = W.zones; std::vector<std::pair<float, int>> near;
     for (size_t i = 0; i + 10 < Z.size(); i += 11) { float d = hypotf(Z[i] - cam.x, Z[i + 2] - cam.z) - std::max(Z[i + 3], Z[i + 4]); if (d < 60) near.push_back({ d, (int)i }); }
     std::sort(near.begin(), near.end());
-    for (size_t k = 0; k < near.size() && g_zoneN < 8; k++) { memcpy(g_zone[g_zoneN], &Z[near[k].second], 11 * sizeof(float)); if (inZone(g_zone[g_zoneN], cam, 0.1f)) g_camIn = 1; g_zoneN++; }
+    static int zIdx[8]; for (size_t k = 0; k < near.size() && g_zoneN < 8; k++) { zIdx[g_zoneN] = near[k].second / 11; memcpy(g_zone[g_zoneN], &Z[near[k].second], 11 * sizeof(float)); if (inZone(g_zone[g_zoneN], cam, 0.1f)) g_camIn = 1; g_zoneN++; }
     std::vector<std::pair<float, int>> lam;
     for (size_t i = 0; i + 5 < W.neon.size(); i += 6) { V3 lp(W.neon[i], W.neon[i + 1], W.neon[i + 2]); float d = len(lp - cam); if (d > 40) continue;
-        bool in = false; for (int z = 0; z < g_zoneN && !in; z++) in = inZone(g_zone[z], lp, 0.05f); if (in) lam.push_back({ d, (int)i }); }
+        int in = -1; for (int z = 0; z < g_zoneN && in < 0; z++) if (inZone(g_zone[z], lp, 0.05f)) in = zIdx[z]; if (in >= 0 && !(in < (int)g_zoneOff.size() && g_zoneOff[in])) lam.push_back({ d, (int)i }); }   // (4.1 not a room whose switch is off)
     std::sort(lam.begin(), lam.end());
     if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
     for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 7.5f; o[4] = n[3] * 2.6f; o[5] = n[4] * 2.6f; o[6] = n[5] * 2.6f; }
@@ -326,7 +326,7 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) {
                 if (lit) drawJets(r.car, p);
             }
     drawShowdown(p, lit);
-    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit); marine::drawCourse(p, lit); portal::draw(p, lit); q2drawPortals(p, lit); physDraw(p, lit);
+    mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit); marine::drawCourse(p, lit); portal::draw(p, lit); q2drawPortals(p, lit); physDraw(p, lit); interiorDraw(p, lit);
     netRoamDraw(p, lit);
     for (int u = 0; u < mech::count(); u++)
         if (!lit || len(mech::unit[u].at - camPos) < 900) mech::draw(mech::unit[u], u, p, lit, mechT);

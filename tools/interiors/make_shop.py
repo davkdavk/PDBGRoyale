@@ -157,11 +157,18 @@ def shelf_unit(x0, x1, z0, z1, h, face_z_front, rows=4):
             g.quad((xe, y, zf), (xe, y + hh, zf), (xe, y + hh, zf + d), (xe, y, zf + d), ((u1, v1), (u1, v0), (u1, v0), (u1, v1)))
             x = xe + 0.015
 
-# along the back wall: three shelf units
-for k in range(3):
-    x0 = -W / 2 + 0.15 + k * 2.1; shelf_unit(x0, x0 + 2.0, D - 0.55, D - 0.02, 2.1, True)
+# the stock room at the back: a partition with a doorway (its door is a marker: the engine hangs and swings it)
+PZ, DX, DW = 4.2, 2.0, 0.95   # (the partition's line, the doorway's middle across and its width)
+TEX["partition"] = TEX["wall"]; M["partition"] = Mesh("partition")
+pt = M["partition"]; t = 0.1
+pt.box(-W / 2, 0, PZ - t, DX - DW / 2, H, PZ, 2.0); pt.box(DX + DW / 2, 0, PZ - t, W / 2, H, PZ, 2.0); pt.box(DX - DW / 2, 2.1, PZ - t, DX + DW / 2, H, PZ, 2.0)
+M["wood"].box(DX - DW / 2 - 0.06, 0, PZ - t - 0.02, DX - DW / 2, 2.16, PZ + 0.02); M["wood"].box(DX + DW / 2, 0, PZ - t - 0.02, DX + DW / 2 + 0.06, 2.16, PZ + 0.02)
+M["wood"].box(DX - DW / 2 - 0.06, 2.1, PZ - t - 0.02, DX + DW / 2 + 0.06, 2.16, PZ + 0.02)   # (its frame)
+# along the partition: two shelf units, left of the doorway
+for k in range(2):
+    x0 = -W / 2 + 0.15 + k * 2.1; shelf_unit(x0, x0 + 2.0, PZ - t - 0.5, PZ - t - 0.02, 2.1, True)
 # a gondola down the middle: two faces of shelves back to back
-gz = D * 0.52
+gz = 2.45
 shelf_unit(-1.6, 1.6, gz - 0.5, gz, 1.45, True, 3)
 for r in range(3):  # the far face's stock is a mirror: done as a second unit facing back
     pass
@@ -185,12 +192,18 @@ for k in range(3):
 # a mat inside the door
 M["rubber"].box(0.4, 0.0, 0.15, 1.6, 0.01, 1.0)
 # ceiling light panels
+# the stock room's shelving: steel racks on its back wall
+for k in range(2):
+    x0 = -W / 2 + 0.2 + k * 2.2; M["steel"].box(x0, 0, D - 0.5, x0 + 2.0, 0.04, D - 0.05)
+    for r in range(3): M["steel"].box(x0, 0.45 + r * 0.6, D - 0.5, x0 + 2.0, 0.48 + r * 0.6, D - 0.05)
+    for e in (x0, x0 + 1.96): M["steel"].box(e, 0, D - 0.5, e + 0.04, 2.0, D - 0.05)
 lights = []
 for k in range(2):
     for j in range(2):
-        x, z = -W / 4 + k * W / 2, D * 0.3 + j * D * 0.4
+        x, z = -W / 4 + k * W / 2, 1.0 + j * 1.9
         M["light"].quad((x - 0.6, H - 0.02, z - 0.15), (x + 0.6, H - 0.02, z - 0.15), (x + 0.6, H - 0.02, z + 0.15), (x - 0.6, H - 0.02, z + 0.15))
         lights.append((x, H - 0.3, z))
+M["light"].quad((DX - 2.2, H - 0.02, 4.85), (DX - 1.2, H - 0.02, 4.85), (DX - 1.2, H - 0.02, 5.15), (DX - 2.2, H - 0.02, 5.15)); lights.append((DX - 1.7, H - 0.3, 5.0))
 
 # ---- write the .glb
 bin_ = bytearray(); views = []; accessors = []
@@ -225,6 +238,11 @@ for k, nm in enumerate(names):
 meshes.append({"name": "grocer", "primitives": prims})
 nodes.append({"name": "grocer", "mesh": 0})
 nodes.append({"name": "fit", "translation": [0, 0, D / 2], "scale": [W, H, D]})
+# the door in the doorway (hinged on its left, swinging either way), the light switch by the street door, the stock: crates and drums
+nodes.append({"name": "door", "translation": [DX, 0, PZ - 0.05], "scale": [DW - 0.04, 2.08, 0.05], "extras": {"colour": "0.42 0.30 0.20"}})
+nodes.append({"name": "switch", "translation": [W / 2 - 0.15, 1.25, 0.35], "rotation": [0, -0.7071068, 0, 0.7071068]})
+for (k, x, z) in (("crate", -1.8, 4.8), ("crate", -1.0, 4.75), ("crate", -1.4, 4.8), ("drum", 0.6, 4.85), ("drum", 1.15, 4.9), ("crate", 2.6, 5.2)):
+    nodes.append({"name": k, "translation": [x, 0, z]})
 for (x, y, z) in lights: nodes.append({"name": "light", "translation": [x, y, z], "extras": {"colour": "1.0 0.9 0.75", "range": 6.0}})
 gl = {"asset": {"version": "2.0", "generator": "fogcityfury tools/interiors/make_shop.py"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
       "materials": materials, "textures": textures, "images": images, "samplers": [{}], "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(bin_)}]}

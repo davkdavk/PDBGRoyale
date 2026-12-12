@@ -2867,6 +2867,20 @@ def interiors_are_fitted_into_the_shops():
     check(d["indoorZones"] == d["shopRooms"], "every shop room is indoors to the shaders", (d["indoorZones"], d["shopRooms"]))
     src = open(os.path.join(ROOT, "src", "shaders.h")).read()
     check(src.count("#ifdef FCF_GLAPI") >= 6 and "float indoorK(vec3 p)" in src, "indoors: GL only, in the shared shader code", "shaders.h")
+    # 4.1 at play, in a shop you can walk into: the stock room's door swings open as you come and you go through; the light
+    # switch by the street door turns the room's lamps off; the stock (crates, drums) is placed as physics objects
+    p = d["interiorPlay"]   # (doors, opened, switches, toggled, stock)
+    check(p[0] >= 1 and p[2] >= 1 and p[4] >= 3 and p[1] == 0 and p[3] == 0, "doors, switches and stock made, shut and untouched", p)
+    hx, hy, hz, ax, az, dw = d["interiorDoor"]; nx, nz = -az, ax; mx, mz = hx + ax * dw / 2, hz + az * dw / 2
+    sx, sz = mx + nx * 1.7, mz + nz * 1.7   # (1.7 m in front of the door, on the shop side: the side the switch is on)
+    sw = d["interiorSwitch"]
+    if (sw[0] - mx) * nx + (sw[2] - mz) * nz < 0: sx, sz = mx - nx * 1.7, mz - nz * 1.7
+    yaw = math.atan2(mx - sx, mz - sz)
+    w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", sx, sz, yaw, "--footy", hy, "--holdat", "0.6:W:3", seconds=4)
+    side0 = (sx - mx) * nx + (sz - mz) * nz; side1 = (w["mePos"][0] - mx) * nx + (w["mePos"][2] - mz) * nz
+    check(w["interiorPlay"][1] >= 1 and side0 * side1 < 0 and abs(w["mePos"][1] - hy) < 0.3, "the door opened and you went through it", (w["interiorPlay"], w["mePos"], d["interiorDoor"]))
+    w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", sw[0] - sw[3] * 0.4, sw[2] - sw[4] * 0.4, 0, "--footy", hy, seconds=1.5)
+    check(w["interiorPlay"][3] >= 1, "the light switch, walked up to, flicked", (w["interiorPlay"], sw))
     x, y, z, ix, iz = d["interiorAt"]
     w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x + ix * 0.3, z + iz * 0.3, math.atan2(ix, iz), "--footy", y, "--holdat", "0.6:W:4", seconds=5)
     wx, wy, wz = w["mePos"]
