@@ -44,12 +44,42 @@ static void rtFeed(V3 cam) {
     rt::setSea(!W.space && W.water.n > 0, tideNow(T));   // (3.7.1 the refraction's sea level)
 }
 #endif
+// 4.0 indoors: the rooms nearest the camera and the lamps inside them, for shaders.h's indoorK and indoorLight
+static int g_zoneN = 0, g_ilN = 0; static float g_zone[8][12], g_il[8][7], g_camIn = 0; static int g_zoneGen = -1; static V3 g_zoneCam(1e9f, 0, 0); static size_t g_zoneNeon = 0;   // (g_il: x y z range r g b)
+static bool inZone(const float* z, V3 p, float pad) { float dx = p.x - z[0], dz = p.z - z[2]; float lx = dx * z[7] + dz * z[8], lz = dx * z[9] + dz * z[10];
+    return fabsf(lx) < z[3] + pad && fabsf(lz) < z[4] + pad && p.y > z[5] - 0.3f && p.y < z[6] + 0.3f; }
+static void pickIndoors(V3 cam) {
+    if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f) return; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
+#ifndef FCF_GFX_XSDK
+    const std::vector<float>& Z = W.zones; std::vector<std::pair<float, int>> near;
+    for (size_t i = 0; i + 10 < Z.size(); i += 11) { float d = hypotf(Z[i] - cam.x, Z[i + 2] - cam.z) - std::max(Z[i + 3], Z[i + 4]); if (d < 60) near.push_back({ d, (int)i }); }
+    std::sort(near.begin(), near.end());
+    for (size_t k = 0; k < near.size() && g_zoneN < 8; k++) { memcpy(g_zone[g_zoneN], &Z[near[k].second], 11 * sizeof(float)); if (inZone(g_zone[g_zoneN], cam, 0.1f)) g_camIn = 1; g_zoneN++; }
+    std::vector<std::pair<float, int>> lam;
+    for (size_t i = 0; i + 5 < W.neon.size(); i += 6) { V3 lp(W.neon[i], W.neon[i + 1], W.neon[i + 2]); float d = len(lp - cam); if (d > 40) continue;
+        bool in = false; for (int z = 0; z < g_zoneN && !in; z++) in = inZone(g_zone[z], lp, 0.05f); if (in) lam.push_back({ d, (int)i }); }
+    std::sort(lam.begin(), lam.end());
+    if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
+    for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 7.5f; o[4] = n[3] * 2.6f; o[5] = n[4] * 2.6f; o[6] = n[5] * 2.6f; }
+#endif
+}
+static void setIndoors(Prog& p) {
+#ifndef FCF_GFX_XSDK
+    char nm[24]; p.i1("uZones", g_zoneN); p.i1("uILights", g_ilN); p.f1("uCamIn", getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) == 2 ? 2.0f : g_camIn);
+    for (int i = 0; i < g_zoneN; i++) { const float* z = g_zone[i];
+        snprintf(nm, sizeof nm, "uZoneA[%d]", i); p.v4(nm, z[0], z[1], z[2], z[3]); snprintf(nm, sizeof nm, "uZoneB[%d]", i); p.v4(nm, z[4], z[5], z[6], 0);
+        snprintf(nm, sizeof nm, "uZoneC[%d]", i); p.v4(nm, z[7], z[8], z[9], z[10]); }
+    for (int i = 0; i < g_ilN; i++) { const float* l = g_il[i]; snprintf(nm, sizeof nm, "uILP[%d]", i); p.v4(nm, l[0], l[1], l[2], l[3]); snprintf(nm, sizeof nm, "uILC[%d]", i); p.v4(nm, l[4], l[5], l[6], 0); }
+#else
+    (void)p;
+#endif
+}
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
 #else
-    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f); p.f1("uIntBase", (float)facade::INT0);   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f); p.f1("uIntBase", (float)facade::INT0); pickIndoors(cam); setIndoors(p);   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
 #endif   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers

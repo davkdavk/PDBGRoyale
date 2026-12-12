@@ -205,7 +205,10 @@ static GLuint compile(GLenum type, const char* a, const char* b) {
         if (!strncmp(a, V330, sizeof V330 - 1)) a += sizeof V330 - 1; else if (!strncmp(b, V330, sizeof V330 - 1)) b += sizeof V330 - 1;
     }
 #endif
-    const char* src[3] = { head, a, b };
+    // 4.0 every GL shader is told it is one (#define FCF_GLAPI): what the 360's compiler is not given (the interiors' zones and lamps)
+    std::string h2 = head; { static const char V3H[] = "#version 330 core"; if (!*head && !strncmp(a, V3H, sizeof V3H - 1)) { h2 = "#version 330 core\n"; a += sizeof V3H - 1; } else if (!*head && !strncmp(b, V3H, sizeof V3H - 1)) { h2 = "#version 330 core\n"; b += sizeof V3H - 1; } }
+    h2 += "#define FCF_GLAPI 1\n";
+    const char* src[3] = { h2.c_str(), a, b };
     glShaderSource(s, 3, src, nullptr); glCompileShader(s);
     if (const char* dir = getenv("FCF_DUMP_SHADERS")) {   // write every shader exactly as it is handed to the driver (to check them with another compiler)
         static int n = 0; char path[512]; snprintf(path, sizeof path, "%s/%02d.%s", dir, n++, type == GL_VERTEX_SHADER ? "vert" : "frag");

@@ -400,7 +400,38 @@ vec3 skyColor(vec3 d){
   return c;
 }
 float gAO = 1.0, gSun = -1.0;   // (3.6.10.73 the traced occlusion, set by shadow(); and the sun's visibility, for --rtview)
-vec3 ambient(vec3 n){ return mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO; }
+// 4.0 indoors (the user: interiors lit properly). The rooms near the camera (scene.h: up to 8 shop rooms, each its middle on
+// the floor, its half width and depth, its floor and ceiling heights, the way along and in) and the lamps in them (up to
+// 8: where, how far they reach, their colour). gIn: how far inside one this point is (0 out, 1 in), set by shadow() for
+// ambient(): inside, the sky's light comes only through the windows and the room's lamps light it. The 360 has none
+float gIn = 0.0; vec3 gWP = vec3(0.0);
+#ifdef FCF_GLAPI
+uniform vec4 uZoneA[8], uZoneB[8], uZoneC[8], uILP[8], uILC[8]; uniform int uZones, uILights; uniform float uCamIn;
+float indoorK(vec3 p){
+  float k = 0.0;
+  for(int i = 0; i < 8; i++){ if(i >= uZones) break;
+    vec3 d = p - uZoneA[i].xyz; float lx = dot(d.xz, uZoneC[i].xy), lz = dot(d.xz, uZoneC[i].zw);
+    float e = max(abs(lx) - uZoneA[i].w, abs(lz) - uZoneB[i].x);
+    float v = step(uZoneB[i].y - 0.3, p.y)*step(p.y, uZoneB[i].z + 0.3);
+    k = max(k, smoothstep(0.2, -0.2, e)*v); }
+  return k;
+}
+vec3 indoorLight(vec3 p, vec3 n){
+  vec3 s = vec3(0.0);
+  for(int i = 0; i < 8; i++){ if(i >= uILights) break;
+    vec3 L = uILP[i].xyz - p; float d = length(L); float a = clamp(1.0 - d/uILP[i].w, 0.0, 1.0); a *= a;
+    s += uILC[i].rgb*a*(0.35 + 0.65*max(dot(n, L/max(d, 1e-3)), 0.0)); }
+  return s;
+}
+vec3 indoorAmb(vec3 a, vec3 n);
+#endif
+vec3 ambient(vec3 n){
+  vec3 a = mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO;
+#ifdef FCF_GLAPI
+  if(gIn > 0.0) a = indoorAmb(a, n);   // (4.0 indoors: after the ray tracer's part, which says whether the sky is traced)
+#endif
+  return a;
+}
 )" FCF_GLSL_RT R"(
 #ifdef FCF_HIGH
 // 3.7.1 the far shadow map (game.cpp FCF_FAR_SHADOW): coarse, 840 m across, for where the near one does not reach
@@ -417,7 +448,16 @@ float shadowFar(vec3 wp, vec3 n){
 #else
 #define FCF_FAR(wp, n) 1.0
 #endif
+#ifdef FCF_GLAPI
+vec3 indoorAmb(vec3 a, vec3 n){   // (inside: the sky only through the windows, traced or a share of it; the room's lamps)
+  if(!)" FCF_GLSL_RT_TRACED R"() a *= mix(1.0, 0.38, gIn);
+  return a + gIn*indoorLight(gWP, n);
+}
+#endif
 float shadow(vec3 wp, vec3 n){
+#ifdef FCF_GLAPI
+  gWP = wp; gIn = uZones > 0 ? indoorK(wp) : 0.0;
+#endif
 )" FCF_GLSL_RT_SHADOW R"(
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
   if(s.x<0.0||s.x>1.0||s.y<0.0||s.y>1.0||s.z>1.0){ )" FCF_GLSL_RT_SRC_FAR R"( gSun = FCF_FAR(wp, n); return gSun; }   // (3.7.1 past the near map: the far one)
@@ -533,9 +573,16 @@ vec3 applyFog(vec3 c, vec3 wp){
   float bank = uFogNoise > 0.0 ? 1.0 + uFogNoise*(fbm(wp.xz*0.011 + vec2(uTime*0.035, uTime*0.02)) - 0.45)*1.5 : 1.0;
   vec3 fc = uSkyHor + uSunCol*0.12*pow(max(dot(normalize(wp-uCamPos),uSunDir),0.0), 6.0);
 #ifdef FCF_HIGH
-  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); return mix(c, fc, 1.0-exp(-fogDepth(rd, d, bank))) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)); }
+  if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); float fin = 1.0;
+#ifdef FCF_GLAPI
+    fin = 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 as below)
+#endif
+    return mix(c, fc, (1.0-exp(-fogDepth(rd, d, bank)))*fin) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)*fin); }
 #endif
   float f = 1.0-exp(-fogDepth((wp-uCamPos)/max(d, 1e-3), d, bank));   // (3.6.10.66 by height too)
+#ifdef FCF_GLAPI
+  f *= 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 indoors, or looking out from inside: hardly any of the outside's fog)
+#endif
   return mix(c, fc, f);
 }
 float aoHigh(vec3 p){   // (3.6 ambient occlusion on HIGH; 1 elsewhere)
@@ -573,6 +620,10 @@ vec3 headlights(vec3 wp, vec3 n){
   return r;
 }
 void finish(vec3 c, float a){
+#ifdef FCF_GLAPI
+  c *= 1.0 + 0.35*min(uCamIn, 1.0);   // (4.0 the eye, indoors: opened up to the room's light; the windows glare, as they do)
+  if(uCamIn > 1.5) c = vec3(gIn, length(indoorLight(gWP, vec3(0.0,1.0,0.0)))*0.3, 0.0);   // (FCF_DEBUG_INDOOR=2: inside red, the lamps' light green)
+#endif
 )" FCF_GLSL_RT_VIEW R"(
   if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
 )";
@@ -1019,7 +1070,7 @@ void main(){
   // windows. Traced, the sky light already knows that; without it, a share of it. An open shop's own lights: some by day,
   // and at night, where the ray tracer does not trace them, all of them
   vec3 amb = ambient(n)*aoHigh(vP), fill = vec3(0.0);
-  if((vMat > 3.05 && vMat < 3.2) || m==10){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;   // (4.0 an interior's surfaces too: lit as an open shop's)
+  if(((vMat > 3.05 && vMat < 3.2) || m==10) && gIn < 0.5){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;   // (4.0 an interior's surfaces too; where its room is known, ambient() does it, with its lamps)
     if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*((m==10 ? 0.34 : 0.22) + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
   vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
   finish(applyFog(col, vP), alpha);
@@ -1385,6 +1436,9 @@ void main(){
   float rf = uRtFog > 0 ? texture(uRtFogT, uv).a : 1.0;
   for(int i = 0; i < N; i++){
     vec3 p = uCamPos + rd*t; float b = uBankK*bankAt(p), w = exp(-haze*t)*dt*haze;
+#ifdef FCF_GLAPI
+    if(uZones > 0){ float k = 1.0 - 0.95*indoorK(p); b *= k; w *= k; }   // (4.0 the air in a room: none of the outside's fog or haze)
+#endif
     vec3 sun = uSunCol*(ph*(uRtFog == 1 ? rf : sunVis(p))), lit = vec3(0.0);
     if(uNight > 0.5){ vec4 l = lampAt(lampCell(p.xz)); vec3 Ld = l.xyz - p; lit += LAMPC*(l.w*90.0*lampGlow(Ld, max(dot(Ld, Ld), 1e-3))*1.5);
       for(int k = 0; k < 4; k++) lit += vec3(1.0, 0.93, 0.78)*(carBeam(k, p)*0.9/22.0*4.0); }

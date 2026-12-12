@@ -2862,6 +2862,11 @@ def interiors_are_fitted_into_the_shops():
     d = sim("--track", 0, "--state", 3, seconds=0.2); i = d["interiors"]   # (read, failed, layers, triangles, shops fitted)
     check(i[0] >= 1 and i[1] == 0 and i[2] >= 8 and i[3] > 1000, "the sample interior read: its textures and fittings", i)
     check(i[4] >= 3 and d["shopRooms"] >= i[4], "fitted into the shops it fits", (i, d["shopRooms"]))
+    # 4.0 indoors: every shop room is a room to the shaders (shaders.h indoorK: the sky only through its windows, its own
+    # lamps, none of the outside's fog, the eye opened up inside); the 360's compiler is not given it (FCF_GLAPI)
+    check(d["indoorZones"] == d["shopRooms"], "every shop room is indoors to the shaders", (d["indoorZones"], d["shopRooms"]))
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check(src.count("#ifdef FCF_GLAPI") >= 6 and "float indoorK(vec3 p)" in src, "indoors: GL only, in the shared shader code", "shaders.h")
     x, y, z, ix, iz = d["interiorAt"]
     w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x + ix * 0.3, z + iz * 0.3, math.atan2(ix, iz), "--footy", y, "--holdat", "0.6:W:4", seconds=5)
     wx, wy, wz = w["mePos"]
