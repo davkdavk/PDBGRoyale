@@ -330,7 +330,7 @@ static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx,
     if (it != S.blas.end() && it->second.as) { vkDeviceWaitIdle(S.dev); freeBlas(it->second); }   // a track (re)load: rare, so a stall is fine (3.7.1 only if rays could use it: the grass's squares, made again as you move, never are)
     Blas& b = S.blas[key]; b.pos.resize((size_t)nv * 3);
     for (int i = 0; i < nv; i++) { b.pos[i * 3] = v[i].px; b.pos[i * 3 + 1] = v[i].py; b.pos[i * 3 + 2] = v[i].pz; }
-    b.idx.assign(idx, idx + ni); S.reset = true;
+    b.idx.assign(idx, idx + ni); if (!g_rtDynamic) S.reset = true;   // (3.9.5 not for a body posed every frame: high went noisy, the user, its history thrown away each frame)
     // 3.7 what each triangle looks like to a bounce ray: its colour (rgb8, and 255 in the top byte when it glows: the
     // lamps' and neon's material 6) and its face's normal (two 16-bit octahedral halves), in the mesh's own space
     b.mat.resize((size_t)(ni / 3) * 2);

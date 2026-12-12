@@ -18,6 +18,17 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.65
+
+The engine brought up to **Fog City Fury 3.9.5**:
+
+- **Cleaner high ray tracing** (PC, Vulkan).
+- **A natural carry:** the gun held at rest the way a person would.
+- **Ladders both ways:** down as well as up.
+- **Open shop doors.**
+- **Town ground laid from the buildings:** pavement and aprons follow each building's real footprint, with straight
+  edges.
+
 ## What's new in 0.64
 
 The player brought up to **Fog City Fury 3.9.4**:
