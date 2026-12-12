@@ -2,6 +2,14 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 3.9.6
+
+- **The grenade launcher is now a rocket launcher.** It fires a rocket straight and fast with a smoke trail, at whoever
+  you're locked on to or wherever you aim, with the same big blast.
+- **One stash of rockets.** On foot, your rocket launcher fires the car's rockets. Fire them from the car or on foot and
+  they come off the same count, and crates and pickups top up the same count, up to what your level holds. Get out of
+  the car with rockets and the launcher is in your hands.
+
 ## What's new in 3.9.5
 
 - **High ray tracing is clean again.** In 3.9.4 it had gone noisy, because sending your body to the ray tracer every

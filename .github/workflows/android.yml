@@ -52,7 +52,7 @@ jobs:
           python3 tools/bake_models.py /tmp/fcf-private/models/jetski.zip
           rm -rf /tmp/fcf-private
       - name: Install MinGW-w64
-        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 libvulkan-dev   # (3.9.7 the Vulkan headers: ray tracing in the Windows build too)
       - name: Fetch SDL2 development libraries for MinGW
         run: |
           mkdir -p third_party

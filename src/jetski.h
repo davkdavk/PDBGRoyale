@@ -714,6 +714,9 @@ static void step(float dt) {
     // (no spray thrown up behind it: from the camera, just behind, it was a wall of mist over the view)
     {   // you, sat on it: your hips on the seat (foot.h RIDE_HIP), carried with its pitch and bank; leaning into the turn
         M4 b = mul(mul(mul(translate(shownAt(mine)), rotY(yaw)), rotX(-pitch)), rotZ(roll)); V3 seat = xfP(b, V3(0, SEAT_Y, SEAT_Z));
+        ualb::skiRef = V3(0, SEAT_Y, SEAT_Z);   // 3.9.7 where the animated rider sits, sets his feet and holds the grips (ualbody.h), measured from the model drawn (the user: "sit forward and down slightly with knees bent more")
+        if (fromLicensed) { ualb::skiBum = V3(0, 0.76f, -0.16f); ualb::skiGrip = V3(0.33f, 0.92f, 0.48f); ualb::skiFoot = V3(0.34f, 0.30f, 0.20f); }
+        else { ualb::skiBum = V3(0, 0.90f, -0.30f); ualb::skiGrip = V3(0.36f, 1.08f, 0.62f); ualb::skiFoot = V3(0.34f, 0.47f, 0.15f); }
         me.pos = seat - V3(0, RIDE_HIP, 0); me.vel = V3(); me.yaw = yaw; me.crouch = false; me.crouchK = clampf(gasS, 0, 1); me.slideK = 0; me.run = 0; me.riding = true;
         steerS += (in.steer - steerS) * (1 - expf(-7 * dt)); float acc = dt > 0 ? (vy - lastVy) / dt : 0; lastVy = vy;
         bumpS += (clampf(acc / 25.0f, -1, 1) - bumpS) * (1 - expf(-12 * dt)); bumpS *= expf(-3 * dt);

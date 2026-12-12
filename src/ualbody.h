@@ -54,6 +54,11 @@ static void globals(const PoseL& P, M4 G[NJ]) {
 // the clips by name
 // tests
 static struct Stats { int drawn = 0, posed = 0, bad = 0; float handErr = 0; int lastClip = -1; int gpu = 0, backs = 0, lastDir = -1, carried = 0, rtBodies = 0; } stats;   // (carried: 3.9.4 drawn with the gun in the right hand alone; rtBodies: posed for the ray tracer)   // (lastDir: 3.9.3 of the eight-way clips, the one most in the last pose)
+// 3.9.7 (the user, marking a screenshot: "his feet need to go at the lowest green dot. bum on the line above and hands where
+// the top dot is on the handle grips"): where on the jetski the rider sits, puts his feet and holds on, in the ski's own
+// frame (x to its left, y up, z forward), measured from its model's vertices (jetski.h sets them for the model drawn);
+// skiRef: the point the rider's hips are carried at (jetski.h SEAT_Y, SEAT_Z)
+static V3 skiRef(0, 0.90f, -0.45f), skiBum(0, 0.76f, -0.16f), skiGrip(0.33f, 0.92f, 0.48f), skiFoot(0.34f, 0.30f, 0.20f);
 static int JOG8[8], CROUCH8[8], C_DEATH2, C_CLIDLE, C_CLUP, C_CLDOWN;   // (3.9.3 the Pro pack's eight ways round: forward, then turning left, by 45 degrees)
 static int C_IDLE, C_WALK, C_JOG, C_SPRINT, C_CIDLE, C_CWALK, C_JSTART, C_JLOOP, C_JLAND, C_ROLL, C_PIDLE, C_HIT, C_DEATH, C_SIT, C_DANCE, C_SWIM; static bool named = false;
 static void name() { if (named) return; named = true;
@@ -150,6 +155,23 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
     M4 base = mul(translate(f.pos + V3(0, P.sink, 0)), mul(rotY(f.yaw), rotZ(P.bank)));
     if (f.riding) base = mul(base, mul(translate(V3(0, P.hipY, 0)), mul(mul(rotX(-f.ridePitch), rotZ(f.rideRoll)), translate(V3(0, -P.hipY, 0)))));
     for (int j = 0; j < NJ; j++) G[j] = mul(base, G[j]);
+    if (f.riding) {   // 3.9.7 (the user: the rider's "hands dont go on the handlebars", the gun out in front of them): the seated clip's
+        // pelvis sits well above its root, which put the rider half a metre over the seat, the bars and the gun's grip out of
+        // reach. The whole body moved so its pelvis is where the old pose's hips are, on the seat
+        auto skiW = [&](V3 q) { return xfP(base, V3(0, P.hipY, 0) + (q - skiRef)); };   // (a point on the ski, in the world: the rider's frame turns about the hips with it)
+        V3 want = skiW(skiBum + V3(0, 0.08f, 0)), at(G[1].m[12], G[1].m[13], G[1].m[14]), d = want - at;   // (the bum on the seat: the pelvis bone sits a hand above it)
+        B.hand[0] = skiW(skiGrip); B.hand[1] = skiW(V3(-skiGrip.x, skiGrip.y, skiGrip.z));   // (the grips: the left hand's on the ski's left)
+        for (int j = 0; j < NJ; j++) { G[j].m[12] += d.x; G[j].m[13] += d.y; G[j].m[14] += d.z; }
+        // and leaned forward from the hips as far as the hands need to reach the bars (or the gun's grip): sitting up it
+        // couldn't, the arms held out straight short of them
+        const V3 rt(-cosf(f.yaw), 0, sinf(f.yaw)); V3 hip(G[2].m[12], G[2].m[13], G[2].m[14]); float lean = 0;
+        auto reachOk = [&](float a) { M4 R = mul(translate(hip), mul(qm(qaxis(rt, -a), V3()), translate(hip * -1)));
+            float l1 = len(V3(G[13].m[12] - G[12].m[12], G[13].m[13] - G[12].m[13], G[13].m[14] - G[12].m[14])), l2 = len(V3(G[14].m[12] - G[13].m[12], G[14].m[13] - G[13].m[13], G[14].m[14] - G[13].m[14]));
+            V3 sR = xfP(R, V3(G[12].m[12], G[12].m[13], G[12].m[14])), sL = xfP(R, V3(G[8].m[12], G[8].m[13], G[8].m[14]));
+            return len(B.hand[1] - sR) < (l1 + l2) * 0.93f && len(B.hand[0] - sL) < (l1 + l2) * 0.93f; };
+        while (lean < 0.75f && !reachOk(lean)) lean += 0.05f;
+        if (lean > 0) { M4 R = mul(translate(hip), mul(qm(qaxis(rt, -lean), V3()), translate(hip * -1))); for (int j = 2; j <= 14; j++) G[j] = mul(R, G[j]);
+            V3 nk(G[5].m[12], G[5].m[13], G[5].m[14]); M4 Rh = mul(translate(nk), mul(qm(qaxis(rt, lean * 0.8f), V3()), translate(nk * -1))); G[5] = mul(Rh, G[5]); G[6] = mul(Rh, G[6]); } }   // (the head kept up, looking ahead)
     // the arms: on the gun where the pose system holds it (both hands, or the right alone), else as the clip has them
     const int UL = 8, LL = 9, HL = 10, UR = 12, LR = 13, HR = 14;
     const int gi = gunInHand(f);
@@ -216,8 +238,26 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
             if (k < 0.5f) setRot(HL, rotL, (1 - k * 2) * (1 - rk)); }
         { Q a = mq(G[HR]), b = mq(rotR), q = qlerp(a, b, 1 - rk); V3 pz(G[HR].m[12], G[HR].m[13], G[HR].m[14]); if (1 - rk > 0.01f) G[HR] = qm(q, pz); }   // (3.9.5 the right hand on the grip carried as well as aimed)
         B.gun = gun; stats.carried += k > 0.5f ? 1 : 0;
-    } else if (f.riding) { const V3 fw(sinf(f.yaw), 0, cosf(f.yaw)), rt(-cosf(f.yaw), 0, sinf(f.yaw)), eR = norm(V3(0, -1, 0) + rt * 0.6f - fw * 0.3f), eL = norm(V3(0, -1, 0) - rt * 0.6f - fw * 0.3f);
-        reach(G, UR, LR, HR, B.hand[1], eR); reach(G, UL, LL, HL, B.hand[0], eL); }   // (the jetski's bars, or the gun on it as the old pose holds it)
+    } else if (f.riding) {   // 3.9.7 (the user: "he needs to be down on the seat properly holding the grips"). In the ski's own axes
+        M4 rb = base; rb.m[12] = rb.m[13] = rb.m[14] = 0;
+        const V3 fwS = norm(skin::xfD(rb, V3(0, 0, 1))), upS = norm(skin::xfD(rb, V3(0, 1, 0))), rtS = norm(skin::xfD(rb, V3(-1, 0, 0)));
+        // the legs astride the seat, down into the footwells either side of it, the knees forward and a little out (the
+        // clip's are a car seat's, the knees up)
+        {
+          for (int sd = -1; sd <= 1; sd += 2) { const int th = sd < 0 ? 15 : 19; V3 ft = xfP(base, V3(0, P.hipY, 0) + (V3(-sd * skiFoot.x, skiFoot.y + 0.08f, skiFoot.z) - skiRef));   // (the ankle a little over the footwell's floor; sd 1 the right: the ski's -x)
+              reach(G, th, th + 1, th + 2, ft, norm(fwS + upS * 0.6f + rtS * (0.3f * sd))); } }
+        // the hands closed over the grips: palm down, knuckles forward, the fingers round the bar (the baked curl's axis, the
+        // hand's z, along it); a gun out in the right hand: round its grip, as on foot
+        auto handFrame = [](V3 lw, V3 pw, float pl) { V3 y = norm(lw); V3 pp = norm(pw - y * dot(pw, y)); V3 x = pp * pl, z = cross(x, y); M4 m = ident();
+            m.m[0] = x.x; m.m[1] = x.y; m.m[2] = x.z; m.m[4] = y.x; m.m[5] = y.y; m.m[6] = y.z; m.m[8] = z.x; m.m[9] = z.y; m.m[10] = z.z; return m; };
+        auto grab = [&](int ua, int la, int ha, V3 grip, const M4& r, float pl, V3 el) { V3 wr = grip - skin::xfD(r, V3(0.03f * pl, 0.08f, 0)); reach(G, ua, la, ha, wr, el);
+            V3 pz(G[ha].m[12], G[ha].m[13], G[ha].m[14]); G[ha] = qm(mq(r), pz); };
+        const V3 eR = norm(upS * -1.0f + rtS * 0.7f - fwS * 0.2f), eL = norm(upS * -1.0f - rtS * 0.7f - fwS * 0.2f);
+        const bool gunR = f.rideGun && gunInHand(f) != G_FISTS;
+        if (gunR) { const V3 gx(B.gun.m[0], B.gun.m[1], B.gun.m[2]), gyv(B.gun.m[4], B.gun.m[5], B.gun.m[6]), gz(B.gun.m[8], B.gun.m[9], B.gun.m[10]);
+            grab(UR, LR, HR, xfP(B.gun, V3(-0.012f, -0.035f, -0.015f)), handFrame(gz - gyv * 0.25f, gx, -1), -1, eR); }
+        else grab(UR, LR, HR, B.hand[1], handFrame(fwS - upS * 0.3f, upS * -1.0f, -1), -1, eR);
+        grab(UL, LL, HL, B.hand[0], handFrame(fwS - upS * 0.3f, upS * -1.0f, 1), 1, eL); }
     // 3.9.4 the head up and looking where it aims (some clips hang it): turned from where the clip has it toward the aim, a part
     if (f.alive && f.rollT <= 0 && !f.riding && f.ladder < 0) {
         static V3 headFwd; static bool hfDone = false;

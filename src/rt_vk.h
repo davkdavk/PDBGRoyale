@@ -98,7 +98,8 @@ static GLfn gl = {};
 struct Img { VkImage img = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; GLuint tex = 0, memObj = 0; };
 struct Buf { VkBuffer buf = VK_NULL_HANDLE; VkDeviceMemory mem = VK_NULL_HANDLE; VkDeviceSize size = 0; void* map = nullptr; VkDeviceAddress addr = 0; };
 struct Blas { std::vector<float> pos; std::vector<uint32_t> idx; Buf in, store; VkAccelerationStructureKHR as = VK_NULL_HANDLE; VkDeviceAddress addr = 0;
-               std::vector<uint32_t> mat; uint32_t matOff = 0; };   // (3.7 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
+               std::vector<uint32_t> mat; uint32_t matOff = 0;
+               bool dyn = false, refit = false; Buf dynIn[2]; uint32_t dnv = 0, dni = 0; };   // (3.9.7 dyn: posed every frame (a body): built to be refitted in place, refit: new positions to refit it to, dynIn: their buffers, one a frame in flight)   // (3.7 mat: two words a triangle, its colour and normal, for the bounce light; matOff: where they start in S.mats)
 struct Inst { const void* key; float m[12]; };
 struct Preset { float scale, tMax, aoDist, sunTan; int feat; float skyDist; };   // (3.7.2 feat 8: the sky's light looks skyDist m for what is overhead; 16: light through the fog)
 //   // (3.7 feat: 1 the lamps', neon's and headlights' light traced, 2 the bounce; 3.7.1 4 refraction through the sea)
@@ -127,7 +128,7 @@ static struct State {
     Buf lights, mats; bool matDirty = true; std::vector<float> lightCPU; int nLights = 0; float sunCol[4] = {}, sky[4] = {};
     Buf tlasBuf, scratch; VkAccelerationStructureKHR tlas = VK_NULL_HANDLE; uint32_t tlasCap = 0;
     std::unordered_map<const void*, Blas> blas; std::vector<Inst> insts;
-    int preset = 0, fi = 0, parity = 0; uint32_t frame = 0; bool reset = true; M4 prevVP = ident(); float ms = 0;
+    int preset = 0, fi = 0, parity = 0, resets = 0; uint32_t frame = 0; bool reset = true; M4 prevVP = ident(); float ms = 0;
 } S;
 
 static bool fail(const char* fmt, const char* arg = "") { snprintf(S.why, sizeof S.why, fmt, arg); fprintf(stderr, "RT: %s\n", S.why); return false; }
@@ -155,7 +156,7 @@ static bool makeBuf(Buf& b, VkDeviceSize size, VkBufferUsageFlags usage, bool ho
     return true;
 }
 static void freeBuf(Buf& b) { if (b.buf) vkDestroyBuffer(S.dev, b.buf, nullptr); if (b.mem) vkFreeMemory(S.dev, b.mem, nullptr); b = Buf(); }
-static void freeBlas(Blas& b) { if (b.as) vkDestroyAccelerationStructureKHR(S.dev, b.as, nullptr); b.as = VK_NULL_HANDLE; b.addr = 0; freeBuf(b.in); freeBuf(b.store); }
+static void freeBlas(Blas& b) { if (b.as) vkDestroyAccelerationStructureKHR(S.dev, b.as, nullptr); b.as = VK_NULL_HANDLE; b.addr = 0; freeBuf(b.in); freeBuf(b.store); freeBuf(b.dynIn[0]); freeBuf(b.dynIn[1]); b.refit = false; }
 static VkDeviceSize alignUp(VkDeviceSize v, VkDeviceSize a) { return (v + a - 1) / a * a; }
 static bool ensureScratch(VkDeviceSize need) {
     need += S.scratchAlign;
@@ -304,10 +305,10 @@ static VkDeviceSize buildBlas(VkCommandBuffer c, Blas& b, VkDeviceSize off, bool
     auto& t = g.geometry.triangles; t = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
     t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT; t.vertexStride = 12; t.maxVertex = nv ? nv - 1 : 0; t.indexType = VK_INDEX_TYPE_UINT32;
     VkAccelerationStructureBuildGeometryInfoKHR bi = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR }; bi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-    bi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR; bi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR; bi.geometryCount = 1; bi.pGeometries = &g;
+    bi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | (b.dyn ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0); bi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR; bi.geometryCount = 1; bi.pGeometries = &g;
     VkAccelerationStructureBuildSizesInfoKHR sz = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
     vkGetAccelerationStructureBuildSizesKHR(S.dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bi, &nt, &sz);
-    VkDeviceSize used = alignUp(sz.buildScratchSize, S.scratchAlign);
+    VkDeviceSize used = alignUp(std::max(sz.buildScratchSize, sz.updateScratchSize), S.scratchAlign);
     if (dryRun) return used;
     VkDeviceSize vbytes = b.pos.size() * 4, ibytes = b.idx.size() * 4;
     if (!makeBuf(b.in, vbytes + ibytes + 16, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true)) return 0;
@@ -320,15 +321,40 @@ static VkDeviceSize buildBlas(VkCommandBuffer c, Blas& b, VkDeviceSize off, bool
     bi.dstAccelerationStructure = b.as; bi.scratchData.deviceAddress = scratchAddr() + off;
     VkAccelerationStructureBuildRangeInfoKHR range = { nt, 0, 0, 0 }; const VkAccelerationStructureBuildRangeInfoKHR* pr = &range;
     vkCmdBuildAccelerationStructuresKHR(c, 1, &bi, &pr);
-    b.pos.clear(); b.pos.shrink_to_fit(); b.idx.clear(); b.idx.shrink_to_fit();   // the GPU copy is all that is needed now
+    b.pos.clear(); b.pos.shrink_to_fit(); if (!b.dyn) { b.idx.clear(); b.idx.shrink_to_fit(); }   // the GPU copy is all that is needed now (a moving mesh keeps its triangles' corners, to refit it)
+    return used;
+}
+// 3.9.7 a moving mesh (a body) refitted in place to this frame's positions: the same structure, its triangles' looks where
+// they were, so nothing else is rebuilt and the denoiser keeps what it has seen (the user: high "cant be noisy"). Its
+// positions go through a buffer of this frame in flight's own
+static VkDeviceSize refitBlas(VkCommandBuffer c, Blas& b, VkDeviceSize off, int fi, bool dryRun) {
+    uint32_t nv = b.dnv, nt = b.dni / 3;
+    VkAccelerationStructureGeometryKHR g = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR }; g.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR; g.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+    auto& t = g.geometry.triangles; t = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR };
+    t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT; t.vertexStride = 12; t.maxVertex = nv ? nv - 1 : 0; t.indexType = VK_INDEX_TYPE_UINT32;
+    VkAccelerationStructureBuildGeometryInfoKHR bi = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR }; bi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    bi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR | VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR; bi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR; bi.geometryCount = 1; bi.pGeometries = &g;
+    VkAccelerationStructureBuildSizesInfoKHR sz = { VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR };
+    vkGetAccelerationStructureBuildSizesKHR(S.dev, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bi, &nt, &sz);
+    VkDeviceSize used = alignUp(std::max(sz.updateScratchSize, (VkDeviceSize)16), S.scratchAlign);
+    if (dryRun) return used;
+    VkDeviceSize vbytes = (VkDeviceSize)nv * 12, ibytes = (VkDeviceSize)b.dni * 4, ioff = alignUp(vbytes, 16);
+    Buf& in = b.dynIn[fi]; if (!in.buf && !makeBuf(in, ioff + ibytes + 16, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true)) return 0;
+    memcpy(in.map, b.pos.data(), vbytes); memcpy((char*)in.map + ioff, b.idx.data(), ibytes);
+    t.vertexData.deviceAddress = in.addr; t.indexData.deviceAddress = in.addr + ioff;
+    bi.srcAccelerationStructure = b.as; bi.dstAccelerationStructure = b.as; bi.scratchData.deviceAddress = scratchAddr() + off;
+    VkAccelerationStructureBuildRangeInfoKHR range = { nt, 0, 0, 0 }; const VkAccelerationStructureBuildRangeInfoKHR* pr = &range;
+    vkCmdBuildAccelerationStructuresKHR(c, 1, &bi, &pr); b.refit = false;
     return used;
 }
 
 // ---------------------------------------------------------------- hooks from base.h
 static void onUpload(const void* key, const Vtx* v, int nv, const uint32_t* idx, int ni) {   // (3.6.10.73 raw arrays: the world's meshes come here from World::finishGPUStep, already packed for the GPU)
     auto it = S.blas.find(key);
+    if (g_rtDynamic && it != S.blas.end() && it->second.dyn && it->second.as && it->second.dnv == (uint32_t)nv && it->second.dni == (uint32_t)ni) {   // 3.9.7 a body's new pose: refitted in trace(), nothing else touched
+        Blas& b = it->second; b.pos.resize((size_t)nv * 3); for (int i = 0; i < nv; i++) { b.pos[i * 3] = v[i].px; b.pos[i * 3 + 1] = v[i].py; b.pos[i * 3 + 2] = v[i].pz; } b.refit = true; return; }
     if (it != S.blas.end() && it->second.as) { vkDeviceWaitIdle(S.dev); freeBlas(it->second); }   // a track (re)load: rare, so a stall is fine (3.7.1 only if rays could use it: the grass's squares, made again as you move, never are)
-    Blas& b = S.blas[key]; b.pos.resize((size_t)nv * 3);
+    Blas& b = S.blas[key]; b.dyn = g_rtDynamic; b.dnv = (uint32_t)nv; b.dni = (uint32_t)ni; b.pos.resize((size_t)nv * 3);
     for (int i = 0; i < nv; i++) { b.pos[i * 3] = v[i].px; b.pos[i * 3 + 1] = v[i].py; b.pos[i * 3 + 2] = v[i].pz; }
     b.idx.assign(idx, idx + ni); if (!g_rtDynamic) S.reset = true;   // (3.9.5 not for a body posed every frame: high went noisy, the user, its history thrown away each frame)
     // 3.7 what each triangle looks like to a bounce ray: its colour (rgb8, and 255 in the top byte when it glows: the
@@ -570,6 +596,7 @@ inline int preset() { return detail::S.ok ? detail::S.preset : 0; }
 inline void setPreset(int p) { if (detail::S.ok) { p = p < 0 ? 0 : p > 3 ? 3 : p; if (p != detail::S.preset) detail::S.reset = true; detail::S.preset = p; } }
 inline bool active() { return detail::S.ok && detail::S.preset > 0; }
 inline void invalidate() { detail::S.reset = true; }
+inline int resets() { return detail::S.resets; }   // 3.9.7 (tests) frames traced with the history thrown away: a frame of noise each
 inline float gpuMs() { return detail::S.ms; }
 inline void beginInstances() { if (!active()) return; detail::S.insts.clear(); g_rtRec = true; g_rtModel = ident(); }
 inline void endInstances() { g_rtRec = false; }
@@ -614,6 +641,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     std::vector<Blas*> fresh; VkDeviceSize scratchNeed = 0;
     for (auto& in : S.insts) { Blas& b = S.blas[in.key]; if (!b.as && !b.idx.empty() && std::find(fresh.begin(), fresh.end(), &b) == fresh.end()) { fresh.push_back(&b); scratchNeed += buildBlas(c, b, 0, true); } }
     if (!fresh.empty()) S.matDirty = true;
+    std::vector<Blas*> refits; for (auto& in : S.insts) { auto it = S.blas.find(in.key); if (it != S.blas.end() && it->second.refit && it->second.as && std::find(refits.begin(), refits.end(), &it->second) == refits.end()) { refits.push_back(&it->second); scratchNeed += refitBlas(VK_NULL_HANDLE, it->second, 0, fi, true); } }   // (3.9.7 bodies posed this frame)
     // 3.7 new meshes: every traced mesh's triangles' looks into one buffer again (rare: a track loading), each at its offset
     if (S.matDirty) {
         vkDeviceWaitIdle(S.dev); size_t tot = 0; for (auto& kv : S.blas) { bool used = kv.second.as || std::find(fresh.begin(), fresh.end(), &kv.second) != fresh.end(); kv.second.matOff = (uint32_t)(tot / 2); if (used) tot += kv.second.mat.size(); }   // (3.7.1 only the traced ones)
@@ -627,7 +655,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     uint32_t ni = 0;
     for (auto& in : S.insts) { auto it = S.blas.find(in.key); if (it != S.blas.end() && (it->second.as || !it->second.idx.empty())) ni++; }
     if (ni > S.tlasCap) { uint32_t cap = S.tlasCap; while (cap < ni) cap *= 2; if (!makeTlas(cap)) { stop(); return; } }
-    if (!fresh.empty() && !ensureScratch(scratchNeed)) { stop(); return; }
+    if ((!fresh.empty() || !refits.empty()) && !ensureScratch(scratchNeed)) { stop(); return; }
 
     vkResetFences(S.dev, 1, &S.fence[fi]);
     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO }; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT; vkBeginCommandBuffer(c, &bi);
@@ -639,8 +667,9 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr, 5, acq);
 
     VkDeviceSize off = 0; for (Blas* b : fresh) { VkDeviceSize u = buildBlas(c, *b, off, false); if (!u) { vkEndCommandBuffer(c); stop(); return; } off += u; }
+    for (Blas* b : refits) { VkDeviceSize u = refitBlas(c, *b, off, fi, false); if (!u) { vkEndCommandBuffer(c); stop(); return; } off += u; }
     VkMemoryBarrier asb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER }; asb.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR; asb.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
-    if (!fresh.empty()) vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &asb, 0, nullptr, 0, nullptr);
+    if (!fresh.empty() || !refits.empty()) vkCmdPipelineBarrier(c, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &asb, 0, nullptr, 0, nullptr);
 
     // TLAS: one instance per draw the shadow pass made
     if (getenv("FCF_RT_DEBUG") && S.frame % 30 == 2) { fprintf(stderr, "RT: %d instances:", (int)S.insts.size());   // (3.7.3 developers: what the rays can hit)
@@ -705,7 +734,7 @@ inline void trace(const M4& VP, V3 cam, V3 sun) {
     glActiveTexture(GL_TEXTURE0 + RT_UNIT_VIS); glBindTexture(GL_TEXTURE_2D, S.vis.tex); glActiveTexture(GL_TEXTURE0 + RT_UNIT_POS); glBindTexture(GL_TEXTURE_2D, S.gPos.tex);
     glActiveTexture(GL_TEXTURE0 + RT_UNIT_LIT); glBindTexture(GL_TEXTURE_2D, S.lit.tex);   // (3.7)
     glActiveTexture((GLenum)unit);
-    S.prevVP = VP; S.reset = false; S.parity ^= 1; S.fi ^= 1; S.frame++;
+    if (S.reset) S.resets++; S.prevVP = VP; S.reset = false; S.parity ^= 1; S.fi ^= 1; S.frame++;
 }
 
 } // namespace rt

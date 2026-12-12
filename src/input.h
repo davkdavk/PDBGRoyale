@@ -884,7 +884,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"rt\":%d,", rt::active() ? rt::preset() : 0);   // 3.6.10.73 the ray-tracing preset in use
     fprintf(o, "\"rtAvail\":%d,", (int)rt::available());
     fprintf(o, "\"rtMs\":%.3f,", rt::gpuMs());
-    fprintf(o, "\"rtFrames\":%d,", rtFrames);
+    fprintf(o, "\"rtFrames\":%d,\"rtResets\":%d,", rtFrames, rt::resets());   // (3.9.7 rtResets: frames whose denoised history was thrown away)
     fprintf(o, "\"rtLights\":%d,", rtLightsN);   // 3.7 the lights traced this frame
     fprintf(o, "\"rtFeat\":%d,", rt::features());
     fprintf(o, "\"rtFog\":%d,", (int)rtFogOn);   // 3.7.2 the fog took its light from the trace

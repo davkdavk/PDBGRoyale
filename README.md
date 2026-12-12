@@ -92,13 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.9.6
+## What's new in 3.9.7
 
-- **The grenade launcher is now a rocket launcher.** It fires a rocket straight and fast with a smoke trail, at whoever
-  you're locked on to or wherever you aim, with the same big blast.
-- **One stash of rockets.** On foot, your rocket launcher fires the car's rockets. Fire them from the car or on foot and
-  they come off the same count, and crates and pickups top up the same count, up to what your level holds. Get out of
-  the car with rockets and the launcher is in your hands.
+- **High ray tracing is clean.** Your body moving in front of the camera kept wiping the image's smoothing and rebuilding
+  part of the scene every frame. It's now updated in place, so high settles like it did before the new body arrived.
+- **Ray tracing on Windows.** The Windows build has ray tracing now, like Linux. Without a Vulkan driver it falls back
+  to the shadow map.
+- **The jetski rider sits properly.** Down on the seat, leaning forward, feet in the footwells, knees bent and hands
+  closed round the handlebar grips. With a gun out, the right hand holds it and the left keeps the bars. It used to
+  float above the seat with the hands short of the bars.
 
 ## For developers and AI models
 

@@ -2767,6 +2767,18 @@ def blood_and_the_grenade_launcher():
 
 
 @test
+def render_high_ray_tracing_keeps_its_history():
+    """3.9.7 (the user: "high RT is still noisy ... cant be noisy"). Your body is posed and sent to the ray tracer every
+    frame; each new mesh used to throw away the denoiser's history (a frame of raw noise), and building it fresh each
+    frame stalled the GPU and rewrote every mesh's looks. Now it is refitted in place: forty frames on foot on High, the
+    history kept but for the first frames, the body there for the rays."""
+    _shot("rt_history", "--track", 0, "--state", 3, "--mode", 0, "--press", "0.05:G", "--rt", 3, "--frames", 40, "--noui")
+    d = _shot.last[1]
+    if not d.get("rtAvail"): print("      (no ray tracing here: not checked)"); return
+    check(d["rtFrames"] >= 30 and d["rtResets"] <= 3 and d["ualBody"][11] > 0, "forty High frames on foot: the history kept, the body traced", (d["rtFrames"], d["rtResets"], d["ualBody"][11]))
+
+
+@test
 def the_rocket_launcher_fires_the_cars_rockets():
     """3.9.6 (the user: "change the grenade launcher to rocket launcher and share car rocket ammo"). The launcher fires a
     rocket, straight and fast, with the old round's blast; on foot it draws on the car's rockets: out of the car with

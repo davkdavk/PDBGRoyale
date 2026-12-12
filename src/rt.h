@@ -29,6 +29,7 @@ inline void endInstances() {}
 inline bool beginGbuffer(int, int) { return false; }     // binds the G-buffer target; false when not active
 inline void trace(const M4&, V3, V3) {}                  // after the G-buffer: trace, denoise, bind units RT_UNIT_VIS and RT_UNIT_POS
 inline void invalidate() {}                              // throw away the temporal history (camera cut)
+inline int resets() { return 0; }                        // 3.9.7 (tests) frames traced with the history thrown away
 inline float gpuMs() { return 0; }
 inline void setLights(const float*, int) {}               // 3.7 this frame's lights, 12 floats each (rt_vk.h)
 inline void setSky(V3, V3) {}
