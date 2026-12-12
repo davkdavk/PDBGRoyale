@@ -92,17 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.9.5
+## What's new in 3.9.6
 
-- **High ray tracing is clean again.** In 3.9.4 it had gone noisy, because sending your body to the ray tracer every
-  frame threw away its smoothing each time. The body now goes over as a moving object and the picture settles as before.
-- **A natural carry when you run.** The arm hangs by your hip and swings with your stride, and the gun hangs from your
-  hand, muzzle forward and down. It used to ride up across your chest at odd angles.
-- **Ladders both ways.** Walk off a roof's edge at the top of a ladder and you climb down it, then step off at the foot.
-- **Shop doorways are open.** The stone base along the older buildings used to run straight across their shop doors.
-- **The town's ground is laid out properly.** Tarmac only on the backstreets and lanes, a kerb along every edge, a
-  footpath along the streets and round every building, and grass on the empty lots. Streets no longer run under
-  buildings, and the random cobble and grime patches are gone. (Not on the Xbox 360, which keeps its own ground.)
+- **The grenade launcher is now a rocket launcher.** It fires a rocket straight and fast with a smoke trail, at whoever
+  you're locked on to or wherever you aim, with the same big blast.
+- **One stash of rockets.** On foot, your rocket launcher fires the car's rockets. Fire them from the car or on foot and
+  they come off the same count, and crates and pickups top up the same count, up to what your level holds. Get out of
+  the car with rockets and the launcher is in your hands.
 
 ## For developers and AI models
 

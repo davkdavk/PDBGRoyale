@@ -20,7 +20,7 @@ static const GunSpec GUNS[NGUNS] = {
     { "RIFLE",    0.10f,  12, 90, 0.006f, 1, 60,  2, 0.35f,  9 },   // 2.9.9.30 the AK: automatic, about 600 a minute; less a round (it was 30, every 0.42 s)
     { "SMG",      0.085f,  7, 50, 0.030f, 1, 45,  3, 0.3f,  12 },
     { "SHOTGUN",  0.85f,   9, 24, 0.075f, 8,  8,  4, 1.0f,  12 },
-    { "GRENADE",  1.30f,  40, 45, 0.006f, 1,  2,  5, 1.2f, 110 },
+    { "ROCKET",   1.30f,  40, 90, 0.006f, 1,  2,  5, 1.2f, 110 },   // (3.9.6 a rocket launcher: the grenade launcher's blast, fired straight; it shares the car's rockets)
     { "SNIPER",   1.35f,  85, 240, 0.0012f, 1, 5,  7, 1.4f,  60 } };   // 2.9.9.29 a bolt-action sniper rifle with a strong scope: a body shot nearly kills, the head does   // a grenade launcher: anyone within GIB_R of the burst is killed outright; dmg is for those further out
 
 // 2.7 handling: each gun's magazine (rounds in it; 0 = fists, nothing to load), how long a reload takes (a shotgun's is
