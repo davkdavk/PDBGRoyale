@@ -4269,6 +4269,24 @@ def ladders_and_rooftop_boardwalks():
     check(up["ladders"][10] == 0 and up["walkY"] > L[6] + 1.5, "pushing at the wall at its foot: on it and climbing", (up["ladders"][10], up["walkY"], L[6]))
     top = sim("--track", 4, "--state", 3, "--press", "0.05:G", "--footat", sx, sz, yaw, "--holdat", "0.6:W:6", seconds=7)
     check(top["ladders"][2] >= 1, "at the top: hauled over onto the roof", top["ladders"])
+    # 3.9.5 and down: off the roof's edge at its top, facing out, onto it, down it and off at its foot
+    down = sim("--track", 4, "--state", 3, "--press", "0.05:G", "--footat", x - nx * 1.6, z - nz * 1.6, math.atan2(nx, nz), "--holdat", "0.6:W:3", seconds=3)
+    check(down["ladders"][3] > 3 and abs(down["walkY"] - L[6]) < 0.6, "from the roof: down the ladder to its foot (m climbed, y)", (down["ladders"][3], down["walkY"], L[6]))
+
+
+@test
+def town_ground_is_laid_from_the_buildings():
+    """3.9.5 (the user: "the terrain looks like different types overlapping due to moving buildings around. we need to
+    clearly have placed the different areas, road, brick, path, grass"). The town's ground is laid from where the
+    buildings really stand: the AO map's b holds the apron round each footprint (every tier but the 360), and the shader
+    lays tarmac, kerb, footpath and grass from it, without the random cobble and worn patches. And the stone base round
+    the older buildings leaves the shop faces out: it ran across their doors (the user: "doorways on buildings that have
+    a texture running through them")."""
+    sh = open(os.path.join(ROOT, "src", "shaders.h")).read(); sc = open(os.path.join(ROOT, "src", "scene.h")).read(); w = open(os.path.join(ROOT, "src", "world.h")).read()
+    check("uniform float uGroundOn;" in sh and "texture(uAO, (vP.xz + 768.0)/1536.0).b" in sh and "vec3 lawn" in sh, "the ground shader lays the town from the apron map")
+    check("cmask" not in sh and "fbm(vP.xz*0.23 + 7.0)" not in sh, "no random cobbles or worn patches in the streets")
+    check("t[k * 4 + 2] = apr[k];" in sc and "if (aoGen != want && !g_noGL)" in sc, "the apron map is made on every tier")
+    check("stoneBase * 0.8f, bo.shopFaces)" in w, "the base course leaves the shop faces out")
 
 
 @test

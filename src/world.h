@@ -1546,6 +1546,7 @@ struct World {
         MB mb, small; std::vector<Box> boxes; std::vector<Lot> lots; int kinds[7] = {};
         float door[8] = {};   // (3.8.5 the first shop door: its middle at the floor x y z, the way in x z, a point in a pane of glass x y z... see shopFront)
         int doors = 0;
+        unsigned shopFaces = 0;   // (3.9.5 the faces the last windowedBox opened into shops: the base course leaves them out)
         MB shop, glass, fac; int shops = 0, pcTris = 0; float facX = 0, facZ = 0;   // (3.8.2 pcTris: what the PC's shopfronts and real windows add to mb over the plain walls they replace: none on the 360)
           // (3.8.0 fac: the façade's sills, heads and frames; facX, facZ: where, for its square)
         float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
@@ -1750,6 +1751,7 @@ struct World {
     void windowedBox(BOut& bo, float cx, float cz, float bx, float bz, float b0, float b1, V3 c, V3 roofC, float uScale, float ref, float uOff,
                  bool ct, float y0, float gy, float mn, float mx, const bool street[4]) const {
         // 3.7.3 a town building's ground block on level ground: its street walls opened into shops (shopFront)
+        bo.shopFaces = 0;
         unsigned skip = 0; float vs = 1, uS[4] = {}, dU[4] = {}; V3 pc[4];
         const bool grid = SHOPS && uScale == 1 && !icy();   // (3.8.0 the window grid of its faces, worked out as MB::box does: for the shops and the façade)
         if (grid) {
@@ -1767,7 +1769,7 @@ struct World {
         unsigned real = 0; const float FL = 3.3f / vs; const int kTop = std::min(REAL_FLOORS, (int)floorf((b1 - ref) / FL - 0.9f));
         if (grid && ct && kTop >= 1 && b1 - b0 > FL && b0 < ref + kTop * FL) { static const int FACE[4] = { 1, 3, 2, 0 };
             for (int f = 0; f < 4; f++) { int i = FACE[f]; if (street[f] && 2 * (i == 0 || i == 2 ? bz : bx) >= 4.0f && roundf(dU[i] / 3.4f) >= 1) real |= 1u << i; } }
-        const int wf = __builtin_popcount(skip) == 1 ? __builtin_ctz(skip) : -1;   // (3.8.5 a building with shops on one face only: you can walk into them, its collision boxes made by shopFront)
+        bo.shopFaces = skip; const int wf = __builtin_popcount(skip) == 1 ? __builtin_ctz(skip) : -1;   // (3.8.5 a building with shops on one face only: you can walk into them, its collision boxes made by shopFront)
         bo.mb.box(cx, cz, bx, bz, 0, b0, b1, c, 2, roofC, 3, ref, uOff, uScale, skip | real); if (wf < 0) bo.box(cx, cz, bx, bz, 0, b0 > y0 + 0.5f ? b0 : y0, b1);   // (3.8.5 a step set back on top starts where it starts: it filled the shops under it)
         for (int i = 0; i < 4; i++) if (real >> i & 1) { Rng wr; wr.s = ((uint32_t)(int)(cx * 5 + 7000) * 2246822519u) ^ ((uint32_t)(int)(cz * 5 + 7000) * 3266489917u) ^ ((uint32_t)i * 668265263u) ^ ((uint32_t)def->seed * 374761393u); wr.f();
             float fl1 = ref + FL; windowFace(bo, pc[i], pc[(i + 1) % 4], V3(cx, 0, cz), uS[i], dU[i], vs, ref, (skip >> i & 1) ? fl1 : b0, b1, c, 2 * (i == 0 || i == 2 ? bz : bx), wr, std::max(1, (int)ceilf((b0 - ref) / FL - 0.01f)), kTop); }
@@ -2430,18 +2432,18 @@ struct World {
         // (3.6.10.63 the user: roof tops flickering on the 360. These were whole boxes, so the cornice's lid lay over the
         // entire roof 6 cm above it, and a crown's ledge lid sat level with its step's roof: on the 360's coarser depth
         // the two fought. A ring covers nothing of the roof, and a thin band (a spandrel) is just its face)
-        auto ledge = [&](float cx, float cz, float bx, float bz, float ya, float yb, float out, V3 c) {
+        auto ledge = [&](float cx, float cz, float bx, float bz, float ya, float yb, float out, V3 c, unsigned leave = 0) {   // (leave: 3.9.5 faces left out)
             float ox = bx + out, oz = bz + out; V3 in[4], ot[4]; float ix[4] = { -bx, bx, bx, -bx }, iz[4] = { -bz, -bz, bz, bz }, sx[4] = { -ox, ox, ox, -ox }, sz[4] = { -oz, -oz, oz, oz };
             for (int k = 0; k < 4; k++) { in[k] = V3(cx + ix[k], 0, cz + iz[k]); ot[k] = V3(cx + sx[k], 0, cz + sz[k]); }
             auto at = [](V3 v, float y) { return V3(v.x, y, v.z); };
-            for (int k = 0; k < 4; k++) { int j = (k + 1) & 3;
+            for (int k = 0; k < 4; k++) { int j = (k + 1) & 3; if (leave >> k & 1) continue;
                 S.quad(at(ot[j], ya), at(ot[k], ya), at(ot[k], yb), at(ot[j], yb), c, 3);
                 if (out < 0.12f) continue;
                 S.quad(at(in[k], yb), at(in[j], yb), at(ot[j], yb), at(ot[k], yb), c * 0.92f, 3);
                 S.quad(at(ot[k], ya), at(ot[j], ya), at(in[j], ya), at(in[k], ya), c * 0.45f, 3); } };
         auto relief = [&](float cx, float cz, float bx, float bz, float b0, float b1, V3 c, int old, bool base, bool cornice) {
             V3 st = c * 0.5f + stoneBase * 0.5f;
-            if (base) ledge(cx, cz, bx, bz, y0, gy + 0.85f, 0.14f, stoneBase * 0.8f);                                           // the base, darker stone
+            if (base) ledge(cx, cz, bx, bz, y0, gy + 0.85f, 0.14f, stoneBase * 0.8f, bo.shopFaces);   // the base, darker stone (3.9.5 not across the shops: it ran through their doors, the user)
             if (b0 <= gy + 0.5f && b1 > ref + FL + 1.5f) ledge(cx, cz, bx, bz, ref + FL - 0.2f, ref + FL + 0.12f, 0.18f, st);   // the band over the shops
             if (old) for (float y = ref + FL * 4; y < b1 - FL * 1.5f; y += FL * (rich ? 3 : 6)) ledge(cx, cz, bx, bz, y - 0.1f, y + 0.06f, 0.09f, st);
             if (old) for (int k = 0; k < 4; k++) S.box(cx + (k & 1 ? bx : -bx), cz + (k & 2 ? bz : -bz), 0.42f, 0.42f, 0, std::max(b0, gy + 0.85f), b1 - 0.35f, st * 0.95f, 3, st, 3);   // pilasters at the corners

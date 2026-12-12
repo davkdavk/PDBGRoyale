@@ -2,6 +2,20 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 3.9.4
+
+- **Proper weapon handling.** Fighters now hold their guns the way people do. Standing or aiming, the stock sits in the
+  shoulder, the right hand wraps the pistol grip and the left hand is palm-up under the handguard, fingers round it.
+  When you run, the gun drops into the right hand by your side and the left arm swings free; stop and both hands come
+  back onto it. The pistol is held out in two hands, and the launcher rests on your right shoulder.
+- **Hands that grip.** The mannequin's fingers now curl. Before, they were flat paddles.
+- **Elbows the right way.** The arms bend down and out from the body instead of folding backwards.
+- **Your whole body casts a shadow.** With ray tracing on, you used to cast only the gun's shadow.
+- **The head follows your aim.**
+- **Ladders and rooftop boardwalks.** Up to 90 ladders on building sides per district: walk into one and hold forward
+  to climb, then step onto the roof at the top. Jump to let go. Up to 30 plank boardwalks with rails join rooftops of
+  matching height across the gaps between buildings.
+
 ## What's new in 3.9.3
 
 - **Real strafing and backpedalling.** With Quaternius' Pro animation pack (CC0), the jog and the crouched walk now

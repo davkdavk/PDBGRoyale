@@ -100,12 +100,23 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
         p.f1("uVolPass", volPass && !envPass ? 1.0f : 0.0f);   // (3.6.10.66 the volumetric pass lights the air instead)
     }
     if (p.has("uFogBase")) p.f1("uFogBase", footView() ? fighters[shdSpectate ? shdWatch : 0].pos.y : player.pos.y);   // (3.6.10.66 every platform: the fog thins upwards from here)
-    if (p.has("uAO")) {   // 3.6 HIGH: where buildings stand, blurred (ambient occlusion); made once a track
-        static gfx::Tex aoTex = 0; static unsigned aoGen = ~0u;
-        if (aoGen != W.gen && !g_noGL && detailHigh()) {   // (made when HIGH first needs it)
-            const int N = 768; std::vector<float> occ(N * N, 0.0f), foot(N * N, 0.0f), tmp(N * N);
+    if (p.has("uAO")) {   // 3.6 HIGH: where buildings stand, blurred (ambient occlusion); made once a track. 3.9.5 every tier but
+        // the 360: its b, the ground map, metres inside the apron 2.5 m round each building's real footprint (FS_WORLD lays
+        // the town's ground from it), signed so it can be read between texels and keep a straight edge
+        static gfx::Tex aoTex = 0; static unsigned aoGen = ~0u; const bool hi = detailHigh(); const unsigned want = W.gen * 2u + (hi ? 1u : 0u);
+        if (aoGen != want && !g_noGL) {
+            const int N = 768; std::vector<float> occ(N * N, 0.0f), foot(N * N, 0.0f), tmp(N * N), apr(N * N, -9.0f);
+            const float APRON = 2.5f;
             for (const Box& b : W.boxes) {
                 if (b.top - b.y0 < 2.5f || b.hx < 1.0f || b.hz < 1.0f) continue;   // (buildings and walls, not posts or kerbs)
+                if (b.y0 > W.H(b.cx, b.cz) + 3.0f) continue;   // (3.9.5 nor a rooftop boardwalk)
+                {   float r = sqrtf(b.hx * b.hx + b.hz * b.hz) + APRON + 9.0f;
+                    int i0 = std::max(0, (int)((b.cx - r + HALF) / 2)), i1 = std::min(N - 1, (int)((b.cx + r + HALF) / 2)), j0 = std::max(0, (int)((b.cz - r + HALF) / 2)), j1 = std::min(N - 1, (int)((b.cz + r + HALF) / 2));
+                    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
+                        float x = i * 2 + 1 - HALF - b.cx, z = j * 2 + 1 - HALF - b.cz, lx = fabsf(x * b.ca - z * b.sa) - b.hx, lz = fabsf(x * b.sa + z * b.ca) - b.hz;
+                        float d = sqrtf(std::max(lx, 0.0f) * std::max(lx, 0.0f) + std::max(lz, 0.0f) * std::max(lz, 0.0f)) + std::min(std::max(lx, lz), 0.0f);
+                        float& a = apr[j * N + i]; a = std::max(a, std::min(9.0f, APRON - d)); } }
+                if (!hi) continue;
                 float r = sqrtf(b.hx * b.hx + b.hz * b.hz);
                 int i0 = std::max(0, (int)((b.cx - r + HALF) / 2)), i1 = std::min(N - 1, (int)((b.cx + r + HALF) / 2)), j0 = std::max(0, (int)((b.cz - r + HALF) / 2)), j1 = std::min(N - 1, (int)((b.cz + r + HALF) / 2));
                 for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
@@ -119,12 +130,12 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
                     for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float s = 0; for (int k = -2; k <= 2; k++) s += tmp[std::min(N - 1, std::max(0, j + k)) * N + i]; v[j * N + i] = s / 5; }
                 }
             };
-            blur(occ); blur(foot);
-            std::vector<float> t(N * N * 4, 0.0f); for (int k = 0; k < N * N; k++) { t[k * 4] = occ[k]; t[k * 4 + 1] = foot[k]; }
-            gfx::Sampler sm; gfx::tex2D(aoTex, gfx::RGBA16F, N, N, t.data(), sm); aoGen = W.gen;
+            if (hi) { blur(occ); blur(foot); }
+            std::vector<float> t(N * N * 4, 0.0f); for (int k = 0; k < N * N; k++) { t[k * 4] = occ[k]; t[k * 4 + 1] = foot[k]; t[k * 4 + 2] = apr[k]; }
+            gfx::Sampler sm; gfx::tex2D(aoTex, gfx::RGBA16F, N, N, t.data(), sm); aoGen = want;
         }
         if (!g_noGL) gfx::bind(15, aoTex);
-        p.i1("uAO", 15);
+        p.i1("uAO", 15); if (p.has("uGroundOn")) p.f1("uGroundOn", aoTex && aoGen == want ? 1.0f : 0.0f);
     }
     if (p.has("uLamps")) {   // 3.6 HIGH at night: the street lamps (a little table of where they are) and the nearest cars' headlights
         static gfx::Tex lampTex = 0; static unsigned lampGen = ~0u;

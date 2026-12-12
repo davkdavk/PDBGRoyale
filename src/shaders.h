@@ -619,6 +619,10 @@ vec4 roadSSR(vec3 P, vec3 R){
 }
 uniform float uHiMat;        // 3.6.10.21 HIGH is on (the tier is picked while the game runs): walls show what they are made of
 #endif
+#ifndef FCF_HIGH
+uniform sampler2D uAO;       // (3.9.5 phones and the web: the ground map alone, its b; HIGH declares it for its shade too)
+#endif
+uniform float uGroundOn;     // 3.9.5 1 when uAO's b holds the buildings' aprons (scene.h): the ground laid from where they really stand
 uniform sampler2D uDetail;   // unit 6: tileable ground detail (r grain, g speckle); mipmapped, anisotropically filtered per the video settings
 void main(){
   // 3.6.10.73 the normal turned towards the camera by direction, not by winding: the road ribbon's triangles are wound
@@ -687,28 +691,28 @@ void main(){
       float al = min(a.x, a.y), along = az ? vP.z : vP.x, lat = az ? sgn.x : sgn.y;
       float aw = fwidth(al)*1.5 + 0.02, fade = clamp(1.0 - dist/110.0, 0.0, 1.0);
       vec2 dt = texture(uDetail, vP.xz*0.21).rg;
-      float worn = smoothstep(0.52, 0.56, fbm(vP.xz*0.23 + 7.0));
-      vec3 tar = vec3(0.078,0.078,0.088)*(0.6 + 0.8*dt.r)*(1.0 + 0.8*dt.g)*mix(1.0, 0.62, worn);
-      vec2 cb = vec2(along/0.55, lat/0.32 + 0.5*floor(along/0.55));                                  // cobbles, laid like bricks
-      float cmask = smoothstep(0.50, 0.58, fbm(vP.xz*0.09 + 2.0))*(1.0 - smoothstep(1.6, 2.2, al));
-      float cj = smoothstep(0.36, 0.5, max(abs(fract(cb.x) - 0.5), abs(fract(cb.y) - 0.5)));
-      tar = mix(tar, vec3(0.17,0.16,0.15)*(0.65 + 0.7*hash(floor(cb)))*(1.0 - 0.65*cj*fade), cmask*mix(0.35, 1.0, fade));
+      vec3 tar = vec3(0.078,0.078,0.088)*(0.6 + 0.8*dt.r)*(1.0 + 0.8*dt.g);   // (3.9.5 one tarmac: the cobbles and worn patches that showed through it at random made the streets look laid over each other, the user)
       float mr = length(vec2(mod(along + 660.0, 27.0) - 7.0, lat - 0.9));                              // a manhole cover in every block
       tar = mix(tar, vec3(0.05,0.045,0.04)*(0.75 + 0.5*step(0.5, fract(mr*8.0))), (1.0 - smoothstep(0.42, 0.42 + aw, mr))*fade);
-      tar *= 1.0 - 0.5*smoothstep(2.5, 3.3, al);                                                      // the gutter is dark and damp
       vec3 kerb = vec3(0.40,0.39,0.37)*(0.85 + 0.3*dt.r)*(1.0 - 0.55*smoothstep(0.44, 0.5, abs(fract(along/1.2) - 0.5))*fade);
       vec2 sl = abs(fract(vP.xz/1.5) - 0.5); float joint = smoothstep(0.46, 0.5, max(sl.x, sl.y))*fade;
-      vec3 pave = vec3(0.27,0.262,0.25)*(0.80 + 0.4*n2)*(1.0 - 0.4*joint)*(1.0 - 0.25*smoothstep(0.55, 0.7, fbm(vP.xz*0.31)));
-      float road = 1.0 - smoothstep(3.5 - aw, 3.5 + aw, al), walk = smoothstep(3.9 - aw, 3.9 + aw, al);
-      float yard = step(uKeyLot.x, vP.x)*step(vP.x, uKeyLot.z)*step(uKeyLot.y, vP.z)*step(vP.z, uKeyLot.w); road *= 1.0 - yard; walk = max(walk, yard);
-      vec2 thr = step(abs(mod(floor((vP.xz + 660.0)/27.0), 3.0) - 1.0), vec2(0.5)); float through = az ? thr.x : thr.y;   // every third backstreet runs on through the row to the road: a side street (World::throughLine)
-      float clear = max(smoothstep(46.5, 47.5, vUV.y), through*smoothstep(16.5, 17.5, vUV.y)); road *= clear; walk = max(walk, 1.0 - clear);   // 3.6.10.70 the backstreets end at the service lane: between it and the road, the row of buildings on paving
-      float ll = abs(vUV.y - 44.0), lane = 1.0 - smoothstep(3.0 - aw, 3.0 + aw, ll), lroad = 1.0 - smoothstep(2.6 - aw, 2.6 + aw, ll);   // the service lane behind the row, all the way along the road (World::LANE0..LANE1)
-      vec3 ltar = vec3(0.078,0.078,0.088)*(0.6 + 0.8*dt.r)*(1.0 + 0.8*dt.g)*mix(1.0, 0.62, worn)*(1.0 - 0.45*smoothstep(1.7, 2.5, ll));
-      vec3 lkerb = vec3(0.40,0.39,0.37)*(0.85 + 0.3*dt.r)*(1.0 - 0.55*smoothstep(0.44, 0.5, abs(fract((vP.x + vP.z)/1.7) - 0.5))*fade);
-      walk *= 1.0 - lane; road = max(road, lroad*(1.0 - yard));
-      vec3 cty = mix(mix(tar, kerb, 1.0 - road), pave, walk);
-      cty = mix(cty, mix(lkerb, ltar, lroad), lane*(1.0 - yard));
+      vec3 pave = vec3(0.27,0.262,0.25)*(0.80 + 0.4*n2)*(1.0 - 0.4*joint);
+      float yard = step(uKeyLot.x, vP.x)*step(vP.x, uKeyLot.z)*step(uKeyLot.y, vP.z)*step(vP.z, uKeyLot.w);
+      vec2 thr = step(abs(mod(floor((vP.xz + 660.0)/27.0), 3.0) - 1.0), vec2(0.5));   // every third backstreet runs on through the row to the road: a side street (World::throughLine); 3.6.10.70 the rest end at the service lane
+      float ll = abs(vUV.y - 44.0);   // the service lane behind the row, all the way along the road (World::LANE0..LANE1)
+      // 3.9.5 (the user: "the terrain looks like different types overlapping due to moving buildings around. we need to
+      // clearly have placed the different areas"). The ground laid in order from where things really are: tarmac (tsd,
+      // metres inside it) on the backstreets and the lane, stopping 2.5 m short of any building (uAO's b: metres inside
+      // the apron round each building's real footprint, at its own turn); a kerb along every edge of it; a footpath 2.6 m
+      // wide along the kerbs and round every building; grass on the rest of the lot
+      float apron = uGroundOn > 0.5 ? texture(uAO, (vP.xz + 768.0)/1536.0).b : -9.0;
+      float c47 = smoothstep(46.5, 47.5, vUV.y), c17 = smoothstep(16.5, 17.5, vUV.y), cx = max(c47, thr.x*c17), cz = max(c47, thr.y*c17);   // (each way's backstreets on their own: one test for the nearer made bow ties where two crossed)
+      float tsd = min(max(max(mix(-9.0, 3.5 - a.x, cx), mix(-9.0, 3.5 - a.y, cz)), 2.6 - ll), -apron); tsd = mix(tsd, -9.0, yard);
+      float road = smoothstep(-aw, aw, tsd), kb = smoothstep(-0.4 - aw, -0.4 + aw, tsd);
+      float path = max(max(smoothstep(-3.0 - aw, -3.0 + aw, tsd), smoothstep(-aw, aw, apron)), max(yard, 1.0 - uGroundOn));
+      vec3 lawn = vec3(0.15, 0.26, 0.085)*(0.75 + 0.5*n2)*(0.85 + 0.3*dt.r);
+      tar *= 1.0 - 0.45*(1.0 - smoothstep(0.0, 0.9, tsd));   // the gutter, dark and damp
+      vec3 cty = mix(mix(mix(lawn, pave, path), kerb, kb), tar, road);
       // Open strip from the kerb to the first buildings: grass verge, kerbstone and running-bond brick promenade.
       float strip = clamp(vUV.x - 1.0, 0.0, 1.0);
       if(strip > 0.001){

@@ -500,7 +500,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     // 3.9.4 a ladder (world.h skyways): walk into one at its foot, or off the roof's edge at its top, and you are on it.
     // Pushing at the wall climbs, pulling away goes down; at the top you haul yourself over onto the roof, at the foot you
     // step off; a jump pushes you off it. Yours only (the bots keep to the ground)
-    if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, W.ground(footAtX, footAtZ, W.H(footAtX, footAtZ) + 1.0f), footAtZ); f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
+    if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, W.ground(footAtX, footAtZ, 1e9f), footAtZ); f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
     f.ladderCD = std::max(0.0f, f.ladderCD - dt);
     if (f.ladder < 0 && !mantling && !f.mini && !f.bot && &f == &me && ml > 0.3f && f.ladderCD <= 0 && f.rollT <= 0) {
         bool top = false; int li = W.ladderNear(f.pos, mv * (1 / ml), top);

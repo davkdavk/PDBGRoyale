@@ -92,19 +92,17 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.9.4
+## What's new in 3.9.5
 
-- **Proper weapon handling.** Fighters now hold their guns the way people do. Standing or aiming, the stock sits in the
-  shoulder, the right hand wraps the pistol grip and the left hand is palm-up under the handguard, fingers round it.
-  When you run, the gun drops into the right hand by your side and the left arm swings free; stop and both hands come
-  back onto it. The pistol is held out in two hands, and the launcher rests on your right shoulder.
-- **Hands that grip.** The mannequin's fingers now curl. Before, they were flat paddles.
-- **Elbows the right way.** The arms bend down and out from the body instead of folding backwards.
-- **Your whole body casts a shadow.** With ray tracing on, you used to cast only the gun's shadow.
-- **The head follows your aim.**
-- **Ladders and rooftop boardwalks.** Up to 90 ladders on building sides per district: walk into one and hold forward
-  to climb, then step onto the roof at the top. Jump to let go. Up to 30 plank boardwalks with rails join rooftops of
-  matching height across the gaps between buildings.
+- **High ray tracing is clean again.** In 3.9.4 it had gone noisy, because sending your body to the ray tracer every
+  frame threw away its smoothing each time. The body now goes over as a moving object and the picture settles as before.
+- **A natural carry when you run.** The arm hangs by your hip and swings with your stride, and the gun hangs from your
+  hand, muzzle forward and down. It used to ride up across your chest at odd angles.
+- **Ladders both ways.** Walk off a roof's edge at the top of a ladder and you climb down it, then step off at the foot.
+- **Shop doorways are open.** The stone base along the older buildings used to run straight across their shop doors.
+- **The town's ground is laid out properly.** Tarmac only on the backstreets and lanes, a kerb along every edge, a
+  footpath along the streets and round every building, and grass on the empty lots. Streets no longer run under
+  buildings, and the random cobble and grime patches are gone. (Not on the Xbox 360, which keeps its own ground.)
 
 ## For developers and AI models
 

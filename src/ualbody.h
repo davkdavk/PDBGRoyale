@@ -167,11 +167,25 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
         M4 two = pistol ? frame(zt, ch + zt * (0.30f + 0.14f * aimK) + up * (0.04f * aimK - 0.10f * (1 - aimK)) - right * 0.02f)
                         : gi == G_LAUNCHER ? frame(zt, sh + up * (0.03f * aimK - 0.12f * (1 - aimK)) + right * (0.03f * aimK) - zt * (0.02f - 0.2f * (1 - aimK)))   // (its tube on the right shoulder, beside the head)
                         : frame(zt, sh + zt * (0.17f + 0.08f * (1 - aimK)) - up * (0.07f + 0.10f * (1 - aimK)) - right * (0.05f + 0.06f * (1 - aimK)));   // (the stock in at the shoulder)
-        V3 wr(G[HR].m[12], G[HR].m[13], G[HR].m[14]), hy = norm(V3(G[HR].m[4], G[HR].m[5], G[HR].m[6]));
-        M4 one = frame(pistol || gi == G_SMG ? fwd * 0.35f - up * 0.94f : fwd * 0.55f - up * 0.83f, wr + hy * 0.07f);
         // how much it is carried: running and not aiming, eased (each body its own)
         static float carry[SLOTS], carryT[SLOTS]; float dtc = clampf(T - carryT[slot], 0, 0.1f); carryT[slot] = T;
         float want = clampf((f.run - 1.4f) / 1.2f, 0, 1) * (1 - aimK); if (P.oneHand) want = 1; carry[slot] += (want - carry[slot]) * (1 - expf(-10 * dtc)); const float k = carry[slot];
+        // 3.9.5 carried at a run, low: the right arm hangs nearly straight by the hip, swinging fore and aft as the clip swings
+        // it (the clip pumps it up at the chest, as if empty-handed: the gun went with it across the chest at odd angles)
+        if (k > 0.01f) { V3 w0(G[HR].m[12], G[HR].m[13], G[HR].m[14]); float sw = clampf(dot(w0 - sh, fwd), -0.3f, 0.35f) * 0.55f;
+            V3 tgt = sh - up * 0.47f + fwd * sw + right * 0.07f; reach(G, UR, LR, HR, w0 + (tgt - w0) * k, norm(fwd * -1.0f + right * 0.3f)); }
+        V3 wr(G[HR].m[12], G[HR].m[13], G[HR].m[14]);
+        // 3.9.5 (the user: "not on a weird angle, but pointing where the natural direction that the arm and hand would be").
+        // Carried, the gun hangs from the hand: its barrel along the forearm, tipped forward by the wrist (as far as a wrist
+        // goes that way), so it swings with the arm; its top faces forward, the grip in the palm where it would be aimed
+        M4 one; { V3 el(G[LR].m[12], G[LR].m[13], G[LR].m[14]), fa = norm(wr - el), d0 = fwd - fa * dot(fwd, fa); d0 = len(d0) > 0.1f ? norm(d0) : fwd;
+            const float tip = pistol ? 0.55f : gi == G_LAUNCHER ? 0.95f : 0.70f;   // (from the forearm's line: a long gun's muzzle forward and down, the stock up behind the arm)
+            V3 cz = norm(fa * cosf(tip) + d0 * sinf(tip)), cy = norm(d0 * cosf(tip) - fa * sinf(tip)), cx = cross(cy, cz);
+            M4 r = ident(); r.m[0] = cx.x; r.m[1] = cx.y; r.m[2] = cx.z; r.m[4] = cy.x; r.m[5] = cy.y; r.m[6] = cy.z; r.m[8] = cz.x; r.m[9] = cz.y; r.m[10] = cz.z;
+            V3 lg = norm(cz - cy * 0.25f), pr = cx; V3 hy2 = lg, hx2 = norm(pr - hy2 * dot(pr, hy2)) * -1.0f, hz2 = cross(hx2, hy2);   // (the hand as it holds the grip: as handRot below)
+            M4 hr = ident(); hr.m[0] = hx2.x; hr.m[1] = hx2.y; hr.m[2] = hx2.z; hr.m[4] = hy2.x; hr.m[5] = hy2.y; hr.m[6] = hy2.z; hr.m[8] = hz2.x; hr.m[9] = hz2.y; hr.m[10] = hz2.z;
+            V3 palm = wr + skin::xfD(hr, V3(-0.03f, 0.08f, 0)), gl = pistol ? V3(-0.012f, -0.02f, -0.01f) : V3(-0.012f, -0.035f, -0.015f);
+            V3 at = palm - skin::xfD(r, gl); r.m[12] = at.x; r.m[13] = at.y; r.m[14] = at.z; one = r; }
         M4 gun; { Q qa = mq(two), qb = mq(one), qq = qlerp(qa, qb, k); V3 pa(two.m[12], two.m[13], two.m[14]), pb(one.m[12], one.m[13], one.m[14]); gun = qm(qq, pa + (pb - pa) * k); }
         // a reload: eased over to the old pose's hold, which carries it (the hand to the magazine and back), and back after
         static float rel[SLOTS]; rel[slot] += ((f.reloadT > 0 && !P.gunFree ? 1.0f : 0.0f) - rel[slot]) * (1 - expf(-14 * dtc)); const float rk = rel[slot];
@@ -199,7 +213,8 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
             if (k < 0.5f) { V3 hl0(G[HL].m[12], G[HL].m[13], G[HL].m[14]); reach(G, UL, LL, HL, tL + (hl0 - tL) * (k * 2), elL); }
             stats.handErr = std::max(stats.handErr, len(V3(G[HR].m[12], G[HR].m[13], G[HR].m[14]) - (tR + (wr - tR) * k)));
             auto setRot = [&](int hb, const M4& r, float w) { if (w <= 0.01f) return; Q a = mq(G[hb]), b = mq(r), q = qlerp(a, b, w); V3 pz(G[hb].m[12], G[hb].m[13], G[hb].m[14]); G[hb] = qm(q, pz); };
-            setRot(HR, rotR, (1 - k) * (1 - rk)); if (k < 0.5f) setRot(HL, rotL, (1 - k * 2) * (1 - rk)); }
+            if (k < 0.5f) setRot(HL, rotL, (1 - k * 2) * (1 - rk)); }
+        { Q a = mq(G[HR]), b = mq(rotR), q = qlerp(a, b, 1 - rk); V3 pz(G[HR].m[12], G[HR].m[13], G[HR].m[14]); if (1 - rk > 0.01f) G[HR] = qm(q, pz); }   // (3.9.5 the right hand on the grip carried as well as aimed)
         B.gun = gun; stats.carried += k > 0.5f ? 1 : 0;
     } else if (f.riding) { const V3 fw(sinf(f.yaw), 0, cosf(f.yaw)), rt(-cosf(f.yaw), 0, sinf(f.yaw)), eR = norm(V3(0, -1, 0) + rt * 0.6f - fw * 0.3f), eL = norm(V3(0, -1, 0) - rt * 0.6f - fw * 0.3f);
         reach(G, UR, LR, HR, B.hand[1], eR); reach(G, UL, LL, HL, B.hand[0], eL); }   // (the jetski's bars, or the gun on it as the old pose holds it)
@@ -220,7 +235,11 @@ static bool draw(Prog& p, const Fighter& f, const Pose& P, BodyMats& B, int slot
         M4 S[NJ]; for (int j = 0; j < NJ; j++) S[j] = mul(G[j], invB[j]); static MB rb; rb.v.resize(bindV.size()); rb.idx = idx;
         for (size_t q = 0; q < bindV.size(); q++) { const SVt& s = bindV[q]; Vtx& o = rb.v[q]; V3 pq = xfP(S[s.b0], s.p); if (s.w1 > 0) pq = pq * (1 - s.w1) + xfP(S[s.b1], s.p) * s.w1;
             o.px = pq.x; o.py = pq.y; o.pz = pq.z; o.nx = 0; o.ny = 1; o.nz = 0; o.r = o.g = o.b = 1; o.u = o.v = 0; o.mat = s.mat; }
-        rtMesh[slot].upload(rb); p.m4("uModel", ident()); rtMesh[slot].draw(); stats.rtBodies++; stats.drawn++; return true;
+        // (3.9.5 sent again under the same key, and as a moving mesh: a new key every frame freed the last with a stall, and each
+        // upload threw the denoiser's history away, so the high preset never settled: "really noisy", the user)
+        Mesh& rm = rtMesh[slot]; rm.n = (int)rb.idx.size(); gfx::mesh(rm.buf, rb.v.data(), (int)rb.v.size(), rb.idx.data(), rm.n);
+        if (g_rtUpload) { const void* key = rm.rtKey ? (const void*)(uintptr_t)rm.rtKey : rm.rtNew(); g_rtDynamic = true; g_rtUpload(key, rb.v.data(), (int)rb.v.size(), rb.idx.data(), rm.n); g_rtDynamic = false; }
+        p.m4("uModel", ident()); rm.draw(); stats.rtBodies++; stats.drawn++; return true;
     }
 #endif
     if (skin::gpu) {   // 3.9.2 on the graphics card, every platform the 360 too: two halves of ten bones (what the shaders take), the mesh sent once

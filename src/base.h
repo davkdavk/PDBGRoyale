@@ -149,6 +149,7 @@ static void (*g_rtDraw)(const void* mesh) = nullptr;
 // each upload gets a key of its own, which moves with the mesh; the key it had before is let go (g_rtFree)
 static void (*g_rtFree)(const void* key) = nullptr; static unsigned g_rtNextKey = 0;
 static bool g_rtRec = false; static M4 g_rtModel;
+static bool g_rtDynamic = false;   // (3.9.5 set while a mesh that moves every frame is handed over: the ray tracer keeps its denoised history)
 #include "gfx.h"   // the graphics hardware (and Prog, makeProg)
 
 // ---- mesh ----
