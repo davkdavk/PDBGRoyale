@@ -15,12 +15,16 @@ static std::vector<uint8_t> unb64(const char* s) {
 }
 // an image into a 256 x 256 layer (box-filtered down, or repeated up), its alpha kept (the shader's shine)
 static int addLayer(const gltf::Image& im) {
+    // (4.1 a picture already made into a layer, by another interior: that one again. Eight interiors share most of theirs)
+    static std::unordered_map<uint64_t, int> seen; uint64_t h = 1469598103934665603ull ^ ((uint64_t)im.w << 32 | (uint32_t)im.h);
+    for (uint8_t c : im.rgba) { h ^= c; h *= 1099511628211ull; }
+    auto it = seen.find(h); if (it != seen.end()) return it->second;
     const int S = 256; std::vector<uint8_t> L((size_t)S * S * 4, 255);
     if (im.w > 0 && im.h > 0) for (int y = 0; y < S; y++) for (int x = 0; x < S; x++) {
         int x0 = x * im.w / S, x1 = std::max(x0 + 1, (x + 1) * im.w / S), y0 = y * im.h / S, y1 = std::max(y0 + 1, (y + 1) * im.h / S); uint32_t a[4] = {}; int n = 0;
         for (int yy = y0; yy < y1 && yy < im.h; yy++) for (int xx = x0; xx < x1 && xx < im.w; xx++) { const uint8_t* p = &im.rgba[((size_t)yy * im.w + xx) * 4]; for (int c = 0; c < 4; c++) a[c] += p[c]; n++; }
         for (int c = 0; c < 4; c++) L[((size_t)y * S + x) * 4 + c] = (uint8_t)(a[c] / std::max(1, n)); }
-    g_interiorLayers.push_back(std::move(L)); return (int)g_interiorLayers.size() - 1;
+    g_interiorLayers.push_back(std::move(L)); seen[h] = (int)g_interiorLayers.size() - 1; return (int)g_interiorLayers.size() - 1;
 }
 static float matOf(int layer) { return 9.505f + layer * 0.01f; }
 static void init() {

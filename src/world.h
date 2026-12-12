@@ -2314,7 +2314,9 @@ struct World {
             const InteriorTpl* tp = nullptr;
 #ifndef FCF_XENOS_CULL
             { std::vector<const InteriorTpl*> fit; for (const InteriorTpl& q : g_interiors) if (q.kind == "shop" && q.fitW <= W + 0.05f && q.fitD <= D + 0.05f && q.fitH <= cy - fy + 0.1f) fit.push_back(&q);
-              if (!fit.empty()) { V3 c = P((sA + sB) * 0.5f, t0, 0); uint32_t h = (uint32_t)(int)floorf(c.x * 7.1f) * 73856093u ^ (uint32_t)(int)floorf(c.z * 7.1f) * 19349663u; tp = fit[h % fit.size()]; } }
+              float wmax = 0; for (const InteriorTpl* q : fit) wmax = std::max(wmax, q->fitW);   // (4.1 the widest that fits: a wide shop is not left half empty)
+              fit.erase(std::remove_if(fit.begin(), fit.end(), [&](const InteriorTpl* q) { return q->fitW < wmax - 0.01f; }), fit.end());
+              if (!fit.empty()) { V3 c = P((sA + sB) * 0.5f, t0, 0); uint32_t h = (uint32_t)(int)floorf(c.x * 7.1f) * 73856093u ^ (uint32_t)(int)floorf(c.z * 7.1f) * 19349663u; tp = fit[(h >> 7) % fit.size()]; } }
 #endif
             auto tv = [&](V3 p, V3 n, V3 c, float u, float v, float mtl) { Vtx x; x.px = p.x; x.py = p.y; x.pz = p.z; x.nx = n.x; x.ny = n.y; x.nz = n.z; x.r = c.x; x.g = c.y; x.b = c.z; x.u = u; x.v = v; x.mat = mtl; room.v.push_back(x); };
             auto tq = [&](V3 a0, V3 b0, V3 c0, V3 d0, float u0, float v0, float u1, float v1, float mtl, V3 c) {   // (a textured quad: uvs in metres over its two sides)
@@ -2352,7 +2354,8 @@ struct World {
             if (tp) {   // 4.0 the interior's fittings: its back to the back wall, centred across; solid on foot
                 float sm = (sA + sB) * 0.5f, tb = t1 - tp->fitD; V3 o = P(0, 0, 0);
                 for (const ITri& q : tp->tris) { V3 w[3], nn[3];
-                    for (int c = 0; c < 3; c++) { w[c] = P(sm + q.p[c].x, tb + q.p[c].z, fy + q.p[c].y); nn[c] = norm(P(q.n[c].x, q.n[c].z, q.n[c].y) - o); }
+                    for (int c = 0; c < 3; c++) { float yy = q.p[c].y >= tp->fitH - 0.02f ? cy - fy : q.p[c].y;   // (4.1 what reaches the top of its fit reaches this room's ceiling)
+                        w[c] = P(sm + q.p[c].x, tb + q.p[c].z, fy + yy); nn[c] = norm(P(q.n[c].x, q.n[c].z, q.n[c].y) - o); }
                     unsigned k = (unsigned)room.v.size(); for (int c = 0; c < 3; c++) tv(w[c], nn[c], q.col, q.uv[c * 2], q.uv[c * 2 + 1], q.mat); room.idx.push_back(k); room.idx.push_back(k + 1); room.idx.push_back(k + 2);
                     if (walk && q.mat > 9.0f && len(::cross(w[1] - w[0], w[2] - w[0])) > 0.004f) { bo.col.push_back(w[0]); bo.col.push_back(w[1]); bo.col.push_back(w[2]); } }
                 if (walk) for (const IMark& mk : tp->marks) {   // 4.0 its doors, switch and stock, in the world (4.1 a shop you can walk into)
@@ -2361,6 +2364,7 @@ struct World {
                     else if (mk.name == "switch") bo.iswitches.insert(bo.iswitches.end(), { w.x, w.y, w.z, wz.x, wz.z });
                     else { int k = mk.name == "crate" ? 2 : mk.name == "drum" ? 3 : mk.name == "bin" ? 1 : mk.name == "cone" ? 0 : -1; if (k >= 0) bo.iprops.insert(bo.iprops.end(), { (float)k, w.x, w.y, w.z, atan2f(wa.z, wa.x) }); } }
                 if (walk && !bo.fitAt[3] && !bo.fitAt[4]) { V3 c = P(sm, t0 + 0.8f, fy); bo.fitAt[0] = c.x; bo.fitAt[1] = c.y; bo.fitAt[2] = c.z; bo.fitAt[3] = in.x; bo.fitAt[4] = in.z; }   // (tests: just inside its window, and the way in)
+                if (getenv("FCF_FIT_LOG")) { V3 c = P(sm, t0 + 0.9f, fy + 1.6f), e = P(sm, t1 - 1.0f, fy + 1.0f); fprintf(stderr, "fitted %s %.2f %.2f %.2f %.2f %.2f %.2f %d\n", tp->name.c_str(), c.x, c.y, c.z, e.x, e.y, e.z, (int)walk); }   // (a camera just inside the window, looking to the back)
                 bo.fitted++;
             } else if (kind == 0) {   // a grocer: shelves along the back, a gondola down the middle, the till by the window
                 for (int r = 0; r < 4; r++) { float y = fy + 0.2f + r * 0.48f; bx(room, sA + 0.1f, sB - 0.1f, t1 - 0.5f, t1, y - 0.03f, y, steel, mt); goods(sA + 0.15f, sB - 0.15f, t1 - 0.46f, true, y, y + 0.44f); }

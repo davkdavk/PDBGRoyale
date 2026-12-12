@@ -2,6 +2,12 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 3.9.15
+
+- **Quake 2 levels no longer show rainbow noise.** Maps that were never run through Quake 2's lighting step have no
+  baked light. The game used to read random data as light for them. Now those maps show evenly lit, as Quake 2 itself
+  shows them, with gentle shading so the shapes still read. Lit maps keep their real lighting.
+
 ## What's new in 3.9.14
 
 - **Much less ray tracing noise.** The denoiser now smooths across the picture as well as over time. It averages each

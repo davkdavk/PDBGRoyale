@@ -272,7 +272,7 @@ static bool waterAt(V3 w) {   // (3.9.10 inside one of its water volumes)
     for (const Brush& br : waters) { bool in = true; for (size_t k = 0; k + 3 < br.pl.size() && in; k += 4) if (br.pl[k] * q[0] + br.pl[k + 1] * q[1] + br.pl[k + 2] * q[2] > br.pl[k + 3]) in = false; if (in) return true; }
     return false;
 }
-static float cool = 0;
+static float cool = 0; static bool rearmed = true;
 // ---- 3.9.10 its moving parts, as Quake 2 runs them
 static void openMover(Mover& m) {
     if (m.kind == 2) return; if (m.state == 0 || m.state == 3) { m.state = 1; if (m.kind == 0) opened++; tone(m.kind == 1 ? 520 : 140, m.kind == 1 ? 0.08f : 0.35f, 0.35f, m.kind == 1 ? 2 : 1, m.kind == 1 ? 0 : -40); }
@@ -306,12 +306,13 @@ static void step(float dt) {
     if (loaded && inside) { stepMovers(dt); stepLight(dt); }
     if (!me.on || !me.alive || me.riding || cool > 0) { inside = inside && me.on; return; }
     if (!inside) {
+        if (!rearmed) { if (flatDist(me.pos, shopPortal()) > 2.4f) rearmed = true; else return; }   // (4.1 back out of the level: not straight in again, still walking; first walk away from it)
         if (!shopHas() || flatDist(me.pos, shopPortal()) > 0.9f || fabsf(me.pos.y + 1.25f - shopPortal().y) > 1.5f) return;
         if (!tried) load(); if (!loaded) { say(why.c_str(), SAY_INFO, 2.5f); cool = 3; return; }
         me.pos = start; me.yaw = footYaw = startYaw; me.vel = V3(); inside = true; entered++; cool = 1.0f;
         tone(300, 0.5f, 0.5f, 2, 1400); tone(900, 0.6f, 0.35f, 2, -500, 0.1f); say("INTO QUAKE 2", SAY_COOL, 1.5f);
     } else if (flatDist(me.pos, backPortal()) < 0.9f && fabsf(me.pos.y + 1.25f - backPortal().y) < 1.5f) {
-        V3 p = shopPortal(); me.pos = V3(p.x - W.shopDoor[3] * 1.4f, W.shopDoor[1], p.z - W.shopDoor[4] * 1.4f); me.yaw = footYaw = shopYaw() + 3.14159265f; me.vel = V3(); inside = false; left++; cool = 1.0f;
+        V3 p = shopPortal(); me.pos = V3(p.x - W.shopDoor[3] * 1.4f, W.shopDoor[1], p.z - W.shopDoor[4] * 1.4f); me.yaw = footYaw = shopYaw() + 3.14159265f; me.vel = V3(); inside = false; left++; cool = 1.0f; rearmed = false;
         tone(300, 0.5f, 0.5f, 2, 1400); say("BACK TO FOG CITY", SAY_COOL, 1.5f);
     }
 }

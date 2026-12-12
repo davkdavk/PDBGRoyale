@@ -92,11 +92,18 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 3.9.15
+## What's new in 4.1
 
-- **Quake 2 levels no longer show rainbow noise.** Maps that were never run through Quake 2's lighting step have no
-  baked light. The game used to read random data as light for them. Now those maps show evenly lit, as Quake 2 itself
-  shows them, with gentle shading so the shapes still read. Lit maps keep their real lighting.
+- **Shops have real interiors.** Most shops on every track now have a proper interior: a grocer, a café, a hardware
+  store or a boutique, sized to fit the shop. Each has textured floors and walls, stocked shelves, counters and tills,
+  tables and chairs, clothes rails, a drinks fridge, and a stock room at the back.
+- **Interiors are lit as rooms.** Inside, light comes from the shop's lamps and through its windows, and the outdoor
+  fog and haze stay outside. Your eyes adjust a little when you step in.
+- **Things to do inside.** The stock-room door swings open as you walk up and shuts behind you. A light switch by the
+  entrance turns the lamps off and on, and the crates and drums in the stock room can be knocked about.
+- **Less ray tracing flicker.** Roofs and walls seen at a shallow angle no longer flicker as you walk past.
+- **Make your own interiors.** Interiors are glTF (`.glb`) files, the standard format Blender exports. See
+  `docs/INTERIORS.md` for how to make one and add it to the game.
 
 ## For developers and AI models
 

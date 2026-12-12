@@ -450,7 +450,8 @@ float shadowFar(vec3 wp, vec3 n){
 #endif
 #ifdef FCF_GLAPI
 vec3 indoorAmb(vec3 a, vec3 n){   // (inside: the sky only through the windows, traced or a share of it; the room's lamps)
-  if(!)" FCF_GLSL_RT_TRACED R"() a *= mix(1.0, 0.38, gIn);
+  if(!)" FCF_GLSL_RT_TRACED R"() a *= mix(1.0, 0.22, gIn);   // (4.1 a share of the sky, less of it: rooms read lamp-lit, not sky-blue)
+  a = mix(a, vec3(dot(a, vec3(0.3, 0.55, 0.15))), 0.5*gIn);
   return a + gIn*indoorLight(gWP, n);
 }
 #endif

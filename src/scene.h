@@ -60,7 +60,7 @@ static void pickIndoors(V3 cam) {
         int in = -1; for (int z = 0; z < g_zoneN && in < 0; z++) if (inZone(g_zone[z], lp, 0.05f)) in = zIdx[z]; if (in >= 0 && !(in < (int)g_zoneOff.size() && g_zoneOff[in])) lam.push_back({ d, (int)i }); }   // (4.1 not a room whose switch is off)
     std::sort(lam.begin(), lam.end());
     if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
-    for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 7.5f; o[4] = n[3] * 2.6f; o[5] = n[4] * 2.6f; o[6] = n[5] * 2.6f; }
+    for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 8.0f; o[4] = n[3] * 3.4f; o[5] = n[4] * 3.4f; o[6] = n[5] * 3.4f; }
 #endif
 }
 static void setIndoors(Prog& p) {
