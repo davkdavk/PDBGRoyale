@@ -18,6 +18,7 @@ layout(set = 0, binding = 6, rgba16f) uniform readonly image2D iRawL;
 layout(set = 0, binding = 7, rgba16f) uniform readonly image2D iHistL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D oLit;     // shared with GL
 layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D oHistL;
+layout(set = 0, binding = 10, rgba16f) uniform readonly image2D gNrm;     // (3.9.16 the normals: which surface a point is on)
 
 layout(push_constant) uniform Push {
     mat4 prevVP;    // last frame's view-projection (GL clip space)
@@ -35,12 +36,18 @@ void main() {
         imageStore(oVis, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oHist, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oLit, pix, vec4(0.0, 0.0, 0.0, fa / 25.0)); imageStore(oHistL, pix, vec4(0.0, 0.0, 0.0, fa / 25.0)); return; }
 
     // this frame's neighbourhood, same surface only (do not let the road clamp the car)
-    float tol = 0.08 + 0.006 * length(P.xyz - pc.cam.xyz);
+    // 3.9.16 (the user: "when walking along ... flickering along roofs") a surface is told by how far a point is off its
+    // plane, not by how far it is: seen edge-on (a roof's top, a far wall), the next pixel is metres away on the same
+    // surface, and the 8 cm test threw its history away every step: a frame of raw noise each time. tol: off the plane;
+    // far: along it, as far as a pixel's footprint reaches at that slant
+    float dist = length(P.xyz - pc.cam.xyz), tol = 0.08 + 0.006 * dist;
+    vec3 N = normalize(imageLoad(gNrm, pix).xyz + vec3(1e-6)); float slant = max(abs(dot(N, normalize(pc.cam.xyz - P.xyz))), 0.06);
+    float far = tol + 0.004 * dist / slant;
     vec2 mn = cur.rg, mx = cur.rg; vec4 mnL = curL, mxL = curL, avL = vec4(0.0); float nL = 0.0;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         ivec2 q = clamp(pix + ivec2(x, y), ivec2(0), size - 1);
         vec4 qp = imageLoad(gPos, q);
-        if (qp.w > 0.5 && length(qp.xyz - P.xyz) < tol * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s);
+        if (qp.w > 0.5 && abs(dot(N, qp.xyz - P.xyz)) < tol * 2.0 && length(qp.xyz - P.xyz) < far * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s);
             vec4 sl = imageLoad(iRawL, q); mnL = min(mnL, sl); mxL = max(mxL, sl); avL += sl; nL += 1.0; }
     }
 
@@ -53,7 +60,7 @@ void main() {
             ivec2 o = ivec2(i & 1, i >> 1), q = ivec2(b) + o;
             if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
             vec4 pp = imageLoad(gPrevPos, q);
-            if (pp.w < 0.5 || length(pp.xyz - P.xyz) > tol) continue;
+            if (pp.w < 0.5 || abs(dot(N, pp.xyz - P.xyz)) > tol || length(pp.xyz - P.xyz) > far) continue;
             float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
             vec4 h = imageLoad(iHist, q);
             hist += h.rg * w; hn += h.b * w; hw += w; histL += imageLoad(iHistL, q) * w;
@@ -64,7 +71,7 @@ void main() {
     // towards its neighbours' average, and its history may run twice as long (still clamped, so a moving light keeps up)
     vec4 smL = nL > 0.0 ? mix(curL, avL / nL, 0.5) : curL;
     if (hw > 1e-3) {
-        hist = clamp(hist / hw, mn, mx); hn /= hw; histL = clamp(histL / hw, mnL, mxL);
+        hist = clamp(hist / hw, mn - 0.1, mx + 0.1); hn /= hw; histL = clamp(histL / hw, mnL, mxL);   // (3.9.16 a little room: one ray a pixel, a 3 x 3's range is mostly noise, and the clamp alone made it flicker)
         float a = max(pc.prm.x, 1.0 / (hn + 1.0));
         res = vec3(mix(hist, cur.rg, a), min(hn + 1.0, pc.prm.y));
         resL = mix(histL, smL, max(pc.prm.x * 0.5, 1.0 / (hn + 1.0)));
