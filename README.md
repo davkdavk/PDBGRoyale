@@ -18,6 +18,16 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.66
+
+The engine brought up to **Fog City Fury 3.9.7**:
+
+- **Ray-traced lighting on Windows** as well as Linux (Vulkan, a card with ray queries; the RAY TRACED LIGHTING row in
+  the video options; without it the game runs as before), and cleaner on High.
+- **A rocket launcher:** the grenade launcher now fires a rocket, straight and fast, where you aim or at whoever you
+  are locked on to. In the battle royale its rounds are its own, from the loot.
+- **The jetski rider** sits on the seat and holds the grips.
+
 ## What's new in 0.65
 
 The engine brought up to **Fog City Fury 3.9.5**:

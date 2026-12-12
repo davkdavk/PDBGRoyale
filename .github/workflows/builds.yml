@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install MinGW-w64
-        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64 libvulkan-dev   # (fcf 3.9.7: the Vulkan headers, for ray-traced lighting on Windows)
       - name: Fetch SDL2 development libraries for MinGW
         run: |
           mkdir -p third_party

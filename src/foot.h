@@ -22,6 +22,7 @@ static void dmgNum(V3 at, float v, int kind, int who) {
 static int footPickups = 0, forceGun = -1;                                    // forceGun: --gun N (tests): you step out holding it
 static void nadeDraw(Prog& p);   // (grenade.h, 2.9.9.29)
 struct Shell { V3 p, v; float life, age; int by; bool fake = false; };     // a launcher round in flight (fake: somebody else's online, drawn but harmless here)
+static const float ROCKET_V = 48.0f, ROCKET_LIFE = 3.0f;   // 3.9.6 the rocket launcher's rocket: its speed, how long it flies
 static std::vector<Shell> shells;
 // blood: a spray where a shot lands, splats on the ground that fade, and (after a grenade) the pieces
 struct Splat { V3 p; float r, age; };
@@ -396,9 +397,10 @@ static void fireGun(Fighter& f, float aimYaw) {
         if (&f == &me) { footKick = std::min(1.5f, footKick + g.kick * (hit ? 1.0f : 0.4f)); if (hit) { shake = std::max(shake, 0.10f); rumble(0.5f, 90); } }
         return;
     }
-    if (gi == G_LAUNCHER) {   // lobbed, to come down at the target's feet (or 22 m ahead)
-        V3 aimAt = ads ? footAimPt : f.target >= 0 ? (f.target >= 100 ? jetdrop::posOf(f.target - 100) : f.target >= FT_AI ? ai[f.target - FT_AI].pos : fighters[f.target].pos) : f.pos + yawDir(aimYaw) * 22.0f; V3 h(aimAt.x - o.x, 0, aimAt.z - o.z); float dist = std::max(len(h), 2.0f), t = dist / 26.0f;
-        shells.push_back({ o, h * (26.0f / dist) + V3(0, (aimAt.y + 0.2f - o.y) / t + 0.5f * 14.0f * t, 0), 4.0f, 0, f.id });
+    if (gi == G_LAUNCHER) {   // 3.9.6 (the user: "change the grenade launcher to rocket launcher"): a rocket, straight and fast, where you aim (at whoever you are locked on to)
+        V3 to = d; if (!ads && f.target >= 0) { V3 tp = f.target >= 100 ? jetdrop::posOf(f.target - 100) : f.target >= FT_AI ? ai[f.target - FT_AI].pos + V3(0, 0.7f, 0) : fighters[f.target].pos + V3(0, 0.9f, 0); to = norm(tp - o); }
+        shells.push_back({ o + fw * 0.4f, to * ROCKET_V, ROCKET_LIFE, 0, f.id });
+        sfx(o, 420, 0.4f, 0.45f, 1, 3800); sfx(o, 110, 0.2f, 0.4f, 0, -50);   // (the car's rocket's whoosh)
     }
     else for (int k = 0; k < g.pellets; k++) shootLine(f, o, norm(d + rt * grng.r(-s, s) + V3(0, grng.r(-s, s) * 0.7f, 0)), g);
     if (usesMag(f) && --f.mag[gi] <= 0) { f.mag[gi] = 0; if (!gsfx::smp[gsfx::S_DRY].empty()) placedSfx(gsfx::S_DRY, o, 0.8f); else sfx(o, 2100, 0.025f, 0.30f, 2, -700, 0.06f); if (&f == &me) dryClicks++; }   // the last round: a dry click (the reload follows by itself)
@@ -422,8 +424,9 @@ static void explodeShell(V3 p, int by, bool fake) {
 }
 static void stepShells(float dt) {
     for (size_t i = 0; i < shells.size();) {
-        Shell& s = shells[i]; s.v.y -= 14.0f * dt; V3 np = s.p + s.v * dt; s.life -= dt; s.age += dt;
-        spawn(s.p, V3(grng.r(-0.3f, 0.3f), 0.4f, grng.r(-0.3f, 0.3f)), 0.5f, 0.16f, 0.5f, V3(0.75f, 0.75f, 0.78f), 0.5f, 0, 0.4f); spawn(s.p, V3(), 0.08f, 0.22f, 0, V3(5, 2.6f, 0.6f), 1, 1, 0);
+        Shell& s = shells[i]; V3 np = s.p + s.v * dt; s.life -= dt; s.age += dt;   // (3.9.6 a rocket: no fall, a smoke trail and its flame)
+        V3 bk = norm(s.v) * -1.0f; for (int q = 0; q < 2; q++) spawn(s.p + bk * (0.3f + 0.4f * q), bk * 2.0f + V3(grng.r(-0.4f, 0.4f), grng.r(0.2f, 0.6f), grng.r(-0.4f, 0.4f)), 0.9f, 0.22f, 0.6f, V3(0.78f, 0.78f, 0.80f), 0.55f, 0, 0.3f);
+        spawn(s.p + bk * 0.25f, bk * 4.0f, 0.07f, 0.28f, 0, V3(6, 3.2f, 0.8f), 1, 1, 0);
         bool boom = s.life <= 0 || solidAt(np, !racersAreTargets());   // (in a race the cars are targets, tested below; in a showdown they are cover)
         for (auto& t : fighters) if (!boom && t.on && t.alive && (t.id != s.by || s.age > 0.3f) && len(t.pos + V3(0, 0.9f, 0) - np) < 0.9f) boom = true;
         if (!boom && racersAreTargets()) for (auto& a : ai) if (!a.dead && len(a.pos + V3(0, 0.7f, 0) - np) < 2.2f) boom = true;
@@ -1214,14 +1217,28 @@ static void footShadows(std::vector<float>& ao) {
 static void footSpawn(Fighter& f, int id, V3 pos, float yaw) {
     f = Fighter(); f.id = id; f.on = true; f.gun = baseGun(); f.pos = pos; f.pos.y = W.ground(pos.x, pos.z, pos.y + 1.0f); f.yaw = yaw; f.lastPos = f.pos;
 }
+static int rocketShareAt = -1, rocketGift = 0;   // (3.9.6 shareRockets below: the launcher's count when last matched to the car's; rocketGift: the launcher's rounds handed out for the race, added to the car's the first time you get out)
 static int roamAmmo[NGUNS] = {}, roamRar[NGUNS] = {}, roamNades = 0; static float roamHp = 100;   // what you carry on foot in a race or free roam: handed out once per race (see footReset)
 static void footLeaveCar() {
     footSpawn(me, 0, player.pos - yawRight(player.yaw) * 2.2f, player.yaw); me.name = "YOU"; me.paint = player.paint; me.hp = std::min(roamHp, footMaxHp); me.armour = footStartArmour; me.bot = footAuto;
     for (int g = 0; g < NGUNS; g++) { me.ammo[g] = roamAmmo[g]; me.rar[g] = roamRar[g]; } me.gun = bestGun(me); me.nades = roamNades;   // (2.9.9.29 grenades too)
     if (forceGun >= 0) { me.ammo[forceGun] = GUNS[forceGun].clip * 20; me.gun = forceGun; }
+    if (rocketGift > 0) { ammo = std::min(ammo + rocketGift, std::max(rocketCap(), ammo)); rocketGift = 0; }
+    if (forceGun == G_LAUNCHER) ammo = me.ammo[G_LAUNCHER]; else me.ammo[G_LAUNCHER] = ammo;   // (3.9.6 the car's rockets are the launcher's: --gun 5, tests, fill both)
+    rocketShareAt = me.ammo[G_LAUNCHER]; if (forceGun < 0) me.gun = bestGun(me);
     fillMags(me);
     footYaw = player.yaw; footPitch = 0.20f; player.vel = V3(); player.vf = 0; player.yawRate = 0; player.steer = 0;
     if (faceAi) { float best = 1e9f; for (auto& a : ai) { float d = flatDist(a.pos, me.pos); if (d < best) { best = d; footYaw = me.yaw = atan2f(a.pos.x - me.pos.x, a.pos.z - me.pos.z); } } }
+}
+// 3.9.6 (the user: "share car rocket ammo"): your rocket launcher on foot fires the car's rockets. One count (combat.h
+// ammo): what either fires comes off it, and a launcher picked up adds to it, up to what your level holds
+static void shareRockets() {
+    if (!me.on || me.bot || me.remote || br::on) { rocketShareAt = -1; return; }   // (Pub Dick's BG: the launcher's own rounds, from the loot)
+    int& a = me.ammo[G_LAUNCHER];
+    if (rocketShareAt >= 0 && a > rocketShareAt) ammo = std::min(ammo + (a - rocketShareAt), std::max(rocketCap(), ammo));   // (picked up)
+    else if (rocketShareAt >= 0 && a < rocketShareAt) ammo = std::max(0, ammo - (rocketShareAt - a));   // (fired on foot)
+    a = ammo; rocketShareAt = a; if (me.mag[G_LAUNCHER] > a) me.mag[G_LAUNCHER] = a;
+    if (a <= 0 && me.gun == G_LAUNCHER) selectGun(me, bestGun(me));
 }
 static void footEnterCar() { for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = me.ammo[g]; roamRar[g] = me.rar[g]; } roamNades = me.nades; roamHp = me.alive ? me.hp : footMaxHp; me.on = false; footMouseFire = footMouseAds = footAdsNow = false; camInit = false; }
 static void shdToggle();

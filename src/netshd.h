@@ -113,9 +113,9 @@ static void netRemoteFire(Fighter& f) {
     V3 d = norm((f.target >= 0 && tgtAlive(f.target) ? tgtPos(f.target) : o + fw * 40) - o); f.kick = 1; f.aim = std::max(f.aim, 0.8f); gunSound(f.gun, o);
     if (f.gun == G_FISTS) return;
     spawn(o + fw * 0.25f, fw * 2.0f, 0.06f, 0.30f + 0.2f * g.kick, 0, V3(5, 3.6f, 1.4f), 1, 1, 0);
-    if (f.gun == G_LAUNCHER) {   // the same lob as fireGun()
-        V3 aimAt = f.target >= 0 && tgtAlive(f.target) ? fighters[f.target].pos : f.pos + fw * 22.0f; V3 h(aimAt.x - o.x, 0, aimAt.z - o.z); float dist = std::max(len(h), 2.0f), t = dist / 26.0f;
-        Shell s = { o, h * (26.0f / dist) + V3(0, (aimAt.y + 0.2f - o.y) / t + 0.5f * 14.0f * t, 0), 4.0f, 0, f.id }; s.fake = true; shells.push_back(s); return;
+    if (f.gun == G_LAUNCHER) {   // the same rocket as fireGun() (3.9.6)
+        V3 to = f.target >= 0 && tgtAlive(f.target) ? norm(fighters[f.target].pos + V3(0, 0.9f, 0) - o) : fw;
+        Shell s = { o + fw * 0.4f, to * ROCKET_V, ROCKET_LIFE, 0, f.id }; s.fake = true; shells.push_back(s); return;
     }
     float bt = rayWorld(o, d, g.range, true); if (f.target >= 0 && tgtAlive(f.target)) bt = std::min(bt, len(tgtPos(f.target) - o));
     spawn(o + d * std::min(2.0f, bt * 0.5f), d * 150, clampf(bt / 150, 0.035f, 0.13f), 0.55f, 0, V3(3.2f, 2.5f, 1.2f), 0.9f, 1, 0, 3.2f);

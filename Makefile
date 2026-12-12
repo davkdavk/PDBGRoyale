@@ -64,12 +64,21 @@ MINGW_CXX ?= x86_64-w64-mingw32-g++
 SDL2_MINGW ?= ../third_party/sdl2-mingw/SDL2-2.30.9/x86_64-w64-mingw32
 WIN_FLAGS = -O2 -std=gnu++17 -Wall -Wno-unused-function -Wno-misleading-indentation -D_USE_MATH_DEFINES -static -static-libgcc -static-libstdc++
 
-pubdicksbg.exe: src/game.cpp $(wildcard src/*.h)
-	$(MINGW_CXX) $(WIN_FLAGS) -I$(SDL2_MINGW)/include -o $@ src/game.cpp -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
+# 3.9.7 ray tracing on Windows too (the user): the same Khronos Vulkan headers as the Linux build (libvulkan-dev). MinGW
+# doesn't look in /usr/include, so it is given a folder with just them in it. The loader, vulkan-1.dll, is opened at run
+# time (rt_vk.h): without it the game runs with the shadow map
+WIN_VK := $(if $(filter 1,$(RT)),/tmp/fcf_vkinc)
+WIN_RT := $(if $(WIN_VK),-DFCF_RT -isystem $(WIN_VK))
+WIN_VK_DEP := $(if $(WIN_VK),$(WIN_VK)/vulkan)
+/tmp/fcf_vkinc/vulkan:
+	mkdir -p /tmp/fcf_vkinc && ln -sfn /usr/include/vulkan /tmp/fcf_vkinc/vulkan && if [ -d /usr/include/vk_video ]; then ln -sfn /usr/include/vk_video /tmp/fcf_vkinc/vk_video; fi
+
+pubdicksbg.exe: src/game.cpp $(wildcard src/*.h) $(wildcard src/rt/*.comp) | $(WIN_VK_DEP)
+	$(MINGW_CXX) $(WIN_FLAGS) $(WIN_RT) -I$(SDL2_MINGW)/include -o $@ src/game.cpp -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
 	  -lopengl32 -lws2_32 -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8
 
-fcfedit.exe: src/game.cpp $(wildcard src/*.h)
-	$(MINGW_CXX) $(WIN_FLAGS) -I$(SDL2_MINGW)/include -DFCF_EVEDIT_APP -o $@ src/game.cpp -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
+fcfedit.exe: src/game.cpp $(wildcard src/*.h) | $(WIN_VK_DEP)
+	$(MINGW_CXX) $(WIN_FLAGS) $(WIN_RT) -I$(SDL2_MINGW)/include -DFCF_EVEDIT_APP -o $@ src/game.cpp -L$(SDL2_MINGW)/lib -lmingw32 -lSDL2main -lSDL2 -mwindows \
 	  -lopengl32 -lws2_32 -lm -lkernel32 -luser32 -lgdi32 -lwinmm -limm32 -lole32 -loleaut32 -lversion -luuid -ladvapi32 -lsetupapi -lshell32 -ldinput8
 
 fogcityfury-server.exe: src/server.cpp src/net.h

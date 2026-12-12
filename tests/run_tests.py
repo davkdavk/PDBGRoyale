@@ -2763,7 +2763,32 @@ def blood_and_the_grenade_launcher():
     check(sum(d["footHits"] for d in runs) > 0 and all(d["splats"] > 0 for d in runs), "bullets draw blood: it is left on the ground", [(d["footHits"], d["splats"]) for d in runs])
     d = sim(*SHOW, "--footai", "--gun", 5, seconds=t + 20 + 12)
     fs = fighters(d)
-    check(d["gibs"] >= 1 and sum(1 for f in fs if not f["alive"]) >= d["gibs"], "a grenade landing beside someone kills them outright and leaves pieces", (d["gibs"], d["fighters"]))
+    check(d["gibs"] >= 1 and sum(1 for f in fs if not f["alive"]) >= d["gibs"], "a rocket landing beside someone kills them outright and leaves pieces", (d["gibs"], d["fighters"]))
+
+
+@test
+def render_high_ray_tracing_keeps_its_history():
+    """3.9.7 (the user: "high RT is still noisy ... cant be noisy"). Your body is posed and sent to the ray tracer every
+    frame; each new mesh used to throw away the denoiser's history (a frame of raw noise), and building it fresh each
+    frame stalled the GPU and rewrote every mesh's looks. Now it is refitted in place: forty frames on foot on High, the
+    history kept but for the first frames, the body there for the rays."""
+    _shot("rt_history", "--track", 0, "--state", 3, "--mode", 0, "--press", "0.05:G", "--rt", 3, "--frames", 40, "--noui")
+    d = _shot.last[1]
+    if not d.get("rtAvail"): print("      (no ray tracing here: not checked)"); return
+    check(d["rtFrames"] >= 30 and d["rtResets"] <= 3 and d["ualBody"][11] > 0, "forty High frames on foot: the history kept, the body traced", (d["rtFrames"], d["rtResets"], d["ualBody"][11]))
+
+
+@test
+def the_rocket_launcher_fires_the_cars_rockets():
+    """3.9.6 (the user: "change the grenade launcher to rocket launcher and share car rocket ammo"). The launcher fires a
+    rocket, straight and fast, with the old round's blast; on foot it draws on the car's rockets: out of the car with
+    three, it is in your hands; three fired on foot leave the car none."""
+    f = open(os.path.join(ROOT, "src", "foot.h")).read(); g = open(os.path.join(ROOT, "src", "fighter.h")).read()
+    check('{ "ROCKET",' in g and "to * ROCKET_V, ROCKET_LIFE" in f and "s.v.y -= 14.0f * dt" not in f, "a rocket, flying straight")
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--rockets", 3, "--press", "0.05:G", "--faceai", seconds=1.5)
+    check(d["gun"] == 5 and d["ammo"] == 3, "out of the car with three rockets: the launcher in your hands", (d["gun"], d["ammo"]))
+    d = sim("--track", 0, "--state", 3, "--mode", 0, "--rockets", 3, "--press", "0.05:G", "--hold", "F", "--faceai", seconds=3)
+    check(d["ammo"] == 0 and d["footShots"] >= 3 and (d["aiMinHp"] < 100 or d["aiDead"] > 0), "three fired on foot: the car has none left, and the racer is hit", (d["ammo"], d["footShots"], d["aiMinHp"]))
 
 
 @test

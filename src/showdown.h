@@ -609,7 +609,7 @@ static void footFrame(float dt) {
     for (size_t i = 0; i < dmgNums.size();) { dmgNums[i].age += dt; dmgNums[i].p.y += dt * (1.4f - dmgNums[i].age); if (dmgNums[i].age > 0.95f) dmgNums.erase(dmgNums.begin() + i); else i++; }
     if (sdNow && netRace && state == RACE && countdown <= 0 && !showdownOn) { sdNow = false; netRush = true; player.lap = raceLaps + 1; finishRace(false); }   // tests, online: as if we had just crossed the line
     if (sdNow && !netRace && state == RACE && countdown <= 0 && !showdownOn && !shdResult) { sdNow = false; finalPlace = sdPlace; champRaceEnd(); if (!showdownStart(sdPlace)) { state = RESULTS; resultsT = 0; } }   // tests: as if you had just finished the race in that place
-    stepShowdown(dt); mini::step(dt); craft::step(dt); jet::step(dt); stepShells(dt); nadeStep(dt); stepBlood(dt);
+    shareRockets(); stepShowdown(dt); mini::step(dt); craft::step(dt); jet::step(dt); stepShells(dt); nadeStep(dt); stepBlood(dt);   // (3.9.6 shareRockets: the launcher's rockets are the car's)
     if (testStick) { tstick.on = me.on; tstick.ox = 170; tstick.oy = 560; tstick.x = 170 + stickX * 70; tstick.y = 560 - stickY * 70; }   // --stick X,Y (tests): a thumb held on the stick
     bool act = state == RACE, canFire = !showdownOn || shdPhase == SH_FIGHT, canMove = act && (!showdownOn || shdPhase != SH_OVER);
     footTurn = 0;
@@ -704,7 +704,7 @@ static void footReset() {
     showdownOn = false; shdPhase = SH_OFF; shdCut = false; shdResult = false; shdWinner = -1; shdRacePlace = 0; drops.clear(); splats.clear(); gibs.clear(); shells.clear(); footMouseFire = footMouseAds = footAdsNow = false; footAdsK = 0;
     dmgNums.clear(); headFlash = killFlash = footRecoil = 0; headshots = 0; tstick.on = false; hitFlash = hurtFlash = footKick = 0;
     layTownDrops();   // (2.4: ammunition and medkits about the town)
-    roamHp = footMaxHp; roamCarTarget = false; for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = gunUnlocked(g) ? GUNS[g].clip * (g == G_SMG ? 2 : 1) : 0; roamRar[g] = 0; } roamNades = gunUnlocked(G_PISTOL) ? 2 : 0;   // (2.9.9.29 and two grenades, once you have a gun at all)
+    roamHp = footMaxHp; roamCarTarget = false; for (int g = 0; g < NGUNS; g++) { roamAmmo[g] = gunUnlocked(g) ? GUNS[g].clip * (g == G_SMG ? 2 : 1) : 0; roamRar[g] = 0; } rocketGift = roamAmmo[G_LAUNCHER]; roamAmmo[G_LAUNCHER] = 0; roamNades = gunUnlocked(G_PISTOL) ? 2 : 0;   // (2.9.9.29 and two grenades, once you have a gun at all)
     reloadTook = swapTook = -1; swapClock = -1; reloadsDone = botReloads = swapsDone = dryClicks = 0; magFlash = 0;
 }
 
