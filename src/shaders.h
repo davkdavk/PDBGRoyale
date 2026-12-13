@@ -424,6 +424,17 @@ vec3 indoorLight(vec3 p, vec3 n){
   return s;
 }
 vec3 indoorAmb(vec3 a, vec3 n);
+// 4.5.1 the cars near the camera (scene.h pickCarFeet: x y z yaw): how far p is under one, 0..1, soft round its edge
+uniform vec4 uCarFoot[8]; uniform int uCarFeet;
+float carUnder(vec3 p){
+  float k = 0.0;
+  for(int i = 0; i < 8; i++){ if(i >= uCarFeet) break;
+    vec4 c = uCarFoot[i]; vec2 d = p.xz - c.xz; float cy = cos(c.w), sy = sin(c.w);
+    float lx = d.x*cy - d.y*sy, lz = d.x*sy + d.y*cy;
+    float e = max(abs(lx) - 0.95, abs(lz) - 2.2);
+    k = max(k, smoothstep(0.55, -0.15, e)*step(abs(p.y - c.y), 2.0)); }
+  return k;
+}
 // 4.4 the rooms' light probes (scene.h bakeProbes): four to a room, six directions each; rgb the lamps' light bounced off
 // the room, a how much sky it sees through the front. Between the four by where p is, each read by which way n faces
 #ifdef FCF_HIGH
@@ -863,6 +874,9 @@ void main(){
       }
 #ifdef FCF_HIGH
       if(uSsrOn > 0.5 && dist < 90.0){ vec4 rr = roadSSR(vP + vec3(0.0, 0.03, 0.0), Rw); envc = mix(envc, rr.rgb, rr.w*mix(0.55, 1.0, pud)*(1.0 - smoothstep(60.0, 90.0, dist))); }
+#endif
+#ifdef FCF_GLAPI
+      { float under = carUnder(vP); envc *= 1.0 - 0.92*under; }   // (4.5.1 under a car the water mirrors its dark underside, not the sky: the car sat on a sheet of light, as if off the ground)
 #endif
       alb *= 1.0 - (0.40 + 0.28*pud)*wetR;
       refl += envc*wetR*mix(0.04 + 0.42*F, 0.08 + 0.92*F, pud);

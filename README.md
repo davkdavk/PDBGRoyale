@@ -92,10 +92,10 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 4.5.1
+## What's new in 4.5.2
 
-- **More screen resolutions.** The list had only widescreen 16:9 sizes. It now has 4:3, 5:4 (1280x1024), 16:10 and
-  ultrawide sizes too: 800x600 up to 3840x2160.
+- **Cars sit on wet roads.** In the rain the road mirrored the bright sky right under each car, so it looked like it
+  was floating on a sheet of light. Under a car the water now reflects its dark underside.
 
 ## For developers and AI models
 

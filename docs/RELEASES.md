@@ -2,6 +2,11 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.5.1
+
+- **More screen resolutions.** The list had only widescreen 16:9 sizes. It now has 4:3, 5:4 (1280x1024), 16:10 and
+  ultrawide sizes too: 800x600 up to 3840x2160.
+
 ## What's new in 4.5
 
 - **Real rooms behind every window on the street, on every floor.** The upper floors used to show a painted picture of

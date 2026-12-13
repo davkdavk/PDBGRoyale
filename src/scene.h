@@ -104,7 +104,19 @@ static void setIndoors(Prog& p) {
     (void)p;
 #endif
 }
+// 4.5.1 (the user: "the glare under the wheels sometimes makes the car look like its off the ground") the cars near the
+// camera, for the wet road's reflection: none of the sky under a car (it reflects the car's dark underside)
+static float g_carFoot[8 * 4]; static int g_carFootN = 0; static uint64_t g_carFootFrame = ~0ull;
+static void pickCarFeet(V3 cam) {
+    std::vector<std::pair<float, const Car*>> cs; eachCar([&](const Car& c) { float d = len(c.pos - cam); if (d < 80) cs.push_back({ d, &c }); });
+    std::sort(cs.begin(), cs.end(), [](const std::pair<float, const Car*>& a, const std::pair<float, const Car*>& b) { return a.first < b.first; });
+    g_carFootN = 0; for (auto& q : cs) { if (g_carFootN >= 8) break; float* o = &g_carFoot[g_carFootN++ * 4]; o[0] = q.second->pos.x; o[1] = q.second->pos.y; o[2] = q.second->pos.z; o[3] = q.second->yaw; }
+}
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
+#ifndef FCF_GFX_XSDK
+    if (g_carFootFrame != (uint64_t)frameNo) { g_carFootFrame = (uint64_t)frameNo; pickCarFeet(g_zoneEyeSet ? g_zoneEye : cam); }
+    p.i1("uCarFeet", g_carFootN); if (g_carFootN) p.v4n("uCarFoot", g_carFootN, g_carFoot);
+#endif
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
