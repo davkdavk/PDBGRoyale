@@ -23,6 +23,10 @@ layout(set = 0, binding = 6, std430) readonly buffer Mats { uvec2 mt[]; };
 // 3.7.1 what the camera sees through the sea, traced: xyz where the bent ray meets something under the water, w its colour
 // (sqrt of rgb/2, 8 bits each, packed into one exactly-held integer); w -1 where the pixel is not under the sea
 layout(set = 0, binding = 7, rgba32f) uniform writeonly image2D oRefr;
+// 4.2 (the user: "high raytracing just looks shit and it looks better on medium") the bounce on its own: rgb what one ray
+// brings back, a 1 where this pixel traced one this frame (a quarter do: each 2 x 2 takes it in turn), 0 where not.
+// denoise.comp keeps it far longer than the rest and spatial.comp spreads it wide: it is soft light, and was shimmer
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D oRawB;
 
 layout(push_constant) uniform Push {
     vec4  sun;      // xyz: unit vector towards the sun; w: tan of its angular radius (0 = hard shadows)
@@ -213,7 +217,7 @@ void main() {
         else { uint b = (pc.frm.z + 66u) * 3u; vec4 h = mat4(lt[b], lt[b + 1u], lt[b + 2u], lt[b + 3u]) * vec4((vec2(pix) + 0.5) / vec2(size) * 2.0 - 1.0, 1.0, 1.0); rd = normalize(h.xyz / h.w - pc.cam.xyz); }
         fog = traceFog(pc.cam.xyz, rd, len, fract(r + vec2(0.123, 0.456)), seed ^ 0x9e3779b9u);
     }
-    if (P.w < 0.5) { imageStore(oRaw, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oLit, pix, vec4(0.0, 0.0, 0.0, fog)); imageStore(oRefr, pix, vec4(0.0, 0.0, 0.0, -1.0)); return; }   // sky: nothing to shade
+    if (P.w < 0.5) { imageStore(oRawB, pix, vec4(0.0)); imageStore(oRaw, pix, vec4(1.0, 1.0, 0.0, 1.0)); imageStore(oLit, pix, vec4(0.0, 0.0, 0.0, fog)); imageStore(oRefr, pix, vec4(0.0, 0.0, 0.0, -1.0)); return; }   // sky: nothing to shade
     vec3 N = normalize(imageLoad(gNrm, pix).xyz), o = P.xyz + N * pc.prm.y;
 
     // sun: a ray towards a random point on the sun's disc; the temporal pass averages them into a soft edge
@@ -239,7 +243,9 @@ void main() {
     imageStore(oRaw, pix, vec4(sun, ao, 0.0, 1.0));
     vec3 lit = vec3(0.0);
     if ((pc.frm.w & 1u) != 0u) lit += traceLights(o, N, seed);
-    if ((pc.frm.w & 2u) != 0u) lit += traceBounce(o, N, fract(r + vec2(0.7548777, 0.5698403)));
+    vec4 bn = vec4(0.0);
+    if ((pc.frm.w & 2u) != 0u && uint((pix.x & 1) + 2 * (pix.y & 1)) == (pc.frm.x & 3u)) bn = vec4(traceBounce(o, N, fract(r + vec2(0.7548777, 0.5698403))), 1.0);
+    imageStore(oRawB, pix, bn);
     imageStore(oLit, pix, vec4(lit, fog));
     imageStore(oRefr, pix, (pc.frm.w & 4u) != 0u ? traceRefr(P.xyz) : vec4(0.0, 0.0, 0.0, -1.0));
 }

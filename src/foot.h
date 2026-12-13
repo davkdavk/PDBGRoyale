@@ -5,6 +5,9 @@
 #pragma once
 
 static const float FOOT_RUN = 5.2f, FOOT_SPRINT = 7.8f, FOOT_AIM = 3.4f, FOOT_ROLL = 9.5f, FOOT_R = 0.38f;   // speeds in m/s; body radius
+static bool q2Have = false;   // 3.9.9 a Quake 2 level is loaded (q2level.h): it lies far under the town, where the town's ground, water and buildings aren't
+static bool q2Deep(V3 p) { return q2Have && p.y < -1600; }
+static bool (*q2WaterFn)(V3) = nullptr;   // (3.9.10 the level's water at a point, q2level.h)
 static const float BOT_SPREAD = 2.3f, BOT_REACT = 0.45f;                    // how much worse than the gun a bot shoots; seconds before it fires at a new target
 static const char* DRIVER[NAI] = { "VEGA", "MOSS", "KATO", "REYES", "DUKE", "NOVAK", "IBARRA", "QUINN", "OKORO" };
 static bool footAuto = false, faceAi = false;                                // tests: --footai (a bot plays for you), --faceai (get out facing the nearest racer)
@@ -37,11 +40,14 @@ static int shdAlive() { int n = 0; for (auto& f : fighters) if (f.on && f.alive)
 static V3 earPos() { return me.on ? me.pos : player.pos; }                   // where sounds are heard from
 static void sfx(V3 at, float f, float dur, float vol, int type = 0, float slide = 0, float delay = 0) { float k = clampf(1.15f - len(at - earPos()) / 70, 0, 1); if (k > 0.03f) tone(f, dur, vol * k, type, slide, delay); }
 // 2.9.9.30 a sample from gunsfx.h, placed: by your ear, louder and on its side, duller further off (heard out to 180 m)
+static bool canSee(V3 a, V3 b, bool cars);
+static int sndOccluded = 0;   // (4.4 the tests: sounds heard through a wall)
 static void placedSfx(int s, V3 at, float vol = 1) {
     if (s < 0) return; V3 d = at - earPos(); float dist = len(d); if (dist > 180) return;
     float g = vol / (1 + dist / 16), pan = dist > 0.8f ? dot(d * (1 / dist), yawRight(me.on ? footYaw : player.yaw)) : 0;
     float lpK = clampf(1.05f - dist / 150, 0.10f, 1), rate = 0.96f + 0.08f * (float)(rand() % 1000) / 1000;
-    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate);
+    if (dist > 3 && dist < 120 && !canSee(earPos() + V3(0, 1.4f, 0), at + V3(0, 0.6f, 0), false)) { g *= 0.5f; lpK *= 0.3f; sndOccluded++; }   // (4.4 round a corner, behind a wall: quieter and muffled)
+    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate, pan);
 }
 static void gunSound(int g, V3 at) {
     static const int S[NGUNS] = { gsfx::S_FISTS, gsfx::S_PISTOL, gsfx::S_RIFLE, gsfx::S_SMG, gsfx::S_SHOTGUN, gsfx::S_LAUNCHER, gsfx::S_SNIPER };
@@ -74,7 +80,7 @@ static bool carAt(V3 p) {
 }
 // 0 nothing, 1 ground or building, 2 a car
 static int solidAt(V3 p, bool cars) {
-    if (p.y < W.H(p.x, p.z)) return 1;
+    if (p.y < W.H(p.x, p.z) && !q2Deep(p)) return 1;
     if (!W.flat) for (int bi : W.cell(p.x, p.z)) {
         const Box& b = W.boxes[bi]; if (p.y > b.top || p.y < b.y0) continue; float dx = p.x - b.cx, dz = p.z - b.cz;
         if (fabsf(dx * b.ca - dz * b.sa) < b.hx && fabsf(dx * b.sa + dz * b.ca) < b.hz) return 1;
@@ -93,6 +99,24 @@ static float rayWorld(V3 o, V3 d, float maxT, bool cars, int* what = nullptr) {
     return maxT;
 }
 static bool canSee(V3 a, V3 b, bool cars) { V3 d = b - a; float L = len(d); if (L < 1.2f) return true; return rayWorld(a, d * (1 / L), L - 0.8f, cars) >= L - 0.81f; }
+// 4.4 what the place you're in sounds like (audio.h acou): rays out from your ear, a dozen round and one up. Walls all
+// round and a roof: a tunnel or a hall; walls either side and open sky: a street that echoes; in a shop: a small room
+static float acouT = 0; static float acouRays[3] = {};   // (the tests: walls hit, their mean distance, a roof)
+static V3 sndTestAt(0, -1e9f, 0);   // (--sndat X Y Z, tests: a rifle shot from there, 0.6 s in, to hear whether it is through a wall)
+static void acoustics(float dt) {
+    { static float tt = 0; static bool done = false; tt += dt; if (!done && tt > 0.6f && sndTestAt.y > -1e8f) { done = true; placedSfx(gsfx::S_RIFLE, sndTestAt); } }
+    acouT -= dt; if (acouT > 0) return; acouT = 0.12f;
+    V3 ear = earPos() + V3(0, me.on ? 1.5f : 1.1f, 0); int hits = 0; float sum = 0;
+    for (int k = 0; k < 12; k++) { float a = k * 0.5236f; float t = rayWorld(ear, V3(sinf(a), 0, cosf(a)), 60, false); if (t < 59.5f) { hits++; sum += t; } }
+    float up = rayWorld(ear, V3(0, 1, 0), 30, false); bool roof = up < 29.5f || W.dry(ear.x, ear.z);
+    bool room = false; for (size_t z = 0; z + 11 <= W.zones.size() && !room; z += 11) { const float* q = &W.zones[z]; float dx = ear.x - q[0], dz = ear.z - q[2];
+        float lx = dx * q[7] + dz * q[8], lz = dx * q[9] + dz * q[10]; room = fabsf(lx) < q[3] + 0.1f && fabsf(lz) < q[4] + 0.1f && ear.y > q[5] - 0.3f && ear.y < q[6] + 0.3f; }
+    float md = hits ? sum / hits : 60; acouRays[0] = (float)hits; acouRays[1] = md; acouRays[2] = roof ? 1.0f : 0.0f;
+    if (room) { acou.kind = 2; acou.wet = 0.32f; acou.t60 = 0.45f; acou.pre = 0.004f; acou.damp = 0.25f; acou.echoG = 0; }
+    else if (roof && hits >= 6) { acou.kind = 3; acou.wet = 0.42f; acou.t60 = clampf(1.2f + md * 0.08f, 1.2f, 3.2f); acou.pre = 0.018f; acou.damp = 0.45f; acou.echoT = clampf(2 * md / 343, 0.02f, 0.35f); acou.echoG = 0.18f; }
+    else if (hits >= 4) { acou.kind = 1; acou.wet = 0.10f + 0.01f * hits; acou.t60 = 0.9f; acou.pre = 0.012f; acou.damp = 0.5f; acou.echoT = clampf(2 * md / 343, 0.03f, 0.35f); acou.echoG = 0.12f + 0.02f * hits; }
+    else { acou.kind = 0; acou.wet = 0.04f; acou.t60 = 0.5f; acou.pre = 0.01f; acou.damp = 0.6f; acou.echoG = 0; }
+}
 // 2.8 how high a car's top is at a point in its own axes (lx across, lz forward): the roof over the cabin, else the bonnet and boot
 static float carTopLocal(float lx, float lz) { return lz > -1.15f && lz < 0.15f && fabsf(lx) < 0.8f ? 1.32f : 0.95f; }
 static void pushFromCars(V3& p, V3& vel, float rad) {
@@ -116,8 +140,57 @@ static float carTopAt(V3 p, float curY) {
         if (fabsf(lx) > 0.95f || fabsf(lz) > 2.3f) return; float top = c.pos.y + carTopLocal(lx, lz); if (curY >= top - 0.9f && top > g) g = top; });
     return g;
 }
-static float footGround(V3 p, float curY) { return std::max(W.ground(p.x, p.z, curY), carTopAt(p, curY)); }
+static float footGround(V3 p, float curY) { if (q2Deep(p)) return W.ctFloor(p.x, p.z, curY); return std::max(std::max(W.ground(p.x, p.z, curY), carTopAt(p, curY)), W.ctFloor(p.x, p.z, curY)); }   // (3.9.8 and the triangle collider's floors: rocks)
 static float fGround(const Fighter& f, V3 p, float curY) { return f.mini ? W.ground(p.x, p.z, curY) : footGround(p, curY); }   // (a mini Warden with its jetpack keeps off the cars, as before)
+// 3.9.12 the collision probe (--colprobe): short level rays at knee and chest height from points round you; where one meets
+// a drawn triangle of the props but nothing solid stops a body before it, that's something walked through. Grouped by
+// the phase of the build that made the triangle; a few of each with where they are and their colour
+static int navWantLad[32] = {}; static int botLadders = 0;   // (3.9.15 nav.h: the ladder each walker's way goes up (+(i+1)) or down (-(i+1)); bots that took one)
+static bool colProbeOn = false; static int colProbeRes[4] = {};   // (rays, met something drawn, walked through something solid-looking, the fullest cell)
+static void colProbe() {
+    const MB& m = W.keptProps; if (m.idx.empty()) { fprintf(stderr, "colprobe: no props kept\n"); return; }
+    const float CS = 4; std::unordered_map<long long, std::vector<unsigned>> g;
+    auto key = [&](int i, int j) { return (long long)i * 100000 + j; };
+    for (unsigned t = 0; t + 2 < m.idx.size(); t += 3) { const Vtx &a = m.v[m.idx[t]], &b = m.v[m.idx[t + 1]], &c = m.v[m.idx[t + 2]];
+        float x0 = std::min({ a.px, b.px, c.px }), x1 = std::max({ a.px, b.px, c.px }), z0 = std::min({ a.pz, b.pz, c.pz }), z1 = std::max({ a.pz, b.pz, c.pz });
+        if (x1 - x0 > 60 || z1 - z0 > 60) continue;
+        for (int i = (int)floorf(x0 / CS); i <= (int)floorf(x1 / CS); i++) for (int j = (int)floorf(z0 / CS); j <= (int)floorf(z1 / CS); j++) g[key(i, j)].push_back(t); }
+    auto phase = [&](unsigned t) { const char* n = "?"; for (const auto& p : W.phaseAt) { if (!strcmp(p.name, "terrain mesh")) break; if (p.idx <= t) n = p.name; } return n; };
+    std::unordered_map<std::string, int> hits, rays, kinds; std::unordered_map<std::string, V3> kindAt; std::unordered_map<std::string, std::vector<std::string>> ex; Rng r; r.s = 4242; int total = 0;
+    V3 c0 = avatarPos();
+    for (int k = 0; k < 60000; k++) {
+        float a = r.f() * 6.2832f, d = sqrtf(r.f()) * 300; float x = c0.x + cosf(a) * d, z = c0.z + sinf(a) * d;
+        float gy = footGround(V3(x, 0, z), 1e9f); if (gy < -50 || solidAt(V3(x, gy + 0.5f, z), false)) continue;
+        if (W.H(x, z) < 0.3f && gy <= W.H(x, z) + 0.01f) continue;   // (the sea)
+        float ya = r.f() * 6.2832f; V3 dir(cosf(ya), 0, sinf(ya));
+        for (float hh : { 0.45f, 1.2f }) { V3 o(x, gy + hh, z); const float L = 2.5f; total++;
+            float best = L; unsigned bt = 0; bool any = false;
+            for (int i = (int)floorf(std::min(o.x, o.x + dir.x * L) / CS); i <= (int)floorf(std::max(o.x, o.x + dir.x * L) / CS); i++)
+                for (int j = (int)floorf(std::min(o.z, o.z + dir.z * L) / CS); j <= (int)floorf(std::max(o.z, o.z + dir.z * L) / CS); j++) {
+                    auto it = g.find(key(i, j)); if (it == g.end()) continue;
+                    for (unsigned t : it->second) { const Vtx &A = m.v[m.idx[t]], &B = m.v[m.idx[t + 1]], &C = m.v[m.idx[t + 2]];
+                        V3 p0(A.px, A.py, A.pz), e1 = V3(B.px, B.py, B.pz) - p0, e2 = V3(C.px, C.py, C.pz) - p0, pv = cross(dir, e2); float det = dot(e1, pv);
+                        if (fabsf(det) < 1e-7f) continue; float inv = 1 / det; V3 tv = o - p0; float u = dot(tv, pv) * inv; if (u < 0 || u > 1) continue;
+                        V3 qv = cross(tv, e1); float v = dot(dir, qv) * inv; if (v < 0 || u + v > 1) continue; float tt = dot(e2, qv) * inv;
+                        if (tt > 0.02f && tt < best) { best = tt; bt = t; any = true; } } }
+            if (!any) continue;
+            bool stopped = rayWorld(o, dir, best + 0.3f, true) < best + 0.3f || W.ctRay(o, dir, best + 0.3f) < best + 0.3f;
+            V3 hp = o + dir * best; if (!stopped) { float fy = footGround(hp + dir * 0.05f, o.y); if (fy > o.y - 0.05f) stopped = true; }   // (a step you'd walk up)
+            std::string ph = phase(bt); rays[ph]++; colProbeRes[1]++;
+            if (!stopped) { const Vtx& A0 = m.v[m.idx[bt]]; char kb[96]; snprintf(kb, sizeof kb, "%s %s col %.2f %.2f %.2f", ph.c_str(), gy > W.H(x, z) + 2.5f ? "roof" : "street", A0.r, A0.g, A0.b); kinds[kb]++; kindAt[kb] = hp;
+              hits[ph]++; if (ph != "trees" && !(A0.g > A0.r * 1.25f && A0.g > A0.b * 1.25f)) colProbeRes[2]++; if (ex[ph].size() < 8) { const Vtx& A = m.v[m.idx[bt]]; char b[200];
+                snprintf(b, sizeof b, "[%.1f,%.2f,%.1f, %.2f,%.2f,%.2f, %.0f, %.2f]", hp.x, hp.y, hp.z, A.r, A.g, A.b, A.mat, hh); ex[ph].push_back(b); } } }
+    }
+    fprintf(stderr, "colprobe: %d rays\n", total);
+    { if (W.ctBuilt != W.ctris.size()) W.ctBuild(); size_t mx = 0, sum = 0; for (auto& kv : W.ctGrid) { mx = std::max(mx, kv.second.size()); sum += kv.second.size(); }
+      colProbeRes[0] = total; colProbeRes[3] = (int)mx; int fk = 0; for (auto& kv : W.ctGrid) if (kv.second.size() == mx) fk = kv.first;
+      { float cx = (fk / 8192 + 0.5f) * World::CT_CELL - HALF, cz = (fk % 8192 + 0.5f) * World::CT_CELL - HALF; uint64_t t0 = prof::now(); int n = 2000;
+        for (int i = 0; i < n; i++) { V3 p(cx + (i % 7) * 0.3f, W.ctFloor(cx, cz, 1e9f), cz); V3 v; W.ctPush(p, 0.4f, v); (void)W.ctFloor(p.x, p.z, p.y + 0.5f); }
+        fprintf(stderr, "colprobe: a push and a floor in the fullest cell: %.1f us\n", (prof::now() - t0) * 1e6 / (double)prof::freq() / n); } fprintf(stderr, "colprobe: %zu triangles, %zu cells, %zu in the fullest, %.0f a cell\n", W.ctris.size(), W.ctGrid.size(), mx, W.ctGrid.empty() ? 0.0 : (double)sum / W.ctGrid.size()); }
+    { std::vector<std::pair<int, std::string>> v; for (auto& kv : kinds) v.push_back({ kv.second, kv.first }); std::sort(v.rbegin(), v.rend());
+      for (size_t i = 0; i < v.size() && i < 40; i++) { V3 q = kindAt[v[i].second]; fprintf(stderr, "  %5d  %-48s at %.1f %.2f %.1f\n", v[i].first, v[i].second.c_str(), q.x, q.y, q.z); } }
+    for (auto& kv : rays) { fprintf(stderr, "  %-12s met %5d, walked through %5d", kv.first.c_str(), kv.second, hits[kv.first]); for (auto& e : ex[kv.first]) fprintf(stderr, "\n      %s", e.c_str()); fprintf(stderr, "\n"); }
+}
 static float headY(const Fighter& t) { return t.mini ? 1.62f : 1.74f - 0.46f * t.crouchK - 0.30f * t.slideK; }   // the head's centre above the feet (the headshot)
 static float bodyK(const Fighter& t) { return t.mini ? 1.0f : 1 - 0.30f * t.crouchK - 0.18f * t.slideK; }        // how tall the body is (the body shots' heights scale by it)
 static float footEyeY(const Fighter& t) { return 1.55f - 0.45f * t.crouchK - 0.28f * t.slideK - 0.10f * t.landK; } // the camera's pivot above the feet
@@ -354,6 +427,7 @@ static void shootLine(Fighter& f, V3 o, V3 d, const GunSpec& g) {
     bool eyePup = false; { float t2; int k2; if (eyes::hitLine(o, d, bt, t2, k2, eyePup)) { bt = t2; tg = 300 + k2; } }
     if (&f == &me) { float t2; if (cactus::hitLine(o, d, bt, t2)) { bt = t2; tg = 400; } }   // (3.6.10.52 the Giant Cactus: yours hit it)   // (3.6.10 Eyeball Nate: the eye, its pupil)
     if (roamCarTarget && f.mini && !me.on && !player.dead) { V3 q = player.pos + V3(0, 0.7f, 0) - o; float tt = dot(q, d); if (tt > 0 && tt < bt + 2.6f && len(q - d * tt) < 1.5f) { bt = std::max(tt - 1.2f, 0.5f); tg = FT_CAR; } }   // a mini Warden shooting at your car (+2.6: the round that stopped on its body is the hit)
+    { float t2; if (tg < 0 && physHitLine(o, d, bt, t2, g.dmg)) bt = t2; }   // (3.9.13 a bin, a crate, a cone or a drum: knocked by it)
     V3 end = o + d * bt;
     if (o.y > 0 && end.y < 0.05f && d.y < -0.001f) { V3 w = o + d * (o.y / -d.y); ripple::add(w.x, w.z, 0.5f); }   // into the water: a ring where it went in
     spawn(o + d * std::min(2.0f, bt * 0.5f), d * 150, clampf(bt / 150, 0.035f, 0.13f), 0.55f, 0, V3(3.2f, 2.5f, 1.2f), 0.9f, 1, 0, 3.2f);   // tracer
@@ -436,7 +510,7 @@ static void stepShells(float dt) {
 
 // ---- one step of one fighter ----
 static const float FOOT_CROUCH = 2.6f, JUMP_V = 7.2f, G_UP = 19, G_DOWN = 25;   // 2.8: crouched speed; a jump's take-off speed, gravity going up and coming down (3.9.0 higher and floatier, the user's Narrow One: about 1.35 m, 0.7 s)
-static bool footOldMove = false, footTestAim = false; static float footAtX = NAN, footAtZ = NAN, footAtYaw = 0;   // (3.9.4 --footat X Z YAW: out of the car you stand there, for tests)   // (footTestAim: 3.9.3 --aimhold)   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
+static bool footOldMove = false, footTestAim = false; static float footAtX = NAN, footAtZ = NAN, footAtYaw = 0, footAtY = NAN;   // (3.9.4 --footat X Z YAW: out of the car you stand there, for tests)   // (footTestAim: 3.9.3 --aimhold)   // (3.9.0 --oldmove: the 3.6.10.64 run-up, stop and arcing turns, to compare)
 // ---- 3.6.10.64 the feel on foot (the user: the player feels super clanky around the world now everything else is good) ----
 // Before, you were at full run in a seventh of a second and stopped dead in a sixth, turned round on the spot whatever the
 // speed, swung the body round at one fixed rate, popped up every kerb in a frame (and the camera with you) and ran one gait
@@ -505,8 +579,15 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     // 3.9.4 a ladder (world.h skyways): walk into one at its foot, or off the roof's edge at its top, and you are on it.
     // Pushing at the wall climbs, pulling away goes down; at the top you haul yourself over onto the roof, at the foot you
     // step off; a jump pushes you off it. Yours only (the bots keep to the ground)
-    if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, W.ground(footAtX, footAtZ, 1e9f), footAtZ); f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
+    if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, std::isfinite(footAtY) ? footGround(V3(footAtX, 0, footAtZ), footAtY + 0.5f) : W.ground(footAtX, footAtZ, 1e9f), footAtZ);   // (4.0 --footy Y: on the floor near that height, not the roof)
+     f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
     f.ladderCD = std::max(0.0f, f.ladderCD - dt);
+    if (f.ladder < 0 && f.bot && !f.mini && !mantling && f.ladderCD <= 0 && f.id >= 0 && f.id < 32 && navWantLad[f.id] != 0) {   // 3.9.15 a bot whose way goes up or down a ladder takes it
+        int li = abs(navWantLad[f.id]) - 1; bool up = navWantLad[f.id] > 0;
+        if (li < (int)W.ladders.size()) { const Ladder& L = W.ladders[li]; V3 n(L.nx, 0, L.nz), roof(L.x - n.x * 0.9f, L.y1, L.z - n.z * 0.9f);
+            bool at = up ? flatDist(f.pos, V3(L.x, 0, L.z)) < 1.1f && fabsf(f.pos.y - L.y0) < 1.0f : flatDist(f.pos, roof) < 1.3f && fabsf(f.pos.y - L.y1) < 1.0f;
+            if (at) { f.ladder = li; f.ladDir = up ? 1 : -1; f.vel = V3(); f.air = false; f.slideT = 0; f.climbPh = 0; f.climbV = 0; f.jumpBuf = 0; if (!up) f.pos.y = L.y1 - 1.5f; f.ladderCD = 0.3f; botLadders++; } }
+    }
     if (f.ladder < 0 && !mantling && !f.mini && !f.bot && &f == &me && ml > 0.3f && f.ladderCD <= 0 && f.rollT <= 0) {
         bool top = false; int li = W.ladderNear(f.pos, mv * (1 / ml), top);
         if (li >= 0) { const Ladder& L = W.ladders[li]; f.ladder = li; f.vel = V3(); f.air = false; f.slideT = 0; f.climbPh = 0; f.climbV = 0; f.jumpBuf = 0; if (top) f.pos.y = L.y1 - 1.5f; f.ladderCD = 0.3f; }
@@ -514,6 +595,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.ladder >= 0 && f.ladder < (int)W.ladders.size()) {
         const Ladder& L = W.ladders[f.ladder]; V3 n(L.nx, 0, L.nz);
         float c = ml > 0.2f ? dot(mv, n * -1.0f) : 0; if (fabsf(c) < 0.3f) c = 0;
+        if (f.bot) { c = (float)f.ladDir; f.jumpBuf = 0; }   // (3.9.15 a bot climbs the way its path goes, all the way)
         float v = c * 2.6f; f.climbV = v; f.climbPh += v * dt; f.pos = V3(L.x, f.pos.y + v * dt, L.z); f.yaw = atan2f(-n.x, -n.z); f.vel = V3(); f.run = 0; f.air = false; f.aim = 0;
         f.prevRoll = in.roll; fmv.climbs += fabsf(v) * dt;
         if (f.jumpBuf > 0 && f.ladderCD <= 0) { f.ladder = -1; f.ladderCD = 0.6f; f.jumpBuf = 0; f.vel = n * 3.2f + V3(0, 3.5f, 0); f.air = true; f.airT = 0; }   // (pushed off)
@@ -551,7 +633,9 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.stamina <= 0.02f) f.winded = true; else if (f.stamina > 0.3f) f.winded = false;
     f.sprinting = in.sprint && !aiming && !rolling && !f.crouch && !mantling && ml > 0.5f && !f.winded;
     f.stamina = clampf(f.stamina + (f.sprinting ? -dt / (&f == &me ? footLungs : 4.5f) : dt / 5.0f), 0, 1);
+    f.swim = !f.mini && q2Deep(f.pos) && q2WaterFn && q2WaterFn(f.pos + V3(0, 1.2f, 0));   // 3.9.10 in a Quake 2 level's water to the chest: swimming
     float top = rolling ? FOOT_ROLL : aiming ? FOOT_AIM : f.sprinting ? FOOT_SPRINT : FOOT_RUN; bool wading = W.HW(f.pos.x, f.pos.z) < -0.05f && f.pos.y < 0.1f; if (wading) top *= clampf(0.85f - 0.9f * (seaY(f.pos.x, f.pos.z, T, W.seaAmp(f.pos.x, f.pos.z)) - f.pos.y), 0.3f, 0.85f);   // (3.6.10.23 by its depth: ankle deep hardly slows you, waist deep is a slog; 32 cm as it was)
+    if (f.swim) top *= 0.55f;
     if (f.crouch && !f.air && !sliding) top = std::min(top, aiming ? FOOT_CROUCH * 0.8f : FOOT_CROUCH);
     bool vyJet = false; V3 want = rolling ? yawDir(f.rollYaw) * top : mv * top, hv(f.vel.x, 0, f.vel.z), dv = want - hv; float dl = len(dv), acc = (rolling ? 70.0f : ml > 0.05f ? 38.0f : 30.0f) * dt;
     if (f.air && !rolling) acc = (ml > 0.05f ? (footOldMove ? 10.0f : 26.0f) : 2.0f) * dt;   // (in the air: control, and the run carries on. 3.9.0 a good deal of it: steer a jump where you want it)
@@ -574,11 +658,11 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     }
     // a jump, or (a ledge or a car in front, low enough) a mantle up onto it. In the air, pushing at a ledge in reach climbs it too
     if (!mantling && !rolling && !f.mini) {
-        V3 dir = ml > 0.2f ? mv * (1 / ml) : yawDir(f.yaw), to; bool want2 = f.jumpBuf > 0 && (!f.air || f.coyote > 0);
+        V3 dir = ml > 0.2f ? mv * (1 / ml) : yawDir(f.yaw), to; bool want2 = f.jumpBuf > 0 && (!f.air || f.coyote > 0 || f.swim);
         if ((want2 && ledgeAhead(f, dir, 0.75f, 1.85f, to)) || (f.air && ml > 0.3f && f.vel.y < 4 && ledgeAhead(f, dir, 0.3f, 1.35f, to))) {
             f.mantleT = 0; f.mantleA = f.pos; f.mantleB = to; float rise = to.y - f.pos.y; f.mantleLen = 0.22f + 0.1f * std::max(rise, 0.0f); f.jumpBuf = 0; f.slideT = 0; f.air = false; f.vel = V3();
             mantling = true; sliding = false; fmv.mantles++; fmv.mantleRise = std::max(fmv.mantleRise, rise); sfx(f.pos, 340, 0.12f, 0.25f, 1, 200);
-        } else if (want2) {
+        } else if (want2 && !f.swim) {
             f.vel.y = JUMP_V; f.air = true; f.coyote = 0; f.jumpBuf = 0; f.slideT = 0; sliding = false; f.airT = 0; fmv.jumps++; fmv.jumpFrom = f.pos.y; fmv.peak = 0; sfx(f.pos, 420, 0.08f, 0.2f, 1, 300);
         }
     }
@@ -591,16 +675,17 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
         if (f.mantleT >= 1) { f.mantleT = -1; f.pos = b; f.vel = L > 0.05f ? d * (2.5f / L) : V3(); f.landK = 0.4f; f.air = false; }
     } else {
         // move: walls, cars, deep water and steps too high all stop you
-        V3 np = f.pos + hv * dt; float imp = 0; np.y = f.pos.y; bool hitWall = W.collide(np, hv, FOOT_R, imp); { V3 b4 = np; pushFromCars(np, hv, FOOT_R); if (f.bot && !f.mini && showdownOn) { if (hitWall) botWallT += dt; if (flatDist(b4, np) > 1e-4f) botCarT += dt; } }
+        V3 np = f.pos + hv * dt; float imp = 0; np.y = f.pos.y; bool hitWall = W.collide(np, hv, FOOT_R, imp); if (!f.mini && W.ctPush(np, FOOT_R, hv, bodyK(f))) hitWall = true; { V3 b4 = np; pushFromCars(np, hv, FOOT_R); if (f.bot && !f.mini && showdownOn) { if (hitWall) botWallT += dt; if (flatDist(b4, np) > 1e-4f) botCarT += dt; } }
         float g = fGround(f, np, f.pos.y + 0.6f);
-        if ((!vyJet && W.HW(np.x, np.z) < -1.0f) || g > f.pos.y + 0.8f) { np.x = f.pos.x; np.z = f.pos.z; hv = V3(); g = g0; }
+        if ((!vyJet && !q2Deep(np) && W.HW(np.x, np.z) < -1.0f) || g > f.pos.y + 0.8f) { np.x = f.pos.x; np.z = f.pos.z; hv = V3(); g = g0; }
         if (sliding && len(hv) < 2.0f) f.slideT = 0;   // (slid into something)
         float y = f.pos.y, vy = f.vel.y; bool wasAir = f.air; if (vyJet) vy += 19 * dt;   // the jet nearly holds it up
         float moved = flatDist(np, f.pos), slopeOK = 0.05f + 0.75f * moved;   // (3.6.10.64 a kerb or a step, not a slope: the body drawn takes it over a few frames, stepOff)
         if (!wasAir && !vyJet && vy <= 0 && y > g + 0.02f && y - g < 0.35f) { if (y - g > slopeOK) f.stepOff += y - g; y = g; }   // (running down a slope or off a kerb: stay on your feet)
-        if (y > g + 0.02f || vy > 0) { vy -= (f.mini || vy > 0 ? G_UP : G_DOWN) * dt; y += vy * dt; if (y <= g) { if (wasAir && f.airT > 0.12f && !f.mini) { f.landK = clampf(-vy / 10, 0.35f, 1.0f); fmv.lands++; sfx(f.pos, 160, 0.06f, 0.25f * f.landK, 1); } y = g; vy = 0; } }
+        if (f.swim) { float want = in.jump ? 2.4f : in.crouch ? -1.8f : 0.6f; vy += (want - vy) * (1 - expf(-5 * dt)); y += vy * dt; if (y < g) { y = g; vy = std::max(vy, 0.0f); } }   // (3.9.10 swimming: floating up to the surface, faster with jump held; crouch dives)
+        else if (y > g + 0.02f || vy > 0) { vy -= (f.mini || vy > 0 ? G_UP : G_DOWN) * dt; y += vy * dt; if (y <= g) { if (wasAir && f.airT > 0.12f && !f.mini) { f.landK = clampf(-vy / 10, 0.35f, 1.0f); fmv.lands++; sfx(f.pos, 160, 0.06f, 0.25f * f.landK, 1); } y = g; vy = 0; } }
         else { if (!wasAir && g - y > slopeOK) f.stepOff -= g - y; y = g; vy = 0; }
-        f.pos = V3(np.x, y, np.z); f.vel = V3(hv.x, vy, hv.z); f.air = y > g + 0.02f;
+        f.pos = V3(np.x, y, np.z); f.vel = V3(hv.x, vy, hv.z); f.air = !f.swim && y > g + 0.02f;
         sp = sqrtf(hv.x * hv.x + hv.z * hv.z);
     }
     if (f.air) { f.airT += dt; f.coyote = std::max(0.0f, f.coyote - dt); if (&f == &me && fmv.jumps) { fmv.peak = std::max(fmv.peak, f.pos.y - fmv.jumpFrom); fmv.airT = f.airT; } }

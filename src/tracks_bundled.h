@@ -79,4 +79,79 @@ island  165 -380 135
 wardens 0
 water
 )FCFT" },   // 3.6.10.36 the jetski race
+    { "storm-point.fcft", R"FCFT(fcft 1
+name    STORM POINT
+sub     OPEN SEA - BIG SWELLS ROUND THE HEADLAND
+seed    211
+land    base 8  noise 2.6  radius 380  city 0.70
+sky     top 0.22 0.27 0.34  horizon 0.52 0.56 0.60  fog 0.0011
+sun     dir -0.50 0.35 0.30  colour 1.6 1.55 1.5
+night   0
+song    7
+weather storm
+waves   2.4
+road    0 -235  165 -190  260 -30  235 150  100 260  -80 280  -240 210  -280 30  -210 -165
+island  0 0 150
+island  -210 190 55
+islet  190 210  radius 18  lighthouse
+sea     default fast
+sea  0 -235  radius 65  calm
+jump    0.15 0  length 16  height 3.5  depth 0.3
+jump    0.40 0  length 16  height 3.5  depth 0.3
+jump    0.65 0  length 16  height 3.5  depth 0.3
+jump    0.88 0  length 16  height 3.5  depth 0.3
+wardens 0
+water
+)FCFT" },   // 4.4 jetski: open sea, big swells round a headland
+    { "coral-lagoon.fcft", R"FCFT(fcft 1
+name    CORAL LAGOON
+sub     SHALLOW LAGOON - SANDBARS, REEFS AND ISLETS
+seed    307
+land    base 5  noise 1.2  radius 380  city 0.75
+sky     top 0.10 0.42 0.78  horizon 0.70 0.86 0.92  fog 0.0005
+sun     dir 0.25 0.80 0.30  colour 3.0 2.8 2.4
+night   0
+song    6
+weather clear
+waves   0.4
+road    0 -204  150 -245  204 -102  224 82  136 218  -27 204  -170 177  -245 41  -177 -122  -102 -224
+island  0 0 156
+island  -245 -204 61
+island  258 -177 54
+island  0 292 68
+islet  82 -286  radius 14  lighthouse
+islet  -286 102  radius 12
+sea     default calm
+sea  204 82  radius 82  swell
+shoal  177 -204  length 54  angle 40  width 14  depth 0.4  sandbar
+shoal  -224 -82  length 61  angle 100  width 18  depth 1.2  reef
+shoal  68 204  length 41  angle 0  width 12  depth 0.3  sandbar
+jump    0.10 0  length 12  height 2.5  depth 0.3
+jump    0.35 6  length 12  height 2.5  depth 0.3
+jump    0.60 -6  length 12  height 2.5  depth 0.3
+jump    0.82 0  length 12  height 2.5  depth 0.3
+wardens 0
+water
+)FCFT" },   // 4.4 jetski: a shallow lagoon: sandbars, reefs, islets
+    { "harbour-dash.fcft", R"FCFT(fcft 1
+name    HARBOUR DASH
+sub     AFTER DARK - CANALS THROUGH THE CITY
+seed    419
+land    base 9  noise 1.5  radius 380  city 0.25
+sky     top 0.02 0.03 0.08  horizon 0.12 0.10 0.18  fog 0.0009
+sun     dir -0.30 0.50 0.40  colour 0.35 0.40 0.60
+night   1
+song    3
+weather clear
+waves   0.3
+road    0 -252  156 -216  228 -72  180 72  72 120  36 252  -120 228  -192 96  -120 -24  -216 -156  -108 -252
+channel 3 8
+channel 6 8
+channel 9 9
+sea     default calm
+jump    0.22 0  length 12  height 2.5  depth 0.3
+jump    0.55 0  length 12  height 2.5  depth 0.3
+wardens 0
+water
+)FCFT" },   // 4.4 jetski: after dark: canals through the city
 };

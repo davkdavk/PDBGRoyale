@@ -589,6 +589,10 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"maxWob\":%.2f,", tm.maxWob);
     fprintf(o, "\"onBranch\":%d,", onBrNow);
     fprintf(o, "\"loopPos\":%.1f,", loopNow);
+    if (const char* e = getenv("FCF_TRACK_AT")) { float at = (float)atof(e); int n = (int)W.ts.size(); float acc = 0; int k = 0; for (; k + 1 < n && acc < at; k++) acc += hypotf(W.ts[k + 1].x - W.ts[k].x, W.ts[k + 1].z - W.ts[k].z);   // (4.3 the track audit: the road around a distance along the lap)
+        fprintf(o, "\"trackAt\":["); for (int q = -6; q <= 6; q++) { const TS& t = W.ts[((k + q * 4) % n + n) % n]; fprintf(o, "%s[%.0f,%.0f,%.1f,%.4f,%d,%d,%.1f]", q > -6 ? "," : "", t.x, t.z, t.y, t.curv, (int)t.br, (int)t.tun, W.H(t.x, t.z)); } fprintf(o, "],"); }
+    { fprintf(o, "\"seaRamps\":["); int k = 0; for (const Ramp& r : W.ramps) if (r.sea && k < 12) fprintf(o, "%s[%.1f,%.1f,%.2f,%.2f,%.2f,%.1f]", k++ ? "," : "", r.x, r.z, r.base, r.rise, W.H(r.x, r.z), r.len); fprintf(o, "],"); }   // (4.2 a water track's jumps: where, foot, rise, the ground under its foot, length)
+    fprintf(o, "\"trouble\":["); for (size_t i = 0; i + 2 < g_trouble.size(); i += 3) fprintf(o, "%s[%.0f,%d,%.1f]", i ? "," : "", g_trouble[i], (int)g_trouble[i + 1], g_trouble[i + 2]); fprintf(o, "],");   // (4.2 the track audit)
     fprintf(o, "\"maxWrongT\":%.2f,", tm.maxWrongT);
     fprintf(o, "\"track\":%d,", W.id);
     fprintf(o, "\"car\":%d,", player.type);
@@ -611,6 +615,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"shdOffRoad\":%d,", (int)shdOffRoad);
     fprintf(o, "\"siteDist\":%.1f,", showdownOn || shdResult ? flatDist(avatarPos(), shdSite) : -1.0f);
     fprintf(o, "\"mechT\":%.2f,", mechT);
+    fprintf(o, "\"navWalk\":[%d,%.2f,%.2f,%.2f,%.2f,%d],", (int)navWalkOn, fighters[navWalkSlot].pos.x, fighters[navWalkSlot].pos.y, fighters[navWalkSlot].pos.z, navWalkOn ? len(fighters[navWalkSlot].pos - navWalkGoal) : -1.0f, fighters[navWalkSlot].ladder);   // (4.4 the walker: on, where, how far from the roof goal, on a ladder)
+    nav::runTest(); fprintf(o, "\"navTest\":[%.0f,%.0f,%.0f,%.0f,%.2f,%.2f,%.0f],\"botLadders\":%d,", nav::testRes[0], nav::testRes[1], nav::testRes[2], nav::testRes[3], nav::testRes[4], nav::testRes[5], nav::testRes[6], botLadders);   // (3.9.15)
     fprintf(o, "\"navOk\":%d,", (int)nav::ok);
     fprintf(o, "\"navPolys\":%d,", nav::polys);
     fprintf(o, "\"navMs\":%.0f,", nav::buildMs);
@@ -713,6 +719,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"rocketHits\":%d,", tm.rocketHits);
     fprintf(o, "\"pickups\":%d,", tm.pickups);
     fprintf(o, "\"resets\":%d,", tm.resets);
+    fprintf(o, "\"acoustics\":[%d,%.2f,%.2f,%.3f,%.2f,%.0f,%.1f,%.0f],", acou.kind, acou.wet, acou.t60, acou.echoT, acou.echoG, acouRays[0], acouRays[1], acouRays[2]);   // (4.4 the place: kind, wet, t60, echo delay, echo gain, walls hit, their distance, a roof)
+    fprintf(o, "\"sndOccluded\":%d,", sndOccluded);
     fprintf(o, "\"engVoices\":%d,", (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on);
     fprintf(o, "\"engRpm\":%.2f,", eng::in[0].rpm);
     fprintf(o, "\"desert\":%d,", (int)W.desert());
@@ -895,6 +903,15 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"rtAvail\":%d,", (int)rt::available());
     fprintf(o, "\"rtMs\":%.3f,", rt::gpuMs());
     fprintf(o, "\"rtFrames\":%d,\"rtResets\":%d,", rtFrames, rt::resets());   // (3.9.7 rtResets: frames whose denoised history was thrown away)
+#ifndef FCF_GFX_XSDK
+#endif
+    { const phys::Body* b0 = phys::bodies.empty() ? nullptr : &phys::bodies[0]; fprintf(o, "\"phys\":[%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f],", (int)phys::bodies.size(), phys::awakeN, phys::moved(), phys::toppled(), phys::carHits, phys::kicks, phys::blasts, phys::shots,
+        b0 ? b0->p.x : 0.0f, b0 ? b0->p.y : 0.0f, b0 ? b0->p.z : 0.0f, b0 ? flatDist(b0->p, b0->home) : 0.0f); }   // (3.9.13 physics objects: how many, awake, moved, toppled, car hits, shoves, blasts, shots; the first's place and how far it went)
+    if (colProbeOn) { colProbe(); fprintf(o, "\"colProbe\":[%d,%d,%d,%d],", colProbeRes[0], colProbeRes[1], colProbeRes[2], colProbeRes[3]); }   // (3.9.12)
+    fprintf(o, "\"interiors\":[%d,%d,%d,%d,%d],", interior::loaded, interior::failed, interior::layers, interior::tris, g_interiorShops); fprintf(o, "\"indoorZones\":%d,", (int)(W.zones.size() / 11)); fprintf(o, "\"interiorPlay\":[%d,%d,%d,%d,%d],", (int)interior::doors.size(), interior::opened, (int)interior::switches.size(), interior::toggles, (int)(W.iprops.size() / 5));   // (4.1 doors, opened, switches, toggled, stock)
+    if (W.idoors.size() >= 11) fprintf(o, "\"interiorDoor\":[%.2f,%.2f,%.2f,%.3f,%.3f,%.2f],", W.idoors[0], W.idoors[1], W.idoors[2], W.idoors[3], W.idoors[4], W.idoors[5]);   // (4.1 tests: the first door: its hinge, along, width)
+    if (W.iswitches.size() >= 5) fprintf(o, "\"interiorSwitch\":[%.2f,%.2f,%.2f,%.3f,%.3f],", W.iswitches[0], W.iswitches[1], W.iswitches[2], W.iswitches[3], W.iswitches[4]); fprintf(o, "\"interiorAt\":[%.2f,%.2f,%.2f,%.2f,%.2f],", g_interiorAt[0], g_interiorAt[1], g_interiorAt[2], g_interiorAt[3], g_interiorAt[4]);   // (4.0 interiors: read, failed, texture layers, triangles; shops fitted with one)
+    fprintf(o, "\"colTris\":[%d,%.2f,%.2f,%.2f,%.2f],", (int)W.ctris.size(), W.ctRock[0], W.ctRock[1], W.ctRock[2], W.ctRock[3]);   // (3.9.8 the triangle collider: its triangles; a lone rock to jump onto: x z, its top, the ground)
     fprintf(o, "\"rtLights\":%d,", rtLightsN);   // 3.7 the lights traced this frame
     fprintf(o, "\"rtFeat\":%d,", rt::features());
     fprintf(o, "\"rtFog\":%d,", (int)rtFogOn);   // 3.7.2 the fog took its light from the trace

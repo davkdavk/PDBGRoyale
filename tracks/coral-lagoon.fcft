@@ -1,0 +1,29 @@
+fcft 1
+name    CORAL LAGOON
+sub     SHALLOW LAGOON - SANDBARS, REEFS AND ISLETS
+seed    307
+land    base 5  noise 1.2  radius 380  city 0.75
+sky     top 0.10 0.42 0.78  horizon 0.70 0.86 0.92  fog 0.0005
+sun     dir 0.25 0.80 0.30  colour 3.0 2.8 2.4
+night   0
+song    6
+weather clear
+waves   0.4
+road    0 -204  150 -245  204 -102  224 82  136 218  -27 204  -170 177  -245 41  -177 -122  -102 -224
+island  0 0 156
+island  -245 -204 61
+island  258 -177 54
+island  0 292 68
+islet  82 -286  radius 14  lighthouse
+islet  -286 102  radius 12
+sea     default calm
+sea  204 82  radius 82  swell
+shoal  177 -204  length 54  angle 40  width 14  depth 0.4  sandbar
+shoal  -224 -82  length 61  angle 100  width 18  depth 1.2  reef
+shoal  68 204  length 41  angle 0  width 12  depth 0.3  sandbar
+jump    0.10 0  length 12  height 2.5  depth 0.3
+jump    0.35 6  length 12  height 2.5  depth 0.3
+jump    0.60 -6  length 12  height 2.5  depth 0.3
+jump    0.82 0  length 12  height 2.5  depth 0.3
+wardens 0
+water

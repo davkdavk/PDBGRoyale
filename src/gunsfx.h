@@ -14,7 +14,7 @@ enum { S_FISTS, S_PISTOL, S_RIFLE, S_SMG, S_SHOTGUN, S_LAUNCHER, S_SNIPER, S_DRY
        S_PISTOL_OUT, S_PISTOL_IN, S_AK_OUT, S_AK_IN, S_308_OUT, S_308_IN, S_SHELL, S_AK_RACK, S_PISTOL_RACK, S_PUMP, S_BOLT,
        S_STEP, S_STEP_END = S_STEP + 10, NS = S_STEP_END };   // 3.6.10.64 footsteps: five grounds (hard, grass, sand, water, metal), two each (made here)
 static std::vector<float> smp[NS]; static float smpRate[NS];   // (each sound's own sample rate: the recordings are 32 kHz)
-struct Voice { int s = -1; double pos = 0; float rate = 1, gL = 0, gR = 0, lpK = 1, lp = 0; unsigned age = 0; };
+struct Voice { int s = -1; double pos = 0; float rate = 1, gL = 0, gR = 0, lpK = 1, lp = 0, lp2 = 0, side = 0; unsigned age = 0; };   // (4.4 side: -1 all left .. 1 all right, for the far ear's lag and shadow)
 static Voice vo[16]; static unsigned ageNow = 0; static int played = 0;   // (played: tests)
 static uint32_t rs = 0x9e3779b9u;
 static inline float nz() { rs = rs * 1664525u + 1013904223u; return ((rs >> 9) / 4194304.f) - 1; }
@@ -106,16 +106,22 @@ static int reloadOut(int g) { return g == 1 ? S_PISTOL_OUT : (g == 2 || g == 3) 
 static int reloadIn(int g) { return g == 1 ? S_PISTOL_IN : (g == 2 || g == 3) ? S_AK_IN : g == 6 ? S_308_IN : -1; }
 static int raiseOf(int g) { return g == 1 ? S_PISTOL_RACK : g == 2 ? S_AK_RACK : g == 4 ? S_PUMP : g == 6 ? S_BOLT : -1; }
 // a sound at a place: how loud in each ear, how dull, a touch of pitch. self: your own gun, close and full
-static void play(int s, float gL, float gR, float lpK, float rate) {
+static void play(int s, float gL, float gR, float lpK, float rate, float side = 0) {
     if (!adev || s < 0 || s >= NS || smp[s].empty()) return; plat::audioLock(adev);
     Voice* v = &vo[0]; for (Voice& c : vo) { if (c.s < 0) { v = &c; break; } if (c.age < v->age) v = &c; }   // (a free one, or the oldest)
-    *v = Voice(); v->s = s; v->gL = gL; v->gR = gR; v->lpK = lpK; v->rate = rate * smpRate[s] / SR; v->age = ++ageNow; played++;
+    *v = Voice(); v->s = s; v->gL = gL; v->gR = gR; v->lpK = lpK; v->side = side; v->rate = rate * smpRate[s] / SR; v->age = ++ageNow; played++;
     plat::audioUnlock(adev);
 }
 static inline void render(float& L, float& R) {   // (in the audio thread, per sample)
     for (Voice& v : vo) { if (v.s < 0) continue; const std::vector<float>& d = smp[v.s]; int i = (int)v.pos;
         if (i + 1 >= (int)d.size()) { v.s = -1; continue; } float fr = (float)(v.pos - i), x = d[i] + (d[i + 1] - d[i]) * fr;
-        v.lp += (x - v.lp) * v.lpK; L += v.lp * v.gL; R += v.lp * v.gR; v.pos += v.rate; }
+        v.lp += (x - v.lp) * v.lpK;
+        // 4.4 the far ear: it hears the sound up to 0.6 ms later (the width of a head) and duller (the head in the way)
+        float lag = fabsf(v.side) * 0.00063f * SR * v.rate; double fp = v.pos - lag; float far = 0;
+        if (fp >= 0) { int j = (int)fp; float fj = (float)(fp - j); far = d[j] + (d[j + 1] - d[j]) * fj; }
+        v.lp2 += (far - v.lp2) * v.lpK * (1 - 0.55f * fabsf(v.side));
+        if (v.side >= 0) { L += v.lp2 * v.gL; R += v.lp * v.gR; } else { L += v.lp * v.gL; R += v.lp2 * v.gR; }
+        v.pos += v.rate; }
 }
 // --gunsounds dir: each sound as a WAV (mono, 16-bit), to listen to; and the tests' check that each is there and loud
 static void writeAll(const std::string& dir) {

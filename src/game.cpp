@@ -426,7 +426,7 @@ static std::string savePath() { const char* h = getenv("HOME"); return std::stri
 #endif
 // ---- custom tracks: .fcft files (trackfile.h) in a folder next to the save file ----
 #include "trackfile.h"
-static std::string tracksDirOverride;
+static std::string tracksDirOverride; static bool navWalkPending = false;
 static std::string tracksDir() {
     if (!tracksDirOverride.empty()) return tracksDirOverride;
 #if defined(FCF_GFX_XSDK)
@@ -456,6 +456,7 @@ static float aiDmgTaken = 0, aiOffT = 0; static int aiDmgWrecks = 0, aiCrashes =
 static int cliKnockK = -1; static float cliKnockJ = 0;
 static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long aiHeadErrN = 0;   // (tests) overtakes; how far a driver's nose is off the way it moves; the fastest it crossed the road
 #include "watersim.h"   // 3.6.10.3 the sea's ripples simulated on the graphics card (HIGH, OpenGL 4.x)
+static void physBlast(V3 p, float r); static bool physHitLine(V3 o, V3 d, float maxT, float& t, float dmg);   // (physobj.h)
 #include "combat.h"   // wreckage and debris, crates, shields, the multiplayer race start and leave, splashes, explosions, rockets
 #include "events.h"   // the race director: scripted events from a track's event file
 #include "collapse.h"   // buildings that come down (a rocket aimed at one, or an event's cue)
@@ -471,6 +472,8 @@ static int aiPasses = 0; static float aiHeadErr = 0, aiLatMax = 0; static long a
 #include "minis.h"
 #include "crafted.h"   // 3.6.10.25 ramps and jumps built in free roam with flowers
 #include "modelload.h"   // 3.6.10.27 licensed models read from a models folder on your machine (the jetski)
+#include "gltf.h"   // 4.0 glTF binaries (.glb): the interiors' format
+#include "interior.h"   // 4.0 the interiors built into the game, fitted into the town's buildings
 #include "jetski.h"   // 3.6.10.25 a jetski on Bayside Breaker's lake in free roam
 #include "marine.h"   // 3.6.10.36 a race on the water: ten racers on jetskis (Marine Mayhem)
 #include "br.h"      // Pub Dick's BG: the battle royale (the plane, the drop, the loot, the fog, the bots)
@@ -563,6 +566,14 @@ static void hud(float Wd, float Hd) {
 #include "campaign.h"   // 3.6.10.40 the campaign: six districts to take back from the Wardens, then the finale
 #include "objectives.h"   // 3.6.10.46 free roam's objectives: three a track; done, the portal opens
 #include "portal.h"   // 3.6.10.45 free roam's way out: a portal by the start, to the track screen
+// (Pub Dick's BG: no Quake 2 levels: q2level.h is Fog City Fury's and left out; its calls do nothing here)
+static void q2step(float) {}
+static void q2draw(const M4&, V3) {}
+static bool q2light(V3&) { return false; }
+static void q2drawPortals(Prog&, bool) {}
+static bool q2fxOn() { return false; }
+static void q2fx(std::vector<float>&, V3, V3) {}
+#include "physobj.h"   // 3.9.13 bins, crates, cones and drums knocked over and pushed
 // 2.9.9.12 the editors are fcfedit's alone (make fcfedit: -DFCF_EVEDIT_APP); the game itself has none, so it is smaller
 // and has no editing keys to hit by accident. (The game still plays custom tracks and their events.)
 #if !defined(FCF_GFX_XSDK) && defined(FCF_EVEDIT_APP)
@@ -683,7 +694,7 @@ static void buildCarMeshes() {
 #include <unistd.h>
 // 3.0 the browser: this Emscripten keeps only a main() with no arguments, so that one starts the game
 static int fcfMain(int argc, char** argv);
-int main() {
+int main() { interior::init();
     // saves, settings, your tracks and events live in the page's own storage (IndexedDB), in the game's home folder:
     // read back before anything starts, written out every few seconds and when the tab is hidden (see the loop)
     EM_ASM({ try { FS.mkdir('/home/web_user'); } catch (e) {} FS.mount(IDBFS, {}, '/home/web_user'); Module.fcfSynced = 0;
@@ -698,7 +709,7 @@ int main() {
 }
 static int fcfMain(int argc, char** argv) {
 #else
-int main(int argc, char** argv) {
+int main(int argc, char** argv) { interior::init();
 #endif
 #ifdef FCF_GFX_XSDK
     // 3.6.10.41 the 360 takes no command line: fcf-args.txt beside the XEX, if it is there, gives one (whitespace
@@ -904,6 +915,14 @@ int main(int argc, char** argv) {
         else if (a == "--oldbody") ualb::off = true;   // (3.9.0 the old body, its parts posed by code, to compare)
         else if (a == "--oldmove") footOldMove = true;
         else if (a == "--aimhold") footTestAim = true;   // (3.9.3 your gun held up the whole time: strafing and backing away, for tests)
+#ifndef FCF_GFX_XSDK
+#endif
+        else if (a == "--footy" && i + 1 < argc) { footAtY = (float)atof(argv[++i]); }   // (4.0 tests: --footat on the floor near this height)
+        else if (a == "--navwalk") { navWalkPending = true; if (i + 1 < argc && std::string(argv[i + 1]) == "down") { navWalkDown = true; i++; } }   // (4.4 tests: with --navat, a bot walks the way it finds, up the ladder onto the roof)
+        else if (a == "--sndat" && i + 3 < argc) { sndTestAt = V3((float)atof(argv[i + 1]), (float)atof(argv[i + 2]), (float)atof(argv[i + 3])); i += 3; }   // (4.4 tests: a shot from there, heard through a wall or not)
+        else if (a == "--navat" && i + 2 < argc) { nav::testAt[0] = (float)atof(argv[i + 1]); nav::testAt[1] = (float)atof(argv[i + 2]); i += 2; }   // (3.9.15 tests: the way round there, and up its nearest ladder)
+        else if (a == "--physat" && i + 3 < argc) { phys::testAt[0] = (float)atof(argv[i + 1]); phys::testAt[1] = (float)atof(argv[i + 2]); phys::testAt[2] = (float)atoi(argv[i + 3]); i += 3; }   // (3.9.13 tests: a physics object there first: X Z KIND)
+        else if (a == "--colprobe") { W.keepProps = true; colProbeOn = true; }   // (3.9.12 what a body walks through)
         else if (a == "--footat" && i + 3 < argc) { footAtX = (float)atof(argv[i + 1]); footAtZ = (float)atof(argv[i + 2]); footAtYaw = (float)atof(argv[i + 3]); i += 3; }   // (3.9.4 out of the car you stand here, facing this way: tests)   // (3.9.0 the old run-up and arcing turns, to compare)
         else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)

@@ -52,7 +52,7 @@ static void update(float dt) {
 #ifdef FCF_EDITOR
     evx::tape::stepBegins();   // (fcfedit's preview: a step on its tape)
 #endif
-    Input in; bool go = true; career::step(dt); camp::step(dt); obj::step(dt); obj::stepAirFlowers(); portal::step();   // (2.9.8.3 the career: your grid spot, the result, the garage)
+    Input in; bool go = true; career::step(dt); camp::step(dt); obj::step(dt); obj::stepAirFlowers(); portal::step(); q2step(dt); physStep(dt); interiorStep(dt);   // (2.9.8.3 the career: your grid spot, the result, the garage)
     {   // 3.6.10.42 the fly-in waits at its end until the full map is in AND the frames have settled: swapping the map in
         // (and the first draw of anything new) costs a few long frames, which landed on the countdown. Eight smooth frames
         // in a row (under 50 ms each, by the clock), or 5 s at most of waiting, then 3, 2, 1. Tests keep their own time
@@ -141,7 +141,7 @@ static void update(float dt) {
                 if (ghosting() && !player.dead && carContact(player, a, k)) ghostPasses++;   // (2.9.8.3 test metric: steps a ghost spent inside another car)
                 if (!player.dead && state != RESULTS && !trialMode && !ghosting() && carContact(player, a, k)) { carTouches++;   // (2.9.8.3 a ghost passes through)   // (time trial: they are ghosts)   // (after the flag the field passes through a finished car, not shoving it about)
                     V3 av = a.vel; float rv = bumpPlayer(k, av, 0.5f);   // we and the bot share the push and the knock
-                    if (rv < -4) { damageCar((-rv - 4) * 0.8f); damageBot(a, (-rv - 4) * 0.8f, true); }   // (a hard knock hurts both cars)
+                    if (rv < -4) { dmgKindNow = 2; damageCar((-rv - 4) * 0.8f); dmgKindNow = 0; damageBot(a, (-rv - 4) * 0.8f, true); }   // (a hard knock hurts both cars)
                     bumpBot(a, -k.nx, -k.nz, k.pen * 0.5f, rv < 0 ? -rv * 0.65f : 0, k.at); if (rv < -1) tm.bumps++;
                 }
             }
@@ -382,9 +382,12 @@ static void update(float dt) {
             o.on = true; o.type = c->type; o.rpm = eng::rpmFromSpeed(sp, SPECS[c->type].top, pushing); o.load = pushing ? 0.85f : 0.15f; o.boost = c->boost;
             marine::soundOf(*c, o);   // (3.6.10.36 a jetski's)
             o.gain = 0.85f / (1 + powf(d / 14, 1.4f)); o.pan = clampf(dot(dir, right), -1, 1) * 0.85f;
+            { static float occ[eng::NV] = { 1, 1, 1, 1 }, occT[eng::NV] = {}; occT[v] -= dt;   // (4.4 a car behind a building: muffled, a few times a second)
+              if (occT[v] <= 0) { occT[v] = 0.2f; occ[v] = d > 4 && !canSee(ear + V3(0, 1.1f, 0), c->pos + V3(0, 0.8f, 0), false) ? 0.45f : 1.0f; } o.gain *= occ[v]; }
             float vr = dot(c->vel - player.vel, dir); o.dop = clampf(343 / (343 + vr), 0.8f, 1.25f);   // (coming at you: higher; going away: lower)
         }
     }
+    acoustics(dt);   // (4.4 the place you're in, for the reverb)
     // --- weather: rain around the car, spray off the road, lightning ---
     bool covered = W.dry(player.pos.x, player.pos.z);   // in the undersea tunnel: no rain
     if (covered) snd.rain *= 0.15f;

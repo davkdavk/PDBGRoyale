@@ -9,7 +9,16 @@ static const int GN = 513, GCN = 32, NCP = 8, NKEYS = 5, NTRACKS = 7, NTRACKS_OR
 struct Gauss { float x, z, a, s; };
 struct TS { float x, z, y, tx, tz, curv; bool br = false, tun = false; };   // br: this sample is on a bridge deck, not on the ground; tun: inside the undersea tunnel
 struct Box { float cx, cz, hx, hz, ca, sa, y0, top; };
-struct Ladder { float x, z, nx, nz, y0, y1; };   // (3.9.4 where a person stands to climb it, the wall's outward way, its foot, the roof it reaches)
+struct Ladder { float x, z, nx, nz, y0, y1; };
+// 4.0 interiors (interior.h fills these at start-up, from the .glb files built into the game; docs/INTERIORS.md): what a
+// room needs (fit: x wide, y high, z deep), its shell's materials (floor, walls, ceiling: their layers in the world
+// shader's textured material, 9.505 + layer / 100), the rest as triangles in its own metres (x across, centred; z in from
+// the street, its back wall at fitD), each with its material and tint; its lamps. g_interiorLayers: their textures, in order
+struct ITri { V3 p[3], n[3]; float uv[6]; float mat; V3 col; };
+struct IMark { std::string name; V3 pos, scale{ 1, 1, 1 }, col{ 0.42f, 0.30f, 0.20f }; float yaw = 0; };   // (4.0 a door, a switch, a crate...: where, which way it faces (about +Y), its size)
+struct InteriorTpl { std::string name, kind; float fitW = 0, fitH = 3, fitD = 0, floorMat = 0, wallMat = 0, ceilMat = 0; std::vector<ITri> tris; std::vector<V3> lights, lightCol; std::vector<IMark> marks; };
+static std::vector<uint8_t> g_zoneOff; static int g_zoneEpoch = 0;   // (4.1 rooms whose lamps a switch turned off; bumped when one does)
+static std::vector<InteriorTpl> g_interiors; static std::vector<std::vector<uint8_t>> g_interiorLayers; static int g_interiorShops = 0; static float g_interiorAt[5] = {};   // (g_interiorShops: tests, shops fitted with one this build)   // (3.9.4 where a person stands to climb it, the wall's outward way, its foot, the roof it reaches)
 struct Ramp { float x, z, ca, sa, len, hw, base, rise; float thick = 1e9f; bool sea = false; };   // (3.6.10.52 sea: a jump standing in a water track's sea, its lip under the calm water: jetski.h rides it)   // thick: bridge decks are this deep and open underneath; ordinary ramps are solid
 static const int GRID_SLOTS = 10; static float gridS(int k) { return -8.0f * (k + 1); } static float gridLat(int k) { return (k % 2) ? 3.2f : -3.2f; }   // starting grid: slot 0 is pole
 // the space track: the road's height (it rises and falls a little round the ring); far below (no ground); the edge of
@@ -194,6 +203,8 @@ static void sumIn(unsigned& k, const void* p, size_t n) {   // FNV-1a over 32-bi
 }
 struct World {
     std::vector<float> neon;   // 3.7 the neon signs and bands as lights for ray tracing (rt.h): x, y, z, r, g, b each
+    std::vector<float> zones;   // 4.0 the rooms indoors (shop rooms): 11 floats each, BOut::zones
+    std::vector<float> idoors, iswitches, iprops;   // 4.0 the interiors' doors, switches and stock (BOut's): interior.h works them, physobj.h places the stock
     std::vector<float> lampY;   // 3.6 the street lamps: the ground's height under lamp (i, j) of the 49 x 49 grid, NaN where there is none
     int id = -1, gen = 0; const TrackDef* def = nullptr;   // gen: counts builds (the editor rebuilds the same track: anything cached per track goes by this)
     std::vector<float> h, hr, rd; std::vector<TS> ts; int n = 0;
@@ -266,6 +277,90 @@ struct World {
         if (onBranch) *onBranch = bj; if (whichBranch) *whichBranch = bk; return brs[bk].S((float)bj);
     }
     struct Disc { float x, z, r, y0, top; }; std::vector<Disc> discs;   // round solids the game sets each frame (World::collide; foot.h solidAt)
+    // 3.9.8 the triangle collider (the user: "I want the player to traverse the world properly and jump up on rocks"): solid
+    // things that aren't boxes, as their own triangles (the rocks; more as they come), in a grid of 8 m cells made when
+    // first asked. On foot they are floor to stand, land and mantle on (ctFloor) and walls to be pushed from (ctPush)
+    struct CTri { V3 a, b, c, n; float y0 = -1e9f, y1 = 1e9f; };   // (y0..y1 its height: 3.9.12 a quick no, with half a million of them)
+    std::vector<CTri> ctris; std::unordered_map<int, std::vector<int>> ctGrid; size_t ctBuilt = (size_t)-1; mutable std::vector<unsigned> ctStamp; mutable unsigned ctNow = 0;
+    // 3.9.10 moving solids (a Quake 2 level's doors, buttons and lifts): each its own triangles where it was built, carried
+    // by off, inside lo..hi there
+    struct CDyn { std::vector<CTri> tris; V3 off, lo, hi; };
+    std::vector<CDyn> ctDyn;
+    static constexpr float CT_CELL = 8.0f; float ctRock[4] = {};   // (tests: a rock to jump onto, alone: its middle x z, its top, the ground round it)
+    static int ctKey(int i, int j) { return i * 8192 + j; }
+    void addColBox(float cx, float cz, float hx, float hz, float y0, float y1) {   // (an upright box's sides and top)
+        V3 p[4] = { V3(cx - hx, 0, cz - hz), V3(cx + hx, 0, cz - hz), V3(cx + hx, 0, cz + hz), V3(cx - hx, 0, cz + hz) };
+        for (int k = 0; k < 4; k++) { V3 a = p[k], b = p[(k + 1) & 3]; addColTri(V3(a.x, y0, a.z), V3(b.x, y0, b.z), V3(b.x, y1, b.z)); addColTri(V3(a.x, y0, a.z), V3(b.x, y1, b.z), V3(a.x, y1, a.z)); }
+        addColTri(V3(p[0].x, y1, p[0].z), V3(p[2].x, y1, p[2].z), V3(p[1].x, y1, p[1].z)); addColTri(V3(p[0].x, y1, p[0].z), V3(p[3].x, y1, p[3].z), V3(p[2].x, y1, p[2].z)); }
+    void addColTri(V3 a, V3 b, V3 c) { V3 n = ::cross(b - a, c - a); float l = len(n); if (l < 1e-6f) return; ctris.push_back({ a, b, c, n * (1 / l), std::min(a.y, std::min(b.y, c.y)), std::max(a.y, std::max(b.y, c.y)) }); }
+    void ctBuild() {
+        ctGrid.clear(); ctBuilt = ctris.size(); ctStamp.assign(ctris.size(), 0);
+        for (int t = 0; t < (int)ctris.size(); t++) { const CTri& q = ctris[t];
+            float x0 = std::min(q.a.x, std::min(q.b.x, q.c.x)), x1 = std::max(q.a.x, std::max(q.b.x, q.c.x)), z0 = std::min(q.a.z, std::min(q.b.z, q.c.z)), z1 = std::max(q.a.z, std::max(q.b.z, q.c.z));
+            for (int i = (int)floorf((x0 + HALF) / CT_CELL); i <= (int)floorf((x1 + HALF) / CT_CELL); i++) for (int j = (int)floorf((z0 + HALF) / CT_CELL); j <= (int)floorf((z1 + HALF) / CT_CELL); j++) ctGrid[ctKey(i, j)].push_back(t); }
+    }
+    template <class Fn> void ctNear(float x0, float z0, float x1, float z1, Fn fn) {   // each triangle whose cells meet the box, once
+        if (ctris.empty()) return; if (ctBuilt != ctris.size()) ctBuild(); ctNow++;
+        for (int i = (int)floorf((x0 + HALF) / CT_CELL); i <= (int)floorf((x1 + HALF) / CT_CELL); i++) for (int j = (int)floorf((z0 + HALF) / CT_CELL); j <= (int)floorf((z1 + HALF) / CT_CELL); j++) {
+            auto it = ctGrid.find(ctKey(i, j)); if (it == ctGrid.end()) continue;
+            for (int t : it->second) { if (ctStamp[t] == ctNow) continue; ctStamp[t] = ctNow; fn(ctris[t]); } }
+    }
+    // the highest floor (a face you can stand on: less steep than about 45 degrees) under x z for someone at curY: as
+    // ground() takes a box's top, one no more than 0.9 m above them. -1e9: none
+    float ctFloor(float x, float z, float curY) {
+        float best = -1e9f;
+        ctNear(x, z, x, z, [&](const CTri& q) { if (fabsf(q.n.y) < 0.7f || q.y0 > curY + 0.9f || q.y1 < best) return;
+            float d = (q.b.x - q.a.x) * (q.c.z - q.a.z) - (q.c.x - q.a.x) * (q.b.z - q.a.z); if (fabsf(d) < 1e-9f) return;
+            float u = ((x - q.a.x) * (q.c.z - q.a.z) - (q.c.x - q.a.x) * (z - q.a.z)) / d, v = ((q.b.x - q.a.x) * (z - q.a.z) - (x - q.a.x) * (q.b.z - q.a.z)) / d;
+            if (u < 0 || v < 0 || u + v > 1) return; float y = q.a.y + (q.b.y - q.a.y) * u + (q.c.y - q.a.y) * v;
+            if (curY >= y - 0.9f && y > best) best = y; });
+        for (const CDyn& D : ctDyn) { float lx = x - D.off.x, lz = z - D.off.z; if (lx < D.lo.x || lx > D.hi.x || lz < D.lo.z || lz > D.hi.z) continue;
+            for (const CTri& q : D.tris) { if (fabsf(q.n.y) < 0.7f) continue;
+                float d = (q.b.x - q.a.x) * (q.c.z - q.a.z) - (q.c.x - q.a.x) * (q.b.z - q.a.z); if (fabsf(d) < 1e-9f) continue;
+                float u = ((lx - q.a.x) * (q.c.z - q.a.z) - (q.c.x - q.a.x) * (lz - q.a.z)) / d, v = ((q.b.x - q.a.x) * (lz - q.a.z) - (lx - q.a.x) * (q.b.z - q.a.z)) / d;
+                if (u < 0 || v < 0 || u + v > 1) continue; float y = q.a.y + (q.b.y - q.a.y) * u + (q.c.y - q.a.y) * v + D.off.y;
+                if (curY >= y - 0.9f && y > best) best = y; } }
+        return best;
+    }
+    // 3.9.9 how far along a ray (d unit) to the first triangle, maxT if none (the camera in a Quake 2 level's corridors)
+    float ctRay(V3 o, V3 d, float maxT) {
+        V3 e = o + d * maxT; float best = maxT;
+        ctNear(std::min(o.x, e.x), std::min(o.z, e.z), std::max(o.x, e.x), std::max(o.z, e.z), [&](const CTri& q) {
+            V3 e1 = q.b - q.a, e2 = q.c - q.a, h = ::cross(d, e2); float a = dot(e1, h); if (fabsf(a) < 1e-8f) return; float f = 1 / a; V3 s = o - q.a;
+            float u = f * dot(s, h); if (u < 0 || u > 1) return; V3 qq = ::cross(s, e1); float v = f * dot(d, qq); if (v < 0 || u + v > 1) return;
+            float t = f * dot(e2, qq); if (t > 0 && t < best) best = t; });
+        for (const CDyn& D : ctDyn) for (const CTri& q0 : D.tris) { CTri q = q0; q.a = q.a + D.off; q.b = q.b + D.off; q.c = q.c + D.off;
+            V3 e1 = q.b - q.a, e2 = q.c - q.a, h = ::cross(d, e2); float a = dot(e1, h); if (fabsf(a) < 1e-8f) continue; float f = 1 / a; V3 s = o - q.a;
+            float u = f * dot(s, h); if (u < 0 || u > 1) continue; V3 qq = ::cross(s, e1); float v = f * dot(d, qq); if (v < 0 || u + v > 1) continue;
+            float t = f * dot(e2, qq); if (t > 0 && t < best) best = t; }
+        return best;
+    }
+    static V3 ctClosest(const CTri& t, V3 p) {   // the point of a triangle nearest p (Ericson)
+        V3 ab = t.b - t.a, ac = t.c - t.a, ap = p - t.a; float d1 = dot(ab, ap), d2 = dot(ac, ap); if (d1 <= 0 && d2 <= 0) return t.a;
+        V3 bp = p - t.b; float d3 = dot(ab, bp), d4 = dot(ac, bp); if (d3 >= 0 && d4 <= d3) return t.b;
+        float vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) return t.a + ab * (d1 / (d1 - d3));
+        V3 cp = p - t.c; float d5 = dot(ab, cp), d6 = dot(ac, cp); if (d6 >= 0 && d5 <= d6) return t.c;
+        float vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) return t.a + ac * (d2 / (d2 - d6));
+        float va = d3 * d6 - d5 * d4; if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return t.b + (t.c - t.b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+        float den = 1 / (va + vb + vc); return t.a + ab * (vb * den) + ac * (vc * den);
+    }
+    // push someone standing at feet p out of the triangles' sides: spheres of radius r at the knee, the waist and the chest.
+    // What touches lower than a step (0.6 m: Quake 2's own, 18 units) is left to the ground, which takes you up it. Sideways
+    // only; vel loses what ran into it. true on contact
+    bool ctPush(V3& p, float r, V3& vel, float tall = 1.0f) {
+        bool hit = false; const float ys[3] = { 0.55f, 1.0f * tall, 1.45f * tall };
+        for (int it = 0; it < 2; it++) {
+            auto one = [&](const CTri& q, V3 sh) {
+                for (float yo : ys) { V3 c = p + V3(0, yo, 0) - sh, k = ctClosest(q, c); c = c + sh; k = k + sh; if (k.y < p.y + 0.6f) continue; V3 d = c - k; d.y = 0; float L = len(d);
+                    if ((c - k).x * (c - k).x + (c - k).y * (c - k).y + (c - k).z * (c - k).z >= r * r) continue;
+                    V3 nh = L > 1e-4f ? d * (1 / L) : V3(q.n.x, 0, q.n.z); float ln = len(nh); if (ln < 1e-4f) continue; nh = nh * (1 / ln);
+                    float pen = r - L; if (pen <= 0) continue; p.x += nh.x * pen; p.z += nh.z * pen;
+                    float vn = vel.x * nh.x + vel.z * nh.z; if (vn < 0) { vel.x -= nh.x * vn; vel.z -= nh.z * vn; } hit = true; } };
+            ctNear(p.x - r, p.z - r, p.x + r, p.z + r, [&](const CTri& q) { if (q.y1 < p.y + 0.6f || q.y0 > p.y + 1.45f * tall + r) return; one(q, V3()); });
+            for (const CDyn& D : ctDyn) { V3 l = p - D.off; if (l.x < D.lo.x - r || l.x > D.hi.x + r || l.z < D.lo.z - r || l.z > D.hi.z + r || l.y + 2 < D.lo.y || l.y > D.hi.y) continue;
+                for (const CTri& q : D.tris) one(q, D.off); } }
+        return hit;
+    }
     struct Lot { float x, z, hx, hz, gy, top; V3 col; float ang = 0; };   // (3.6.10.71 ang: turned with its building, MB::box's sense)   // a town building, for bringing it down (collapse.h): its lot, ground, roof, colour
     std::vector<Lot> lots;
     std::vector<Ladder> ladders; int skyWalks = 0; float skyWalk0[3] = {};   // (3.9.4 ladders up buildings, boardwalks between their roofs)
@@ -689,8 +784,13 @@ struct World {
         for (size_t q = 0; q + 4 < J.size(); q += 5) {
             int i = ((int)(J[q] * n) % n + n) % n; const TS& s = ts[i]; float lat = J[q + 1], L = J[q + 2], rise = J[q + 3], dir = J[q + 4] < 0 ? -1.0f : 1.0f;
             V3 fw(s.tx * dir, 0, s.tz * dir), mid(s.x + s.tz * lat, 0, s.z - s.tx * lat), st = mid - fw * (L * 0.5f);
-            float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water && H(mid.x, mid.z) < -0.6f;   // (3.6.10.52 in a water track's sea: its lip that far under the calm water)
-            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? 0.25f - dep : 1e9f); addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much; 3.6.10.66 the clearing round it and its run-up had been swallowed by this note since 3.6.10.52)
+            // 4.2 (the user: "the jump wasnt working when placed on a sand bar ... they sit too low in the water and only the end
+            // tip is exposed") on a water track every jump is the jetski's: its foot that far under the calm water (dep), or on
+            // the sand where a bar comes up higher, and its lip its full rise above that. It was a road ramp on a bar (the
+            // jetski rides only the sea's), and in the sea its lip was put under the water, the rest of it sloping down below
+            float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water;
+            float foot = std::max(-dep, H(st.x, st.z) - 0.15f);   // (its foot: dep under the calm water (under 0: out of it), or on the sand)
+            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? foot + rise : 1e9f); addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much; 3.6.10.66 the clearing round it and its run-up had been swallowed by this note since 3.6.10.52)
             if (fabsf(lat) < ROADW + 5) for (int k = -1; k <= 1; k++) jumpObs.push_back({ ((int)(i + k * L * 0.5f * dir) % n + n) % n, lat, 4.6f });
             placed.push_back({ st, fw, L });
         }
@@ -1551,6 +1651,8 @@ struct World {
           // (3.8.0 fac: the façade's sills, heads and frames; facX, facZ: where, for its square)
         float spot[5] = {};   // (spot: one shop window's middle x y z, and the way out of it x z)   // (3.7.3 the shops behind its windows, and their glass: a PC only)
         std::vector<float> neon;   // (3.7 its neon lights: x, y, z, r, g, b each)
+        std::vector<V3> col; int fitted = 0; float fitAt[5] = {}; std::vector<float> idoors, iswitches, iprops;   // (4.0 its interiors' doors (hinge x y z, along x z, width, height, thickness, r g b: 11 each), switches (x y z, facing x z: 5), stock (kind, x y z, yaw: 5))
+        std::vector<float> zones;   // (4.0 its rooms, indoors: middle x y z (on the floor), half width, half depth, floor, ceiling, along x z, in x z: 11 each)   // (4.0 an interior's furniture, solid on foot: three corners a triangle; shops fitted with one)
         void light(float x, float y, float z, V3 c) { neon.insert(neon.end(), { x, y, z, c.x, c.y, c.z }); }
         void box(float cx, float cz, float hx, float hz, float ang, float y0, float top) { boxes.push_back({ cx, cz, hx, hz, ang, 0, y0, top }); }   // (ca holds the angle until it is joined)
     };
@@ -1649,7 +1751,7 @@ struct World {
                 if (!facCells.empty() && facCells.back().kx == k.first && facCells.back().kz == k.second) facCells.back().count += n;
                 else facCells.push_back({ k.first, k.second, (int)at, n }); at += n; }
         }
-        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; shopDoors += o->doors; if (o->doors && shopDoor[3] == 0 && shopDoor[4] == 0) for (int q = 0; q < 8; q++) shopDoor[q] = o->door[q]; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
+        { std::vector<const MB*> c, d; for (const BOut* o : parts) { c.push_back(&o->shop); d.push_back(&o->glass); shopRooms += o->shops; propPc += o->pcTris; shopDoors += o->doors; if (o->doors && shopDoor[3] == 0 && shopDoor[4] == 0) for (int q = 0; q < 8; q++) shopDoor[q] = o->door[q]; if (o->shops && shopSpot[3] == 0 && shopSpot[4] == 0) for (int q = 0; q < 5; q++) shopSpot[q] = o->spot[q]; for (size_t q = 0; q + 2 < o->col.size(); q += 3) addColTri(o->col[q], o->col[q + 1], o->col[q + 2]); if ((o->fitAt[3] || o->fitAt[4]) && !g_interiorAt[3] && !g_interiorAt[4]) for (int q = 0; q < 5; q++) g_interiorAt[q] = o->fitAt[q]; g_interiorShops += o->fitted; zones.insert(zones.end(), o->zones.begin(), o->zones.end()); idoors.insert(idoors.end(), o->idoors.begin(), o->idoors.end()); iswitches.insert(iswitches.end(), o->iswitches.begin(), o->iswitches.end()); iprops.insert(iprops.end(), o->iprops.begin(), o->iprops.end()); } joinMeshes(shopMb, c); joinMeshes(glassMb, d); }   // (3.7.3)
         for (const BOut* o : parts) { for (const Box& x : o->boxes) addBox(x.cx, x.cz, x.hx, x.hz, x.ca, x.y0, x.top); lots.insert(lots.end(), o->lots.begin(), o->lots.end()); neon.insert(neon.end(), o->neon.begin(), o->neon.end()); for (int k = 0; k < 7; k++) kinds[k] += o->kinds[k]; }
     }
     int shopDoors = 0; float shopDoor[8] = {};   // (3.8.5 the shops' doors, and the first: its middle at the floor, the way in, a point in the glass beside it)
@@ -1726,7 +1828,7 @@ struct World {
         }
         for (int e = -1; e <= 1; e += 2) {   // the gable ends: triangles of wall
             V3 l = P(-w, e * d, y), r = P(w, e * d, y), t = P(0, e * d, y + rise);
-            m.tri(l, r, t, endC, 3); m.tri(r, l, t, endC, 3);
+            m.tri(l, r, t, endC, 3);
         }
     }
     void billboard(MB& S, float cx, float cz, float y, float yaw, Rng& br) const {   // a Warden poster on legs: black, a red ring round a white eye
@@ -1891,16 +1993,16 @@ struct World {
                 for (int k = 0; k < nt; k++) { float v0 = -ha + 2 * tw * k, v1 = v0 + 2 * tw; float yA = eave, yB = eave + 2.4f;
                     V3 a = at(-hn, v0), b = at(hn, v0), c = at(hn, v1), d = at(-hn, v1);
                     V3 a2 = a + V3(0, yA, 0), b2 = b + V3(0, yA, 0), c2 = c + V3(0, yB, 0), d2 = d + V3(0, yB, 0), c3 = c + V3(0, yA, 0), d3 = d + V3(0, yA, 0);
-                    S.quad(a2, b2, c2, d2, roofC, 3); S.quad(b2, a2, d2, c2, roofC, 3);
-                    S.quad(d3, c3, c2, d2, glass, 3); S.quad(c3, d3, d2, c2, glass, 3);
-                    S.tri(b2, c3, c2, wc * 0.85f, 3); S.tri(c3, b2, c2, wc * 0.85f, 3); S.tri(a2, d3, d2, wc * 0.85f, 3); S.tri(d3, a2, d2, wc * 0.85f, 3); }
+                    S.quad(a2, b2, c2, d2, roofC, 3);
+                    S.quad(d3, c3, c2, d2, glass, 3);
+                    S.tri(b2, c3, c2, wc * 0.85f, 3); S.tri(a2, d3, d2, wc * 0.85f, 3); }
             } else {   // a curved roof, a half cylinder along the depth
                 const int SG = rich ? 10 : 6; float R = ha;
                 for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG;
                     float v0 = -cosf(t0) * R, v1 = -cosf(t1) * R, y0r = eave + sinf(t0) * R * 0.45f, y1r = eave + sinf(t1) * R * 0.45f;
                     V3 a = at(-hn - 0.2f, v0) + V3(0, y0r, 0), b = at(hn + 0.2f, v0) + V3(0, y0r, 0), c = at(hn + 0.2f, v1) + V3(0, y1r, 0), d = at(-hn - 0.2f, v1) + V3(0, y1r, 0);
-                    S.quad(a, b, c, d, roofC, 3); S.quad(b, a, d, c, roofC * 0.8f, 3);
-                    for (int e = -1; e <= 1; e += 2) { V3 base = at(e * hn, 0) + V3(0, eave, 0), p0 = at(e * hn, v0) + V3(0, y0r, 0), p1 = at(e * hn, v1) + V3(0, y1r, 0); S.tri(base, p0, p1, wc * 0.9f, 3); S.tri(base, p1, p0, wc * 0.9f, 3); } }
+                    S.quad(a, b, c, d, roofC, 3);   // (4.2 once: drawn two-sided, a second copy facing the other way sat in the same place and the two fought, flickering)
+                    for (int e = -1; e <= 1; e += 2) { V3 base = at(e * hn, 0) + V3(0, eave, 0), p0 = at(e * hn, v0) + V3(0, y0r, 0), p1 = at(e * hn, v1) + V3(0, y1r, 0); S.tri(base, p0, p1, wc * 0.9f, 3); } }
             }
             return true;
         }
@@ -1920,9 +2022,9 @@ struct World {
             V3 orange(0.95f, 0.42f, 0.10f), grey(0.55f, 0.56f, 0.58f); float R = std::min(hn, 4.5f), L = std::min(ha, 7.0f); const int SG = rich ? 10 : 6;
             for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG; V3 cc = (k & 1) ? snow : orange;
                 V3 a = at(-cosf(t0) * R, -L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), b = at(-cosf(t0) * R, L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), c = at(-cosf(t1) * R, L) + V3(0, gy - 0.3f + sinf(t1) * R, 0), d = at(-cosf(t1) * R, -L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
-                S.quad(a, b, c, d, cc, 3); S.quad(b, a, d, c, cc, 3);
+                S.quad(a, b, c, d, cc, 3);
                 for (int e = -1; e <= 1; e += 2) { V3 base = at(0, e * L) + V3(0, gy - 0.3f, 0), p0 = at(-cosf(t0) * R, e * L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), p1 = at(-cosf(t1) * R, e * L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
-                    S.tri(base, p0, p1, grey, 3); S.tri(base, p1, p0, grey, 3); } }
+                    S.tri(base, p0, p1, grey, 3); } }
             { V3 c = at(0, 0); bo.box(c.x, c.z, sAlongX ? R : L, sAlongX ? L : R, 0, y0, gy - 0.3f + R * 0.85f); }
             lbox(S, 0, 0, R + 0.15f, L + 0.15f, y0, gy - 0.25f, grey * 0.7f, 3, grey * 0.8f, 3, false);   // (3.6.10.52 its footing, down to the ground on a slope)
             lbox(S, R * 0.3f, -L * 0.6f, 0.1f, 0.1f, gy + R - 0.5f, gy + R + 7.0f, grey, 3, grey, 3, false);   // the mast
@@ -2000,7 +2102,7 @@ struct World {
             x = t.x + t.tz * off; z = t.z - t.tx * off; };
         const V3 stone = dry ? V3(0.62f, 0.38f, 0.24f) : ice ? V3(0.50f, 0.55f, 0.62f) : V3(0.50f, 0.49f, 0.47f);
         // rocks: clusters of one to four, now and then a big outcrop you can hit
-        int nRock = (int)(1400 * few);
+        int nRock = (int)(1400 * few); std::vector<V3> rockAt;   // (3.9.8 each cluster's first rock's middle and size, for tests)
         for (int k = 0; k < nRock; k++) {
             float x, z; spot(x, z, 12, 70, 0.25f); bool big = pr.f() < 0.12f; int n = 1 + (int)(pr.f() * 3.99f); float base = big ? pr.r(2.4f, 4.2f) : pr.r(0.5f, 1.4f);
             Rng rr = pr; pr.f(); pr.f(); pr.f();   // (each cluster's own numbers; three steps on)
@@ -2009,9 +2111,15 @@ struct World {
             tag(x, z); scattered[0]++;
             for (int j = 0; j < n; j++) { float s = j == 0 ? base : base * rr.r(0.35f, 0.7f), a = rr.r(0, 6.283f), d = j == 0 ? 0 : base * rr.r(0.8f, 1.6f);
                 float px = x + cosf(a) * d, pz = z + sinf(a) * d, g = ground(px, pz, h0 + 10);
-                rockInto(dst, V3(px, g + s * 0.18f, pz), V3(s, s * rr.r(0.55f, 0.85f), s * rr.r(0.8f, 1.2f)), rr, stone, ice); }
+                if (j == 0) rockAt.push_back(V3(px, s, pz)); size_t i0 = dst.idx.size(); rockInto(dst, V3(px, g + s * 0.18f, pz), V3(s, s * rr.r(0.55f, 0.85f), s * rr.r(0.8f, 1.2f)), rr, stone, ice);
+                for (size_t q = i0; q + 2 < dst.idx.size(); q += 3) { const Vtx &a = dst.v[dst.idx[q]], &b = dst.v[dst.idx[q + 1]], &c = dst.v[dst.idx[q + 2]]; addColTri(V3(a.px, a.py, a.pz), V3(b.px, b.py, b.pz), V3(c.px, c.py, c.pz)); } }   // (3.9.8 solid: stood on, climbed, bumped into)
             if (big) addBox(x, z, base * 0.6f, base * 0.6f, 0, h0 - 1, h0 + base * 0.45f);
         }
+        for (float& q : ctRock) q = 0;   // 3.9.8 (tests) a lone rock between 0.9 and 1.25 m tall, on level ground, nothing else within 6 m
+        for (const V3& r : rockAt) { float g = H(r.x, r.z), top = ctFloor(r.x, r.z, 1e9f); if (top - g < 0.9f || top - g > 1.25f) continue;
+            if (fabsf(H(r.x + 3, r.z) - g) > 0.3f || fabsf(H(r.x - 3, r.z) - g) > 0.3f || fabsf(H(r.x, r.z + 3) - g) > 0.3f || fabsf(H(r.x, r.z - 3) - g) > 0.3f) continue;
+            bool alone = true; for (const V3& o : rockAt) if (&o != &r && (o.x - r.x) * (o.x - r.x) + (o.z - r.z) * (o.z - r.z) < 36) alone = false;
+            if (!alone || !clear(r.x, r.z, 4)) continue; ctRock[0] = r.x; ctRock[1] = r.z; ctRock[2] = top; ctRock[3] = g; break; }
         // plants: bushes on the grass, dry shrubs in the desert and on the ice, reeds at the water's edge
         int nPlant = (int)(1800 * few);
         for (int k = 0; k < nPlant; k++) {
@@ -2206,13 +2314,34 @@ struct World {
             const float sA = ka * w + 0.02f, sB = (kb + 1) * w - 0.02f, W = sB - sA, D = t1 - t0;
             const bool open = sr.f() < 0.8f; const float mt = open ? 3.15f : 3.1f; int kind = (int)(sr.f() * 2.999f);   // 0 a grocer, 1 a cafe, 2 clothes
             V3 paint = PAINT[(int)(sr.f() * 5.999f)], fa = kind == 1 ? V3(0.45f, 0.30f, 0.20f) : V3(0.78f, 0.76f, 0.72f), fb = kind == 1 ? V3(0.38f, 0.25f, 0.17f) : V3(0.36f, 0.37f, 0.40f);
+            // 4.0 an interior made for a shop this size, if there is one: its shell's textures over the room, its fittings in
+            // place of the made ones (picked by the shop's place, not its dice, so the rest of the town comes out as before)
+            const InteriorTpl* tp = nullptr;
+#ifndef FCF_XENOS_CULL
+            { std::vector<const InteriorTpl*> fit; for (const InteriorTpl& q : g_interiors) if (q.kind == "shop" && q.fitW <= W + 0.05f && q.fitD <= D + 0.05f && q.fitH <= cy - fy + 0.1f) fit.push_back(&q);
+              float wmax = 0; for (const InteriorTpl* q : fit) wmax = std::max(wmax, q->fitW);   // (4.1 the widest that fits: a wide shop is not left half empty)
+              fit.erase(std::remove_if(fit.begin(), fit.end(), [&](const InteriorTpl* q) { return q->fitW < wmax - 0.01f; }), fit.end());
+              if (!fit.empty()) { V3 c = P((sA + sB) * 0.5f, t0, 0); uint32_t h = (uint32_t)(int)floorf(c.x * 7.1f) * 73856093u ^ (uint32_t)(int)floorf(c.z * 7.1f) * 19349663u; tp = fit[(h >> 7) % fit.size()]; } }
+#endif
+            auto tv = [&](V3 p, V3 n, V3 c, float u, float v, float mtl) { Vtx x; x.px = p.x; x.py = p.y; x.pz = p.z; x.nx = n.x; x.ny = n.y; x.nz = n.z; x.r = c.x; x.g = c.y; x.b = c.z; x.u = u; x.v = v; x.mat = mtl; room.v.push_back(x); };
+            auto tq = [&](V3 a0, V3 b0, V3 c0, V3 d0, float u0, float v0, float u1, float v1, float mtl, V3 c) {   // (a textured quad: uvs in metres over its two sides)
+                V3 n = norm(::cross(b0 - a0, d0 - a0)); unsigned k = (unsigned)room.v.size(); tv(a0, n, c, u0, v0, mtl); tv(b0, n, c, u1, v0, mtl); tv(c0, n, c, u1, v1, mtl); tv(d0, n, c, u0, v1, mtl);
+                for (unsigned q : { 0u, 1u, 2u, 0u, 2u, 3u }) room.idx.push_back(k + q); };
             // the room: its floor in tiles, its ceiling, its back and side walls, and the inside of the shopfront
             int nx = std::max(1, (int)ceilf(W / 1.2f)), nz = std::max(1, (int)ceilf(D / 1.2f));
+            if (tp) {   // 4.0 the interior's shell: its floor in metres, its walls and ceiling at two metres a tile, the shop's paint in the walls
+                tq(P(sA, t0, fy), P(sA, t1, fy), P(sB, t1, fy), P(sB, t0, fy), 0, 0, D, W, tp->floorMat, V3(1, 1, 1));
+                tq(P(sA, t0, cy), P(sB, t0, cy), P(sB, t1, cy), P(sA, t1, cy), 0, 0, W * 0.5f, D * 0.5f, tp->ceilMat, V3(1, 1, 1));
+                tq(P(sB, t1, fy), P(sA, t1, fy), P(sA, t1, cy), P(sB, t1, cy), 0, 0, W * 0.5f, (cy - fy) * 0.5f, tp->wallMat, paint * 1.05f);
+                tq(P(sA, t1, fy), P(sA, t0, fy), P(sA, t0, cy), P(sA, t1, cy), 0, 0, D * 0.5f, (cy - fy) * 0.5f, tp->wallMat, paint);
+                tq(P(sB, t0, fy), P(sB, t1, fy), P(sB, t1, cy), P(sB, t0, cy), 0, 0, D * 0.5f, (cy - fy) * 0.5f, tp->wallMat, paint);
+            } else {
             for (int i = 0; i < nx; i++) for (int j = 0; j < nz; j++) { float a0 = sA + W * i / nx, a1 = sA + W * (i + 1) / nx, b0 = t0 + D * j / nz, b1 = t0 + D * (j + 1) / nz;
                 room.quad(P(a0, b0, fy), P(a0, b1, fy), P(a1, b1, fy), P(a1, b0, fy), (i + j) & 1 ? fb : fa, mt); }
             room.quad(P(sA, t0, cy), P(sB, t0, cy), P(sB, t1, cy), P(sA, t1, cy), V3(0.92f, 0.92f, 0.90f), mt);
             face(sA, sB, t1, fy, cy, paint, mt, true);
             room.quad(P(sA, t1, fy), P(sA, t0, fy), P(sA, t0, cy), P(sA, t1, cy), paint * 0.94f, mt); room.quad(P(sB, t0, fy), P(sB, t1, fy), P(sB, t1, cy), P(sB, t0, cy), paint * 0.94f, mt);
+            }
             { float dl, dr; if (doorAt(kb, dl, dr)) { face(sA, dl, t0, fy, h0, paint * 0.8f, mt, false); face(dr, sB, t0, fy, h0, paint * 0.8f, mt, false); } else face(sA, sB, t0, fy, h0, paint * 0.8f, mt, false); }
             face(sA, sB, t0, h1, cy, paint * 0.8f, mt, false);
             for (int q = ka; q <= kb + 1; q++) { float pa = std::max(sA, (q - 0.08f) * w), pb = std::min(sB, (q + 0.08f) * w); if (pb > pa) face(pa, pb, t0, h0, h1, paint * 0.8f, mt, false); }
@@ -2227,7 +2356,22 @@ struct World {
                 float s = sa; while (s < sb - 0.1f) { float wd = sr.r(0.14f, 0.42f), ht = sr.r(0.45f, 0.9f) * (yb - ya); float se = std::min(sb, s + wd);
                     face(s, se - 0.03f, t, ya, ya + ht, GOODS[(int)(sr.f() * 7.999f)] * sr.r(0.75f, 1.05f), mt, front); s = se; } };
             V3 wood(0.42f, 0.30f, 0.20f), steel(0.55f, 0.56f, 0.58f), dark(0.10f, 0.10f, 0.11f);
-            if (kind == 0) {   // a grocer: shelves along the back, a gondola down the middle, the till by the window
+            if (tp) {   // 4.0 the interior's fittings: its back to the back wall, centred across; solid on foot
+                float sm = (sA + sB) * 0.5f, tb = t1 - tp->fitD; V3 o = P(0, 0, 0);
+                for (const ITri& q : tp->tris) { V3 w[3], nn[3];
+                    for (int c = 0; c < 3; c++) { float yy = q.p[c].y >= tp->fitH - 0.02f ? cy - fy : q.p[c].y;   // (4.1 what reaches the top of its fit reaches this room's ceiling)
+                        w[c] = P(sm + q.p[c].x, tb + q.p[c].z, fy + yy); nn[c] = norm(P(q.n[c].x, q.n[c].z, q.n[c].y) - o); }
+                    unsigned k = (unsigned)room.v.size(); for (int c = 0; c < 3; c++) tv(w[c], nn[c], q.col, q.uv[c * 2], q.uv[c * 2 + 1], q.mat); room.idx.push_back(k); room.idx.push_back(k + 1); room.idx.push_back(k + 2);
+                    if (walk && q.mat > 9.0f && len(::cross(w[1] - w[0], w[2] - w[0])) > 0.004f) { bo.col.push_back(w[0]); bo.col.push_back(w[1]); bo.col.push_back(w[2]); } }
+                if (walk) for (const IMark& mk : tp->marks) {   // 4.0 its doors, switch and stock, in the world (4.1 a shop you can walk into)
+                    V3 w = P(sm + mk.pos.x, tb + mk.pos.z, fy + mk.pos.y); V3 ax(cosf(mk.yaw), 0, -sinf(mk.yaw)), az(sinf(mk.yaw), 0, cosf(mk.yaw)); V3 wa = norm(P(ax.x, ax.z, 0) - o), wz = norm(P(az.x, az.z, 0) - o);
+                    if (mk.name == "door") { V3 h = w - wa * (mk.scale.x * 0.5f); bo.idoors.insert(bo.idoors.end(), { h.x, h.y, h.z, wa.x, wa.z, mk.scale.x, mk.scale.y, mk.scale.z, mk.col.x, mk.col.y, mk.col.z }); }
+                    else if (mk.name == "switch") bo.iswitches.insert(bo.iswitches.end(), { w.x, w.y, w.z, wz.x, wz.z });
+                    else { int k = mk.name == "crate" ? 2 : mk.name == "drum" ? 3 : mk.name == "bin" ? 1 : mk.name == "cone" ? 0 : -1; if (k >= 0) bo.iprops.insert(bo.iprops.end(), { (float)k, w.x, w.y, w.z, atan2f(wa.z, wa.x) }); } }
+                if (walk && !bo.fitAt[3] && !bo.fitAt[4]) { V3 c = P(sm, t0 + 0.8f, fy); bo.fitAt[0] = c.x; bo.fitAt[1] = c.y; bo.fitAt[2] = c.z; bo.fitAt[3] = in.x; bo.fitAt[4] = in.z; }   // (tests: just inside its window, and the way in)
+                if (getenv("FCF_FIT_LOG")) { V3 c = P(sm, t0 + 0.9f, fy + 1.6f), e = P(sm, t1 - 1.0f, fy + 1.0f); fprintf(stderr, "fitted %s %.2f %.2f %.2f %.2f %.2f %.2f %d\n", tp->name.c_str(), c.x, c.y, c.z, e.x, e.y, e.z, (int)walk); }   // (a camera just inside the window, looking to the back)
+                bo.fitted++;
+            } else if (kind == 0) {   // a grocer: shelves along the back, a gondola down the middle, the till by the window
                 for (int r = 0; r < 4; r++) { float y = fy + 0.2f + r * 0.48f; bx(room, sA + 0.1f, sB - 0.1f, t1 - 0.5f, t1, y - 0.03f, y, steel, mt); goods(sA + 0.15f, sB - 0.15f, t1 - 0.46f, true, y, y + 0.44f); }
                 if (D > 4.2f) { float tm = t0 + D * 0.55f, gs = sA + W * 0.2f, ge = sB - W * 0.2f; bx(room, gs, ge, tm - 0.25f, tm + 0.25f, fy, fy + 1.35f, steel * 0.9f, mt);
                     for (int r = 0; r < 3; r++) { float y = fy + 0.15f + r * 0.4f; goods(gs + 0.05f, ge - 0.05f, tm - 0.26f, true, y, y + 0.36f); goods(gs + 0.05f, ge - 0.05f, tm + 0.26f, false, y, y + 0.36f); } }
@@ -2249,6 +2393,7 @@ struct World {
                 for (int i = 0; i < 5; i++) { float sc = sA + W * 0.35f + 0.2f + i * 0.3f; if (sc > sB - W * 0.35f - 0.2f) break; bx(room, sc - 0.12f, sc + 0.12f, tm - 0.3f, tm + 0.3f, fy + 0.8f, fy + 0.8f + sr.r(0.08f, 0.3f), GOODS[(int)(sr.f() * 7.999f)], mt); }
                 bx(room, sB - 2.2f, sB - 0.4f, t1 - 1.2f, t1 - 0.6f, fy, fy + 1.0f, wood * 0.85f, mt);
             }
+            { V3 c = P((sA + sB) * 0.5f, (t0 + t1) * 0.5f, fy); bo.zones.insert(bo.zones.end(), { c.x, c.y, c.z, W * 0.5f, D * 0.5f, fy, cy, al.x, al.z, in.x, in.z }); }   // (4.0 indoors: shaders.h indoorK)
             bo.shops++;
         }
     }
@@ -2550,15 +2695,17 @@ struct World {
     uint64_t buildT0 = 0; float buildMs = 0; unsigned buildSum = 0, propSum = 0;   // (3.1 how long the last build took; a checksum of its ground: tests)
     // 3.6.4 how long each part of the last build took, for the load log (combat.h logLoad)
     struct LoadMark { const char* name; uint64_t t; }; std::vector<LoadMark> loadMarks;
-    void lmark(const char* name) { loadMarks.push_back({ name, prof::now() }); }
+    void lmark(const char* name) { loadMarks.push_back({ name, prof::now() }); phaseAt.push_back({ name, (unsigned)mb.idx.size() }); }
+    // 3.9.12 the collision probe (--colprobe): the props' triangles kept after the build, with where each phase of it began
+    int colProps = 0; struct PhaseAt { const char* name; unsigned idx; }; std::vector<PhaseAt> phaseAt; bool keepProps = false; MB keptProps;
     void build(int id_) {
         if (!deferGPU) { if (worldBuildGuard) worldBuildGuard(); preview = false; stopFlag = nullptr; }   // (on the main thread: always the full map)   // (two builds never at once: the static caches and the job pool are shared)
         pendingUp.clear(); pendingAt = 0; pendingH = false; pendingHRow = 0;   // (3.6.6 a stopped build's uploads were kept and done with the next one's: wasted time at every handover after a flick)
-        loadMarks.clear(); lmark("start");
+        loadMarks.clear(); phaseAt.clear(); lmark("start");
         id = id_; gen = ++worldBuilds; def = &TRACKS[id]; rng.s = def->seed * 7919u + 17; mb = MB(); space = def->space && !flat; hasSlime = false; hasPlanet = false; hasUfo = false; for (int& k : kinds) k = 0;
         lmark("heights");
         tidyTown();
-        boxes.clear(); lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; facMb = MB(); facCells.clear(); for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
+        g_interiorShops = 0; for (float& q : g_interiorAt) q = 0; zones.clear(); idoors.clear(); iswitches.clear(); iprops.clear(); boxes.clear(); ctDyn.clear(); ctris.clear(); ctGrid.clear(); ctBuilt = (size_t)-1; lots.clear(); neon.clear(); shopMb = MB(); glassMb = MB(); shopRooms = 0; facMb = MB(); facCells.clear(); for (float& q : shopSpot) q = 0; ramps.clear(); keys.clear(); recipes.clear(); jumpObs.clear(); excl.clear(); ts.clear(); keyStreet.clear(); keyLot.clear(); smallMode = false; for (auto& g : grid) g.clear();
 #ifdef FCF_XENOS_CULL
         for (auto& c : worldCells) c = WorldCell();
 #endif
@@ -2869,6 +3016,7 @@ struct World {
           MB& dst = mb;
 #endif
           for (MB& m : tm) { dst.append(m); MB().v.swap(m.v); } }
+        if (!desert()) for (const auto& t : trees) { float y = H(t.x, t.z); addColBox(t.x, t.z, 0.22f * t.s, 0.22f * t.s, y - 0.5f, y + 2.2f * t.s); }   // 3.9.8 the trunks: solid on foot (cars still pass through: the racing's as it was)
         lmark("scatter"); if (!space && !flat && !noScatter) scatter();   // 3.6.10.49 rocks, plants and wreckage
         lmark("grass");
  #ifdef FCF_XENOS_CULL
@@ -2898,6 +3046,20 @@ struct World {
         facTris = (int)(facMb.idx.size() / 3); upMesh(facade, facMb); facMb = MB();   // (3.8.0)
         shopTris = (int)(shopMb.idx.size() / 3); upMesh(shopIn, shopMb); upMesh(shopGlass, glassMb); shopMb = MB(); glassMb = MB();   // (3.7.3)
         }
+        // 3.9.12 (the user: collision everywhere) every solid thing built into the props is solid on foot: the houses' pitched
+        // roofs, their steps and bays, lamp posts, sea walls, wreckage. Not the trees (their trunks are in already, their
+        // leaves are walked under) nor anything leafy (plants, hedges: green), nor the road's own paint
+        { unsigned from = 0, to = 0; bool on = false; size_t n0 = ctris.size();
+          for (size_t k = 0; k < phaseAt.size(); k++) { const char* nm = phaseAt[k].name; if (!strcmp(nm, "terrain mesh")) break;
+              unsigned a0 = phaseAt[k].idx, a1 = k + 1 < phaseAt.size() && strcmp(phaseAt[k + 1].name, "terrain mesh") ? phaseAt[k + 1].idx : (unsigned)mb.idx.size();
+              on = !strcmp(nm, "buildings") || !strcmp(nm, "lamps") || !strcmp(nm, "shore") || !strcmp(nm, "scatter") || !strcmp(nm, "ribbon"); if (!on) continue; from = a0; to = std::min(a1, (unsigned)mb.idx.size());
+              for (unsigned t = from; t + 2 < to + 0u + 2 && t + 2 < mb.idx.size(); t += 3) { const Vtx &A = mb.v[mb.idx[t]], &B = mb.v[mb.idx[t + 1]], &C = mb.v[mb.idx[t + 2]];
+                  if (A.g > A.r * 1.25f && A.g > A.b * 1.25f) continue;   // (leafy)
+                  V3 pa(A.px, A.py, A.pz), pb(B.px, B.py, B.pz), pc(C.px, C.py, C.pz); V3 nn = ::cross(pb - pa, pc - pa); float ar = len(nn);
+                  if (ar < 1e-5f) continue; if (nn.y / ar > 0.97f && pa.y < this->H(pa.x, pa.z) + 0.15f) continue;   // (flat on the ground: paint, paving)
+                  addColTri(pa, pb, pc); } }
+          colProps = (int)(ctris.size() - n0); }
+        if (keepProps) keptProps = mb;
         mb = MB(); smallMb = MB();
         if (stopNow()) return;
         lmark("terrain mesh");

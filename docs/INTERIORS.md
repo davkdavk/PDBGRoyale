@@ -1,0 +1,53 @@
+# Building interiors (4.0)
+
+Interiors are glTF 2.0 binaries (`.glb`): the format Blender exports, any polycount, proper materials. They are built
+into the game (`src/interior_data.h`), read at start-up (`src/gltf.h`, `src/interior.h`) and fitted into the town's
+buildings as each track is built. They are drawn by the world shader like everything else: lit by the sun through the
+windows, shadowed, ray traced on High, fogged.
+
+## Making one
+
+- **Metres, +Y up** (Blender's glTF exporter does the axis change itself: keep Blender's +Z up there).
+- **The room's street side is z = 0** (the shop window and door); its back wall is at the depth it needs. **x is
+  across**, centred on 0.
+- **An empty called `fit`**: its scale is the room the interior needs, x wide, y high, z deep. A building's room must be
+  at least that big for the interior to be put in it.
+- **Shell materials** named `floor`, `wall` and `ceiling`: the engine lays their textures over the room it is put in,
+  whatever its size (floor at 1 m a texture, walls and ceiling at 2 m). Meshes with these materials are a preview only.
+- **Everything else** is placed as it is, its back to the room's back wall, centred across. It is solid on foot.
+- **Textures**: a material's base-colour texture (PNG). Its alpha is how much it shines (0 matt, 1 glossy). Textures
+  are scaled to 256 x 256. A material without a texture is drawn in its base colour.
+- **Lamps**: materials with an emissive colour are lamps' glow (left out for now: the room's own lights are used).
+  Empties called `light...` mark lamps, with a custom property `colour` ("r g b").
+- **The file's name** says where it goes: `shop_*.glb` for shops.
+- **Anything reaching the top of `fit`** (y = its height) is stretched or cut to the room's own ceiling: partitions and
+  wall-height fittings.
+
+## Adding one to the game
+
+Put the `.glb` in `assets/interiors/` and run `make interiors` (it rebuilds the generated shops, then embeds every `.glb`
+there into `src/interior_data.h`). Assets must be your own, CC0 or otherwise permitted.
+
+## The kit and the generator (4.1)
+
+`tools/interiors/make_shops.py` makes the shops' interiors from nothing: a kit of tiling textures (tiles, boards,
+concrete, brick, plaster, wood, steel, packets, paint tins, clothes, produce, pastries, a chalk menu, pegboard, tools,
+a mirror...) and pieces (shelving with stock, counters, tills, tables, chairs, clothes rails, racks, a partition with a
+doorway), and a generator that lays out four kinds of shop (a grocer, a cafe, a hardware store, a boutique) over the
+two widths the town's shop rooms come in (6.6 m and 9.4 m; 7 m deep, 2.6 m high, stretched to each room's ceiling).
+Each has a stock room behind a partition, its door, a light switch by the street door, and stock. The game puts the
+widest interior a shop takes into it, picked by the shop's place; most shops get one. Textures shared between files
+are kept once.
+
+## At play (4.1)
+
+- **Indoors**: every shop room is a room to the shaders: the sky's light only through its windows, its own lamps, none
+  of the outside's fog, the eye opened a little inside. `FCF_DEBUG_INDOOR=1` prints the rooms and lamps near the
+  camera, `=2` draws them (red: inside; green: the lamps' light).
+- **Markers**: `door` (scale: width, height, thickness; extras `colour`): hung on its left, it swings open away from
+  whoever comes to it and shuts behind them, solid while shut. `switch`: walked up to, it turns the room's lamps off or
+  on. `crate`, `drum`, `bin`, `cone`: physics objects on the room's floor. Only in shops you can walk into.
+
+## What is next
+
+Interiors for every building (cutting doorways into the town's other buildings), more kinds of room, upper floors.

@@ -472,7 +472,7 @@ static void waterSplash(V3 p, float k) {
     for (int i = 0; i < (int)(8 * optMist * 0.01f * MIST_GAIN + 0.5f) && parts.size() < 5200; i++) { float a = i * 0.785f; spawn(V3(p.x + cosf(a) * r0, 0.3f, p.z + sinf(a) * r0), V3(cosf(a) * 1.2f, 1.6f, sinf(a) * 1.2f), 2.4f, 1.2f * (0.6f + 0.4f * k), 1.6f, w, 0.10f, 0, 0.15f); }   // mist that hangs
 }
 static void blast(V3 p, V3 vel, float k) {
-    fireball(p, vel); if (p.y < 2.5f && W.HW(p.x, p.z) < -0.03f) waterSplash(p, 1.0f); tone(900, 0.9f, 0.9f * k, 1, -700); tone(70, 0.6f, 0.8f * k, 0, -40);
+    physBlast(p, 4 + 6 * k); fireball(p, vel); if (p.y < 2.5f && W.HW(p.x, p.z) < -0.03f) waterSplash(p, 1.0f); tone(900, 0.9f, 0.9f * k, 1, -700); tone(70, 0.6f, 0.8f * k, 0, -40);
     shake = std::max(shake, k); flashT = std::max(flashT, 0.7f * k * k); flashCol = V3(1, 0.8f, 0.5f); caT = std::max(caT, k); rumble(k, (int)(600 * k));
 }
 static float nearK(V3 p) { return clampf(1.3f - len(p - player.pos) / 80, 0.12f, 1); }
@@ -535,8 +535,10 @@ static bool carDamageOn() { return state == RACE && !netRace && !trialMode && !e
 static float carWear() { return carDamageOn() ? clampf((70 - player.hp) / 70, 0, 1) : 0.0f; }   // 0 fine (70 and up) .. 1 about to go
 static float carTopK() { return 1 - 0.30f * carWear(); }     // top speed: down to 70%
 static float carAccK() { return 1 - 0.40f * carWear(); }     // pick-up: down to 60%
+static int dmgKindNow = 0; static std::vector<float> g_trouble;   // (4.2 the track audit: what hurt the car (1 a wall, 2 a car, 3 a gun, 0 the rest), where along the lap, how much: 3 floats each)
 static void damageCar(float d) {
     if (!carDamageOn() || player.dead || me.on || d <= 0 || player.shield > 0) return;
+    if (g_trouble.size() < 600) { int br = -1; g_trouble.insert(g_trouble.end(), { W.loopPos(player.pos.x, player.pos.z, player.pos.y, &br), (float)dmgKindNow, d }); }
     d *= carDmgK; player.hp -= d; carDmgTaken += d; carPerfMin = std::min(carPerfMin, carTopK());
     if (player.hp <= 0) { player.hp = 0; carDmgWrecks++; explode(player); }   // (respawn() brings it back whole)
 }

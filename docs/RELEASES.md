@@ -2,6 +2,97 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.2
+
+- **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of
+  the game's own fill light, which lifted every shadow and made the picture flat and milky, and it was filtered like
+  sharp lamp light, so it shimmered. Now bounce is soft light of its own: traced at a quarter of the pixels each frame,
+  averaged over many more frames and spread widely across each surface. It replaces the fill light instead of adding to
+  it. High keeps Medium's contrast and adds gentle light reflected off sunlit walls.
+- **Curved and sawtooth warehouse roofs no longer flicker,** with or without ray tracing. Each roof panel was drawn twice
+  in the same place, and the two copies fought over every pixel.
+
+## What's new in 4.1
+
+- **Shops have real interiors.** Most shops on every track now have a proper interior: a grocer, a café, a hardware
+  store or a boutique, sized to fit the shop. Each has textured floors and walls, stocked shelves, counters and tills,
+  tables and chairs, clothes rails, a drinks fridge, and a stock room at the back.
+- **Interiors are lit as rooms.** Inside, light comes from the shop's lamps and through its windows, and the outdoor
+  fog and haze stay outside. Your eyes adjust a little when you step in.
+- **Things to do inside.** The stock-room door swings open as you walk up and shuts behind you. A light switch by the
+  entrance turns the lamps off and on, and the crates and drums in the stock room can be knocked about.
+- **Less ray tracing flicker.** Roofs and walls seen at a shallow angle no longer flicker as you walk past.
+- **Make your own interiors.** Interiors are glTF (`.glb`) files, the standard format Blender exports. See
+  `docs/INTERIORS.md` for how to make one and add it to the game.
+
+## What's new in 3.9.15
+
+- **Quake 2 levels no longer show rainbow noise.** Maps that were never run through Quake 2's lighting step have no
+  baked light. The game used to read random data as light for them. Now those maps show evenly lit, as Quake 2 itself
+  shows them, with gentle shading so the shapes still read. Lit maps keep their real lighting.
+
+## What's new in 3.9.14
+
+- **Much less ray tracing noise.** The denoiser now smooths across the picture as well as over time. It averages each
+  pixel with its neighbours on the same surface and stops at edges, so walls, shadows and your body lose the speckle
+  without going blurry. It helps most on buildings close up and on anything that has just come into view.
+
+## What's new in 3.9.13
+
+- **Physics objects.** Wheelie bins, wooden crates, oil drums and roadworks cones now stand around town. Drive into
+  them and they fly, tumble and roll. Walk into them on foot and you shove them along, sometimes knocking them over.
+  Explosions throw them, and shots knock them.
+
+## What's new in 3.9.12
+
+- **Everything that looks solid is solid on foot.** You can no longer walk through houses' pitched roofs, front steps
+  and bay windows, lamp posts, sea walls or wreckage. You can climb onto them and stand on them like the rocks.
+  Leaves and plants can still be walked through.
+- **Quake 2 levels are easier to load.** A `.bsp` dropped next to the game loads with no flags. Steam libraries on
+  other drives are found too.
+
+## What's new in 3.9.11
+
+- **No more hunting for the Quake 2 portal.** A tall pink column of light now rises over the shop that has the portal.
+  You can see it from anywhere on the track, and it's only there when the game finds your Quake 2.
+
+## What's new in 3.9.10
+
+- **Quake 2 levels work now.** Doors open as you walk up to them, and buttons open the doors they're linked to.
+  Locked doors stay shut and show their message. Lifts carry you up, and triggers fire.
+- **You can swim** in a level's water: crouch to dive and jump to come up. The water is see-through.
+- **The level's own lighting** now lights you and your weapon, as well as the walls.
+
+## What's new in 3.9.9
+
+- **A portal into Quake 2.** Walk into the first shop and a small portal waits inside the door. Step through and you're
+  in a Quake 2 level: its textures and its own baked lighting, solid underfoot, with stairs to walk up and blocks to
+  jump on. Another portal behind you at the start brings you back to the shop. Doors are drawn but not working yet, so
+  you can walk through them.
+- **It uses your own Quake 2.** The game doesn't include any Quake 2 maps or textures. It reads them from your copy's
+  `baseq2` folder, found by itself in the usual Steam places or set with `--q2 FOLDER`. Pick a map with `--q2map NAME`;
+  the default is `base1`. A single `.bsp` dropped into `baseq2/maps` works too. If no Quake 2 is found, there's no
+  portal. Maps from the original game are read; the 2023 remaster's aren't yet.
+
+## What's new in 3.9.8
+
+- **Rocks are solid, and you can climb them.** You can no longer walk through rocks on foot: you bump into them and slide
+  round them. Small ones you step up onto. A jump or a mantle gets you up onto bigger ones, where you can stand. It
+  follows the rock's real shape, not a box.
+- **Tree trunks are solid on foot.** Cars still pass through them as before, so the racing is unchanged.
+- **Under the hood: a triangle collider.** It works alongside the old boxes and ground, so anything shaped by triangles
+  can now be made solid. It's the first step towards walking around arbitrary levels.
+
+## What's new in 3.9.7
+
+- **High ray tracing is clean.** Your body moving in front of the camera kept wiping the image's smoothing and rebuilding
+  part of the scene every frame. It's now updated in place, so high settles like it did before the new body arrived.
+- **Ray tracing on Windows.** The Windows build has ray tracing now, like Linux. Without a Vulkan driver it falls back
+  to the shadow map.
+- **The jetski rider sits properly.** Down on the seat, leaning forward, feet in the footwells, knees bent and hands
+  closed round the handlebar grips. With a gun out, the right hand holds it and the left keeps the bars. It used to
+  float above the seat with the hands short of the bars.
+
 ## What's new in 3.9.6
 
 - **The grenade launcher is now a rocket launcher.** It fires a rocket straight and fast with a smoke trail, at whoever

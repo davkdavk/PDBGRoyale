@@ -1661,8 +1661,15 @@ def net_showdown_game_client_fights_a_remote_fighter():
         game = subprocess.Popen([BIN, "--sim", "--nosave", "--connect", "127.0.0.1:%d" % srv.port, "--name", "hero", "--ready", "--sdnow", "--auto", "--footai", "--keys", "5", "--seconds", "95"], stdout=subprocess.PIPE, text=True)
         f = FakeClient(srv.port, "DUMMY")
         f.join()
+        t_in = time.time()   # (4.1 on the game loads for longer than it once did: not ready, so the race can't start, till it is in the lobby)
+        while time.time() - t_in < 60:
+            sn = f.snapshot()
+            if sn and "HERO" in sn["players"]:
+                break
+            f.state(flags=0)
         hero_done = False
-        for _ in range(200):   # let the game cross the line first, then follow it over
+        t_race = time.time()
+        while time.time() - t_race < 70:   # let the game cross the line first, then follow it over (4.4: by the clock, not a count of polls)
             f.state(flags=F_READY)
             sn = f.snapshot()
             if sn and sn["phase"] == RACE and "HERO" in sn["players"] and sn["players"]["HERO"]["flags"] & F_FINISHED:
@@ -2767,6 +2774,199 @@ def blood_and_the_grenade_launcher():
 
 
 @test
+def a_quake_2_level_through_a_shop_portal():
+    """3.9.9 (the user: "walk up to a shop and have a mini portal that takes you into a quake 2 single player level").
+    A Quake 2 map read at run time from your own Quake 2 (never shipped): here a tiny one made from nothing by
+    tools/make_q2_test.py, in a .pak as a real one is. Walked into through the first shop's door: you are at its start;
+    its step walked up, its block jumped onto; the portal behind you brings you back to the shop."""
+    import tempfile
+    q = tempfile.mkdtemp(); subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_q2_test.py"), q], check=True, capture_output=True)
+    Q = ("--q2", q, "--q2map", "test")
+    s = sim("--track", 4, "--state", 3, seconds=0.1)["shopDoors"]
+    d = sim("--track", 4, "--state", 3, "--press", "0.05:G", *Q, "--footat", s[3], s[5] - 2.0 * s[7], math.atan2(s[6], s[7]), "--holdat", "0.6:W:1.6", seconds=3.5)
+    check(d["q2"][0] == 1 and d["q2"][1] >= 20 and d["q2"][3] == 2 and d["q2"][4] == 1 and d["q2"][6] == 1 and d["mePos"][1] < -1990,
+          "into the shop's door: through its portal, into the level (loaded, faces, textures, in)", (d["q2"], d["mePos"]))
+    run = lambda secs, *a: sim("--track", 0, "--state", 3, "--press", "0.05:G", *Q, "--q2go", *a, seconds=secs)
+    d = run(1.6, "--holdat", "0.6:W:0.75")
+    check(abs(d["mePos"][1] - (-2000 + 12 / 32)) < 0.05, "its step: walked up", d["mePos"])
+    d = run(4, "--holdat", "0.6:W:1.4", "--holdat", "1.62:SPACE:0.15")
+    check(abs(d["mePos"][1] - (-2000 + 36 / 32)) < 0.05, "its block: jumped onto", d["mePos"])
+    d = run(3, "--holdat", "0.6:S:1.2")
+    check(d["q2"][5] == 1 and d["q2"][6] == 0 and d["mePos"][1] > -100, "the portal behind you: back out at the shop", (d["q2"], d["mePos"]))
+    # 3.9.10 (the user: "i dont want to hunt for it"): a column of light over the portal shop, from the start of the race; none
+    # when there is no Quake 2 (no portal that goes nowhere)
+    d = sim("--track", 0, "--state", 3, *Q, seconds=2); n = sim("--track", 0, "--state", 3, seconds=2)
+    check(d["q2parts"][5] > 50 and n["q2parts"][5] == 0, "a beacon over the portal shop, only with a Quake 2", (d["q2parts"], n["q2parts"]))
+    # 3.9.10 its moving parts and its water: a door rises as you come to it; a button opens the door it names; a locked
+    # door stays shut; a lift carries you up; in its water you swim, rising with jump held
+    at = lambda secs, x, z, yaw, *a: sim("--track", 0, "--state", 3, "--press", "0.05:G", *Q, "--q2at", x, z, yaw, *a, seconds=secs)
+    d = at(3, -3, 0, -1.5708, "--holdat", "0.6:W:2.2")
+    check(d["q2parts"][0] == 5 and d["q2parts"][1] >= 1 and d["mePos"][0] < -7, "a door: up as you come to it, and through", (d["q2parts"], d["mePos"]))
+    d = at(4, 0, -9, 3.14159, "--holdat", "0.6:W:2")
+    check(d["q2parts"][2] >= 1 and d["q2parts"][1] >= 1, "a button: walked into, it opens the door it names", d["q2parts"])
+    d = at(4, 11.5, 0, 1.5708, "--holdat", "0.6:W:2")
+    check(d["q2parts"][1] == 0 and d["mePos"][0] < 13.1, "a locked door: shut, and you stop at it", (d["q2parts"], d["mePos"]))
+    d = at(5, -8.4, 8.4, 0)
+    check(abs(d["mePos"][1] - (-2000 + 96 / 32)) < 0.1, "a lift: stood on, it carries you up", d["mePos"])
+    # 3.9.15 (the user: "completely wrong textures": rainbow noise) a map never lit has no light lump; each face's light offset,
+    # 0, then pointed at the file's start and its entity text was drawn as light. Now only light inside the lump is read
+    src = open(os.path.join(ROOT, "src", "q2level.h")).read()
+    check("<= L[7].len" in src and "vB > 0.0 && vB < 0.99" in src, "a map never lit: no light read from outside the light lump, evenly lit instead", "q2level.h")
+    d = at(2, 10, 12, 0); dn = at(2.2, 10, 12, 0, "--holdat", "0.6:C:1.5"); up = at(3.4, 10, 12, 0, "--holdat", "0.6:C:1.5", "--holdat", "2.2:SPACE:1.2")
+    check(d["q2parts"][3] == 1 and d["q2parts"][4] == 1 and dn["mePos"][1] < d["mePos"][1] - 0.25 and up["mePos"][1] > dn["mePos"][1] + 0.25,
+          "its water: swimming, down with crouch, back up with jump", (d["q2parts"], d["mePos"], dn["mePos"], up["mePos"]))
+
+
+@test
+def rocks_are_solid_and_climbed():
+    """3.9.8 (the user: "I want the player to traverse the world properly and jump up on rocks"). The rocks and the trees'
+    trunks are solid on foot (the triangle collider, world.h ctFloor and ctPush): walking into a rock about a metre tall
+    stops you at its side; a jump at it climbs onto it and you stand on top."""
+    d = sim("--track", 0, "--state", 3, seconds=0.1); c = d["colTris"]
+    check(c[0] > 5000 and c[3] - c[4] > 0.85, "the collider has the rocks and trunks, and a lone rock about a metre tall to climb", c)
+    x, z, top, g = c[1], c[2], c[3], c[4]   # (colTris: triangles, the rock's x z, its top, the ground round it)
+    walk = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x - 4, z, 1.5708, "--holdat", "0.6:W:2.4", seconds=3.5)
+    wx, wy, wz = walk["mePos"]
+    check(wx < x and math.hypot(wx - x, wz - z) > 0.6 and wy < g + 0.3, "walked into it: stopped at its side, still on the ground", (walk["mePos"], x, z, g))
+    up = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x - 4, z, 1.5708, "--holdat", "0.6:W:0.9", "--holdat", "1.05:SPACE:0.15", seconds=3.5)
+    ux, uy, uz = up["mePos"]
+    check(uy > top - 0.45 and math.hypot(ux - x, uz - z) < 0.9, "a jump at it: up onto it, standing on top", (up["mePos"], x, z, top))
+
+
+@test
+def everything_solid_looking_is_solid():
+    """3.9.12 (the user: collision everywhere). Every solid thing the world draws is solid on foot: the houses' pitched roofs,
+    their steps and bays, lamp posts, sea walls, wreckage (the triangle collider takes the props' triangles; leaves and
+    plants are walked through). --colprobe casts tens of thousands of level rays at knee and chest height round you on
+    three tracks; none may pass through something drawn and solid-looking. A push in the fullest cell of the collider
+    stays quick."""
+    for t in (0, 3, 4):
+        d = sim("--track", t, "--state", 3, "--colprobe", seconds=0.3); c = d["colProbe"]   # (rays, met something drawn, walked through, the fullest cell)
+        check(c[0] > 30000 and c[1] > 2000 and c[2] == 0 and d["colTris"][0] > 200000, "track %d: nothing solid-looking walked through" % t, (c, d["colTris"][0]))
+
+
+@test
+def physics_objects_get_knocked_about():
+    """3.9.13 (the user: physics objects). Bins, crates, cones and oil drums stand about the town (physobj.h: rigid boxes with
+    mass and turn, on the ground and the collider's floors, asleep once settled). Driven into, each kind is thrown well
+    clear and the car only slows a little; walked into on foot, it is shoved along and a cone, a bin or a drum goes over;
+    left alone, nothing moves."""
+    d = sim("--track", 0, "--state", 3, seconds=3); p = d["phys"]   # (how many, awake, moved, toppled, car hits, shoves, blasts, shots, the first's x y z, how far it went)
+    check(p[0] > 100 and p[1] == 0 and p[2] == 0 and p[3] == 0, "placed round the town, standing still", p)
+    for k in range(4):
+        d = sim("--track", 0, "--state", 3, "--physat", -494.6, -196.3, k, "--holdat", "0.2:W:2.2", seconds=9); p = d["phys"]
+        check(p[4] >= 1 and p[11] > 10 and p[1] == 0, "kind %d: driven into, thrown clear, and settled again" % k, p)
+        d = sim("--track", 0, "--state", 3, "--physat", -482.0, -190.3, k, "--press", "0.05:G", "--footat", -486, -190.3, 1.5708, "--holdat", "0.6:W:2.5", seconds=4); p = d["phys"]
+        check(p[5] >= 1 and p[11] > 1.5 and p[4] == 0, "kind %d: walked into, shoved along" % k, p)
+
+
+@test
+def four_jetski_tracks():
+    """4.4 (the user's goal: "7 good car racing tracks, 4 good jetski tracks"). Marine Mayhem and three more, each its own
+    kind of water: Storm Point (open sea, big swells round a headland, a storm), Coral Lagoon (a shallow lagoon: sandbars,
+    reefs, islets) and Harbour Dash (after dark: canals dug through the city). Each about a jetski's minute and a half a
+    lap; the autopilot finishes each race, nothing stuck on a jump's end."""
+    for f, kind in (("storm-point", "storm"), ("coral-lagoon", "lagoon"), ("harbour-dash", "canals")):
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--auto", seconds=400)
+        check(1300 < d["trackLen"] < 2000 and d["finished"] == 1 and d["seaJumps"][2] <= 1, "%s (%s): a jetski lap's length, raced to the finish" % (f, kind), (d["trackLen"], d["finished"], d["seaJumps"]))
+
+
+@test
+def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
+    """4.2 (the user: "the jump wasnt working when placed on a sand bar ... they sit too low in the water and only the end tip
+    is exposed"). On a water track every jump is the jetski's: its foot its depth under the calm water (or on the sand of a
+    bar), its lip its full height above that. Marine Mayhem with twelve jumps on its line: each foot under the water, each
+    lip out of it by the jump's height, and the autopilot flies off them; and jumps across the narrows' sand bar are the
+    jetski's too (they were road ramps there, which a jetski never rides)."""
+    import tempfile
+    src = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read()
+    tmp = tempfile.mkdtemp()
+    on = os.path.join(tmp, "mm-on.fcft"); open(on, "w").write(src + "".join("jump %.2f 0 length 14 height 3 depth 0.3\n" % f for f in (0.05, 0.2, 0.36, 0.52, 0.68, 0.84)))
+    bar = os.path.join(tmp, "mm-bar.fcft"); open(bar, "w").write(src + "".join("jump 0.86 %d length 14 height 3 depth 0.3\n" % l for l in (26, 30, 34, -6, -10)))
+    d = sim("--trackfile", on, "--state", 3, "--auto", seconds=60)
+    r = d["seaRamps"]
+    check(len(r) == 6 and all(abs(q[2] + 0.3) < 0.01 and abs(q[2] + q[3] - 2.7) < 0.01 for q in r), "each foot 0.3 m under the water, each lip 2.7 m out of it", r)
+    check(d["seaJumps"][1] > 0 and d["jskiAirs"] >= 3 and d["seaJumps"][2] <= 1, "the autopilot rides up them and flies off (one clipped side at most: they stand out of the water now)", (d["seaJumps"], d["jskiAirs"]))
+    b = sim("--trackfile", bar, "--state", 3, seconds=0.3)["seaRamps"]
+    check(len(b) == 5 and any(q[4] > -0.6 for q in b), "jumps on the sand bar are the jetski's too", b)
+
+
+@test
+def sound_takes_on_the_place_you_are_in():
+    """4.4 the sound engine: where you stand is sounded out with rays from your ear (foot.h acoustics) and the mixer's
+    reverb and echo follow it (audio.h verb): a shop a short bright room, the undersea tunnel a long hall, a street between
+    buildings a slap of echo, open ground dry. A shot from behind a building comes through quieter and muffled."""
+    import wave, struct
+    def tail(kind):
+        f = os.path.join(tempfile.gettempdir(), "fcf_room%d.wav" % kind)
+        subprocess.run([BIN, "--wav", f, "3"], env=dict(os.environ, FCF_ROOM=str(kind)), capture_output=True, timeout=60)
+        w = wave.open(f); n = w.getnframes(); sr = w.getframerate(); d = struct.unpack("<%dh" % (n * 2), w.readframes(n))
+        def rms(a, b): q = d[int(a * sr) * 2:int(b * sr) * 2]; return (sum(x * x for x in q) / max(1, len(q))) ** 0.5
+        return rms(0.5, 0.53), rms(0.6, 0.9), rms(1.2, 1.8)
+    o, r, t = tail(0), tail(2), tail(3)
+    check(o[0] > 1000 and abs(o[0] - t[0]) < o[0] * 0.2, "the same click in each place", (o, r, t))
+    check(t[1] > r[1] > o[1] * 3 and t[2] > 10 and r[2] < 5, "a tunnel rings on past a second, a room briefly, the open hardly at all", (o, r, t))
+    at = lambda *a: sim("--track", a[0], "--state", 3, *a[1:], seconds=1)["acoustics"]
+    street = at(0, "--press", "0.05:G", "--footat", 27.4, -467.85, 0)
+    shop = at(0, "--press", "0.05:G", "--footat", -176.78, -382.70, 0, "--footy", 10.62)
+    tube = at(4, "--mode", 1, "--press", "0.05:G", "--footat", -32, -467, 0, "--footy", -19)
+    check(street[0] == 1 and street[4] > 0.1 and street[5] >= 4, "between buildings: a street that echoes", street)
+    check(shop[0] == 2, "in a shop: a small room", shop)
+    check(tube[0] == 3 and tube[2] > 1.2 and tube[7] == 1, "in the undersea tunnel: a long hall under a roof", tube)
+    hid = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", 27.4, -467.85, 0, "--sndat", 70, 11, -467.85, seconds=1)["sndOccluded"]
+    seen = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", 27.4, -467.85, 0, "--sndat", 34, 11, -440, seconds=1)["sndOccluded"]
+    check(hid == 1 and seen == 0, "a shot behind the building muffled, one down the street not", (hid, seen))
+
+
+@test
+def enemies_find_their_way_up_and_down_ladders():
+    """4.4 (enemy AI navigation). nav.h builds a Recast/Detour mesh from the town's real geometry (the ground, the
+    buildings, the collider's triangles), with every ladder a two-way link onto its roof. A bot sent from the street to a
+    roof climbs the ladder on its way; one sent from the roof to the street climbs down it."""
+    d = sim("--track", 0, "--state", 3, "--navat", 115, -550, seconds=0.2); n = d["navTest"]   # (polys, ladder links, corners, ladder, end y, roof y, ms)
+    check(n[0] > 200 and n[1] >= 1, "a mesh with ladders in it", n)
+    check(n[3] >= 0 and abs(n[4] - n[5]) < 0.6, "the way to a roof goes by a ladder and ends on the roof", n)
+    for down in (False, True):
+        d = sim("--track", 0, "--state", 3, "--navat", 115, -550, "--navwalk", *(["down"] if down else []), seconds=40)
+        w = d["navWalk"]
+        check(w[0] == 1 and w[4] < 1.0 and d["botLadders"] >= 1, "the bot " + ("climbs down from the roof to the street" if down else "climbs from the street to the roof"), (w, d["botLadders"]))
+
+
+@test
+def interiors_are_fitted_into_the_shops():
+    """4.0 (the user: high quality building interiors, glTF, our own look). The interiors built into the game (src/interior_data.h,
+    from assets/interiors/*.glb made by tools/interiors) are read at start-up (gltf.h, interior.h): the sample grocer's
+    textures go into the façades' array after the walls', its fittings are triangles. The town's builder fits it into
+    every shop big enough: its shell's textures over the room, its fittings in place of the made ones, solid on foot."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2); i = d["interiors"]   # (read, failed, layers, triangles, shops fitted)
+    check(i[0] >= 1 and i[1] == 0 and i[2] >= 8 and i[3] > 1000, "the sample interior read: its textures and fittings", i)
+    check(i[4] >= 3 and d["shopRooms"] >= i[4], "fitted into the shops it fits", (i, d["shopRooms"]))
+    # 4.0 indoors: every shop room is a room to the shaders (shaders.h indoorK: the sky only through its windows, its own
+    # lamps, none of the outside's fog, the eye opened up inside); the 360's compiler is not given it (FCF_GLAPI)
+    check(d["indoorZones"] == d["shopRooms"], "every shop room is indoors to the shaders", (d["indoorZones"], d["shopRooms"]))
+    src = open(os.path.join(ROOT, "src", "shaders.h")).read()
+    check(src.count("#ifdef FCF_GLAPI") >= 6 and "float indoorK(vec3 p)" in src, "indoors: GL only, in the shared shader code", "shaders.h")
+    # 4.1 at play, in a shop you can walk into: the stock room's door swings open as you come and you go through; the light
+    # switch by the street door turns the room's lamps off; the stock (crates, drums) is placed as physics objects
+    p = d["interiorPlay"]   # (doors, opened, switches, toggled, stock)
+    check(p[0] >= 1 and p[2] >= 1 and p[4] >= 3 and p[1] == 0 and p[3] == 0, "doors, switches and stock made, shut and untouched", p)
+    hx, hy, hz, ax, az, dw = d["interiorDoor"]; nx, nz = -az, ax; mx, mz = hx + ax * dw / 2, hz + az * dw / 2
+    sx, sz = mx + nx * 1.7, mz + nz * 1.7   # (1.7 m in front of the door, on the shop side: the side the switch is on)
+    sw = d["interiorSwitch"]
+    if (sw[0] - mx) * nx + (sw[2] - mz) * nz < 0: sx, sz = mx - nx * 1.7, mz - nz * 1.7
+    yaw = math.atan2(mx - sx, mz - sz)
+    w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", sx, sz, yaw, "--footy", hy, "--holdat", "0.6:W:3", seconds=4)
+    side0 = (sx - mx) * nx + (sz - mz) * nz; side1 = (w["mePos"][0] - mx) * nx + (w["mePos"][2] - mz) * nz
+    check(w["interiorPlay"][1] >= 1 and side0 * side1 < 0 and abs(w["mePos"][1] - hy) < 0.3, "the door opened and you went through it", (w["interiorPlay"], w["mePos"], d["interiorDoor"]))
+    w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", sw[0] - sw[3] * 0.4, sw[2] - sw[4] * 0.4, 0, "--footy", hy, seconds=1.5)
+    check(w["interiorPlay"][3] >= 1, "the light switch, walked up to, flicked", (w["interiorPlay"], sw))
+    x, y, z, ix, iz = d["interiorAt"]
+    w = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x + ix * 0.3, z + iz * 0.3, math.atan2(ix, iz), "--footy", y, "--holdat", "0.6:W:4", seconds=5)
+    wx, wy, wz = w["mePos"]
+    check(abs(wy - y) < 0.6 and math.hypot(wx - x, wz - z) < 8, "walked into it: stopped by its fittings, still inside, on its floor", (w["mePos"], d["interiorAt"]))
+
+
+@test
 def render_high_ray_tracing_keeps_its_history():
     """3.9.7 (the user: "high RT is still noisy ... cant be noisy"). Your body is posed and sent to the ray tracer every
     frame; each new mesh used to throw away the denoiser's history (a frame of raw noise), and building it fresh each
@@ -3253,13 +3453,13 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3", True), *at, seconds=9)
     check(d["seaJumps"][0] == 1 and d["seaJumps"][1] > 0 and d["jskiMaxAir"] > 0.3, "lip out of the water: up it and into the air (s)", (d["seaJumps"], d["jskiMaxAir"]))
     check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
-    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 1 depth 1.6", True), *at, seconds=9)   # (4.3: depth is the foot's; the lip is height over it)
     check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
     # 3.8.6 (the user: "i can ride through the jumps") from its tall end it is a steel block: you run into it and stop
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3 reverse", True), *at, seconds=9)
     check(d["seaJumps"][2] >= 1 and d["jskiMaxAir"] < 0.1 and d["jskiPos"][0] < 260, "a jump's end: stopped by it, not through it", (d["seaJumps"], d["jskiMaxAir"], d["jskiPos"]))
     # the swell bares a shallow one now and then: some runs at it fly, some skim
-    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
+    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 1 depth 1.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
     check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
     # a car's landing thuds the camera too (it once came down a frame early and none of the landing ran)
     d = sim("--track", 0, "--state", 3, "--auto", seconds=150)
@@ -3377,11 +3577,11 @@ def bundled_tracks_reach_players_who_had_them_before():
     def run(home): subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x480x24", BIN, "--size", "320", "200", "--frames", "3", "--shot", os.path.join(home, "x.bmp")], env=dict(os.environ, HOME=home), capture_output=True, timeout=120)
     home = tempfile.mkdtemp(); tdir = os.path.join(home, ".fogcityfury", "tracks"); os.makedirs(tdir); open(os.path.join(tdir, ".bundled-2.9.9.21"), "w").close()
     run(home); have = sorted(f for f in os.listdir(tdir) if f.endswith(".fcft"))
-    check(have == ["marine-mayhem.fcft"], "a player from before: only the new one put in", have)
+    check(have == ["coral-lagoon.fcft", "harbour-dash.fcft", "marine-mayhem.fcft", "storm-point.fcft"], "a player from before: only the new ones put in (4.4: three more jetski tracks)", have)
     os.remove(os.path.join(tdir, "marine-mayhem.fcft")); run(home)
     check(not os.path.exists(os.path.join(tdir, "marine-mayhem.fcft")), "deleted: it stays deleted")
     home = tempfile.mkdtemp(); run(home); tdir = os.path.join(home, ".fogcityfury", "tracks")
-    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"], "a new player: all of them")
+    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["coral-lagoon.fcft", "dust-bowl.fcft", "frostbite.fcft", "harbour-dash.fcft", "marine-mayhem.fcft", "storm-point.fcft"], "a new player: all of them")
 
 
 @test
@@ -3526,7 +3726,7 @@ def bundled_tracks_match():
     """2.9.9.21: the desert and ice tracks are baked into the game (src/tracks_bundled.h) and put into the player's
     own tracks folder the first time it runs; the copies must match tracks/. A game run with a fresh HOME gets them."""
     h = open(os.path.join(ROOT, "src", "tracks_bundled.h")).read()
-    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"):
+    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft", "storm-point.fcft", "coral-lagoon.fcft", "harbour-dash.fcft"):
         t = open(os.path.join(ROOT, "tracks", f)).read()
         check(('{ "%s", R"FCFT(' % f) + t + ')FCFT" }' in h, "%s baked in, the same as tracks/%s" % (f, f))
     home = tempfile.mkdtemp(); env = dict(os.environ, HOME=home)

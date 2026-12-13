@@ -77,7 +77,18 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.10.24 | Reload animations (the user's ask of 2026-12-04; the weapon wheel left out at his word) and the cars' bodies tessellated on HIGH (was part of the 3.6.10.5 row's plan) | a reload's magazine out and in; a car's curves cut finer near the camera (small on HIGH's already fine bodies) | done |
 | 3.6.10.25 | The user's asks of 2026-12-04: ramps and jumps crafted with flowers; a jetski on Bayside Breaker's lake in free roam (his own licensed model baked privately, never committed: 3DLowPoly's licence allows it only inside a compiled game); the track select faster (the first part of 3.6.9.3: previews kept packed in memory) | a ramp built and jumped; the jetski ridden; a flicked-back preview from memory | done (online roam has neither ramps nor the jetski yet; the 360's flick times want its log) |
 | 3.6.10.26 | The user's asks of 2026-12-04 evening: the jetski buoyant, not stiff; random waves per lap like Wave Race; a 3-2-1 start once lined up; the rider natural; the hull's reflection | the course raced with the countdown, new waves each lap, airs off them | done (next if wanted: Kerner's whole-hull buoyancy; leaning, wipeouts) |
-| 3.9.7 | Clean ray tracing, on Windows too; the jetski rider | the body refitted in place for the rays, Windows traces, the rider on the seat holding the grips | done. Next: the 360 through the Xenia gate; the pack's pistol clips for the upper body; rooms above the shops; the two older roaming tests that fail (in your car from Marine Mayhem's walk) |
+| 4.3 | Jetski jumps that work | standing out of the water, on sand bars too | done. Next (4.4, the user's order): the tracks (the audit: all sound; the user's notes; three new jetski tracks), AI navigation, a sound engine; then interiors for every building with light probes |
+| 4.2 | High ray tracing better than Medium; roofs steady | the bounce as soft light of its own; roofs drawn once | done |
+| 4.1 | Building interiors | shops with real interiors, lit as rooms, doors, switches, stock; less ray tracing flicker | done |
+| 3.9.15 | Quake 2 maps never lit | evenly lit, not rainbow noise | done |
+| 3.9.14 | Ray tracing denoised across the picture | a spatial pass after the temporal one | done |
+| 3.9.13 | Physics objects | bins, crates, drums and cones knocked about | done |
+| 3.9.12 | Collision everywhere | the whole drawn world solid on foot | done |
+| 3.9.11 | The portal shop marked | a column of light over it | done |
+| 3.9.10 | Quake 2 levels that work | doors, buttons, lifts, triggers, water and its light | done |
+| 3.9.9 | A Quake 2 level through a shop portal | your own Quake 2's maps, drawn and walked | done |
+| 3.9.8 | The triangle collider | rocks and trunks solid, climbed and stood on, by their shape | done |
+| 3.9.7 | Clean ray tracing, on Windows too; the jetski rider | the body refitted in place for the rays, Windows traces, the rider on the seat holding the grips | done |
 | 3.9.6 | The rocket launcher | the grenade launcher fires rockets, from the car's own count | done |
 | 3.9.5 | Fixes and the town's ground | clean high ray tracing, a natural carry, ladders both ways, open shop doors, the ground laid from the buildings | done |
 | 3.9.4 | Weapon handling, ladders, boardwalks | both hands on the gun, carried one-handed at a run, gripping fingers, the body's traced shadow; ladders and rooftop boardwalks | done |

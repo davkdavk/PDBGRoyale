@@ -44,18 +44,52 @@ static void rtFeed(V3 cam) {
     rt::setSea(!W.space && W.water.n > 0, tideNow(T));   // (3.7.1 the refraction's sea level)
 }
 #endif
+// 4.0 indoors: the rooms nearest the camera and the lamps inside them, for shaders.h's indoorK and indoorLight
+static int g_zoneN = 0, g_ilN = 0; static float g_zone[8][12], g_il[8][7], g_camIn = 0; static int g_zoneGen = -1; static V3 g_zoneCam(1e9f, 0, 0); static size_t g_zoneNeon = 0;   // (g_il: x y z range r g b)
+static bool inZone(const float* z, V3 p, float pad) { float dx = p.x - z[0], dz = p.z - z[2]; float lx = dx * z[7] + dz * z[8], lz = dx * z[9] + dz * z[10];
+    return fabsf(lx) < z[3] + pad && fabsf(lz) < z[4] + pad && p.y > z[5] - 0.3f && p.y < z[6] + 0.3f; }
+static void pickIndoors(V3 cam) {
+    static int lastEpoch = -1; if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f && lastEpoch == g_zoneEpoch) return; lastEpoch = g_zoneEpoch; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
+#ifndef FCF_GFX_XSDK
+    const std::vector<float>& Z = W.zones; std::vector<std::pair<float, int>> near;
+    for (size_t i = 0; i + 10 < Z.size(); i += 11) { float d = hypotf(Z[i] - cam.x, Z[i + 2] - cam.z) - std::max(Z[i + 3], Z[i + 4]); if (d < 60) near.push_back({ d, (int)i }); }
+    std::sort(near.begin(), near.end());
+    static int zIdx[8]; for (size_t k = 0; k < near.size() && g_zoneN < 8; k++) { zIdx[g_zoneN] = near[k].second / 11; memcpy(g_zone[g_zoneN], &Z[near[k].second], 11 * sizeof(float)); if (inZone(g_zone[g_zoneN], cam, 0.1f)) g_camIn = 1; g_zoneN++; }
+    std::vector<std::pair<float, int>> lam;
+    for (size_t i = 0; i + 5 < W.neon.size(); i += 6) { V3 lp(W.neon[i], W.neon[i + 1], W.neon[i + 2]); float d = len(lp - cam); if (d > 40) continue;
+        int in = -1; for (int z = 0; z < g_zoneN && in < 0; z++) if (inZone(g_zone[z], lp, 0.05f)) in = zIdx[z]; if (in >= 0 && !(in < (int)g_zoneOff.size() && g_zoneOff[in])) lam.push_back({ d, (int)i }); }   // (4.1 not a room whose switch is off)
+    std::sort(lam.begin(), lam.end());
+    if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
+    for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 8.0f; o[4] = n[3] * 3.4f; o[5] = n[4] * 3.4f; o[6] = n[5] * 3.4f; }
+#endif
+}
+static void setIndoors(Prog& p) {
+#ifndef FCF_GFX_XSDK
+    char nm[24]; p.i1("uZones", g_zoneN); p.i1("uILights", g_ilN); p.f1("uCamIn", getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) == 2 ? 2.0f : g_camIn);
+    for (int i = 0; i < g_zoneN; i++) { const float* z = g_zone[i];
+        snprintf(nm, sizeof nm, "uZoneA[%d]", i); p.v4(nm, z[0], z[1], z[2], z[3]); snprintf(nm, sizeof nm, "uZoneB[%d]", i); p.v4(nm, z[4], z[5], z[6], 0);
+        snprintf(nm, sizeof nm, "uZoneC[%d]", i); p.v4(nm, z[7], z[8], z[9], z[10]); }
+    for (int i = 0; i < g_ilN; i++) { const float* l = g_il[i]; snprintf(nm, sizeof nm, "uILP[%d]", i); p.v4(nm, l[0], l[1], l[2], l[3]); snprintf(nm, sizeof nm, "uILC[%d]", i); p.v4(nm, l[4], l[5], l[6], 0); }
+#else
+    (void)p;
+#endif
+}
 static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
     const TrackDef& d = *W.def; const WxDef& w = wx(); p.use(); p.m4("uVP", VP); p.m4("uModel", ident());
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
 #else
-    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f);   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f); p.f1("uIntBase", (float)facade::INT0); pickIndoors(cam); setIndoors(p);
+#ifndef FCF_GFX_XSDK
+    p.f1("uRtBounce", (rt::features() & 2) ? 1.0f : 0.0f);
+#endif   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
 #endif   // (3.6.10.57 the façades; unit 10: none of the world's other samplers, and the post pass's scope picture there is another program)
     float lum = (d.skyHor.x + d.skyHor.y + d.skyHor.z) / 3;
     float bolt = boltFlash * (fmodf(T * 19, 1) < 0.65f ? 1.0f : 0.3f);   // lightning flickers
     V3 grey(lum * 0.85f, lum * 0.88f, lum * 0.95f), sunC = d.sunCol * w.sun + V3(1.0f, 1.0f, 1.1f) * bolt * 3.5f;
     V3 skyT = d.skyTop * (1 - w.grey) + grey * (w.grey * 0.85f), skyH = d.skyHor * (1 - w.grey) + grey * w.grey;
     p.v3("uSunDir", d.sun); p.v3("uSunCol", sunC * (1 - 0.35f * w.grey)); p.v3("uSkyTop", skyT + V3(0.25f, 0.25f, 0.32f) * bolt); p.v3("uSkyHor", skyH + V3(0.25f, 0.25f, 0.32f) * bolt);
+    { V3 lc; if (q2light(lc)) { p.v3("uSunDir", norm(V3(0.3f, 1, 0.2f))); p.v3("uSunCol", lc * 0.55f); p.v3("uSkyTop", lc * 0.45f); p.v3("uSkyHor", lc * 0.45f); } }   // (3.9.10 in a Quake 2 level: lit by its light where you stand, not the town's sun and sky)
     p.f1("uWet", w.wet); p.f1("uRain", w.rain); p.f1("uOvercast", w.grey); p.f1("uFogNoise", weather == W_FOG ? 1.0f : w.rain > 0 ? 0.4f : 0.0f); p.f1("uBoltI", bolt); p.v3("uBoltDir", boltDir);
     p.i1("uDetail", 6); if (p.has("uCarTex")) p.i1("uCarTex", 9);
     if (p.has("uBase")) { p.i1("uBase", 11); p.i1("uNrm", 12); p.i1("uMR", 13); }   // (3.4 a HIGH-detail model's textures)
@@ -304,7 +338,7 @@ static void drawCars(Prog& p, bool lit, bool withPlayer) {
     mini::drawBlooms(p, lit, T); craft::draw(p, lit); jet::draw(p, lit);
     if (br::on) for (size_t k = 0; k < br::vehs.size(); k++) {   // (Pub Dick's BG: the jetskis at the shore, and the ones the others ride)
         const br::Veh& v = br::vehs[k]; if (v.kind != br::V_SKI || (int)k == br::myVeh || flatDist(v.p, camPos) > 500) continue; if (!jet::meshBuilt) jet::buildMesh();
-        float y = v.rider < 0 ? seaY(v.p.x, v.p.z, T, W.seaAmp(v.p.x, v.p.z)) - 0.2f : v.p.y; p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(translate(V3(v.p.x, y, v.p.z)), rotY(v.yaw))); jet::mesh.draw(); } marine::drawCourse(p, lit); portal::draw(p, lit);
+        float y = v.rider < 0 ? seaY(v.p.x, v.p.z, T, W.seaAmp(v.p.x, v.p.z)) - 0.2f : v.p.y; p.v3("uPaint", V3(1, 1, 1)); p.m4("uModel", mul(translate(V3(v.p.x, y, v.p.z)), rotY(v.yaw))); jet::mesh.draw(); } marine::drawCourse(p, lit); portal::draw(p, lit); q2drawPortals(p, lit); physDraw(p, lit); interiorDraw(p, lit);
     netRoamDraw(p, lit);
     for (int u = 0; u < mech::count(); u++)
         if (!lit || len(mech::unit[u].at - camPos) < 900) mech::draw(mech::unit[u], u, p, lit, mechT);
@@ -489,6 +523,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         sky.v3("uCamR", V3(V.m[0], V.m[4], V.m[8])); sky.v3("uCamU", V3(V.m[1], V.m[5], V.m[9])); sky.v3("uCamF", V3(-V.m[2], -V.m[6], -V.m[10])); sky.f2("uTan", 1 / P.m[0], 1 / P.m[5]);
         gfx::drawFull(); gfx::depthTest(true); gfx::depthWrite(true);
     }
+    if (mainPass) q2draw(VP, cam);   // 3.9.9 a Quake 2 level, if you are in it (q2level.h): drawn its own way
     if (DRAW_MASK & (DM_TERRAIN|DM_PROPS)) {
         traceDraw("terrain+props");
 #if defined(FCF_GFX_XSDK) || defined(FCF_CHUNKS)
@@ -749,7 +784,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         setCommon(pCar, VP, cam, hdr); pCar.v3("uSkyHor", V3(0.03f, 0.20f, 0.27f)); pCar.f1("uFogDen", 0.03f); drawFish(pCar); setCommon(pCar, VP, cam, hdr);
         gfx::blend(gfx::B_ALPHA);
     }
-    if ((DRAW_MASK & DM_EFFECTS) && mainPass && (!parts.empty() || jetdrop::fxOn() || portal::fxOn())) {
+    if ((DRAW_MASK & DM_EFFECTS) && mainPass && (!parts.empty() || jetdrop::fxOn() || portal::fxOn() || q2fxOn())) {
         traceDraw("particles");
         V3 R(V.m[0], V.m[4], V.m[8]), U(V.m[1], V.m[5], V.m[9]), F(-V.m[2], -V.m[6], -V.m[10]); static std::vector<float> pv; pv.clear();
         for (auto& p : parts) {
@@ -767,7 +802,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
             float vs = p.stretch > 0 ? RAIN_V : 1.0f;
             for (int k = 0; k < 6; k++) { V3 q = p.p + pr * cu[k] + pu * (cv[k] + off); float d[11] = { q.x, q.y, q.z, cu[k], cv[k] * vs, p.col.x, p.col.y, p.col.z, a, p.seed, p.add }; pv.insert(pv.end(), d, d + 11); }
         }
-        jetdrop::fxQuads(pv, R, U, cam); portal::fxQuads(pv, R, U, cam);   // (3.6.10.45 free roam's portal: its vortex)   // (2.9: the snipers' lasers, the charge at a mini Warden's muzzle)
+        jetdrop::fxQuads(pv, R, U, cam); portal::fxQuads(pv, R, U, cam); q2fx(pv, R, U);   // (3.6.10.45 free roam's portal: its vortex)   // (2.9: the snipers' lasers, the charge at a mini Warden's muzzle)
         setCommon(pPart, VP, cam, hdr); gfx::blend(gfx::B_PREMUL); gfx::depthWrite(false);
         gfx::data(partBuf, pv.data(), pv.size() * 4, true);
         gfx::draw(partBuf, 0, (int)(pv.size() / 11)); gfx::depthWrite(true);

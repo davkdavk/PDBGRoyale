@@ -180,7 +180,7 @@ static void mgFire(M& m, float dt) {
     V3 side = yawRight(m.yaw) * ((m.mgSeq % 2) ? 1.0f : -1.0f) * (1.2f + 1.6f * hf(m.id, m.mgSeq + 77));
     tracer(o, hit ? lead : o + norm(lead + side - o) * std::min(L + 12, rayWorld(o, norm(lead + side - o), L + 12, false)), V3(4, 1.6f, 0.6f));
     sfx(o, 2300, 0.05f, 0.32f, 1, -1500);
-    if (hit) { mgHits++; damageCar(2.2f); shake = std::max(shake, 0.12f); sfx(player.pos, 900, 0.05f, 0.25f, 1, -500); }
+    if (hit) { mgHits++; dmgKindNow = 3; damageCar(2.2f); dmgKindNow = 0; shake = std::max(shake, 0.12f); sfx(player.pos, 900, 0.05f, 0.25f, 1, -500); }
 }
 static void kill(int idx, V3 dir);
 // 2.9.9.15 a car (yours or a bot's) at more than 25 km/h runs one down that's on the ground (a race's minis: no

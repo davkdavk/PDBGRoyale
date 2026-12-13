@@ -1,0 +1,23 @@
+fcft 1
+name    STORM POINT
+sub     OPEN SEA - BIG SWELLS ROUND THE HEADLAND
+seed    211
+land    base 8  noise 2.6  radius 380  city 0.70
+sky     top 0.22 0.27 0.34  horizon 0.52 0.56 0.60  fog 0.0011
+sun     dir -0.50 0.35 0.30  colour 1.6 1.55 1.5
+night   0
+song    7
+weather storm
+waves   2.4
+road    0 -235  165 -190  260 -30  235 150  100 260  -80 280  -240 210  -280 30  -210 -165
+island  0 0 150
+island  -210 190 55
+islet  190 210  radius 18  lighthouse
+sea     default fast
+sea  0 -235  radius 65  calm
+jump    0.15 0  length 16  height 3.5  depth 0.3
+jump    0.40 0  length 16  height 3.5  depth 0.3
+jump    0.65 0  length 16  height 3.5  depth 0.3
+jump    0.88 0  length 16  height 3.5  depth 0.3
+wardens 0
+water

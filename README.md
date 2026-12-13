@@ -18,6 +18,19 @@ Four islands in rotation (Hilltop Heights, Bayside Breaker, Lagoon Loop, Harbour
 Android and the **Xbox 360**, on the A12 Engine. It is a fork of [Fog City Fury](https://github.com/davkdavk/fogcityfury),
 and keeps its guns, its people on foot and its islands.
 
+## What's new in 0.67
+
+The engine brought up to **Fog City Fury 4.4**:
+
+- **The whole world is solid on foot:** rocks and tree trunks you can climb and stand on, and everything that is drawn
+  stops you.
+- **Things to knock about:** bins, crates, drums and cones, shot or run into.
+- **Shops with real interiors**, lit as rooms, with stock rooms and light switches.
+- **A new sound engine:** reverb and echo by where you are, walls muffling what is behind them, far sounds arriving
+  late, a levelled mix.
+- **Ray tracing** denoised across the picture, better on High, and no flicker on roofs and walls.
+- **Bots climb ladders,** up and down.
+
 ## What's new in 0.66
 
 The engine brought up to **Fog City Fury 3.9.7**:
