@@ -918,6 +918,7 @@ int main(int argc, char** argv) { interior::init();
         else if (a == "--physat" && i + 3 < argc) { phys::testAt[0] = (float)atof(argv[i + 1]); phys::testAt[1] = (float)atof(argv[i + 2]); phys::testAt[2] = (float)atoi(argv[i + 3]); i += 3; }   // (3.9.13 tests: a physics object there first: X Z KIND)
         else if (a == "--colprobe") { W.keepProps = true; colProbeOn = true; }   // (3.9.12 what a body walks through)
         else if (a == "--footat" && i + 3 < argc) { footAtX = (float)atof(argv[i + 1]); footAtZ = (float)atof(argv[i + 2]); footAtYaw = (float)atof(argv[i + 3]); i += 3; }   // (3.9.4 out of the car you stand here, facing this way: tests)   // (3.9.0 the old run-up and arcing turns, to compare)
+        else if (a == "--lens" && i + 1 < argc) { cliLens = std::max(0, std::min(2, atoi(argv[++i]))); }   // (4.5.3 the chase camera's lens: 0 wide, 1 normal, 2 narrow)
         else if (a == "--noprobes") g_noProbes = true;   // (4.4 the rooms' light probes off, to compare)
         else if (a == "--nofar") g_noFar = true; else if (a == "--capnow") capWant = true; else if (a == "--wxscript") g_wxAlways = true;   // (3.7.1 no far shadow map, to compare)
         else if (a == "--nowalls") g_noWalls = true;   // (3.6.10.21 HIGH with plain walls, to compare)

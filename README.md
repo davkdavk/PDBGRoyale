@@ -92,15 +92,11 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 4.5.2
+## What's new in 4.5.3
 
-- **Cars sit on wet roads.** In the rain the road mirrored the bright sky right under each car, so it looked like it
-  was floating on a sheet of light. Under a car the water now reflects its dark underside.
-- **Cars sit on the road.** Each car has a soft contact shadow round its footprint, so its wheels sit on the ground
-  instead of over a small shadow in the middle.
-- **Ray tracing works again.** The first 4.5.2 set two of its new shader values before the shader was in use. That left
-  an error behind that the ray tracer took for its own, and it turned itself off ("NOT ON THIS MACHINE"). Fixed, and
-  the ray tracer no longer takes another part's error for its own.
+- **A camera lens option** (Options, video page, CAMERA LENS). The chase camera's lens is now NORMAL by default, a
+  little narrower than before, and the camera sits a little further back, so the car stays about the same size on the
+  screen while the town round it looks bigger. WIDE is the old look; NARROW goes further.
 
 ## For developers and AI models
 

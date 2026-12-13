@@ -186,18 +186,19 @@ static void drawHUD() {
             }
             if (!touchOn) ui.text(Wd / 2, 640, 2.2f, white, P("UP / DOWN: SETTING    LEFT / RIGHT: CHANGE    TAB: AUDIO    ESC: BACK", "{DPAD} PICK AND CHANGE    {LB} {RB} OTHER PAGES    {B} BACK"), 1);
         } else {
-            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD", "RAY TRACED LIGHTING" };
+            char v[NVIDROWS][48]; static const char* nm[NVIDROWS] = { "DISPLAY", "RESOLUTION", "ANTI-ALIASING", "ANISOTROPIC FILTERING", "VSYNC", "BRIGHTNESS", "WATER RINGS", "SPLASH MIST", "GRASS", "DETAIL", "MOTION BLUR", "DEPTH OF FIELD", "RAY TRACED LIGHTING", "CAMERA LENS" };
             static const char* help[NVIDROWS] = {"F11 SWITCHES THIS AT ANY TIME", "", "MSAA: SMOOTHS THE EDGES OF CARS AND BUILDINGS",
                     "KEEPS THE ROAD AND GROUND SHARP INTO THE DISTANCE", "OFF: NO FRAME-RATE CAP, MAY TEAR",
                     "LOWER IT IF THE PICTURE LOOKS WASHED OUT (100%: THE OLD LOOK)",
                     "THE SIZE OF THE RINGS THAT CARS AND SPLASHES LEAVE ON THE WATER", "HOW MUCH SPRAY GOES UP WHEN SOMETHING LANDS IN THE WATER",
                     "HOW THICK THE GRASS GROWS (TURN IT DOWN ON A SLOW MACHINE)",
                     "HIGH: REAL TEXTURES ON THE GUNS. LEAN: PAINTED-ON COLOURS (FASTER)",
-                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)", ""};
+                    "THE WORLD SMEARS AS THE CAMERA SWINGS AND RUSHES PAST", "THE BACKGROUND SOFT WHEN THE CAMERA LINGERS: MENUS, PAUSE, AIMING (OPENGL 4)", "", "BEHIND THE CAR: NARROWER FROM FURTHER BACK MAKES THE TOWN LOOK BIGGER"};
             static const char* rtHelp[4] = { "SHADOW MAP: WORKS ON EVERY GPU", "SUN SHADOWS TRACED AT HALF RESOLUTION", "FULL SHADOWS, CONTACT SHADOWS, LAMPS NEON AND HEADLIGHTS CAST SHADOWS", "ALL OF MEDIUM, PLUS LIGHT BOUNCING OFF SURFACES" };   // (3.7)
             if (rt::available()) snprintf(v[12], 48, "%s", RT_PRESET_NAME[rt::preset()]); else snprintf(v[12], 48, "NOT ON THIS MACHINE");
             snprintf(v[9], 48, "%s", !detailCanHigh ? "LEAN (THIS MACHINE)" : optDetail ? "HIGH" : "LEAN");
             snprintf(v[10], 48, "%s", optMB == 2 ? "HIGH" : optMB ? "LOW" : "OFF"); snprintf(v[11], 48, "%s", !depthCopyOK() ? "NOT ON THIS MACHINE" : optDof ? "ON" : "OFF");
+            snprintf(v[13], 48, "%s", optLens == 0 ? "WIDE" : optLens == 2 ? "NARROW" : "NORMAL");
             snprintf(v[0], 48, "%s", vidFull ? "FULL SCREEN" : "WINDOW"); snprintf(v[1], 48, "%d X %d", vidW, vidH);
             if (vidAA > 0) snprintf(v[2], 48, "%dX MSAA", vidAA); else snprintf(v[2], 48, "OFF");
             if (maxAF <= 1) snprintf(v[3], 48, "NOT SUPPORTED"); else if (vidAF > 1) snprintf(v[3], 48, "%dX", vidAF); else snprintf(v[3], 48, "OFF");
@@ -587,6 +588,8 @@ static void render(int fbw, int fbh) {
         // a long jump: back and up, looking down at where it lands
         camAir += ((!player.grounded && !player.dead && player.airT > 0.3f ? smooth(0.3f, 0.9f, player.airT) : 0.0f) - camAir) * (1 - expf(-(player.grounded ? 6.0f : 2.5f) * dt));
         V3 cf(sinf(camYaw), 0, cosf(camYaw)), cs(cosf(camYaw), 0, -sinf(camYaw)); float dist = (camMode == 1 ? 10.5f : 6.4f) + sp * 0.02f + camLag + camAir * 3.5f, hgt = (camMode == 1 ? 4.2f : 2.2f) + camAir * 2.2f;
+        if (cliLens >= 0) optLens = cliLens;
+        { const float lk = optLens == 0 ? 1.0f : optLens == 1 ? 1.16f : 1.36f; dist *= lk; hgt *= lk; }   // (4.5.3 the lens: back out as far as it narrows, tan 32 / tan of half the new angle)
         if (camMode == 2 && state != TITLE) { camPos = player.pos + V3(0, 1.25f + (player.type == 2 ? 0.7f : 0) + player.heave, 0) + f * 0.4f; camTgt = camPos + f * 10 + V3(0, sinf(player.pitch) * 10 - 0.6f, 0); }
         else {
             V3 w2 = player.pos - cf * dist + cs * (camSlide * 2.2f) + V3(0, hgt, 0); camPos.x = w2.x; camPos.z = w2.z; camPos.y += (w2.y - camPos.y) * (1 - expf(-9 * dt)); if (fabsf(camPos.y - w2.y) > 10) camPos.y = w2.y;   // (3.6.10.60 out to the slide's outside)
@@ -599,7 +602,8 @@ static void render(int fbw, int fbh) {
             }
             if (W.dry(player.pos.x, player.pos.z)) keepInTube(camPos);   // in the tunnel: the camera stays inside it (or it sees the world from outside the glass)
         }
-        fov = 64 + clampf(sp / 75, 0, 1) * 22 + fovKick + fabsf(camSlide) * 5 + camAir * 6;
+        { const float base = optLens == 0 ? 64.0f : optLens == 1 ? 54.0f : 46.0f, rush = optLens == 0 ? 22.0f : optLens == 1 ? 17.0f : 13.0f;   // (4.5.3 the lens)
+          fov = base + clampf(sp / 75, 0, 1) * rush + (fovKick + fabsf(camSlide) * 5 + camAir * 6) * base / 64; }
         float amp = shake * 0.25f + smooth(0.8f, 1.0f, sp / S.top) * 0.018f + (player.offroad && player.grounded ? clampf(sp / 40, 0, 1) * 0.03f : 0);
         eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * amp + V3(0, camDip, 0); upv = norm(V3(0, 1, 0) + cs * camRoll); chase = true;
         if (footView()) { footCamera(camPos, camTgt, upv, fov, dt); eye = camPos + V3(camRng.r(-1, 1), camRng.r(-1, 1), camRng.r(-1, 1)) * (shake * 0.25f); }   // on foot: over the shoulder

@@ -82,7 +82,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 4.4.1 | Lobbies with floors, not blue | the floor over the ground, no grass, the walls fully indoors | done |
 | 4.5 | Real rooms on every floor; lobbies fixed | rooms behind every street window; lobbies enterable, clean, not blue | done |
 | 4.5.1 | More resolutions | 4:3, 5:4, 16:10, ultrawide | done |
-| 4.5.2 | Cars grounded on wet roads | no sky reflected under a car | done. Next (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
+| 4.5.2 | Cars grounded on wet roads | no sky reflected under a car | done |
+| 4.5.3 | A camera lens option | the town looks its size next to the car | done. Next: the user's verdict on the lens; then 4.6 bigger buildings (blocks about 1.4 times, 3.3 m storeys, more windows), then 4.7 walkable upper floors. Later (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
 | 4.2 | High ray tracing better than Medium; roofs steady | the bounce as soft light of its own; roofs drawn once | done |
 | 4.1 | Building interiors | shops with real interiors, lit as rooms, doors, switches, stock; less ray tracing flicker | done |
 | 3.9.15 | Quake 2 maps never lit | evenly lit, not rainbow noise | done |

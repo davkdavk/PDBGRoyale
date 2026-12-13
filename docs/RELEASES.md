@@ -2,6 +2,16 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.5.2
+
+- **Cars sit on wet roads.** In the rain the road mirrored the bright sky right under each car, so it looked like it
+  was floating on a sheet of light. Under a car the water now reflects its dark underside.
+- **Cars sit on the road.** Each car has a soft contact shadow round its footprint, so its wheels sit on the ground
+  instead of over a small shadow in the middle.
+- **Ray tracing works again.** The first 4.5.2 set two of its new shader values before the shader was in use. That left
+  an error behind that the ray tracer took for its own, and it turned itself off ("NOT ON THIS MACHINE"). Fixed, and
+  the ray tracer no longer takes another part's error for its own.
+
 ## What's new in 4.5.1
 
 - **More screen resolutions.** The list had only widescreen 16:9 sizes. It now has 4:3, 5:4 (1280x1024), 16:10 and
