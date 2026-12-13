@@ -92,23 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 4.4
+## What's new in 4.4.1
 
-- **Every building has a ground floor you can walk into.** Offices and blocks of flats have a lobby behind a door on
-  the street: a reception desk, sofas, plants, lift doors and ceiling lights. Warehouses have a hall with pallet racking
-  and crates. On Fog City's main track that is over 150 rooms. They are solid to walk round, bots can find their way
-  in, and they are lit and sound like rooms.
-- **Light probes indoors.** Each room near you keeps four light probes that hold the light of its lamps bounced off
-  the floor, walls and ceiling, and the daylight coming in through its front. Rooms are lit softly from them, at every
-  ray tracing setting. On High, the traced bounce light takes over.
-- **A new sound engine.** Where you stand changes how things sound: a shop is a small bright room, a tunnel a long
-  echoing hall, a street between buildings gives a slap of echo, open ground is dry. Shots and engines behind a
-  building come through quieter and muffled. A sound to one side reaches your far ear a fraction later and duller. The
-  music dips a little under loud gunfire, and the mix is levelled so a fire-fight doesn't turn to mush.
-- **Enemies climb ladders.** Bots on foot now find their way onto rooftops by ladder and back down again.
-- **Three new jetski tracks:** Storm Point, Coral Lagoon and Harbour Dash, each about 1.6 km. With Marine Mayhem
-  that makes four.
-- **Fixes.** The faint stripes on interior walls (the distant shadow map) are gone, in the shops too.
+- **Lobbies have a proper floor.** Where the ground rose inside a building it showed through the lobby's floor, grass
+  and all. The floor now sits over the highest ground in the room, and no grass grows indoors.
+- **Lobbies are no longer blue and speckled.** Their walls were treated as half outdoors, so the sky's blue, the sun's
+  shadow map and the ray tracer's noisy guesses showed on them. A room's own walls now count as fully inside: lit by
+  its lamps and light probes, a warm white.
 
 ## For developers and AI models
 

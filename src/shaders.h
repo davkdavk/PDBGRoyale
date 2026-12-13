@@ -413,7 +413,7 @@ float indoorK(vec3 p){
     vec3 d = p - uZoneA[i].xyz; float lx = dot(d.xz, uZoneC[i].xy), lz = dot(d.xz, uZoneC[i].zw);
     float e = max(abs(lx) - uZoneA[i].w, abs(lz) - uZoneB[i].x);
     float v = step(uZoneB[i].y - 0.3, p.y)*step(p.y, uZoneB[i].z + 0.3);
-    k = max(k, smoothstep(0.2, -0.2, e)*v); }
+    k = max(k, smoothstep(0.3, 0.05, e)*v); }   // (4.4 a room's own walls fully inside it: half in, the sun striped them)
   return k;
 }
 vec3 indoorLight(vec3 p, vec3 n){
@@ -487,6 +487,7 @@ vec3 indoorAmb(vec3 a, vec3 n){   // (inside: the sky only through the windows, 
 float shadow(vec3 wp, vec3 n){
 #ifdef FCF_GLAPI
   gWP = wp; gIn = uZones > 0 ? indoorK(wp) : 0.0;
+  if(gIn > 0.5){ gSun = 0.0; return 0.0; }   // (4.4 well inside a room: no sun, and not the ray tracer's speckled guess at it; the probes and lamps light it)
 #endif
 )" FCF_GLSL_RT_SHADOW R"(
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;

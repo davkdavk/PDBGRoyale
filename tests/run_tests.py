@@ -2972,7 +2972,7 @@ def interiors_are_fitted_into_the_shops():
     check(i[4] >= 3 and d["shopRooms"] >= i[4], "fitted into the shops it fits", (i, d["shopRooms"]))
     # 4.0 indoors: every shop room is a room to the shaders (shaders.h indoorK: the sky only through its windows, its own
     # lamps, none of the outside's fog, the eye opened up inside); the 360's compiler is not given it (FCF_GLAPI)
-    check(d["indoorZones"] == d["shopRooms"], "every shop room is indoors to the shaders", (d["indoorZones"], d["shopRooms"]))
+    check(d["indoorZones"] == d["shopRooms"] + d["walkIns"][0] + d["walkIns"][1], "every shop room is indoors to the shaders (4.4 and every lobby and hall)", (d["indoorZones"], d["shopRooms"], d["walkIns"]))
     src = open(os.path.join(ROOT, "src", "shaders.h")).read()
     check(src.count("#ifdef FCF_GLAPI") >= 6 and "float indoorK(vec3 p)" in src, "indoors: GL only, in the shared shader code", "shaders.h")
     # 4.1 at play, in a shop you can walk into: the stock room's door swings open as you come and you go through; the light

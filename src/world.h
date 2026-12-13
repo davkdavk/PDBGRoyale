@@ -936,6 +936,8 @@ struct World {
     bool grassAt(float x, float z, V3& col, float& y, float* mow = nullptr) const {
         if (flat || space || desert() || icy() || fabsf(x) > HALF - 8 || fabsf(z) > HALF - 8) return false;
         y = H(x, z); float d = RD(x, z); if (y < 2.3f || d < ROADW + 1.3f || excluded(x, z, 3) || (!shoreD.empty() && sampleGrid(shoreD, x, z) < BEACH + 3)) return false;
+        for (size_t q = 0; q + 11 <= zones.size(); q += 11) { const float* Z = &zones[q]; float dx = x - Z[0], dz = z - Z[2]; if (fabsf(dx) > Z[3] + Z[4] + 0.5f || fabsf(dz) > Z[3] + Z[4] + 0.5f) continue;   // (4.4 not in a room)
+            if (fabsf(dx * Z[7] + dz * Z[8]) < Z[3] + 0.3f && fabsf(dx * Z[9] + dz * Z[10]) < Z[4] + 0.3f) return false; }
         bool verge = false;
         if (city(x, z)) { if (d > 13.4f || !pavedGround(x, z) || !openStrip(x, z)) return false; verge = true; }   // in town: only the verge along the main road
         else if (d < ROADW + 6.5f) return false;                                                                   // out of town: the gravel shoulder
@@ -1752,9 +1754,9 @@ struct World {
                 if (!pick) continue; V3 O = ctr + n * h;
                 float g0 = H(O.x + n.x * 2, O.z + n.z * 2), rd = RD(O.x + n.x * 3, O.z + n.z * 3); bool ok = g0 > -0.3f;   // (not over the sea)
                 for (float d = 0.8f; d <= 3.2f && ok; d += 1.2f) for (float sx = -1.2f; sx <= 1.2f && ok; sx += 1.2f) { V3 p = O + n * d + a * sx; if (fabsf(H(p.x, p.z) - g0) > 0.5f || inAnyBox(outs, p.x, p.z, g0 + 1.0f, 0.3f, (int)k)) ok = false; }
-                for (float d = 0.5f; d <= pick->fitD + 0.3f && ok; d += pick->fitD * 0.5f - 0.1f) for (float sx = -0.5f; sx <= 0.5f && ok; sx += 0.5f) { V3 p = O - n * d + a * (sx * pick->fitW); if (fabsf(H(p.x, p.z) - g0) > 0.4f) ok = false; }   // (level inside too)
+                float top = g0; for (float d = 0.3f; d <= pick->fitD + 0.4f && ok; d += 0.8f) for (float sx = -0.5f; sx <= 0.501f && ok; sx += 0.125f) { V3 p = O - n * d + a * (sx * pick->fitW); float hh = H(p.x, p.z); top = std::max(top, hh); if (fabsf(hh - g0) > 0.35f) ok = false; }   // (level inside too; its floor over the highest of the ground in it)
                 for (const Ladder& L : ladders) if (ok && (L.x - O.x) * (L.x - O.x) + (L.z - O.z) * (L.z - O.z) < (A + 2) * (A + 2) && fabsf((L.x - O.x) * n.x + (L.z - O.z) * n.z) < 1.0f) ok = false;   // (a ladder up this face)
-                if (ok && rd < bestRd) { bestRd = rd; bf = f; tp = pick; gy = g0; }
+                if (ok && rd < bestRd) { bestRd = rd; bf = f; tp = pick; gy = top; }
             }
             if (bf < 0 || !tp) continue;
             const int f = bf; const V3 n = f == 0 ? ax : f == 1 ? ax * -1 : f == 2 ? az : az * -1; const float h = f < 2 ? b.hx : b.hz, A = f < 2 ? b.hz : b.hx; const V3 a(-n.z, 0, n.x);
