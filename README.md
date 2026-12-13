@@ -92,15 +92,13 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 4.2
+## What's new in 4.3
 
-- **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of
-  the game's own fill light, which lifted every shadow and made the picture flat and milky, and it was filtered like
-  sharp lamp light, so it shimmered. Now bounce is soft light of its own: traced at a quarter of the pixels each frame,
-  averaged over many more frames and spread widely across each surface. It replaces the fill light instead of adding to
-  it. High keeps Medium's contrast and adds gentle light reflected off sunlit walls.
-- **Curved and sawtooth warehouse roofs no longer flicker,** with or without ray tracing. Each roof panel was drawn twice
-  in the same place, and the two copies fought over every pixel.
+- **Jetski jumps work on sand bars.** On a water track every jump is now a jetski jump. A jump placed on a sand bar
+  used to turn into a road ramp, which jetskis ignore.
+- **Jetski jumps stand out of the water.** A jump's top used to sit just under the surface, with the rest of it below,
+  so only the tip showed. Now its foot is just under the water (or on the sand) and it rises its full height out of the
+  sea. In the editor, a jump's depth is now how far its foot sits under the water.
 
 ## For developers and AI models
 

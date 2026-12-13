@@ -424,7 +424,7 @@ static void draw(float Wd) {
         for (int e = 0; e < 4; e++) ui.line(px[e], py[e], px[(e + 1) % 4], py[(e + 1) % 4], sl ? 3 : 2, c, 1);
         float ax, ay, bx, by; screenXZ(m.x - fw.x * L, m.z - fw.z * L, ax, ay); screenXZ(m.x + fw.x * (L + 6), m.z + fw.z * (L + 6), bx, by); ui.line(ax, ay, bx, by, 3, c, 1);
         float hx, hy; screenXZ(m.x + fw.x * L - rt.x * 3, m.z + fw.z * L - rt.z * 3, hx, hy); ui.line(bx, by, hx, hy, 3, c, 1); screenXZ(m.x + fw.x * L + rt.x * 3, m.z + fw.z * L + rt.z * 3, hx, hy); ui.line(bx, by, hx, hy, 3, c, 1);
-        screenXZ(m.x, m.z, sx, sy); if (d.water) snprintf(b, sizeof b, "%dM UP  %s %.1fM", (int)lroundf(d.jumps[k * 5 + 3]), k < (int)d.jumpDepth.size() && d.jumpDepth[k] < 0 ? "OUT" : "DOWN", fabsf(k < (int)d.jumpDepth.size() ? d.jumpDepth[k] : 0.3f)); else snprintf(b, sizeof b, "%dM UP", (int)lroundf(d.jumps[k * 5 + 3])); ui.text(sx + 16, sy - 10, 2.0f, WHT, b);
+        screenXZ(m.x, m.z, sx, sy); if (d.water) snprintf(b, sizeof b, "%dM UP  FOOT %s %.1fM", (int)lroundf(d.jumps[k * 5 + 3]), k < (int)d.jumpDepth.size() && d.jumpDepth[k] < 0 ? "OUT" : "UNDER", fabsf(k < (int)d.jumpDepth.size() ? d.jumpDepth[k] : 0.3f));   // (4.2 the depth is its foot's now: its lip stands its rise above that) else snprintf(b, sizeof b, "%dM UP", (int)lroundf(d.jumps[k * 5 + 3])); ui.text(sx + 16, sy - 10, 2.0f, WHT, b);
     }
     if (tool == ISLET || tool == KEY) for (int k = 0; k < (int)d.islets.size() / 4; k++) {   // each islet: a sand-coloured ring its size (white: chosen), L for a lighthouse
         float ex, ey; screenXZ(d.islets[k * 4], d.islets[k * 4 + 1], sx, sy); screenXZ(d.islets[k * 4] + d.islets[k * 4 + 2], d.islets[k * 4 + 1], ex, ey);

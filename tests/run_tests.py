@@ -2854,6 +2854,26 @@ def physics_objects_get_knocked_about():
 
 
 @test
+def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
+    """4.2 (the user: "the jump wasnt working when placed on a sand bar ... they sit too low in the water and only the end tip
+    is exposed"). On a water track every jump is the jetski's: its foot its depth under the calm water (or on the sand of a
+    bar), its lip its full height above that. Marine Mayhem with twelve jumps on its line: each foot under the water, each
+    lip out of it by the jump's height, and the autopilot flies off them; and jumps across the narrows' sand bar are the
+    jetski's too (they were road ramps there, which a jetski never rides)."""
+    import tempfile
+    src = open(os.path.join(ROOT, "tracks", "marine-mayhem.fcft")).read()
+    tmp = tempfile.mkdtemp()
+    on = os.path.join(tmp, "mm-on.fcft"); open(on, "w").write(src + "".join("jump %.2f 0 length 14 height 3 depth 0.3\n" % f for f in (0.05, 0.2, 0.36, 0.52, 0.68, 0.84)))
+    bar = os.path.join(tmp, "mm-bar.fcft"); open(bar, "w").write(src + "".join("jump 0.86 %d length 14 height 3 depth 0.3\n" % l for l in (26, 30, 34, -6, -10)))
+    d = sim("--trackfile", on, "--state", 3, "--auto", seconds=60)
+    r = d["seaRamps"]
+    check(len(r) == 6 and all(abs(q[2] + 0.3) < 0.01 and abs(q[2] + q[3] - 2.7) < 0.01 for q in r), "each foot 0.3 m under the water, each lip 2.7 m out of it", r)
+    check(d["seaJumps"][1] > 0 and d["jskiAirs"] >= 3 and d["seaJumps"][2] <= 1, "the autopilot rides up them and flies off (one clipped side at most: they stand out of the water now)", (d["seaJumps"], d["jskiAirs"]))
+    b = sim("--trackfile", bar, "--state", 3, seconds=0.3)["seaRamps"]
+    check(len(b) == 5 and any(q[4] > -0.6 for q in b), "jumps on the sand bar are the jetski's too", b)
+
+
+@test
 def interiors_are_fitted_into_the_shops():
     """4.0 (the user: high quality building interiors, glTF, our own look). The interiors built into the game (src/interior_data.h,
     from assets/interiors/*.glb made by tools/interiors) are read at start-up (gltf.h, interior.h): the sample grocer's

@@ -579,6 +579,7 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"maxWob\":%.2f,", tm.maxWob);
     fprintf(o, "\"onBranch\":%d,", onBrNow);
     fprintf(o, "\"loopPos\":%.1f,", loopNow);
+    { fprintf(o, "\"seaRamps\":["); int k = 0; for (const Ramp& r : W.ramps) if (r.sea && k < 12) fprintf(o, "%s[%.1f,%.1f,%.2f,%.2f,%.2f,%.1f]", k++ ? "," : "", r.x, r.z, r.base, r.rise, W.H(r.x, r.z), r.len); fprintf(o, "],"); }   // (4.2 a water track's jumps: where, foot, rise, the ground under its foot, length)
     fprintf(o, "\"trouble\":["); for (size_t i = 0; i + 2 < g_trouble.size(); i += 3) fprintf(o, "%s[%.0f,%d,%.1f]", i ? "," : "", g_trouble[i], (int)g_trouble[i + 1], g_trouble[i + 2]); fprintf(o, "],");   // (4.2 the track audit)
     fprintf(o, "\"maxWrongT\":%.2f,", tm.maxWrongT);
     fprintf(o, "\"track\":%d,", W.id);

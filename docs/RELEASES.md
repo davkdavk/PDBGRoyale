@@ -2,6 +2,16 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.2
+
+- **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of
+  the game's own fill light, which lifted every shadow and made the picture flat and milky, and it was filtered like
+  sharp lamp light, so it shimmered. Now bounce is soft light of its own: traced at a quarter of the pixels each frame,
+  averaged over many more frames and spread widely across each surface. It replaces the fill light instead of adding to
+  it. High keeps Medium's contrast and adds gentle light reflected off sunlit walls.
+- **Curved and sawtooth warehouse roofs no longer flicker,** with or without ray tracing. Each roof panel was drawn twice
+  in the same place, and the two copies fought over every pixel.
+
 ## What's new in 4.1
 
 - **Shops have real interiors.** Most shops on every track now have a proper interior: a grocer, a café, a hardware

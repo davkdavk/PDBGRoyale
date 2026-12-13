@@ -784,8 +784,13 @@ struct World {
         for (size_t q = 0; q + 4 < J.size(); q += 5) {
             int i = ((int)(J[q] * n) % n + n) % n; const TS& s = ts[i]; float lat = J[q + 1], L = J[q + 2], rise = J[q + 3], dir = J[q + 4] < 0 ? -1.0f : 1.0f;
             V3 fw(s.tx * dir, 0, s.tz * dir), mid(s.x + s.tz * lat, 0, s.z - s.tx * lat), st = mid - fw * (L * 0.5f);
-            float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water && H(mid.x, mid.z) < -0.6f;   // (3.6.10.52 in a water track's sea: its lip that far under the calm water)
-            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? 0.25f - dep : 1e9f); addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much; 3.6.10.66 the clearing round it and its run-up had been swallowed by this note since 3.6.10.52)
+            // 4.2 (the user: "the jump wasnt working when placed on a sand bar ... they sit too low in the water and only the end
+            // tip is exposed") on a water track every jump is the jetski's: its foot that far under the calm water (dep), or on
+            // the sand where a bar comes up higher, and its lip its full rise above that. It was a road ramp on a bar (the
+            // jetski rides only the sea's), and in the sea its lip was put under the water, the rest of it sloping down below
+            float dep = q / 5 < def->jumpDepth.size() ? def->jumpDepth[q / 5] : 0.3f; bool inSea = def->water;
+            float foot = std::max(-dep, H(st.x, st.z) - 0.15f);   // (its foot: dep under the calm water (under 0: out of it), or on the sand)
+            ramp(st.x, st.z, atan2f(fw.x, fw.z), L, 4.0f, rise, inSea ? foot + rise : 1e9f); addExcl(mid.x, mid.z, L * 0.5f + 10); if (!inSea) lane(st - fw * 40, st + fw * (L + 30), 9);   // (depth 0: a hull planing on calm water meets the lip; deeper, only when the water under it drops that much; 3.6.10.66 the clearing round it and its run-up had been swallowed by this note since 3.6.10.52)
             if (fabsf(lat) < ROADW + 5) for (int k = -1; k <= 1; k++) jumpObs.push_back({ ((int)(i + k * L * 0.5f * dir) % n + n) % n, lat, 4.6f });
             placed.push_back({ st, fw, L });
         }
