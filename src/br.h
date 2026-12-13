@@ -32,7 +32,8 @@ static_assert(NSLOT == 25, "a name for each fighter");
 
 struct Air { int ph = P_GROUND; float t = 0, jumpS = 0, chuteK = 0; V3 aim; bool prevJump = true; };
 static Air air_[NSLOT];
-struct Brain { int tg = -1, crate = -1, drop = -1; float scanT = 0, lootT = 0, stuckT = 0, sideT = 0, wanderT = 0, seenT = -99; V3 last, wander, lastSeen; };
+struct Brain { int tg = -1, crate = -1, drop = -1; float scanT = 0, lootT = 0, stuckT = 0, sideT = 0, wanderT = 0, seenT = -99; V3 last, wander, lastSeen;
+    int stuckN = 0, skipCrate = -1, progFor = -1; float jumpT = 0, skipT = 0, progT = 0, progBest = 1e9f; };   // (0.67 stuck on the solid world: jump, then give up on that crate a while)
 static Brain brain[NSLOT];
 struct Crate { V3 p; float yaw = 0, openT = -1; int tier = 0; bool supply = false, falling = false; };   // tier 0 a crate, 1 a better one; supply: a supply drop (falling: still on its way down)
 static std::vector<Crate> crates;
@@ -353,7 +354,23 @@ static float lootValue(const Fighter& f, const Drop& d) {
     if (d.kind == D_AMMO) { bool low = false; for (int g = G_RIFLE; g < NGUNS; g++) if (f.ammo[g] > 0 && f.ammo[g] < GUNS[g].clip) low = true; return low ? 1.2f : 0.2f; }
     int best = bestGun(f); return f.ammo[d.kind] > 0 ? 0.3f : d.kind > best || best == G_FISTS ? 2.0f + 0.5f * d.kind : 0.4f;
 }
+static FootIn thinkCore(Fighter& f, float dt);
+// 0.67 Fog City Fury 4's world is solid everywhere on foot (rocks, trunks, props): a bot that has not moved for a while
+// jumps; stuck three times running, it leaves the crate it was going for (for 12 s) and picks another
 static FootIn think(Fighter& f, float dt) {
+    Brain& b = brain[f.id]; FootIn in = thinkCore(f, dt); b.jumpT = std::max(0.0f, b.jumpT - dt); b.skipT = std::max(0.0f, b.skipT - dt);
+    if (b.jumpT > 0) in.jump = true;
+    // getting no nearer the crate it is going for (pressed against something, or it is out of reach): leave it for 20 s
+    if (b.crate >= 0 && b.crate < (int)crates.size() && f.alive && !air(f.id) && b.tg < 0) {
+        float d = flatDist(f.pos, crates[b.crate].p) + fabsf(f.pos.y - crates[b.crate].p.y);
+        if (b.progFor != b.crate) { b.progFor = b.crate; b.progBest = d; b.progT = 0; }
+        else if (d < b.progBest - 1.5f) { b.progBest = d; b.progT = 0; }
+        else if ((b.progT += dt) > 4) { b.skipCrate = b.crate; b.skipT = 20; b.crate = b.drop = -1; b.lootT = 0; b.progFor = -1; b.jumpT = 0.25f;
+            float an = grng.r(0, 6.2832f); b.wander = f.pos + V3(cosf(an), 0, sinf(an)) * 25.0f; b.wanderT = 3; }
+    } else b.progFor = -1;
+    return in;
+}
+static FootIn thinkCore(Fighter& f, float dt) {
     FootIn in; Air& a = air_[f.id]; Brain& b = brain[f.id];
     if (!on || stage == S_OVER || !f.alive || a.ph == P_PLANE) return in;
     if (a.ph != P_GROUND) {   // gliding to the spot it chose
@@ -361,7 +378,12 @@ static FootIn think(Fighter& f, float dt) {
         return in;
     }
     V3 eye = f.pos + V3(0, 1.45f, 0);
-    b.stuckT += dt; if (b.stuckT > 0.6f) { if (f.wantMove && flatDist(f.pos, b.last) < 0.4f) { f.strafe = -f.strafe; b.sideT = 0.9f; } b.last = f.pos; b.stuckT = 0; }
+    b.stuckT += dt; if (b.stuckT > 0.6f) {
+        if (f.wantMove && flatDist(f.pos, b.last) < 0.4f) {
+            f.strafe = -f.strafe; b.sideT = 0.9f; b.jumpT = 0.25f;
+            if (++b.stuckN >= 3) { if (b.crate >= 0) { b.skipCrate = b.crate; b.skipT = 12; } b.crate = b.drop = -1; b.lootT = 0; b.stuckN = 0; float an = grng.r(0, 6.2832f); b.wander = f.pos + V3(cosf(an), 0, sinf(an)) * 25.0f; b.wanderT = 3; }
+        } else b.stuckN = 0;
+        b.last = f.pos; b.stuckT = 0; }
     b.sideT = std::max(0.0f, b.sideT - dt);
     // who to fight: whoever is shooting at it, else the nearest in sight (looked for a few times a second, not every step)
     b.scanT -= dt;
@@ -392,6 +414,7 @@ static FootIn think(Fighter& f, float dt) {
         if (b.lootT <= 0) {
             b.lootT = 1.0f + 0.1f * (f.id % 4); b.crate = b.drop = -1; float bs = 0; bool armed = bestGun(f) != G_FISTS;
             for (size_t i = 0; i < crates.size(); i++) { const Crate& c = crates[i]; if (c.openT >= 0 || c.falling) continue; float d = flatDist(f.pos, c.p); if (d > 160 || flatDist(c.p, nextC) > std::max(nextR, zoneR * 0.7f)) continue;
+                if ((int)i == b.skipCrate && b.skipT > 0) continue;   // (the one it could not reach)
                 float sc = (c.supply ? 9.0f : armed ? 2.0f : 6.0f) * 14 - d; if (sc > bs) { bs = sc; b.crate = (int)i; } }
             for (size_t i = 0; i < drops.size(); i++) { float v = lootValue(f, drops[i]); if (v <= 0) continue; float d = flatDist(f.pos, drops[i].p); if (d > 60) continue; float sc = v * 14 - d; if (sc > bs) { bs = sc; b.crate = -1; b.drop = (int)i; } }
         }

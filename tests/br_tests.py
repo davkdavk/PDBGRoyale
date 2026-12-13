@@ -37,7 +37,7 @@ check("drop: you landed (thrown out at the far coast)", d["myPh"] == 3, str(d))
 # a minute and a half in: the bots have landed, opened crates and armed themselves
 d = sim("--brtrack", "1", "--seconds", "90")
 check("loot: crates opened", d["cratesOpened"] >= 20, str(d))
-check("loot: most bots armed", d["armed"] >= 10, str(d))
+check("loot: most bots armed", d["armed"] >= max(6, d["alive"] / 2), str(d))   # (0.67: of those standing; fights thin the field sooner since Fog City Fury 4)
 
 # whole matches on each map: the fog closes, a supply drop comes, and it ends with one standing
 for t in (0, 1, 5, 4):
