@@ -36,7 +36,8 @@ static bool touchOn = false; static float uiW = 1280; static std::vector<TouchBt
 static const int H_ROLL = 100, H_DUCK = 101;   // 2.8 touch buttons held for something with no key binding of its own
 // (2.9.9.10 the touch NITRO button accelerates too: one thumb for both)
 static bool touchHolds(int b) { for (auto& f : fingers) if (f.btn >= 0 && f.btn < (int)tbtn.size() && (tbtn[f.btn].hold == b || (b == B_GAS && tbtn[f.btn].hold == B_NITRO && tbtn[f.btn].style == TS_NITRO && strcmp(tbtn[f.btn].label, "RUN") != 0))) return true; return false; }                                                   // two keys per action (SDL scancodes, 0 = none)
-static const int RES[][2] = { { 854, 480 }, { 1024, 576 }, { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 } }; static const int NRES = 8;
+static const int RES[][2] = { { 800, 600 }, { 854, 480 }, { 1024, 576 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1280, 1024 }, { 1366, 768 }, { 1440, 900 }, { 1600, 900 }, { 1600, 1200 },
+    { 1680, 1050 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 2160 } }; static const int NRES = 20;   // (4.5 the user: "i cant do 1280x1024": 4:3, 5:4, 16:10 and ultrawide too, not 16:9 alone)
 static const int AA_OPT[4] = { 0, 2, 4, 8 }, AF_OPT[5] = { 1, 2, 4, 8, 16 }, NVIDROWS = 13;   // (3.6.10.73 the thirteenth: RAY TRACED LIGHTING)
 static int rtWant = -1, cliRt = -1, rtView = 0, rtFrames = 0, rtLightsN = 0; static bool rtFrameOn = false, rtRefrOn = false, rtFogOK = false, rtFogOn = false; static float rtScrW = 1, rtScrH = 1;   // 3.6.10.73 ray tracing: the saved preset (-1: pick for this GPU), --rt, --rtview; traced this frame   // (3.4 the tenth: DETAIL; 3.6.10.56 MOTION BLUR, DEPTH OF FIELD)
 static int optMB = 1, optDof = 1;   // 3.6.10.56 motion blur 0 off, 1 low, 2 high; depth of field 0 off, 1 on (where there is a depth copy: OpenGL 4)

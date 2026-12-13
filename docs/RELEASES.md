@@ -2,6 +2,24 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.5
+
+- **Real rooms behind every window on the street, on every floor.** The upper floors used to show a painted picture of
+  a room. Now every window facing a street has a real room behind it, all the way up: floor, ceiling, walls, a lamp,
+  furniture, blinds and curtains.
+- **You can walk into buildings again.** Some buildings had their ground floor's collision stored twice, and only one
+  copy was removed for the lobby, so an invisible block filled it. Every copy goes now. Doors with a planter or a thin
+  wall in front of them no longer get a lobby.
+- **Lobby floors are clean.** The floor sits over every bit of ground in the room, its walls and doorway, so neither
+  the ground nor grass comes through it.
+- **No stray triangles in lobby corners.** Pieces of the rooms behind the windows above, and awnings and signs, that
+  reached into a lobby are removed.
+- **No more blue rooms.** The interiors' textured surfaces shared a material number with the space track's planet, and
+  took its blue glow of air round the rim wherever they stood. Lobbies and shop interiors are now lit only as rooms.
+- **Rooms survive a restart.** The track cache didn't keep the rooms, their doors and stock, or the lobbies, so a town
+  loaded from the cache had its rooms lit as outdoors. It keeps them now (cache format 12).
+- **No invisible ladders.** A town built again kept the last town's ladders: you could climb where none stood.
+
 ## What's new in 4.4.1
 
 - **Lobbies have a proper floor.** Where the ground rose inside a building it showed through the lobby's floor, grass

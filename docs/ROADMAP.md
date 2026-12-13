@@ -80,7 +80,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 4.3 | Jetski jumps that work | standing out of the water, on sand bars too | done |
 | 4.4 | The user's 1-5: the tracks, enemy AI navigation, a sound engine, interiors for every building, light probes | three new jetski tracks; bots up and down ladders; reverb, echo and muffling by place; a lobby or hall in every building; probes lighting the rooms | done |
 | 4.4.1 | Lobbies with floors, not blue | the floor over the ground, no grass, the walls fully indoors | done |
-| 4.5 | Real rooms on every floor; lobbies fixed | rooms behind every street window; lobbies enterable, clean, not blue | done. Next (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
+| 4.5 | Real rooms on every floor; lobbies fixed | rooms behind every street window; lobbies enterable, clean, not blue | done |
+| 4.5.1 | More resolutions | 4:3, 5:4, 16:10, ultrawide | done. Next (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
 | 4.2 | High ray tracing better than Medium; roofs steady | the bounce as soft light of its own; roofs drawn once | done |
 | 4.1 | Building interiors | shops with real interiors, lit as rooms, doors, switches, stock; less ray tracing flicker | done |
 | 3.9.15 | Quake 2 maps never lit | evenly lit, not rainbow noise | done |
