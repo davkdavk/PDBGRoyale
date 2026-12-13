@@ -380,9 +380,12 @@ static void update(float dt) {
             o.on = true; o.type = c->type; o.rpm = eng::rpmFromSpeed(sp, SPECS[c->type].top, pushing); o.load = pushing ? 0.85f : 0.15f; o.boost = c->boost;
             marine::soundOf(*c, o);   // (3.6.10.36 a jetski's)
             o.gain = 0.85f / (1 + powf(d / 14, 1.4f)); o.pan = clampf(dot(dir, right), -1, 1) * 0.85f;
+            { static float occ[eng::NV] = { 1, 1, 1, 1 }, occT[eng::NV] = {}; occT[v] -= dt;   // (4.4 a car behind a building: muffled, a few times a second)
+              if (occT[v] <= 0) { occT[v] = 0.2f; occ[v] = d > 4 && !canSee(ear + V3(0, 1.1f, 0), c->pos + V3(0, 0.8f, 0), false) ? 0.45f : 1.0f; } o.gain *= occ[v]; }
             float vr = dot(c->vel - player.vel, dir); o.dop = clampf(343 / (343 + vr), 0.8f, 1.25f);   // (coming at you: higher; going away: lower)
         }
     }
+    acoustics(dt);   // (4.4 the place you're in, for the reverb)
     // --- weather: rain around the car, spray off the road, lightning ---
     bool covered = W.dry(player.pos.x, player.pos.z);   // in the undersea tunnel: no rain
     if (covered) snd.rain *= 0.15f;

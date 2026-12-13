@@ -401,7 +401,17 @@ static bool q3CheckAttack(const Fighter& f, Q3Bot& q) {
     return true;
 }
 static int botStuck = 0;   // (tests) times a bot walked into something and had to go round
+// 4.4 (--navwalk, tests) a bot sent across the street, up the nearest ladder to a flat roof and onto it, by the way the
+// mesh gives (nav.h: roofs are floors, ladders are links; foot.h: a bot whose way goes up a ladder takes it)
+static bool navWalkOn = false, navWalkDown = false; static V3 navWalkGoal; static int navWalkSlot = 1;
+static FootIn navWalkThink(Fighter& f) {
+    FootIn in; V3 d; if (!nav::way(f.id, f.pos, navWalkGoal, d)) return in;
+    if (getenv("FCF_NAVDBG")) { static float t = 0; t += 1 / 60.0f; if (t > 1) { t = 0; const nav::Walk& w = nav::walks[f.id]; fprintf(stderr, "walker %.2f %.2f %.2f at corner %d/%d:", f.pos.x, f.pos.y, f.pos.z, w.at, w.n);
+        for (int i = 0; i < w.n; i++) fprintf(stderr, " (%.2f %.2f %.2f%s)", w.c[i * 3], w.c[i * 3 + 1], w.c[i * 3 + 2], w.lad[i] >= 0 ? " L" : ""); fprintf(stderr, " want %d\n", navWantLad[f.id]); } }
+    float L = len(d); f.wantMove = L > 0.1f; if (L > 1) d = d * (1 / L); in.mx = d.x; in.mz = d.z; return in;
+}
 static FootIn botThink(Fighter& f, float dt) {
+    if (navWalkOn && &f == &fighters[navWalkSlot]) return navWalkThink(f);
     FootIn in; if (!showdownOn || shdPhase == SH_OVER) return in;
     bool fight = shdPhase == SH_FIGHT; V3 eye = f.pos + V3(0, 1.4f, 0);
     f.strafeT -= dt; if (f.strafeT <= 0) { f.strafe = -f.strafe; f.strafeT = grng.r(0.9f, 2.4f); }
@@ -609,6 +619,8 @@ static void footFrame(float dt) {
     bool act = state == RACE, canFire = !showdownOn || shdPhase == SH_FIGHT, canMove = act && (!showdownOn || shdPhase != SH_OVER);
     footTurn = 0;
     if (cliOnFoot && act && countdown <= 0 && !me.on && !showdownOn) { cliOnFoot = false; footLeaveCar(); }   // (--onfoot, tests: out of the car once the race is on)
+    if (navWalkPending && act && countdown <= 0) { navWalkPending = false; nav::runTest();   // 4.4 (--navwalk, tests): the walker, at the street end of the way up
+        if (nav::testLadder >= 0) { Fighter& w = fighters[navWalkSlot]; bool down = navWalkDown; footSpawn(w, navWalkSlot, down ? nav::testTo : nav::testFrom, 0); if (down) w.pos.y = nav::testTo.y; w.bot = true; w.alive = true; w.hp = 100; navWalkGoal = down ? nav::testFrom : nav::testTo; navWalkOn = true; } }   // (--navwalk down: from the roof to the street)
     for (auto& f : fighters) {
         if (!f.on) continue; if (f.remote) { if (!f.mini) netStepRemote(f, dt); continue; } FootIn in;   // (a remote mini Warden: netroam.h moves it)
         if (act && f.alive) { if (f.mini) in = mini::think(f, dt); else if (f.bot) in = &f == &me && !showdownOn && exploreMode ? mini::youThink(f, dt) : botThink(f, dt); else if (!(simMode && heldKeys.empty() && fingers.empty() && !tstick.on && !taim.on)) in = readFootInput(footTurn, dt); else if (&f == &me && cliAds) { in.ads = in.fire = true; footAdsNow = true; } else if (&f == &me && cliHip) in.fire = true; }   // (--ads, tests: down the sights, firing; --hipfire: firing from the hip, the lock-on aiming)

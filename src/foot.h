@@ -40,11 +40,14 @@ static int shdAlive() { int n = 0; for (auto& f : fighters) if (f.on && f.alive)
 static V3 earPos() { return me.on ? me.pos : player.pos; }                   // where sounds are heard from
 static void sfx(V3 at, float f, float dur, float vol, int type = 0, float slide = 0, float delay = 0) { float k = clampf(1.15f - len(at - earPos()) / 70, 0, 1); if (k > 0.03f) tone(f, dur, vol * k, type, slide, delay); }
 // 2.9.9.30 a sample from gunsfx.h, placed: by your ear, louder and on its side, duller further off (heard out to 180 m)
+static bool canSee(V3 a, V3 b, bool cars);
+static int sndOccluded = 0;   // (4.4 the tests: sounds heard through a wall)
 static void placedSfx(int s, V3 at, float vol = 1) {
     if (s < 0) return; V3 d = at - earPos(); float dist = len(d); if (dist > 180) return;
     float g = vol / (1 + dist / 16), pan = dist > 0.8f ? dot(d * (1 / dist), yawRight(me.on ? footYaw : player.yaw)) : 0;
     float lpK = clampf(1.05f - dist / 150, 0.10f, 1), rate = 0.96f + 0.08f * (float)(rand() % 1000) / 1000;
-    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate);
+    if (dist > 3 && dist < 120 && !canSee(earPos() + V3(0, 1.4f, 0), at + V3(0, 0.6f, 0), false)) { g *= 0.5f; lpK *= 0.3f; sndOccluded++; }   // (4.4 round a corner, behind a wall: quieter and muffled)
+    gsfx::play(s, g * sqrtf(0.5f * (1 - 0.75f * pan)) * 1.41f * 0.55f, g * sqrtf(0.5f * (1 + 0.75f * pan)) * 1.41f * 0.55f, lpK, rate, pan);
 }
 static void gunSound(int g, V3 at) {
     static const int S[NGUNS] = { gsfx::S_FISTS, gsfx::S_PISTOL, gsfx::S_RIFLE, gsfx::S_SMG, gsfx::S_SHOTGUN, gsfx::S_LAUNCHER, gsfx::S_SNIPER };
@@ -96,6 +99,24 @@ static float rayWorld(V3 o, V3 d, float maxT, bool cars, int* what = nullptr) {
     return maxT;
 }
 static bool canSee(V3 a, V3 b, bool cars) { V3 d = b - a; float L = len(d); if (L < 1.2f) return true; return rayWorld(a, d * (1 / L), L - 0.8f, cars) >= L - 0.81f; }
+// 4.4 what the place you're in sounds like (audio.h acou): rays out from your ear, a dozen round and one up. Walls all
+// round and a roof: a tunnel or a hall; walls either side and open sky: a street that echoes; in a shop: a small room
+static float acouT = 0; static float acouRays[3] = {};   // (the tests: walls hit, their mean distance, a roof)
+static V3 sndTestAt(0, -1e9f, 0);   // (--sndat X Y Z, tests: a rifle shot from there, 0.6 s in, to hear whether it is through a wall)
+static void acoustics(float dt) {
+    { static float tt = 0; static bool done = false; tt += dt; if (!done && tt > 0.6f && sndTestAt.y > -1e8f) { done = true; placedSfx(gsfx::S_RIFLE, sndTestAt); } }
+    acouT -= dt; if (acouT > 0) return; acouT = 0.12f;
+    V3 ear = earPos() + V3(0, me.on ? 1.5f : 1.1f, 0); int hits = 0; float sum = 0;
+    for (int k = 0; k < 12; k++) { float a = k * 0.5236f; float t = rayWorld(ear, V3(sinf(a), 0, cosf(a)), 60, false); if (t < 59.5f) { hits++; sum += t; } }
+    float up = rayWorld(ear, V3(0, 1, 0), 30, false); bool roof = up < 29.5f || W.dry(ear.x, ear.z);
+    bool room = false; for (size_t z = 0; z + 11 <= W.zones.size() && !room; z += 11) { const float* q = &W.zones[z]; float dx = ear.x - q[0], dz = ear.z - q[2];
+        float lx = dx * q[7] + dz * q[8], lz = dx * q[9] + dz * q[10]; room = fabsf(lx) < q[3] + 0.1f && fabsf(lz) < q[4] + 0.1f && ear.y > q[5] - 0.3f && ear.y < q[6] + 0.3f; }
+    float md = hits ? sum / hits : 60; acouRays[0] = (float)hits; acouRays[1] = md; acouRays[2] = roof ? 1.0f : 0.0f;
+    if (room) { acou.kind = 2; acou.wet = 0.32f; acou.t60 = 0.45f; acou.pre = 0.004f; acou.damp = 0.25f; acou.echoG = 0; }
+    else if (roof && hits >= 6) { acou.kind = 3; acou.wet = 0.42f; acou.t60 = clampf(1.2f + md * 0.08f, 1.2f, 3.2f); acou.pre = 0.018f; acou.damp = 0.45f; acou.echoT = clampf(2 * md / 343, 0.02f, 0.35f); acou.echoG = 0.18f; }
+    else if (hits >= 4) { acou.kind = 1; acou.wet = 0.10f + 0.01f * hits; acou.t60 = 0.9f; acou.pre = 0.012f; acou.damp = 0.5f; acou.echoT = clampf(2 * md / 343, 0.03f, 0.35f); acou.echoG = 0.12f + 0.02f * hits; }
+    else { acou.kind = 0; acou.wet = 0.04f; acou.t60 = 0.5f; acou.pre = 0.01f; acou.damp = 0.6f; acou.echoG = 0; }
+}
 // 2.8 how high a car's top is at a point in its own axes (lx across, lz forward): the roof over the cabin, else the bonnet and boot
 static float carTopLocal(float lx, float lz) { return lz > -1.15f && lz < 0.15f && fabsf(lx) < 0.8f ? 1.32f : 0.95f; }
 static void pushFromCars(V3& p, V3& vel, float rad) {
@@ -124,6 +145,7 @@ static float fGround(const Fighter& f, V3 p, float curY) { return f.mini ? W.gro
 // 3.9.12 the collision probe (--colprobe): short level rays at knee and chest height from points round you; where one meets
 // a drawn triangle of the props but nothing solid stops a body before it, that's something walked through. Grouped by
 // the phase of the build that made the triangle; a few of each with where they are and their colour
+static int navWantLad[32] = {}; static int botLadders = 0;   // (3.9.15 nav.h: the ladder each walker's way goes up (+(i+1)) or down (-(i+1)); bots that took one)
 static bool colProbeOn = false; static int colProbeRes[4] = {};   // (rays, met something drawn, walked through something solid-looking, the fullest cell)
 static void colProbe() {
     const MB& m = W.keptProps; if (m.idx.empty()) { fprintf(stderr, "colprobe: no props kept\n"); return; }
@@ -558,6 +580,12 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (&f == &me && !f.bot && std::isfinite(footAtX)) { f.pos = V3(footAtX, std::isfinite(footAtY) ? footGround(V3(footAtX, 0, footAtZ), footAtY + 0.5f) : W.ground(footAtX, footAtZ, 1e9f), footAtZ);   // (4.0 --footy Y: on the floor near that height, not the roof)
      f.yaw = footAtYaw; footYaw = footAtYaw; f.vel = V3(); footAtX = NAN; }
     f.ladderCD = std::max(0.0f, f.ladderCD - dt);
+    if (f.ladder < 0 && f.bot && !f.mini && !mantling && f.ladderCD <= 0 && f.id >= 0 && f.id < 32 && navWantLad[f.id] != 0) {   // 3.9.15 a bot whose way goes up or down a ladder takes it
+        int li = abs(navWantLad[f.id]) - 1; bool up = navWantLad[f.id] > 0;
+        if (li < (int)W.ladders.size()) { const Ladder& L = W.ladders[li]; V3 n(L.nx, 0, L.nz), roof(L.x - n.x * 0.9f, L.y1, L.z - n.z * 0.9f);
+            bool at = up ? flatDist(f.pos, V3(L.x, 0, L.z)) < 1.1f && fabsf(f.pos.y - L.y0) < 1.0f : flatDist(f.pos, roof) < 1.3f && fabsf(f.pos.y - L.y1) < 1.0f;
+            if (at) { f.ladder = li; f.ladDir = up ? 1 : -1; f.vel = V3(); f.air = false; f.slideT = 0; f.climbPh = 0; f.climbV = 0; f.jumpBuf = 0; if (!up) f.pos.y = L.y1 - 1.5f; f.ladderCD = 0.3f; botLadders++; } }
+    }
     if (f.ladder < 0 && !mantling && !f.mini && !f.bot && &f == &me && ml > 0.3f && f.ladderCD <= 0 && f.rollT <= 0) {
         bool top = false; int li = W.ladderNear(f.pos, mv * (1 / ml), top);
         if (li >= 0) { const Ladder& L = W.ladders[li]; f.ladder = li; f.vel = V3(); f.air = false; f.slideT = 0; f.climbPh = 0; f.climbV = 0; f.jumpBuf = 0; if (top) f.pos.y = L.y1 - 1.5f; f.ladderCD = 0.3f; }
@@ -565,6 +593,7 @@ static void stepFighter(Fighter& f, FootIn in, float dt, bool canFire, bool canM
     if (f.ladder >= 0 && f.ladder < (int)W.ladders.size()) {
         const Ladder& L = W.ladders[f.ladder]; V3 n(L.nx, 0, L.nz);
         float c = ml > 0.2f ? dot(mv, n * -1.0f) : 0; if (fabsf(c) < 0.3f) c = 0;
+        if (f.bot) { c = (float)f.ladDir; f.jumpBuf = 0; }   // (3.9.15 a bot climbs the way its path goes, all the way)
         float v = c * 2.6f; f.climbV = v; f.climbPh += v * dt; f.pos = V3(L.x, f.pos.y + v * dt, L.z); f.yaw = atan2f(-n.x, -n.z); f.vel = V3(); f.run = 0; f.air = false; f.aim = 0;
         f.prevRoll = in.roll; fmv.climbs += fabsf(v) * dt;
         if (f.jumpBuf > 0 && f.ladderCD <= 0) { f.ladder = -1; f.ladderCD = 0.6f; f.jumpBuf = 0; f.vel = n * 3.2f + V3(0, 3.5f, 0); f.air = true; f.airT = 0; }   // (pushed off)

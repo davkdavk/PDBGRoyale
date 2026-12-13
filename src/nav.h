@@ -8,26 +8,53 @@ namespace nav {
 static const float CS = 0.6f, CH = 0.2f, HALF_SIZE = 132.0f, AGENT_R = 0.45f, AGENT_H = 1.9f, CLIMB = 0.8f;
 static dtNavMesh* mesh = nullptr; static dtNavMeshQuery* query = nullptr; static V3 site(1e9f, 0, 1e9f); static bool ok = false;
 static int builds = 0, polys = 0, queries = 0, fails = 0; static float buildMs = 0;   // test metrics
-struct Walk { V3 goal; float t = -99; int n = 0, at = 0; float c[16 * 3]; bool good = false; };
-static Walk walks[32];
+struct Walk { V3 goal; float t = -99; int n = 0, at = 0; float c[16 * 3]; int lad[16]; bool good = false; };   // (3.9.15 lad: the ladder a corner starts up or down, -1 none)
+static Walk walks[32];   // (3.9.15 navWantLad, foot.h: the ladder a walker's way goes up (+(i+1)) or down (-(i+1)), 0 none)
 
 static void clear() { if (query) dtFreeNavMeshQuery(query); if (mesh) dtFreeNavMesh(mesh); query = nullptr; mesh = nullptr; ok = false; site = V3(1e9f, 0, 1e9f); for (auto& w : walks) w = Walk(); }
-// build the mesh for the square round c (false: nothing walkable there, or Recast gave up)
+// 3.9.15 (the user: "AI navigation ... path around buildings and climb like you do") the mesh is rasterized by Recast
+// from the world's own shapes, as Recast is meant to be used: the ground (and the roads and bridges on it), every
+// building's box (its roof a floor, its sides walls), the triangle collider (rocks, trunks, the houses' pitched roofs,
+// steps, bays, lamp posts, sea walls, wreckage), the ramps, round solids and, once parked, the cars. So roofs are floors
+// at their own height, and each ladder is a link (Detour's off-mesh connection) from its foot to the roof it reaches,
+// walked both ways. Deep water is left out. Built in 4 x 4 tiles on the workers, as before.
+struct Geo { std::vector<float> v; std::vector<int> t; void tri(V3 a, V3 b, V3 c) { int n = (int)v.size() / 3; for (V3 p : { a, b, c }) { v.push_back(p.x); v.push_back(p.y); v.push_back(p.z); } t.push_back(n); t.push_back(n + 1); t.push_back(n + 2); }
+    void quad(V3 a, V3 b, V3 c, V3 d) { tri(a, b, c); tri(a, c, d); }
+    void box(V3 c0, V3 ax, V3 az, float hx, float hz, float y0, float y1) { V3 p[4] = { c0 + ax * -hx + az * -hz, c0 + ax * hx + az * -hz, c0 + ax * hx + az * hz, c0 + ax * -hx + az * hz };
+        for (int k = 0; k < 4; k++) { V3 a = p[k], b = p[(k + 1) & 3]; quad(V3(a.x, y0, a.z), V3(b.x, y0, b.z), V3(b.x, y1, b.z), V3(a.x, y1, a.z)); }
+        quad(V3(p[0].x, y1, p[0].z), V3(p[3].x, y1, p[3].z), V3(p[2].x, y1, p[2].z), V3(p[1].x, y1, p[1].z)); } };
+static int ladderLinks = 0;   // (tests) ladders made links in the last build
 static bool build(V3 c, bool cars = false) {   // cars: parked cars are in the way too (once everyone has parked)
-    clear(); site = c; builds++; double t0 = plat::nowSec();
-    const int N = (int)(2 * HALF_SIZE / CS); std::vector<float> gy((size_t)N * N); std::vector<uint8_t> walk((size_t)N * N); float lo = 1e9f, hi = -1e9f;
-    std::vector<float> rlo(N, 1e9f), rhi(N, -1e9f);   // (3.1 a band of rows a job, each cell its own slot; the lowest and highest ground a row, then over all)
-    jobs::parallelFor(N, 8, [&](int ja, int jb) { for (int j = ja; j < jb; j++) for (int i = 0; i < N; i++) {
-        float x = c.x - HALF_SIZE + (i + 0.5f) * CS, z = c.z - HALF_SIZE + (j + 0.5f) * CS, h = W.H(x, z), y = W.ground(x, z, std::max(h, 0.0f) + 0.6f); size_t k = (size_t)j * N + i;
-        gy[k] = y; walk[k] = fabsf(x) < HALF - 8 && fabsf(z) < HALF - 8 && h >= -1.0f && !solidAt(V3(x, y + 1.0f, z), cars) && !solidAt(V3(x, y + 0.5f, z), cars);
-        rlo[j] = std::min(rlo[j], y); rhi[j] = std::max(rhi[j], y);
-    } });
-    for (int j = 0; j < N; j++) { lo = std::min(lo, rlo[j]); hi = std::max(hi, rhi[j]); }
-    // 3.1 Recast on the workers: the square in 4 x 4 tiles, each built on its own (with a border of its neighbours'
-    // cells, so they meet), then joined into one Detour mesh in order
-    float bmin[3] = { c.x - HALF_SIZE, lo - 3.0f, c.z - HALF_SIZE }, bmax[3] = { c.x + HALF_SIZE, hi + 6.0f, c.z + HALF_SIZE };
-    const int wh = (int)ceilf(AGENT_H / CH), wc = (int)floorf(CLIMB / CH), wr = (int)ceilf(AGENT_R / CS);
+    clear(); site = c; builds++; double t0 = plat::nowSec(); ladderLinks = 0;
+    const float R = HALF_SIZE + 4, x0 = c.x - R, x1 = c.x + R, z0 = c.z - R, z1 = c.z + R;
+    Geo g; float lo = 1e9f, hi = -1e9f;
+    // the ground, every 1.2 m: as it is walked on (roads, kerbs, bridges), none where the water is deep
+    { const float GS = 1.2f; const int GN2 = (int)((x1 - x0) / GS) + 1; std::vector<float> gy((size_t)GN2 * GN2); std::vector<uint8_t> dry((size_t)GN2 * GN2);
+      jobs::parallelFor(GN2, 8, [&](int ja, int jb) { for (int j = ja; j < jb; j++) for (int i = 0; i < GN2; i++) { float x = x0 + i * GS, z = z0 + j * GS, h = W.H(x, z);
+          size_t k = (size_t)j * GN2 + i; gy[k] = W.ground(x, z, std::max(h, 0.0f) + 0.6f); dry[k] = h >= -1.0f && fabsf(x) < HALF - 8 && fabsf(z) < HALF - 8; } });
+      for (int j = 0; j + 1 < GN2; j++) for (int i = 0; i + 1 < GN2; i++) { size_t a = (size_t)j * GN2 + i, b = a + 1, d = a + GN2, e = d + 1; if (!dry[a] || !dry[b] || !dry[d] || !dry[e]) continue;
+          float x = x0 + i * GS, z = z0 + j * GS; g.quad(V3(x, gy[a], z), V3(x, gy[d], z + GS), V3(x + GS, gy[e], z + GS), V3(x + GS, gy[b], z));
+          lo = std::min(lo, gy[a]); hi = std::max(hi, gy[a]); } }
+    // buildings: their boxes (a roof is a floor; the sides are walls)
+    for (const Box& b : W.boxes) { float r = std::max(b.hx, b.hz) * 1.5f; if (b.cx + r < x0 || b.cx - r > x1 || b.cz + r < z0 || b.cz - r > z1) continue;
+        g.box(V3(b.cx, 0, b.cz), V3(b.ca, 0, -b.sa), V3(b.sa, 0, b.ca), b.hx, b.hz, b.y0, b.top); hi = std::max(hi, b.top); }
+    // the triangle collider: rocks, trunks, roofs, steps and the rest
+    W.ctNear(x0, z0, x1, z1, [&](const World::CTri& q) { g.tri(q.a, q.b, q.c); hi = std::max(hi, q.y1); });
+    for (const Ramp& r : W.ramps) { if (r.sea || r.x < x0 - 30 || r.x > x1 + 30 || r.z < z0 - 30 || r.z > z1 + 30) continue;
+        auto P = [&](float u, float v, float y) { return V3(r.x + r.sa * u + r.ca * v, y, r.z + r.ca * u - r.sa * v); }; float b0 = r.base, b1 = r.base + r.rise, bl = r.base - 2;
+        g.quad(P(0, -r.hw, b0), P(0, r.hw, b0), P(r.len, r.hw, b1), P(r.len, -r.hw, b1)); g.quad(P(r.len, -r.hw, b1), P(r.len, r.hw, b1), P(r.len, r.hw, bl), P(r.len, -r.hw, bl));
+        g.quad(P(0, -r.hw, b0), P(r.len, -r.hw, b1), P(r.len, -r.hw, bl), P(0, -r.hw, bl)); g.quad(P(0, r.hw, b0), P(r.len, r.hw, b1), P(r.len, r.hw, bl), P(0, r.hw, bl)); }
+    for (const World::Disc& d : W.discs) g.box(V3(d.x, 0, d.z), V3(1, 0, 0), V3(0, 0, 1), d.r * 0.85f, d.r * 0.85f, d.y0, d.top);
+    if (cars) eachCar([&](const Car& k) { float cy = cosf(k.yaw), sy = sinf(k.yaw); g.box(k.pos, V3(cy, 0, -sy), V3(sy, 0, cy), 1.0f, 2.4f, k.pos.y - 0.3f, k.pos.y + 1.4f); });
+    // the ladders: links from the foot to the roof, both ways
+    std::vector<float> lv; std::vector<int> lid;
+    for (int li = 0; li < (int)W.ladders.size(); li++) { const Ladder& L = W.ladders[li]; if (L.x < x0 + 2 || L.x > x1 - 2 || L.z < z0 + 2 || L.z > z1 - 2) continue;
+        float a[6] = { L.x + L.nx * 0.5f, L.y0, L.z + L.nz * 0.5f, L.x - L.nx * 1.4f, L.y1, L.z - L.nz * 1.4f }; for (float f : a) lv.push_back(f); lid.push_back(li); }
+    if (lo > hi) { clear(); site = c; return false; }
+    float bmin[3] = { c.x - HALF_SIZE, lo - 3.0f, c.z - HALF_SIZE }, bmax[3] = { c.x + HALF_SIZE, hi + 4.0f, c.z + HALF_SIZE };
+    const int N = (int)(2 * HALF_SIZE / CS), wh = (int)ceilf(AGENT_H / CH), wc = (int)floorf(CLIMB / CH), wr = (int)ceilf(AGENT_R / CS);
     const int TL = 4, T = N / TL, B = wr + 3, TW = T + 2 * B;
+    const int nt = (int)g.t.size() / 3;
     struct TileOut { unsigned char* data = nullptr; int size = 0, polys = 0; bool fail = false; };
     std::vector<TileOut> tiles(TL * TL);
     jobs::parallelFor(TL * TL, 1, [&](int ta, int tb) { for (int ti = ta; ti < tb; ti++) {
@@ -37,29 +64,34 @@ static bool build(V3 c, bool cars = false) {   // cars: parked cars are in the w
         out.fail = true;
         do {
             if (!hf || !chf || !cs || !pm || !rcCreateHeightfield(&ctx, *hf, TW, TW, tmin, tmax, CS, CH)) break;
-            bool spans = true;
-            for (int j = 0; j < TW && spans; j++) for (int i = 0; i < TW; i++) {   // ground you can stand on: a walkable span up to it; anything else: a wall standing on it
-                int gi = tx * T - B + i, gj = tz * T - B + j; if (gi < 0 || gj < 0 || gi >= N || gj >= N) continue;
-                size_t k = (size_t)gj * N + gi; int top = (int)((gy[k] - bmin[1]) / CH); if (top < 1) top = 1;
-                if (walk[k]) spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)top, RC_WALKABLE_AREA, wc);
-                else spans = rcAddSpan(&ctx, *hf, i, j, (unsigned short)std::max(0, top - 5), (unsigned short)(top + 15), RC_NULL_AREA, wc);
-                if (!spans) break;
-            }
-            if (!spans) break;
-            rcFilterLedgeSpans(&ctx, wh, wc, *hf); rcFilterWalkableLowHeightSpans(&ctx, wh, *hf);
+            std::vector<int> mine; for (int k = 0; k < nt; k++) { const float* a = &g.v[g.t[k * 3] * 3]; const float* b = &g.v[g.t[k * 3 + 1] * 3]; const float* d = &g.v[g.t[k * 3 + 2] * 3];
+                if (std::max({ a[0], b[0], d[0] }) < tmin[0] || std::min({ a[0], b[0], d[0] }) > tmax[0] || std::max({ a[2], b[2], d[2] }) < tmin[2] || std::min({ a[2], b[2], d[2] }) > tmax[2]) continue;
+                mine.push_back(g.t[k * 3]); mine.push_back(g.t[k * 3 + 1]); mine.push_back(g.t[k * 3 + 2]); }
+            if (mine.empty()) { out.fail = false; break; }
+            std::vector<unsigned char> areas(mine.size() / 3, 0);
+            rcMarkWalkableTriangles(&ctx, 46.0f, g.v.data(), (int)g.v.size() / 3, mine.data(), (int)areas.size(), areas.data());
+            if (!rcRasterizeTriangles(&ctx, g.v.data(), (int)g.v.size() / 3, mine.data(), areas.data(), (int)areas.size(), *hf, wc)) break;
+            rcFilterLowHangingWalkableObstacles(&ctx, wc, *hf); rcFilterLedgeSpans(&ctx, wh, wc, *hf); rcFilterWalkableLowHeightSpans(&ctx, wh, *hf);
             if (!rcBuildCompactHeightfield(&ctx, wh, wc, *hf, *chf) || !rcErodeWalkableArea(&ctx, wr, *chf) || !rcBuildDistanceField(&ctx, *chf)) break;
             if (!rcBuildRegions(&ctx, *chf, B, 12, 40) || !rcBuildContours(&ctx, *chf, 1.3f, (int)(14.0f / CS), *cs) || !rcBuildPolyMesh(&ctx, *cs, 6, *pm)) break;
             out.fail = false; if (pm->npolys == 0) break;   // (nothing to stand on in this tile: fine)
             for (int i = 0; i < pm->npolys; i++) pm->flags[i] = 1;
+            // this tile's ladders: those whose foot is in it
+            std::vector<float> ov; std::vector<float> orad; std::vector<unsigned char> odir, oarea; std::vector<unsigned short> ofl; std::vector<unsigned int> oid;
+            for (size_t k = 0; k < lid.size(); k++) { const float* a = &lv[k * 6]; float ex0 = bmin[0] + tx * T * CS, ex1 = ex0 + T * CS, ez0 = bmin[2] + tz * T * CS, ez1 = ez0 + T * CS;
+                if (a[0] < ex0 || a[0] >= ex1 || a[2] < ez0 || a[2] >= ez1) continue;
+                for (int q = 0; q < 6; q++) ov.push_back(a[q]); orad.push_back(1.0f); odir.push_back(DT_OFFMESH_CON_BIDIR); oarea.push_back(0); ofl.push_back(2); oid.push_back((unsigned)lid[k]); }
             dtNavMeshCreateParams p; memset(&p, 0, sizeof p);
             p.verts = pm->verts; p.vertCount = pm->nverts; p.polys = pm->polys; p.polyAreas = pm->areas; p.polyFlags = pm->flags; p.polyCount = pm->npolys; p.nvp = pm->nvp;
             p.walkableHeight = AGENT_H; p.walkableRadius = AGENT_R; p.walkableClimb = CLIMB; rcVcopy(p.bmin, pm->bmin); rcVcopy(p.bmax, pm->bmax); p.cs = CS; p.ch = CH; p.buildBvTree = true;
             p.tileX = tx; p.tileY = tz; p.tileLayer = 0;
+            if (!oid.empty()) { p.offMeshConVerts = ov.data(); p.offMeshConRad = orad.data(); p.offMeshConDir = odir.data(); p.offMeshConAreas = oarea.data(); p.offMeshConFlags = ofl.data(); p.offMeshConUserID = oid.data(); p.offMeshConCount = (int)oid.size(); }
             if (!dtCreateNavMeshData(&p, &out.data, &out.size)) { out.fail = true; break; }
             out.polys = pm->npolys;
         } while (false);
         rcFreeHeightField(hf); rcFreeCompactHeightfield(chf); rcFreeContourSet(cs); rcFreePolyMesh(pm);
     } });
+    ladderLinks = (int)lid.size();
     bool good = false;
     do {
         int total = 0; bool failed = false; for (const TileOut& t : tiles) { failed |= t.fail; total += t.polys; }
@@ -90,16 +122,33 @@ static bool corners(V3 a, V3 b, Walk& w) {
     float end[3] = { nb[0], nb[1], nb[2] }; if (path[np - 1] != rb) query->closestPointOnPoly(path[np - 1], nb, end, nullptr);   // (a way only part of the way: to where it ends)
     unsigned char fl[16]; dtPolyRef pr[16]; int nc = 0;
     if (dtStatusFailed(query->findStraightPath(na, end, path, np, w.c, fl, pr, &nc, 16)) || nc == 0) { fails++; return false; }
+    for (int i = 0; i < nc; i++) { w.lad[i] = -1; if (fl[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) { const dtOffMeshConnection* oc = mesh->getOffMeshConnectionByRef(pr[i]); if (oc) w.lad[i] = (int)oc->userId; } }
     w.n = nc; w.good = true; return true;
 }
 // which way to go now from p to get to goal (id: the walker, 0..31, whose path is kept). left: metres still to go
 static bool way(int id, V3 p, V3 goal, V3& dir, float* left = nullptr) {
     if (!ok || id < 0 || id >= 32) return false; Walk& w = walks[id];
     if (!w.good || T - w.t > 0.35f || flatDist(w.goal, goal) > 1.2f) { w.goal = goal; w.t = T; if (!corners(p, goal, w)) return false; }
-    while (w.at < w.n - 1 && hypotf(w.c[w.at * 3] - p.x, w.c[w.at * 3 + 2] - p.z) < 0.7f) w.at++;
+    while (w.at < w.n - 1 && hypotf(w.c[w.at * 3] - p.x, w.c[w.at * 3 + 2] - p.z) < 0.7f && fabsf(w.c[w.at * 3 + 1] - p.y) < 1.6f) w.at++;
+    navWantLad[id] = 0; if (w.at < w.n && w.at > 0 && w.lad[w.at - 1] >= 0 && fabsf(w.c[w.at * 3 + 1] - p.y) > 1.2f) navWantLad[id] = (w.lad[w.at - 1] + 1) * (w.c[w.at * 3 + 1] > p.y ? 1 : -1);   // (3.9.15 the corner passed was a ladder's foot or top: up it, or down)
     V3 c(w.c[w.at * 3], 0, w.c[w.at * 3 + 2]), d(c.x - p.x, 0, c.z - p.z); float L = len(d);
     if (left) { float s = L; for (int i = w.at; i < w.n - 1; i++) s += hypotf(w.c[i * 3 + 3] - w.c[i * 3], w.c[i * 3 + 5] - w.c[i * 3 + 2]); *left = s; }
     if (L < 0.05f) { dir = V3(); return true; } dir = d * (1 / L); return true;
+}
+// 3.9.15 (--navat X Z, tests) the mesh built round there; the nearest ladder's way: from 6 m out from its foot to 3 m
+// in on its roof. testRes: polys, ladder links, the way's corners, the ladder on it (index or -1), where it ends (y), the roof's height, build ms
+static float testAt[2] = { NAN, 0 }; static float testRes[7] = {}; static V3 testFrom, testTo; static int testLadder = -1;   // (4.4 the way tested: from, to, the ladder)
+static void runTest() {
+    if (!std::isfinite(testAt[0])) return; V3 c(testAt[0], 0, testAt[1]); testAt[0] = NAN; build(c, false);
+    for (float& r : testRes) r = 0; testRes[0] = (float)polys; testRes[1] = (float)ladderLinks; testRes[6] = buildMs; testRes[3] = -1;
+    int best = -1; float bd = 1e9f; for (int i = 0; i < (int)W.ladders.size(); i++) { const Ladder& L = W.ladders[i]; float rx = L.x - L.nx * 3, rz = L.z - L.nz * 3;
+        if (W.ctFloor(rx, rz, L.y1 + 6) > L.y1 + 0.3f) continue;   // (a pitched roof over its top: not one to stand on)
+        float d = flatDist(V3(L.x, 0, L.z), c); if (d < bd) { bd = d; best = i; } }
+    if (best < 0 || bd > HALF_SIZE - 10) return; const Ladder& L = W.ladders[best];
+    V3 a(L.x + L.nx * 6, 0, L.z + L.nz * 6); a.y = W.ground(a.x, a.z, L.y0 + 1); V3 b(L.x - L.nx * 3, L.y1, L.z - L.nz * 3);
+    testFrom = a; testTo = b; testLadder = best;
+    Walk w; if (!corners(a, b, w)) return; testRes[2] = (float)w.n; for (int i = 0; i < w.n; i++) if (w.lad[i] >= 0) testRes[3] = (float)w.lad[i];
+    testRes[4] = w.c[(w.n - 1) * 3 + 1]; testRes[5] = L.y1;
 }
 // a straight walk from a to b with nothing in the way?
 static bool clearWalk(V3 a, V3 b) {

@@ -106,6 +106,12 @@ Two working examples:
 - **`mech.h`**: the Warden, a walker whose feet are planted on the ground and whose legs are solved to reach
   them, with a gait that picks the next footfall. That is the hard part of any four-legged animal. Copy the
   gait and leg solver, change the leg count and proportions, and build the body from boxes.
+- **`nav.h`**: the way round things. A Recast/Detour navmesh is built from the world's real geometry (the ground, the
+  buildings' boxes, the collider's triangles, ramps and parked cars) in tiles, in parallel. Every ladder is a
+  two-way off-mesh link from its foot to 1.4 m in from its top. That is far enough in that the roof's navmesh
+  (eroded by the walker's radius) catches it. `nav::way(id, from, goal, dir)` gives a bot the direction to walk.
+  When the path's next corner is a ladder link, `navWantLad` tells the bot to grab that ladder and climb up or
+  down. Test it with `--navat X Z` (the mesh and the way up the nearest ladder) and `--navwalk [down]` (a bot walks it).
 
 ### 5. The world
 
@@ -158,6 +164,15 @@ Copy the nearest existing feature:
 `mus` engine: patterns and instruments in code, one song per track, chosen by `mus::want`. Hooves, birdsong
 and a gentle tune are new voices and new patterns in the same style. `--wav FILE` renders the music to a file
 for listening without running the game.
+
+Where you stand changes how things sound (4.4). `acoustics()` in `foot.h` casts a dozen rays round the
+listener's ear and one up, eight times a second, and checks the indoor zones. The result goes into `acou`:
+open ground (almost dry), a street (walls either side, a slap of echo timed from their distance), a room (a short
+bright reverb) or a tunnel or hall (a roof and walls: a long dark one). The mixer's `verb` (an eight-line feedback
+delay network and a stereo echo) glides to those settings. The effects and guns feed it, the engines less, the
+music not at all. `placedSfx` muffles a sound whose line to the ear is blocked, and so do the other cars' engines.
+Gun voices reach the far ear up to 0.6 ms late and duller. The music dips while the effects are loud, and the mix
+is levelled before `tanh` rounds it off. `FCF_ROOM=0|2|3 --wav F 3` renders a click in each kind of place.
 
 ### 9. Online play
 

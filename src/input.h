@@ -605,6 +605,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"shdOffRoad\":%d,", (int)shdOffRoad);
     fprintf(o, "\"siteDist\":%.1f,", showdownOn || shdResult ? flatDist(avatarPos(), shdSite) : -1.0f);
     fprintf(o, "\"mechT\":%.2f,", mechT);
+    fprintf(o, "\"navWalk\":[%d,%.2f,%.2f,%.2f,%.2f,%d],", (int)navWalkOn, fighters[navWalkSlot].pos.x, fighters[navWalkSlot].pos.y, fighters[navWalkSlot].pos.z, navWalkOn ? len(fighters[navWalkSlot].pos - navWalkGoal) : -1.0f, fighters[navWalkSlot].ladder);   // (4.4 the walker: on, where, how far from the roof goal, on a ladder)
+    nav::runTest(); fprintf(o, "\"navTest\":[%.0f,%.0f,%.0f,%.0f,%.2f,%.2f,%.0f],\"botLadders\":%d,", nav::testRes[0], nav::testRes[1], nav::testRes[2], nav::testRes[3], nav::testRes[4], nav::testRes[5], nav::testRes[6], botLadders);   // (3.9.15)
     fprintf(o, "\"navOk\":%d,", (int)nav::ok);
     fprintf(o, "\"navPolys\":%d,", nav::polys);
     fprintf(o, "\"navMs\":%.0f,", nav::buildMs);
@@ -707,6 +709,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"rocketHits\":%d,", tm.rocketHits);
     fprintf(o, "\"pickups\":%d,", tm.pickups);
     fprintf(o, "\"resets\":%d,", tm.resets);
+    fprintf(o, "\"acoustics\":[%d,%.2f,%.2f,%.3f,%.2f,%.0f,%.1f,%.0f],", acou.kind, acou.wet, acou.t60, acou.echoT, acou.echoG, acouRays[0], acouRays[1], acouRays[2]);   // (4.4 the place: kind, wet, t60, echo delay, echo gain, walls hit, their distance, a roof)
+    fprintf(o, "\"sndOccluded\":%d,", sndOccluded);
     fprintf(o, "\"engVoices\":%d,", (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on);
     fprintf(o, "\"engRpm\":%.2f,", eng::in[0].rpm);
     fprintf(o, "\"desert\":%d,", (int)W.desert());

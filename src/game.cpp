@@ -426,7 +426,7 @@ static std::string savePath() { const char* h = getenv("HOME"); return std::stri
 #endif
 // ---- custom tracks: .fcft files (trackfile.h) in a folder next to the save file ----
 #include "trackfile.h"
-static std::string tracksDirOverride;
+static std::string tracksDirOverride; static bool navWalkPending = false;
 static std::string tracksDir() {
     if (!tracksDirOverride.empty()) return tracksDirOverride;
 #if defined(FCF_GFX_XSDK)
@@ -912,6 +912,9 @@ int main(int argc, char** argv) { interior::init();
         else if (a == "--q2go") { q2::goNow = true; }   // (3.9.9 tests: into the level as soon as you're on foot)
 #endif
         else if (a == "--footy" && i + 1 < argc) { footAtY = (float)atof(argv[++i]); }   // (4.0 tests: --footat on the floor near this height)
+        else if (a == "--navwalk") { navWalkPending = true; if (i + 1 < argc && std::string(argv[i + 1]) == "down") { navWalkDown = true; i++; } }   // (4.4 tests: with --navat, a bot walks the way it finds, up the ladder onto the roof)
+        else if (a == "--sndat" && i + 3 < argc) { sndTestAt = V3((float)atof(argv[i + 1]), (float)atof(argv[i + 2]), (float)atof(argv[i + 3])); i += 3; }   // (4.4 tests: a shot from there, heard through a wall or not)
+        else if (a == "--navat" && i + 2 < argc) { nav::testAt[0] = (float)atof(argv[i + 1]); nav::testAt[1] = (float)atof(argv[i + 2]); i += 2; }   // (3.9.15 tests: the way round there, and up its nearest ladder)
         else if (a == "--physat" && i + 3 < argc) { phys::testAt[0] = (float)atof(argv[i + 1]); phys::testAt[1] = (float)atof(argv[i + 2]); phys::testAt[2] = (float)atoi(argv[i + 3]); i += 3; }   // (3.9.13 tests: a physics object there first: X Z KIND)
         else if (a == "--colprobe") { W.keepProps = true; colProbeOn = true; }   // (3.9.12 what a body walks through)
         else if (a == "--footat" && i + 3 < argc) { footAtX = (float)atof(argv[i + 1]); footAtZ = (float)atof(argv[i + 2]); footAtYaw = (float)atof(argv[i + 3]); i += 3; }   // (3.9.4 out of the car you stand here, facing this way: tests)   // (3.9.0 the old run-up and arcing turns, to compare)

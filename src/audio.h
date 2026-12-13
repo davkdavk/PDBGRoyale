@@ -276,6 +276,43 @@ static float tyres(float nz) {
     return out;
 }
 
+// ------------------------------------------------------------------ 4.4 the place you are in: reverb and echo
+// The game thread sounds out where you stand (update.h acoustics(): rays from your ear, the shop rooms, the tunnels)
+// and sets these; the audio thread glides to them. A shop is a small bright room, a tunnel a long dark hall, a street
+// between buildings a slap of echo off the walls, open ground almost dry.
+static struct Acou { float wet = 0.04f, t60 = 0.6f, pre = 0.010f, damp = 0.35f, echoT = 0.0f, echoG = 0.0f; int kind = 0; } acou;   // kind: 0 open, 1 street, 2 room, 3 tunnel
+namespace verb {
+// an eight-line feedback delay network (a Householder mix: every line feeds every other), each line darkened as it
+// goes round, its loss set from the time the sound takes to die by 60 dB; then a slap-back echo
+static const int NL = 8; static const int LEN[NL] = { 1153, 1327, 1559, 1777, 2011, 2269, 2503, 2777 };
+static float line[NL][4096]; static int lp_[NL] = {}; static float lpS[NL] = {};
+static float pre[8192]; static int pp = 0; static float ech[2][32768]; static int ep = 0;
+static float wet = 0.04f, t60 = 0.6f, preT = 0.01f, damp = 0.35f, echoT = 0, echoG = 0, eL = 0, eR = 0;
+static float tailPeak = 0;   // (the tests: how loud the tail rings)
+static inline void render(float inL, float inR, float& oL, float& oR) {
+    const float k = 0.00004f; wet += (acou.wet - wet) * k; t60 += (acou.t60 - t60) * k; preT += (acou.pre - preT) * k; damp += (acou.damp - damp) * k;
+    echoG += (acou.echoG - echoG) * k; echoT += (acou.echoT - echoT) * 0.00002f;
+    float x = (inL + inR) * 0.5f; pre[pp] = x; int pd = std::min(8191, std::max(1, (int)(preT * SR))); float xin = pre[(pp - pd + 8192) & 8191]; pp = (pp + 1) & 8191;
+    float o[NL], sum = 0; for (int i = 0; i < NL; i++) { o[i] = line[i][(lp_[i] - LEN[i] + 4096) & 4095]; sum += o[i]; }
+    float h = sum * (2.0f / NL);
+    for (int i = 0; i < NL; i++) {
+        float g = powf(10.0f, -3.0f * LEN[i] / (SR * std::max(0.1f, t60)));   // (each trip round loses its share of the 60 dB)
+        lpS[i] += ((o[i] - h) * g - lpS[i]) * (1 - damp); float v = lpS[i] + xin * 0.35f; line[i][lp_[i]] = v; lp_[i] = (lp_[i] + 1) & 4095; }
+    float rL = o[0] - o[2] + o[4] - o[6] + 0.5f * (o[1] + o[5]), rR = o[1] - o[3] + o[5] - o[7] + 0.5f * (o[2] + o[6]);
+    rL *= wet * 0.55f; rR *= wet * 0.55f;
+    // the slap: what bounced off the walls either side, a little darker each time
+    int ed = std::min(32767, std::max(1, (int)(echoT * SR)));
+    float a = ech[0][(ep - ed + 32768) & 32767], b = ech[1][(ep - ed - 97 + 32768) & 32767];
+    eL += (a - eL) * 0.45f; eR += (b - eR) * 0.45f;
+    ech[0][ep] = inL + eR * 0.35f; ech[1][ep] = inR + eL * 0.35f; ep = (ep + 1) & 32767;
+    oL = rL + eL * echoG; oR = rR + eR * echoG;
+    float m = fabsf(oL) + fabsf(oR); tailPeak = std::max(tailPeak * 0.99999f, m);
+}
+}
+// 4.4 the mix: the effects push the music down a little while they are loud, and the whole is levelled before it is
+// rounded off, so a fire-fight doesn't turn to mush
+static float fxEnv = 0, mixEnv = 0;
+
 static void audioCB(void*, uint8_t* stream, int bytes) {
     float* o = (float*)stream; int n = bytes / 8; static double ph1 = 0, ph2 = 0, ph3 = 0, tp[12] = {}; static float lp = 0, s1 = 0, s2 = 0, wl = 0, f = 60, v = 0, sk = 0, wn = 0, nl = 0, mv = 0, nt = 0, j1 = 0, j2 = 0, rn = 0, r1 = 0, r2 = 0; static uint32_t rs = 1;
     for (int i = 0; i < n; i++) {
@@ -306,7 +343,13 @@ static void audioCB(void*, uint8_t* stream, int bytes) {
             mL += aL; mR += aR;
             float rL, rR; radio::render(rL, rR, SR); mL = mL * (1 - radio::g) + rL; mR = mR * (1 - radio::g) + rR;   // (2.9.9.6 the radio over it)
         }
-        o[i * 2] = tanhf((out + eL + gL + mL * mv) * snd.master * 1.6f); o[i * 2 + 1] = tanhf((out + eR + gR + mR * mv) * snd.master * 1.6f);
+        float fx = fabsf(out) + fabsf(gL) + fabsf(gR); fxEnv = fx > fxEnv ? fxEnv + (fx - fxEnv) * 0.02f : fxEnv * 0.99995f;   // (4.4 the mix)
+        float duck = 1 - 0.45f * clampf(fxEnv * 1.8f - 0.15f, 0, 1);
+        float vL, vR; verb::render(out + gL + 0.45f * eL, out + gR + 0.45f * eR, vL, vR);   // (the effects and guns into the room, the engines less)
+        float sL = (out + eL + gL + vL + mL * mv * duck) * snd.master * 1.6f, sR = (out + eR + gR + vR + mR * mv * duck) * snd.master * 1.6f;
+        float pk = std::max(fabsf(sL), fabsf(sR)); mixEnv = pk > mixEnv ? mixEnv + (pk - mixEnv) * 0.01f : mixEnv * 0.99997f;
+        float lev = mixEnv > 0.8f ? powf(0.8f / mixEnv, 0.6f) : 1.0f;   // (over 0.8: brought down, gently)
+        o[i * 2] = tanhf(sL * lev); o[i * 2 + 1] = tanhf(sR * lev);
     }
 }
 
@@ -321,6 +364,8 @@ static void renderWav(const char* path, float secs) {
     bool engOn = getenv("FCF_ENG") != nullptr;
     if (const char* e = getenv("FCF_TYRE")) { snd.tyreS = atoi(e); snd.tyreV = 0.8f; mus::want = 0; snd.musicOn = false; }   // (3.6.10.66 the tests: a surface rolling at speed)
     if (getenv("FCF_SQUEAL")) { snd.squeal = 0.8f; snd.squealF = 820; mus::want = 0; snd.musicOn = false; }
+    if (const char* e = getenv("FCF_ROOM")) { acou.kind = atoi(e); acou.wet = acou.kind == 3 ? 0.5f : acou.kind == 2 ? 0.35f : 0.04f; acou.t60 = acou.kind == 3 ? 2.4f : acou.kind == 2 ? 0.5f : 0.4f;   // (4.4 the tests: a click in a place)
+        verb::wet = acou.wet; verb::t60 = acou.t60; mus::want = 0; snd.musicOn = false; snd.engV = 0; snd.tones[0] = { 1800, 0, 0.02f, -0.5f, 0.9f, 1, 0 }; }
     for (int i = 0; i < n; i += 1024) { int c = std::min(1024, n - i);
         if (engOn) { float t = (float)i / n; eng::in[0].rpm = t < 0.75f ? 0.15f + 0.85f * t / 0.75f : 0.95f - (t - 0.75f) * 2; eng::in[0].load = t < 0.75f ? 1 : 0; }   // (rev up, then lift off)
         audioCB(nullptr, (Uint8*)&buf[i * 2], c * 8); }

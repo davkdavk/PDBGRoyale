@@ -1661,8 +1661,15 @@ def net_showdown_game_client_fights_a_remote_fighter():
         game = subprocess.Popen([BIN, "--sim", "--nosave", "--connect", "127.0.0.1:%d" % srv.port, "--name", "hero", "--ready", "--sdnow", "--auto", "--footai", "--keys", "5", "--seconds", "95"], stdout=subprocess.PIPE, text=True)
         f = FakeClient(srv.port, "DUMMY")
         f.join()
+        t_in = time.time()   # (4.1 on the game loads for longer than it once did: not ready, so the race can't start, till it is in the lobby)
+        while time.time() - t_in < 60:
+            sn = f.snapshot()
+            if sn and "HERO" in sn["players"]:
+                break
+            f.state(flags=0)
         hero_done = False
-        for _ in range(200):   # let the game cross the line first, then follow it over
+        t_race = time.time()
+        while time.time() - t_race < 70:   # let the game cross the line first, then follow it over (4.4: by the clock, not a count of polls)
             f.state(flags=F_READY)
             sn = f.snapshot()
             if sn and sn["phase"] == RACE and "HERO" in sn["players"] and sn["players"]["HERO"]["flags"] & F_FINISHED:
@@ -2885,6 +2892,47 @@ def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
 
 
 @test
+def sound_takes_on_the_place_you_are_in():
+    """4.4 the sound engine: where you stand is sounded out with rays from your ear (foot.h acoustics) and the mixer's
+    reverb and echo follow it (audio.h verb): a shop a short bright room, the undersea tunnel a long hall, a street between
+    buildings a slap of echo, open ground dry. A shot from behind a building comes through quieter and muffled."""
+    import wave, struct
+    def tail(kind):
+        f = os.path.join(tempfile.gettempdir(), "fcf_room%d.wav" % kind)
+        subprocess.run([BIN, "--wav", f, "3"], env=dict(os.environ, FCF_ROOM=str(kind)), capture_output=True, timeout=60)
+        w = wave.open(f); n = w.getnframes(); sr = w.getframerate(); d = struct.unpack("<%dh" % (n * 2), w.readframes(n))
+        def rms(a, b): q = d[int(a * sr) * 2:int(b * sr) * 2]; return (sum(x * x for x in q) / max(1, len(q))) ** 0.5
+        return rms(0.5, 0.53), rms(0.6, 0.9), rms(1.2, 1.8)
+    o, r, t = tail(0), tail(2), tail(3)
+    check(o[0] > 1000 and abs(o[0] - t[0]) < o[0] * 0.2, "the same click in each place", (o, r, t))
+    check(t[1] > r[1] > o[1] * 3 and t[2] > 10 and r[2] < 5, "a tunnel rings on past a second, a room briefly, the open hardly at all", (o, r, t))
+    at = lambda *a: sim("--track", a[0], "--state", 3, *a[1:], seconds=1)["acoustics"]
+    street = at(0, "--press", "0.05:G", "--footat", 27.4, -467.85, 0)
+    shop = at(0, "--press", "0.05:G", "--footat", -176.78, -382.70, 0, "--footy", 10.62)
+    tube = at(4, "--mode", 1, "--press", "0.05:G", "--footat", -32, -467, 0, "--footy", -19)
+    check(street[0] == 1 and street[4] > 0.1 and street[5] >= 4, "between buildings: a street that echoes", street)
+    check(shop[0] == 2, "in a shop: a small room", shop)
+    check(tube[0] == 3 and tube[2] > 1.2 and tube[7] == 1, "in the undersea tunnel: a long hall under a roof", tube)
+    hid = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", 27.4, -467.85, 0, "--sndat", 70, 11, -467.85, seconds=1)["sndOccluded"]
+    seen = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", 27.4, -467.85, 0, "--sndat", 34, 11, -440, seconds=1)["sndOccluded"]
+    check(hid == 1 and seen == 0, "a shot behind the building muffled, one down the street not", (hid, seen))
+
+
+@test
+def enemies_find_their_way_up_and_down_ladders():
+    """4.4 (enemy AI navigation). nav.h builds a Recast/Detour mesh from the town's real geometry (the ground, the
+    buildings, the collider's triangles), with every ladder a two-way link onto its roof. A bot sent from the street to a
+    roof climbs the ladder on its way; one sent from the roof to the street climbs down it."""
+    d = sim("--track", 0, "--state", 3, "--navat", 115, -550, seconds=0.2); n = d["navTest"]   # (polys, ladder links, corners, ladder, end y, roof y, ms)
+    check(n[0] > 200 and n[1] >= 1, "a mesh with ladders in it", n)
+    check(n[3] >= 0 and abs(n[4] - n[5]) < 0.6, "the way to a roof goes by a ladder and ends on the roof", n)
+    for down in (False, True):
+        d = sim("--track", 0, "--state", 3, "--navat", 115, -550, "--navwalk", *(["down"] if down else []), seconds=40)
+        w = d["navWalk"]
+        check(w[0] == 1 and w[4] < 1.0 and d["botLadders"] >= 1, "the bot " + ("climbs down from the roof to the street" if down else "climbs from the street to the roof"), (w, d["botLadders"]))
+
+
+@test
 def interiors_are_fitted_into_the_shops():
     """4.0 (the user: high quality building interiors, glTF, our own look). The interiors built into the game (src/interior_data.h,
     from assets/interiors/*.glb made by tools/interiors) are read at start-up (gltf.h, interior.h): the sample grocer's
@@ -3405,13 +3453,13 @@ def the_sea_has_its_kinds_and_jumps_sit_under_it():
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3", True), *at, seconds=9)
     check(d["seaJumps"][0] == 1 and d["seaJumps"][1] > 0 and d["jskiMaxAir"] > 0.3, "lip out of the water: up it and into the air (s)", (d["seaJumps"], d["jskiMaxAir"]))
     check(d["camThuds"] >= 1, "and the camera thuds as it lands", d["camThuds"])
-    d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 1.5", True), *at, seconds=9)
+    d = sim("--trackfile", track("jump 0.15 0 length 16 height 1 depth 1.6", True), *at, seconds=9)   # (4.3: depth is the foot's; the lip is height over it)
     check(d["seaJumps"][1] == 0 and d["jskiMaxAir"] < 0.1, "lip well under: skimmed over", (d["seaJumps"], d["jskiMaxAir"]))
     # 3.8.6 (the user: "i can ride through the jumps") from its tall end it is a steel block: you run into it and stop
     d = sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth -0.3 reverse", True), *at, seconds=9)
     check(d["seaJumps"][2] >= 1 and d["jskiMaxAir"] < 0.1 and d["jskiPos"][0] < 260, "a jump's end: stopped by it, not through it", (d["seaJumps"], d["jskiMaxAir"], d["jskiPos"]))
     # the swell bares a shallow one now and then: some runs at it fly, some skim
-    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 4 depth 0.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
+    hits = [sim("--trackfile", track("jump 0.15 0 length 16 height 1 depth 1.3"), "--state", 3, "--calmlake", "--pos", x0, -44.6, 1.5708, "--hold", "UP", seconds=12)["seaJumps"][1] > 0 for x0 in (60, 90, 120, 150)]
     check(any(hits) and not all(hits), "0.3 m under: the swell decides (runs that launched)", hits)
     # a car's landing thuds the camera too (it once came down a frame early and none of the landing ran)
     d = sim("--track", 0, "--state", 3, "--auto", seconds=150)
@@ -3529,11 +3577,11 @@ def bundled_tracks_reach_players_who_had_them_before():
     def run(home): subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 640x480x24", BIN, "--size", "320", "200", "--frames", "3", "--shot", os.path.join(home, "x.bmp")], env=dict(os.environ, HOME=home), capture_output=True, timeout=120)
     home = tempfile.mkdtemp(); tdir = os.path.join(home, ".fogcityfury", "tracks"); os.makedirs(tdir); open(os.path.join(tdir, ".bundled-2.9.9.21"), "w").close()
     run(home); have = sorted(f for f in os.listdir(tdir) if f.endswith(".fcft"))
-    check(have == ["marine-mayhem.fcft"], "a player from before: only the new one put in", have)
+    check(have == ["coral-lagoon.fcft", "harbour-dash.fcft", "marine-mayhem.fcft", "storm-point.fcft"], "a player from before: only the new ones put in (4.4: three more jetski tracks)", have)
     os.remove(os.path.join(tdir, "marine-mayhem.fcft")); run(home)
     check(not os.path.exists(os.path.join(tdir, "marine-mayhem.fcft")), "deleted: it stays deleted")
     home = tempfile.mkdtemp(); run(home); tdir = os.path.join(home, ".fogcityfury", "tracks")
-    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"], "a new player: all of them")
+    check(sorted(f for f in os.listdir(tdir) if f.endswith(".fcft")) == ["coral-lagoon.fcft", "dust-bowl.fcft", "frostbite.fcft", "harbour-dash.fcft", "marine-mayhem.fcft", "storm-point.fcft"], "a new player: all of them")
 
 
 @test
