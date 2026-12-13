@@ -435,6 +435,17 @@ float carUnder(vec3 p){
     k = max(k, smoothstep(0.55, -0.15, e)*step(abs(p.y - c.y), 2.0)); }
   return k;
 }
+// 4.5.2 (the user: "the car looks off the ground with a small shadow in the underneath centre") a soft contact shadow round
+// each car's footprint: the ground under and just round a car gets little of the sky or the sun
+float carContact(vec3 p){
+  float k = 0.0;
+  for(int i = 0; i < 8; i++){ if(i >= uCarFeet) break;
+    vec4 c = uCarFoot[i]; vec2 d = p.xz - c.xz; float cy = cos(c.w), sy = sin(c.w);
+    float lx = d.x*cy - d.y*sy, lz = d.x*sy + d.y*cy;
+    float e = max(abs(lx) - 0.9, abs(lz) - 2.1);
+    k = max(k, smoothstep(0.75, -0.35, e)*(1.0 - smoothstep(0.35, 0.9, abs(p.y - c.y)))); }
+  return k;
+}
 // 4.4 the rooms' light probes (scene.h bakeProbes): four to a room, six directions each; rgb the lamps' light bounced off
 // the room, a how much sky it sees through the front. Between the four by where p is, each read by which way n faces
 #ifdef FCF_HIGH
@@ -1119,6 +1130,7 @@ void main(){
     if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*((m==10 ? 0.34 : 0.22) + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
   vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
 #ifdef FCF_GLAPI
+  if(uCarFeet > 0 && n.y > 0.6) col *= 1.0 - 0.62*carContact(vP);   // (4.5.2 the car's contact shadow on the ground under it)
   if(uCamIn > 3.5 && uCamIn < 4.5) col = amb; else if(uCamIn > 4.5 && uCamIn < 5.5) col = alb; else if(uCamIn > 5.5 && uCamIn < 6.5) col = refl + emis; else if(uCamIn > 6.5 && uCamIn < 7.5) col = alb*(uSunCol*ndl*sh + headlights(vP, n));   // (FCF_DEBUG_INDOOR=4 ambient, 5 albedo, 6 reflections, 7 sun and headlights)
 #endif
   finish(applyFog(col, vP), alpha);

@@ -132,7 +132,7 @@ static struct State {
     int preset = 0, fi = 0, parity = 0, resets = 0; uint32_t frame = 0; bool reset = true; M4 prevVP = ident(); float ms = 0;
 } S;
 
-static bool fail(const char* fmt, const char* arg = "") { snprintf(S.why, sizeof S.why, fmt, arg); fprintf(stderr, "RT: %s\n", S.why); return false; }
+static bool fail(const char* fmt, const char* arg = "") { snprintf(S.why, sizeof S.why, fmt, arg); fprintf(stderr, "RT: %s\n", S.why); { char m[240]; snprintf(m, sizeof m, "RT: %s", S.why); plat::logLine(m); } return false; }   // (4.5.2 into the log too: the user's 3060 refused it, and said nothing why)
 #define VKCHECK(call) do { VkResult r_ = (call); if (r_ != VK_SUCCESS) { char b_[160]; snprintf(b_, sizeof b_, "%s FAILED (%d)", #call, (int)r_); return fail("%s", b_); } } while (0)
 
 static uint32_t memType(uint32_t bits, VkMemoryPropertyFlags want) {
@@ -198,6 +198,7 @@ static bool makeImg(Img& m, VkFormat fmt, GLenum glFmt, bool shared) {
     VkMemoryGetFdInfoKHR gf = { VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR }; gf.memory = m.mem; gf.handleType = RT_MEM_HANDLE; int fd = -1;
     VKCHECK(vkGetMemoryFdKHR(S.dev, &gf, &fd)); gl.ImportMemoryFd(m.memObj, mr.size, RT_GL_HANDLE_TYPE_OPAQUE_FD, fd);   // GL owns the fd now
 #endif
+    { GLenum e0 = glGetError(); if (e0 != GL_NO_ERROR) { char m2[120]; snprintf(m2, sizeof m2, "RT: a GL error (0x%x) was left by something drawn before: not ours", e0); plat::logLine(m2); fprintf(stderr, "%s\n", m2); while (glGetError() != GL_NO_ERROR) {} } }   // (4.5.2 an error left by other code was taken for this one's, and ray tracing turned off)
     glGenTextures(1, &m.tex); glBindTexture(GL_TEXTURE_2D, m.tex);
     glTexParameteri(GL_TEXTURE_2D, RT_GL_TEXTURE_TILING, RT_GL_OPTIMAL_TILING);
     gl.TexStorageMem2D(GL_TEXTURE_2D, 1, glFmt, S.w, S.h, m.memObj, 0);
