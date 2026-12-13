@@ -2,6 +2,14 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.3
+
+- **Jetski jumps work on sand bars.** On a water track every jump is now a jetski jump. A jump placed on a sand bar
+  used to turn into a road ramp, which jetskis ignore.
+- **Jetski jumps stand out of the water.** A jump's top used to sit just under the surface, with the rest of it below,
+  so only the tip showed. Now its foot is just under the water (or on the sand) and it rises its full height out of the
+  sea. In the editor, a jump's depth is now how far its foot sits under the water.
+
 ## What's new in 4.2
 
 - **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of

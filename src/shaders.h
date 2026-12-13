@@ -424,6 +424,24 @@ vec3 indoorLight(vec3 p, vec3 n){
   return s;
 }
 vec3 indoorAmb(vec3 a, vec3 n);
+// 4.4 the rooms' light probes (scene.h bakeProbes): four to a room, six directions each; rgb the lamps' light bounced off
+// the room, a how much sky it sees through the front. Between the four by where p is, each read by which way n faces
+#ifdef FCF_HIGH
+uniform vec4 uProbe[192]; uniform float uProbesOn;
+vec4 cubeAt(int b, vec3 n){ vec3 q = n*n;
+  return q.x*(n.x > 0.0 ? uProbe[b] : uProbe[b+1]) + q.y*(n.y > 0.0 ? uProbe[b+2] : uProbe[b+3]) + q.z*(n.z > 0.0 ? uProbe[b+4] : uProbe[b+5]); }
+vec4 probeAt(vec3 p, vec3 n){
+  for(int i = 0; i < 8; i++){ if(i >= uZones) break;
+    vec3 d = p - uZoneA[i].xyz; float lx = dot(d.xz, uZoneC[i].xy), lz = dot(d.xz, uZoneC[i].zw);
+    if(abs(lx) > uZoneA[i].w + 0.25 || abs(lz) > uZoneB[i].x + 0.25 || p.y < uZoneB[i].y - 0.3 || p.y > uZoneB[i].z + 0.3) continue;
+    float fx = clamp(lx/max(uZoneA[i].w, 0.1)*0.5 + 0.5, 0.0, 1.0), fz = clamp(lz/max(uZoneB[i].x, 0.1)*0.5 + 0.5, 0.0, 1.0);   // (the probes sit at a quarter and three quarters across and deep)
+    fx = clamp(fx*2.0 - 0.5, 0.0, 1.0); fz = clamp(fz*2.0 - 0.5, 0.0, 1.0);
+    // the cube's six directions are the world's: turn n into them as the bake did (x, y, z of the world)
+    int b = i*24;
+    return mix(mix(cubeAt(b, n), cubeAt(b + 6, n), fx), mix(cubeAt(b + 12, n), cubeAt(b + 18, n), fx), fz); }
+  return vec4(0.0);
+}
+#endif
 #endif
 vec3 ambient(vec3 n){
   vec3 fill = vec3(0.05,0.045,0.04);   // (the light bounced up off the ground, guessed)
@@ -448,7 +466,11 @@ float shadowFar(vec3 wp, vec3 n){
   for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadowFar, vec3(s.xy + vec2(x,y)*t, s.z-0.0016));
   return mix(1.0, r/9.0, 1.0-smoothstep(0.40, 0.5, max(abs(s.x-0.5), abs(s.y-0.5))));
 }
+#ifdef FCF_GLAPI
+#define FCF_FAR(wp, n) (gIn > 0.1 ? 1.0 : shadowFar(wp, n))   // (4.4 indoors the coarse map only shades the walls in stripes: the near one, or the room's own dark, does)
+#else
 #define FCF_FAR(wp, n) shadowFar(wp, n)
+#endif
 #else
 #define FCF_FAR(wp, n) 1.0
 #endif
@@ -456,6 +478,9 @@ float shadowFar(vec3 wp, vec3 n){
 vec3 indoorAmb(vec3 a, vec3 n){   // (inside: the sky only through the windows, traced or a share of it; the room's lamps)
   if(!)" FCF_GLSL_RT_TRACED R"() a *= mix(1.0, 0.22, gIn);   // (4.1 a share of the sky, less of it: rooms read lamp-lit, not sky-blue)
   a = mix(a, vec3(dot(a, vec3(0.3, 0.55, 0.15))), 0.5*gIn);
+#ifdef FCF_HIGH
+  if(uProbesOn > 0.5){ vec4 pr = probeAt(gWP, n); a += gIn*(1.0 - uRtBounce)*(pr.rgb*0.6 + pr.a*uSkyHor*0.35); }   // (4.4 the bounce, from the probes: the ray tracer's on High)
+#endif
   return a + gIn*indoorLight(gWP, n);
 }
 #endif

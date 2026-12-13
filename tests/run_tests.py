@@ -2892,6 +2892,35 @@ def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
 
 
 @test
+def every_building_has_a_ground_floor_to_walk_into():
+    """4.4 (the user: "interiors for every building"). Every building that isn't a row of shops gets a ground floor you can
+    walk into (world.h walkInsBuild): an office or a block of flats a lobby, a warehouse a hall, from the interiors made
+    by tools/interiors/make_shops.py. A doorway is cut in its street face, its ground box is cut into walls round the
+    room, and the room is lit, solid on foot and a zone (indoors to the shaders and the sound). Walk in through the door:
+    you are inside, on its floor, and it sounds like a room."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2); w = d["walkIns"]
+    check(w[0] >= 60, "dozens of lobbies in town", w)
+    check(d["indoorZones"] >= d["shopRooms"] + w[0] + w[1], "each a room to the shaders", (d["indoorZones"], d["shopRooms"], w))
+    x, y, z, ix, iz = w[2:7]
+    r = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x - ix * 3, z - iz * 3, math.atan2(ix, iz), "--footy", y, "--holdat", "0.6:W:5", seconds=6)
+    px, py, pz = r["mePos"]; inside = (px - x) * ix + (pz - z) * iz
+    check(inside > 1.0 and abs(py - y) < 0.4, "walked in through its door: inside, on its floor", (r["mePos"], w))
+    check(r["acoustics"][0] == 2, "and it sounds like a room", r["acoustics"])
+
+
+@test
+def render_lobbies_have_light_probes():
+    """4.4 (the user: light probes, bounce on Medium and High). Each room near the camera has four probes (scene.h
+    bakeProbes): what its lamps' light, bounced off its floor, walls and ceiling, looks like in six directions, and how
+    much sky shows through its front. The shaders light the room's surfaces from them (the ray tracer's bounce, on
+    High, takes over). Inside a lobby: probes made, some bounce in them, the picture lit."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2); x, y, z, ix, iz = d["walkIns"][2:7]
+    cam = (x + ix * 0.8, y + 1.6, z + iz * 0.8, x + ix * 6, y + 1.0, z + iz * 6)
+    _shot("lobby_probes", "--track", 0, "--state", 3, "--noui", "--qual", 2, "--frames", 8, "--cam", *cam); p = _shot.last[1]["probes"]
+    check(p[0] >= 4 and p[1] > 0.01, "probes round the room, with the lamps' bounce in them", p)
+
+
+@test
 def sound_takes_on_the_place_you_are_in():
     """4.4 the sound engine: where you stand is sounded out with rays from your ear (foot.h acoustics) and the mixer's
     reverb and echo follow it (audio.h verb): a shop a short bright room, the undersea tunnel a long hall, a street between

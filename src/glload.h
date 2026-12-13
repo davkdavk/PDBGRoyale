@@ -40,7 +40,7 @@ static bool loadGL() {
 // 3.6.10.3 what OpenGL 4.x adds for HIGH (tessellation, compute): fetched only when a 4.x context was made; any missing
 // and the game carries on without those features (loadGL4 false)
 #define FCF_GL4_FUNCS(X) X(PatchParameteri, PATCHPARAMETERI) X(DispatchCompute, DISPATCHCOMPUTE) X(BindImageTexture, BINDIMAGETEXTURE) X(MemoryBarrier, MEMORYBARRIER) \
-    X(TexStorage2D, TEXSTORAGE2D) X(ClearTexImage, CLEARTEXIMAGE) X(Uniform2i, UNIFORM2I)
+    X(TexStorage2D, TEXSTORAGE2D) X(ClearTexImage, CLEARTEXIMAGE) X(Uniform2i, UNIFORM2I) X(Uniform4fv, UNIFORM4FV)
 #define X(n, U) static PFNGL##U##PROC gl##n = nullptr;
 FCF_GL4_FUNCS(X)
 #undef X

@@ -48,6 +48,32 @@ static void rtFeed(V3 cam) {
 static int g_zoneN = 0, g_ilN = 0; static float g_zone[8][12], g_il[8][7], g_camIn = 0; static int g_zoneGen = -1; static V3 g_zoneCam(1e9f, 0, 0); static size_t g_zoneNeon = 0;   // (g_il: x y z range r g b)
 static bool inZone(const float* z, V3 p, float pad) { float dx = p.x - z[0], dz = p.z - z[2]; float lx = dx * z[7] + dz * z[8], lz = dx * z[9] + dz * z[10];
     return fabsf(lx) < z[3] + pad && fabsf(lz) < z[4] + pad && p.y > z[5] - 0.3f && p.y < z[6] + 0.3f; }
+// 4.4 light probes in the rooms (the user: bounce light, Medium and High). Each room near the camera has four probes, two
+// across by two deep at head height; each holds what it sees in six directions (an ambient cube): the room's lamps'
+// light bounced once off its floor, walls and ceiling (rgb), and how much of the sky shows through its front (a). Worked
+// out here by casting rays round the room's box whenever the rooms or their lamps change, then lit in the shaders
+// (shaders.h probeAt) between the four by where the point is and which way it faces. The ray tracer's own bounce, on
+// High, takes over from them.
+static float g_probe[8 * 4 * 6 * 4]; static int g_probeN = 0; static bool g_noProbes = false;   // (--noprobes: to compare)
+static void bakeProbes() {
+    g_probeN = g_zoneN; static const V3 DIR[6] = { V3(1, 0, 0), V3(-1, 0, 0), V3(0, 1, 0), V3(0, -1, 0), V3(0, 0, 1), V3(0, 0, -1) };
+    uint32_t rs = 0x9e3779b9u; auto rnd = [&]() { rs = rs * 1664525u + 1013904223u; return (rs >> 8) / 16777216.0f; };
+    for (int z = 0; z < g_zoneN; z++) { const float* Z = g_zone[z]; const V3 c(Z[0], 0, Z[2]), al(Z[7], 0, Z[8]), in(Z[9], 0, Z[10]); const float hw = Z[3], hd = Z[4], fy = Z[5], cy = Z[6];
+        std::vector<const float*> lamps; for (size_t i = 0; i + 5 < W.neon.size(); i += 6) { V3 lp(W.neon[i], W.neon[i + 1], W.neon[i + 2]); if (inZone(Z, lp, 0.05f)) lamps.push_back(&W.neon[i]); }
+        const bool off = false; (void)off;
+        auto lit = [&](V3 p, V3 n) { V3 e(0, 0, 0); for (const float* L : lamps) { V3 d = V3(L[0], L[1], L[2]) - p; float dl = len(d); float a = clampf(1 - dl / 8.0f, 0, 1); a *= a;
+            e = e + V3(L[3], L[4], L[5]) * (3.4f * a * (0.35f + 0.65f * std::max(0.0f, dot(n, d * (1 / std::max(dl, 1e-3f)))))); } return e; };
+        for (int q = 0; q < 4; q++) { float ls = (q & 1 ? 0.5f : -0.5f) * hw, lt = (q & 2 ? 0.5f : -0.5f) * hd; V3 P0 = c + al * ls + in * lt; P0.y = std::min(fy + 1.3f, (fy + cy) * 0.5f + 0.3f);
+            for (int k = 0; k < 6; k++) { V3 dk = DIR[k], t1 = fabsf(dk.y) < 0.9f ? norm(::cross(dk, V3(0, 1, 0))) : V3(1, 0, 0), t2 = ::cross(dk, t1); V3 sum(0, 0, 0); float sky = 0; const int NR = 40;
+                for (int r = 0; r < NR; r++) { float u1 = rnd(), u2 = rnd(), rr = sqrtf(u1), ph = 6.2832f * u2; V3 d = norm(t1 * (rr * cosf(ph)) + t2 * (rr * sinf(ph)) + dk * sqrtf(std::max(0.0f, 1 - u1)));   // (cosine-weighted)
+                    float ds = dot(d, al), dt = dot(d, in), ps = dot(P0 - c, al), pt = dot(P0 - c, in); float tb = 1e9f; int face = -1;
+                    auto hit = [&](float o, float v, float lim, int f) { if (fabsf(v) < 1e-5f) return; float t = ((v > 0 ? lim : -lim) - o) / v; if (t > 0 && t < tb) { tb = t; face = f + (v > 0 ? 0 : 1); } };
+                    hit(ps, ds, hw, 0); hit(pt, dt, hd, 2); { float t = d.y > 0 ? (cy - P0.y) / d.y : d.y < 0 ? (fy - P0.y) / d.y : 1e9f; if (t > 0 && t < tb) { tb = t; face = d.y > 0 ? 4 : 5; } }
+                    V3 h = P0 + d * tb; if (face == 3 && h.y < fy + 2.4f && rnd() < 0.55f) { sky += 1; continue; }   // (out through the front: its glass or its door, to the sky)
+                    V3 n = face == 0 ? al * -1 : face == 1 ? al : face == 2 ? in * -1 : face == 3 ? in : face == 4 ? V3(0, -1, 0) : V3(0, 1, 0);
+                    float alb = face == 5 ? 0.35f : face == 4 ? 0.7f : 0.55f; { V3 e = lit(h + n * 0.05f, n) * alb; sum = sum + V3(e.x, e.y * 0.95f, e.z * 0.88f); } }
+                float* o = &g_probe[((z * 4 + q) * 6 + k) * 4]; o[0] = sum.x / NR; o[1] = sum.y / NR; o[2] = sum.z / NR; o[3] = sky / NR; } } }
+}
 static void pickIndoors(V3 cam) {
     static int lastEpoch = -1; if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f && lastEpoch == g_zoneEpoch) return; lastEpoch = g_zoneEpoch; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
 #ifndef FCF_GFX_XSDK
@@ -59,12 +85,14 @@ static void pickIndoors(V3 cam) {
     for (size_t i = 0; i + 5 < W.neon.size(); i += 6) { V3 lp(W.neon[i], W.neon[i + 1], W.neon[i + 2]); float d = len(lp - cam); if (d > 40) continue;
         int in = -1; for (int z = 0; z < g_zoneN && in < 0; z++) if (inZone(g_zone[z], lp, 0.05f)) in = zIdx[z]; if (in >= 0 && !(in < (int)g_zoneOff.size() && g_zoneOff[in])) lam.push_back({ d, (int)i }); }   // (4.1 not a room whose switch is off)
     std::sort(lam.begin(), lam.end());
+    bakeProbes();   // (4.4)
     if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
     for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 8.0f; o[4] = n[3] * 3.4f; o[5] = n[4] * 3.4f; o[6] = n[5] * 3.4f; }
 #endif
 }
 static void setIndoors(Prog& p) {
 #ifndef FCF_GFX_XSDK
+    if (g_probeN > 0 && !g_noProbes) p.v4n("uProbe", g_probeN * 24, g_probe); p.f1("uProbesOn", g_probeN > 0 && !g_noProbes ? 1.0f : 0.0f);   // (4.4 the rooms' light probes)
     char nm[24]; p.i1("uZones", g_zoneN); p.i1("uILights", g_ilN); p.f1("uCamIn", getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) == 2 ? 2.0f : g_camIn);
     for (int i = 0; i < g_zoneN; i++) { const float* z = g_zone[i];
         snprintf(nm, sizeof nm, "uZoneA[%d]", i); p.v4(nm, z[0], z[1], z[2], z[3]); snprintf(nm, sizeof nm, "uZoneB[%d]", i); p.v4(nm, z[4], z[5], z[6], 0);

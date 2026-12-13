@@ -1686,6 +1686,140 @@ struct World {
             if (fabsf(x - b.cx) > r || fabsf(z - b.cz) > r || y > b.top || y < b.y0 - 0.5f) continue; float dx = x - b.cx, dz = z - b.cz, c = cosf(b.ca), sn = sinf(b.ca);   // (a BOut's box holds its turn in ca until joined)
             if (fabsf(dx * c - dz * sn) < b.hx + pad && fabsf(dx * sn + dz * c) < b.hz + pad) return true; } }
         return false; }
+    // 4.4 (the user: "interiors for every building") every building that isn't a row of shops gets a ground floor you
+    // can walk into: an office or a block of flats a lobby behind its door, a warehouse a hall. The door goes in the
+    // face nearest the road with level, open ground before it (no ladder there, nothing built against it). The
+    // building's ground box is cut into walls round the room and a block over it, a doorway is cut out of its walls'
+    // triangles, and the room is built: the template's shell (floor, walls, ceiling), its fittings (solid on foot),
+    // its lamps and stock, and a zone so the shaders and the sound treat it as indoors.
+    std::vector<float> walkIns;   // (tests: per room x y z of the doorway's middle at the floor, the way in x z, kind 0 lobby 1 hall)
+    int walkInRooms[2] = {};
+    // cut a doorway out of a mesh: triangles in the face's plane (within tol of it) lose the rectangle s0..s1 across,
+    // y0..y1 up; small parts standing off the wall over it (sills, frames) go
+    static void cutDoor(MB& m, V3 O, V3 n, V3 a, float s0, float s1, float y0, float y1, float tol) {
+        std::vector<unsigned> keep; keep.reserve(m.idx.size()); size_t nt = m.idx.size() / 3;
+        auto sy = [&](const Vtx& v, float& ss, float& yy, float& dd) { V3 d(v.px - O.x, v.py - O.y, v.pz - O.z); ss = dot(d, a); yy = v.py; dd = dot(d, n); };
+        auto lerp = [](const Vtx& p, const Vtx& q, float t) { Vtx r; const float* A = &p.px; const float* B = &q.px; float* R = &r.px; for (int i = 0; i < 12; i++) R[i] = A[i] + (B[i] - A[i]) * t; r.mat = p.mat; return r; };
+        for (size_t t = 0; t < nt; t++) {
+            unsigned i0 = m.idx[t * 3], i1 = m.idx[t * 3 + 1], i2 = m.idx[t * 3 + 2]; const Vtx V[3] = { m.v[i0], m.v[i1], m.v[i2] };
+            float S[3], Y[3], Dd[3]; bool near = true; for (int c = 0; c < 3; c++) { sy(V[c], S[c], Y[c], Dd[c]); if (fabsf(Dd[c]) > tol) near = false; }
+            float smin = std::min({ S[0], S[1], S[2] }), smax = std::max({ S[0], S[1], S[2] }), ymin = std::min({ Y[0], Y[1], Y[2] }), ymax = std::max({ Y[0], Y[1], Y[2] });
+            if (!near || smax <= s0 || smin >= s1 || ymax <= y0 || ymin >= y1) { keep.insert(keep.end(), { i0, i1, i2 }); continue; }
+            float area = fabsf((S[1] - S[0]) * (Y[2] - Y[0]) - (S[2] - S[0]) * (Y[1] - Y[0]));
+            const bool flat = ymax - ymin < 0.02f;   // (a ledge's top, a sill: lies across the doorway; what is left of it either side stays)
+            if (area < 1e-4f && !flat) { float cs = (S[0] + S[1] + S[2]) / 3, cy = (Y[0] + Y[1] + Y[2]) / 3; if (!(cs > s0 && cs < s1 && cy > y0 && cy < y1)) keep.insert(keep.end(), { i0, i1, i2 }); continue; }   // (edge-on to the wall: in the doorway or not)
+            // what is left of it outside the rectangle: four regions (left, right, over, under), each the triangle clipped by half-planes
+            struct HP { int ax; float v; int sgn; };   // keep where sgn * (coord - v) >= 0; ax 0 s, 1 y
+            std::vector<std::vector<HP>> regions = { { { 0, s0, -1 } }, { { 0, s1, 1 } }, { { 0, s0, 1 }, { 0, s1, -1 }, { 1, y1, 1 } }, { { 0, s0, 1 }, { 0, s1, -1 }, { 1, y0, -1 } } };
+            if (flat) regions.resize(2);
+            for (const auto& reg : regions) {
+                std::vector<Vtx> poly(V, V + 3);
+                for (const HP& h : reg) { std::vector<Vtx> out; size_t np = poly.size(); if (!np) break;
+                    for (size_t i = 0; i < np; i++) { const Vtx& P0 = poly[i]; const Vtx& P1 = poly[(i + 1) % np]; float a0, b0, c0, a1, b1, c1; sy(P0, a0, b0, c0); sy(P1, a1, b1, c1);
+                        float f0 = h.sgn * ((h.ax ? b0 : a0) - h.v), f1 = h.sgn * ((h.ax ? b1 : a1) - h.v);
+                        if (f0 >= 0) out.push_back(P0); if ((f0 >= 0) != (f1 >= 0)) out.push_back(lerp(P0, P1, f0 / (f0 - f1))); }
+                    poly.swap(out); }
+                if (poly.size() < 3) continue; unsigned b = (unsigned)m.v.size(); m.v.insert(m.v.end(), poly.begin(), poly.end());
+                for (size_t i = 1; i + 1 < poly.size(); i++) keep.insert(keep.end(), { b, b + (unsigned)i, b + (unsigned)i + 1 });
+            }
+        }
+        m.idx.swap(keep);
+    }
+    // what the building had made inside where the room now is (the rooms behind its windows, their blinds): gone
+    static void clearInside(MB& m, V3 O, V3 n, V3 a, float s0, float s1, float d0, float d1, float y0, float y1) {
+        std::vector<unsigned> keep; keep.reserve(m.idx.size());
+        for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { V3 c(0, 0, 0); for (int k = 0; k < 3; k++) { const Vtx& v = m.v[m.idx[t + k]]; c = c + V3(v.px, v.py, v.pz) * (1.0f / 3); }
+            V3 d = c - O; float ss = dot(d, a), dd = -dot(d, n);
+            if (ss > s0 && ss < s1 && dd > d0 && dd < d1 && c.y > y0 && c.y < y1) continue; keep.insert(keep.end(), { m.idx[t], m.idx[t + 1], m.idx[t + 2] }); }
+        m.idx.swap(keep);
+    }
+    void walkInsBuild(std::vector<BOut>& outs) {
+        walkIns.clear(); walkInRooms[0] = walkInRooms[1] = 0;
+        if (g_interiors.empty() || getenv("FCF_NO_WALKINS")) return;
+        int made = 0;
+        for (size_t k = 0; k < outs.size() && made < 220; k++) {
+            BOut& bo = outs[k]; if (bo.shops > 0 || bo.fitted > 0 || bo.doors > 0 || bo.boxes.empty() || !bo.shop.idx.empty() || !bo.glass.idx.empty()) continue;   // (not one with shops, nor shop windows with rooms behind them)
+            // its ground box: the biggest that starts at the ground
+            int bi = -1; float best = 0; for (int i = 0; i < (int)bo.boxes.size(); i++) { const Box& b = bo.boxes[i]; float g = H(b.cx, b.cz); if (b.y0 > g + 0.6f || b.top < g + 4.2f) continue; float ar = b.hx * b.hz; if (ar > best) { best = ar; bi = i; } }
+            if (bi < 0) continue; const Box b = bo.boxes[bi];
+            const bool shed = bo.kinds[B_SHED] > 0 || (b.top - H(b.cx, b.cz) < 12.5f && b.hx * b.hz > 70);
+            const float bc = cosf(b.ca), bs = sinf(b.ca); const V3 ax(bc, 0, -bs), az(bs, 0, bc), ctr(b.cx, 0, b.cz);
+            // the template: the widest of its kind that fits this footprint, picked by the place
+            int bf = -1; float bestRd = 1e9f; const InteriorTpl* tp = nullptr; float gy = 0;
+            for (int f = 0; f < 4; f++) {
+                V3 n = f == 0 ? ax : f == 1 ? ax * -1 : f == 2 ? az : az * -1; float h = f < 2 ? b.hx : b.hz, A = f < 2 ? b.hz : b.hx; V3 a(-n.z, 0, n.x);
+                const InteriorTpl* pick = nullptr; for (const InteriorTpl& q : g_interiors) if (q.kind == (shed ? "hall" : "lobby") && q.fitW + 0.6f <= 2 * A && q.fitD + 0.6f <= 2 * h && (!pick || q.fitW > pick->fitW)) pick = &q;
+                if (!pick) continue; V3 O = ctr + n * h;
+                float g0 = H(O.x + n.x * 2, O.z + n.z * 2), rd = RD(O.x + n.x * 3, O.z + n.z * 3); bool ok = g0 > -0.3f;   // (not over the sea)
+                for (float d = 0.8f; d <= 3.2f && ok; d += 1.2f) for (float sx = -1.2f; sx <= 1.2f && ok; sx += 1.2f) { V3 p = O + n * d + a * sx; if (fabsf(H(p.x, p.z) - g0) > 0.5f || inAnyBox(outs, p.x, p.z, g0 + 1.0f, 0.3f, (int)k)) ok = false; }
+                for (float d = 0.5f; d <= pick->fitD + 0.3f && ok; d += pick->fitD * 0.5f - 0.1f) for (float sx = -0.5f; sx <= 0.5f && ok; sx += 0.5f) { V3 p = O - n * d + a * (sx * pick->fitW); if (fabsf(H(p.x, p.z) - g0) > 0.4f) ok = false; }   // (level inside too)
+                for (const Ladder& L : ladders) if (ok && (L.x - O.x) * (L.x - O.x) + (L.z - O.z) * (L.z - O.z) < (A + 2) * (A + 2) && fabsf((L.x - O.x) * n.x + (L.z - O.z) * n.z) < 1.0f) ok = false;   // (a ladder up this face)
+                if (ok && rd < bestRd) { bestRd = rd; bf = f; tp = pick; gy = g0; }
+            }
+            if (bf < 0 || !tp) continue;
+            const int f = bf; const V3 n = f == 0 ? ax : f == 1 ? ax * -1 : f == 2 ? az : az * -1; const float h = f < 2 ? b.hx : b.hz, A = f < 2 ? b.hz : b.hx; const V3 a(-n.z, 0, n.x);
+            const V3 O = ctr + n * h; const float W = tp->fitW, D = tp->fitD, t = 0.3f, fy = gy + 0.03f, cy = fy + tp->fitH + (shed ? 0.4f : 0.3f), slab = cy + 0.3f;
+            if (slab > b.top - 0.5f) continue;
+            if (getenv("FCF_WALKIN_LOG")) { for (const Box& ob : bo.boxes) fprintf(stderr, "  other %.1f %.1f h %.1f %.1f y %.1f..%.1f\n", ob.cx, ob.cz, ob.hx, ob.hz, ob.y0, ob.top); fprintf(stderr, "walkin %zu box %.1f %.1f h %.1f %.1f ang %.2f y %.1f..%.1f boxes %zu kinds", k, b.cx, b.cz, b.hx, b.hz, b.ca, b.y0, b.top, bo.boxes.size()); for (int q = 0; q < 7; q++) fprintf(stderr, " %d", bo.kinds[q]); fprintf(stderr, " door %.1f %.1f\n", O.x, O.z); }
+            const float dw = shed ? 3.6f : 1.6f, dh = shed ? 3.4f : 2.4f;   // (a warehouse's roller door, an office's double door)
+            // the ground box cut round the room: the walls either side, behind, the front either side of the door and over it, and the block above
+            std::vector<Box> nb;
+            auto rect = [&](float s0, float s1, float d0, float d1, float y0, float y1) { if (s1 - s0 < 0.05f || d1 - d0 < 0.05f || y1 - y0 < 0.05f) return; V3 c = O + a * ((s0 + s1) * 0.5f) - n * ((d0 + d1) * 0.5f);
+                float ha = (s1 - s0) * 0.5f, hn = (d1 - d0) * 0.5f; nb.push_back({ c.x, c.z, f < 2 ? hn : ha, f < 2 ? ha : hn, b.ca, 0, y0, y1 }); };
+            rect(-A, -W * 0.5f, 0, 2 * h, b.y0, slab); rect(W * 0.5f, A, 0, 2 * h, b.y0, slab); rect(-W * 0.5f, W * 0.5f, t + D, 2 * h, b.y0, slab);
+            rect(-W * 0.5f, -dw * 0.5f, 0, t, b.y0, slab); rect(dw * 0.5f, W * 0.5f, 0, t, b.y0, slab); rect(-dw * 0.5f, dw * 0.5f, 0, t, fy + dh, slab);
+            rect(-W * 0.5f, W * 0.5f, t, t + D, b.y0, fy);   // (its floor)
+            rect(-A, A, 0, 2 * h, slab, b.top);
+            bo.boxes.erase(bo.boxes.begin() + bi); bo.boxes.insert(bo.boxes.end(), nb.begin(), nb.end());
+            // the doorway out of the walls (and the façade's frames and sills)
+            cutDoor(bo.mb, O, n, a, -dw * 0.5f, dw * 0.5f, b.y0 - 1, fy + dh, 0.5f); cutDoor(bo.fac, O, n, a, -dw * 0.5f, dw * 0.5f, b.y0 - 1, fy + dh, 0.6f); cutDoor(bo.small, O, n, a, -dw * 0.5f, dw * 0.5f, b.y0 - 1, fy + dh, 0.6f);
+            for (MB* m : { &bo.mb, &bo.fac, &bo.small }) clearInside(*m, O, n, a, -W * 0.5f - 0.05f, W * 0.5f + 0.05f, t - 0.08f, t + D + 0.08f, fy - 0.1f, cy + 0.1f);
+            // the room
+            MB& room = LITE ? bo.fac : bo.shop; const V3 up(0, 1, 0);
+            auto P = [&](float x, float z, float y) { return O + a * x - n * (t + z) + V3(0, y, 0); };   // (the template's frame: x across, z in from the street, y up)
+            const V3 rc = P(0, D * 0.5f, fy + 1.2f);
+            auto tv = [&](V3 p, V3 nn, V3 c, float u, float v, float mtl) { Vtx x; x.px = p.x; x.py = p.y; x.pz = p.z; x.nx = nn.x; x.ny = nn.y; x.nz = nn.z; x.r = c.x; x.g = c.y; x.b = c.z; x.u = u; x.v = v; x.mat = mtl; room.v.push_back(x); };
+            auto rq = [&](V3 p0, V3 p1, V3 p2, V3 p3, float u1, float v1, float mtl, V3 c, V3 toward) {   // (a quad of the shell facing `toward`: uvs 0..u1, 0..v1)
+                V3 nn = norm(::cross(p1 - p0, p3 - p0)); bool sw = dot(nn, toward - p0) < 0; if (sw) { std::swap(p1, p3); nn = nn * -1; }
+                unsigned q = (unsigned)room.v.size(); tv(p0, nn, c, 0, 0, mtl); tv(p1, nn, c, sw ? 0 : u1, sw ? v1 : 0, mtl); tv(p2, nn, c, u1, v1, mtl); tv(p3, nn, c, sw ? u1 : 0, sw ? 0 : v1, mtl); for (unsigned i : { 0u, 1u, 2u, 0u, 2u, 3u }) room.idx.push_back(q + i); };   // (the uvs stay with their corners when it is turned round)
+            const float rh = cy - fy; const V3 white(1, 1, 1), paint = shed ? V3(0.95f, 0.95f, 0.95f) : V3(1.0f, 0.97f, 0.92f);
+            rq(P(-W / 2, 0, fy), P(W / 2, 0, fy), P(W / 2, D, fy), P(-W / 2, D, fy), W, D, tp->floorMat, white, rc);
+            rq(P(-W / 2, 0, cy), P(W / 2, 0, cy), P(W / 2, D, cy), P(-W / 2, D, cy), W * 0.5f, D * 0.5f, tp->ceilMat, white, rc);
+            rq(P(-W / 2, D, fy), P(W / 2, D, fy), P(W / 2, D, cy), P(-W / 2, D, cy), W * 0.5f, rh * 0.5f, tp->wallMat, paint, rc);
+            rq(P(-W / 2, 0, fy), P(-W / 2, D, fy), P(-W / 2, D, cy), P(-W / 2, 0, cy), D * 0.5f, rh * 0.5f, tp->wallMat, paint, rc);
+            rq(P(W / 2, 0, fy), P(W / 2, D, fy), P(W / 2, D, cy), P(W / 2, 0, cy), D * 0.5f, rh * 0.5f, tp->wallMat, paint, rc);
+            rq(P(-W / 2, 0, fy), P(-dw / 2, 0, fy), P(-dw / 2, 0, cy), P(-W / 2, 0, cy), (W - dw) * 0.25f, rh * 0.5f, tp->wallMat, paint, rc);   // (the inside of the front)
+            rq(P(dw / 2, 0, fy), P(W / 2, 0, fy), P(W / 2, 0, cy), P(dw / 2, 0, cy), (W - dw) * 0.25f, rh * 0.5f, tp->wallMat, paint, rc);
+            rq(P(-dw / 2, 0, fy + dh), P(dw / 2, 0, fy + dh), P(dw / 2, 0, cy), P(-dw / 2, 0, cy), dw * 0.5f, (cy - fy - dh) * 0.5f, tp->wallMat, paint, rc);
+            {   // the doorway's reveals: its sides and head through the wall's thickness, and a frame round it outside
+                const V3 frame = shed ? V3(0.85f, 0.55f, 0.12f) : V3(0.14f, 0.14f, 0.15f); V3 o0 = O + V3(0, fy, 0);
+                auto Q = [&](float s, float d, float y) { return O + a * s - n * d + V3(0, y, 0); };
+                rq(Q(-dw / 2, -0.02f, fy), Q(-dw / 2, t, fy), Q(-dw / 2, t, fy + dh), Q(-dw / 2, -0.02f, fy + dh), 1, 1, 3, frame, Q(0, t * 0.5f, fy + 1));
+                rq(Q(dw / 2, -0.02f, fy), Q(dw / 2, t, fy), Q(dw / 2, t, fy + dh), Q(dw / 2, -0.02f, fy + dh), 1, 1, 3, frame, Q(0, t * 0.5f, fy + 1));
+                rq(Q(-dw / 2, -0.02f, fy + dh), Q(dw / 2, -0.02f, fy + dh), Q(dw / 2, t, fy + dh), Q(-dw / 2, t, fy + dh), 1, 1, 3, frame, Q(0, t * 0.5f, fy));
+                for (int sd = -1; sd <= 1; sd += 2) rq(Q(sd * (dw / 2 + 0.12f), -0.03f, fy), Q(sd * dw / 2, -0.03f, fy), Q(sd * dw / 2, -0.03f, fy + dh + 0.12f), Q(sd * (dw / 2 + 0.12f), -0.03f, fy + dh + 0.12f), 1, 1, 3, frame, Q(0, -3, fy + 1));
+                rq(Q(-dw / 2, -0.03f, fy + dh), Q(dw / 2, -0.03f, fy + dh), Q(dw / 2, -0.03f, fy + dh + 0.12f), Q(-dw / 2, -0.03f, fy + dh + 0.12f), 1, 1, 3, frame, Q(0, -3, fy + 1));
+                if (shed) rq(Q(-dw / 2, t - 0.02f, fy + dh - 0.5f), Q(dw / 2, t - 0.02f, fy + dh - 0.5f), Q(dw / 2, t - 0.02f, fy + dh), Q(-dw / 2, t - 0.02f, fy + dh), 1, 1, 3, V3(0.32f, 0.33f, 0.35f), Q(0, -3, fy + 1));   // (the roller door, rolled up)
+                (void)o0;
+            }
+            // the fittings, solid on foot (what reaches the top of the fit reaches this ceiling)
+            for (const ITri& q : tp->tris) { V3 w[3], nn[3];
+                for (int c = 0; c < 3; c++) { float yy = q.p[c].y >= tp->fitH - 0.02f ? cy - fy : q.p[c].y; w[c] = P(q.p[c].x, q.p[c].z, fy + yy); nn[c] = norm(a * q.n[c].x - n * q.n[c].z + up * q.n[c].y); }
+                unsigned q0 = (unsigned)room.v.size(); for (int c = 0; c < 3; c++) tv(w[c], nn[c], q.col, q.uv[c * 2], q.uv[c * 2 + 1], q.mat); room.idx.push_back(q0); room.idx.push_back(q0 + 1); room.idx.push_back(q0 + 2);
+                if (q.mat > 9.0f && std::max({ w[0].y, w[1].y, w[2].y }) > fy + 0.06f && len(::cross(w[1] - w[0], w[2] - w[0])) > 0.004f) { bo.col.push_back(w[0]);   // (not what lies flat on the floor: a mat is walked over)
+                     bo.col.push_back(w[1]); bo.col.push_back(w[2]); } }
+            for (const IMark& mk : tp->marks) { V3 w = P(mk.pos.x, mk.pos.z, fy + mk.pos.y);
+                if (mk.name == "switch") { V3 wz = a * sinf(mk.yaw) - n * cosf(mk.yaw); bo.iswitches.insert(bo.iswitches.end(), { w.x, w.y, w.z, wz.x, wz.z }); }
+                else { int kk = mk.name == "crate" ? 2 : mk.name == "drum" ? 3 : mk.name == "bin" ? 1 : mk.name == "cone" ? 0 : -1; if (kk >= 0) bo.iprops.insert(bo.iprops.end(), { (float)kk, w.x, w.y, w.z, atan2f(a.z, a.x) }); } }
+            // its lamps: panels in the ceiling, lit, and lights for the shaders
+            int nl = std::max(1, (int)roundf(W / 3.2f)), nd = std::max(1, (int)roundf(D / 3.5f));
+            for (int i = 0; i < nl; i++) for (int j = 0; j < nd; j++) { float sc = -W / 2 + W * (i + 0.5f) / nl, tc = D * (j + 0.5f) / nd;
+                rq(P(sc - 0.55f, tc - 0.18f, cy - 0.02f), P(sc + 0.55f, tc - 0.18f, cy - 0.02f), P(sc + 0.55f, tc + 0.18f, cy - 0.02f), P(sc - 0.55f, tc + 0.18f, cy - 0.02f), 1, 1, 6.0f, V3(1.0f, 0.96f, 0.88f), P(sc, tc, fy));
+                if (j == nd / 2 || nd == 1) { V3 lp = P(sc, tc, cy - 0.4f); bo.light(lp.x, lp.y, lp.z, V3(1.0f, 0.88f, 0.70f) * 0.75f); } }
+            { V3 c = P(0, D * 0.5f, 0); c.y = fy; V3 in = n * -1; bo.zones.insert(bo.zones.end(), { c.x, c.y, c.z, W * 0.5f, D * 0.5f, fy, cy, a.x, a.z, in.x, in.z }); }
+            walkIns.insert(walkIns.end(), { O.x, fy, O.z, -n.x, -n.z, shed ? 1.0f : 0.0f }); walkInRooms[shed ? 1 : 0]++; made++;
+        }
+    }
     void skyways(const std::vector<BOut>& outs, BOut& sky) {
         Rng r; r.s = 0x51ad0e5u ^ ((uint32_t)def->seed * 2654435761u); r.f();
         const V3 steel(0.30f, 0.31f, 0.33f), wood(0.46f, 0.33f, 0.21f), rung(0.55f, 0.56f, 0.58f);
@@ -2973,6 +3107,9 @@ struct World {
           BOut sky;   // (3.9.4 ladders and boardwalks, from every building's boxes; not on the 360, whose props budget they'd break)
 #ifndef FCF_GFX_XSDK
           skyways(outs, sky); sky.pcTris = (int)(sky.mb.idx.size() / 3);
+#ifndef FCF_XENOS_CULL
+          walkInsBuild(outs);   // (4.4 a ground floor to walk into in every building that isn't shops)
+#endif
 #endif
           parts.push_back(&sky);
           joinAll(parts); }

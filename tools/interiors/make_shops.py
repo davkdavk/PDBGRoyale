@@ -120,6 +120,9 @@ TEXFN = {
     "goods": (atlas, 8, 4, PAL, packet), "tins": (atlas, 8, 4, PAL, tin), "clothes": (atlas, 4, 8, PAL, cloth), "produce": (produce,), "pastry": (pastry,),
     "menu": (chalk,), "pegboard": (pegboard,), "tools": (tools,), "mirror": (mirror,), "rubber": (rubber,), "fridge": (fridge,),
     "crate": (wood, (0.55, 0.40, 0.22), (0.40, 0.28, 0.15), 4), "fabric_teal": (fabric, (0.15, 0.45, 0.48)),
+    # 4.4 the lobbies and the halls
+    "floor_stone": (tiles, 2, 0.006, (0.78, 0.76, 0.72), (0.62, 0.60, 0.57)), "wall_panel": (plaster, (0.80, 0.78, 0.74)), "leaves": (fabric, (0.18, 0.42, 0.16)),
+    "fabric_grey": (fabric, (0.36, 0.38, 0.42)), "pallet": (wood, (0.62, 0.50, 0.34), (0.50, 0.40, 0.26), 6), "orange": (metal, (0.85, 0.42, 0.10)),
 }
 _tex = {}
 def tex(name):
@@ -258,6 +261,59 @@ def boutique(sc, W):
     return "floor_pale", "wall_blush", "partition"
 KINDS = {"grocer": grocer, "cafe": cafe, "hardware": hardware, "boutique": boutique}
 
+# 4.4 (the user: "interiors for every building") the ground floors of the other buildings: an office or a block of flats'
+# lobby behind its front door, and a warehouse's hall behind its roller door. Each is its own kind (the name's first
+# word: "lobby", "hall"), fitted by the town into the buildings that aren't shops.
+def plant(sc, x, z):
+    sc.cyl("black", x, z, 0.22, 0, 0.45, 10)
+    for k in range(3): r = 0.32 - k * 0.08; sc.box("leaves", x - r, 0.5 + k * 0.32, z - r, x + r, 0.82 + k * 0.32, z + r, 0.5)
+def sofa(sc, x0, x1, z, face):   # face: +1 its back towards +z
+    zb = z + 0.42 * face; sc.box("fabric_grey", x0, 0, min(z, zb), x1, 0.42, max(z, zb)); sc.box("fabric_grey", x0, 0, min(zb, zb + 0.18 * face), x1, 0.85, max(zb, zb + 0.18 * face))
+    for e in (x0, x1 - 0.16): sc.box("fabric_grey", e, 0, min(z, zb), e + 0.16, 0.6, max(z, zb))
+def lobby(sc, W):
+    # the lifts on the back wall, a reception desk to one side, sofas round a low table on the other, plants in the corners
+    nl = 2 if W > 8 else 1
+    for k in range(nl):
+        x = (k - (nl - 1) / 2) * 1.9; sc.box("steel", x - 0.75, 0, D - 0.12, x + 0.75, 2.35, D - 0.02); sc.box("black", x - 0.02, 0.05, D - 0.13, x + 0.02, 2.2, D - 0.12)
+        sc.box("black", x - 0.2, 2.45, D - 0.1, x + 0.2, 2.6, D - 0.02)   # (the floor numbers over it)
+    rx = W / 2 - 1.9; counter(sc, rx - 1.0, rx + 1.0, 2.2, 2.85, "darkwood", "laminate"); till(sc, rx + 0.4, 2.75)
+    sx = -W / 2 + 1.9; sofa(sc, sx - 1.0, sx + 1.0, 1.0, -1); sofa(sc, sx - 1.0, sx + 1.0, 3.2, 1); sc.box("darkwood", sx - 0.6, 0, 1.75, sx + 0.6, 0.4, 2.45)
+    for x, z in ((-W / 2 + 0.45, D - 0.45), (W / 2 - 0.45, D - 0.45), (-W / 2 + 0.45, 0.5), (W / 2 - 0.45, 0.5)): plant(sc, x, z)
+    sc.box("rubber", -0.8, 0, 0.15, 0.8, 0.01, 1.2)   # (the mat inside the door)
+    sc.mark("bin", (W / 2 - 0.5, 0, 1.4)); sc.mark("light", (0, H - 0.3, D / 2), extras={"colour": "1.0 0.94 0.84"})
+    return "floor_stone", "wall_panel", "partition"
+def hall(sc, W):
+    # pallet racking down both side walls and across the back, pallets and crates on the floor, a forklift's worth of
+    # space down the middle
+    def rack(x0, x1, z0, z1):
+        for y in (0.0, 1.5, 3.0): sc.box("orange", x0, y + 0.1, z0, x1, y + 0.2, z1, 1.0, False)
+        for x in (x0, x1 - 0.08):
+            for z in (z0, z1 - 0.08): sc.box("steel", x, 0, z, x + 0.08, H, z + 0.08, 1.0, False)
+        n = max(1, int((x1 - x0) // 1.3)); w = (x1 - x0) / n
+        for y in (0.2, 1.7, 3.2):
+            for i in range(n):
+                if rng.random() < 0.25: continue
+                a = x0 + i * w + 0.1; sc.box("pallet", a, y, z0 + 0.1, a + w - 0.2, y + 0.14, z1 - 0.1, 0.6); sc.box("crate", a + 0.05, y + 0.14, z0 + 0.15, a + w - 0.25, y + 0.14 + 0.5 + rng.random() * 0.5, z1 - 0.15, 0.6)
+    rack(-W / 2 + 0.2, W / 2 - 0.2, D - 1.2, D - 0.1)
+    for sx in (-1, 1):   # (the side racks run front to back: drawn as a rack rotated by swapping x and z)
+        xa = -W / 2 + 0.2 if sx < 0 else W / 2 - 1.2
+        for y in (0.0, 1.5, 3.0): sc.box("orange", xa, y + 0.1, 1.2, xa + 1.0, y + 0.2, D - 1.5, 1.0, False)
+        for z in (1.2, (1.2 + D - 1.5) / 2, D - 1.58):
+            for x in (xa, xa + 0.92): sc.box("steel", x, 0, z, x + 0.08, H, z + 0.08, 1.0, False)
+        n = max(1, int((D - 2.7) // 1.3)); w = (D - 2.7) / n
+        for y in (0.2, 1.7, 3.2):
+            for i in range(n):
+                if rng.random() < 0.3: continue
+                a = 1.2 + i * w + 0.1; sc.box("pallet", xa + 0.1, y, a, xa + 0.9, y + 0.14, a + w - 0.2, 0.6); sc.box("crate", xa + 0.15, y + 0.14, a + 0.05, xa + 0.85, y + 0.14 + 0.5 + rng.random() * 0.5, a + w - 0.25, 0.6)
+    for i in range(4):   # pallets on the floor, the odd one loaded
+        x = (rng.random() - 0.5) * (W - 5.0); z = 2.0 + rng.random() * (D - 4.5); sc.box("pallet", x - 0.6, 0, z - 0.5, x + 0.6, 0.14, z + 0.5, 0.6)
+        if rng.random() < 0.6: sc.box("crate", x - 0.5, 0.14, z - 0.4, x + 0.5, 0.14 + 0.6 + rng.random() * 0.6, z + 0.4, 0.6)
+    for i in range(int(3 + W // 4)):
+        kind = "drum" if rng.random() < 0.4 else "crate"; sc.mark(kind, ((rng.random() - 0.5) * (W - 4.0), 0, 1.2 + rng.random() * 1.6))
+    sc.mark("light", (0, H - 0.3, D / 2), extras={"colour": "1.0 0.96 0.9"})
+    return "floor_concrete", "wall_grey", "partition"
+ROOMS = {"lobby": (lobby, 6.0, 3.0, {"s": 6.6, "l": 9.4}), "hall": (hall, 9.0, 4.4, {"s": 9.4, "l": 12.0})}   # (its generator, depth, height, widths)
+
 # ======================================================================== writing a .glb
 def write(path, sc, W, shell):
     floor, wall, part = shell; mats = list(sc.m.keys())
@@ -299,4 +355,9 @@ if __name__ == "__main__":
     for kind, fn in KINDS.items():
         for sz, W in WIDTHS.items():
             sc = Scene(); shell = fn(sc, W); path = os.path.join(out, f"shop_{kind}_{sz}.glb")
+            n, tris, imgs = write(path, sc, W, shell); print(f"{path}: {n} bytes, {tris} triangles, {imgs} textures")
+    for kind, (fn, dep, hgt, widths) in ROOMS.items():   # (4.4 after the shops, so theirs come out as before)
+        D, H = dep, hgt
+        for sz, W in widths.items():
+            sc = Scene(); shell = fn(sc, W); path = os.path.join(out, f"{kind}_{sz}.glb")
             n, tris, imgs = write(path, sc, W, shell); print(f"{path}: {n} bytes, {tris} triangles, {imgs} textures")
