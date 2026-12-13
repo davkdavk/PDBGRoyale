@@ -579,6 +579,8 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"maxWob\":%.2f,", tm.maxWob);
     fprintf(o, "\"onBranch\":%d,", onBrNow);
     fprintf(o, "\"loopPos\":%.1f,", loopNow);
+    if (const char* e = getenv("FCF_TRACK_AT")) { float at = (float)atof(e); int n = (int)W.ts.size(); float acc = 0; int k = 0; for (; k + 1 < n && acc < at; k++) acc += hypotf(W.ts[k + 1].x - W.ts[k].x, W.ts[k + 1].z - W.ts[k].z);   // (4.3 the track audit: the road around a distance along the lap)
+        fprintf(o, "\"trackAt\":["); for (int q = -6; q <= 6; q++) { const TS& t = W.ts[((k + q * 4) % n + n) % n]; fprintf(o, "%s[%.0f,%.0f,%.1f,%.4f,%d,%d,%.1f]", q > -6 ? "," : "", t.x, t.z, t.y, t.curv, (int)t.br, (int)t.tun, W.H(t.x, t.z)); } fprintf(o, "],"); }
     { fprintf(o, "\"seaRamps\":["); int k = 0; for (const Ramp& r : W.ramps) if (r.sea && k < 12) fprintf(o, "%s[%.1f,%.1f,%.2f,%.2f,%.2f,%.1f]", k++ ? "," : "", r.x, r.z, r.base, r.rise, W.H(r.x, r.z), r.len); fprintf(o, "],"); }   // (4.2 a water track's jumps: where, foot, rise, the ground under its foot, length)
     fprintf(o, "\"trouble\":["); for (size_t i = 0; i + 2 < g_trouble.size(); i += 3) fprintf(o, "%s[%.0f,%d,%.1f]", i ? "," : "", g_trouble[i], (int)g_trouble[i + 1], g_trouble[i + 2]); fprintf(o, "],");   // (4.2 the track audit)
     fprintf(o, "\"maxWrongT\":%.2f,", tm.maxWrongT);

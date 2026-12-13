@@ -2854,6 +2854,17 @@ def physics_objects_get_knocked_about():
 
 
 @test
+def four_jetski_tracks():
+    """4.4 (the user's goal: "7 good car racing tracks, 4 good jetski tracks"). Marine Mayhem and three more, each its own
+    kind of water: Storm Point (open sea, big swells round a headland, a storm), Coral Lagoon (a shallow lagoon: sandbars,
+    reefs, islets) and Harbour Dash (after dark: canals dug through the city). Each about a jetski's minute and a half a
+    lap; the autopilot finishes each race, nothing stuck on a jump's end."""
+    for f, kind in (("storm-point", "storm"), ("coral-lagoon", "lagoon"), ("harbour-dash", "canals")):
+        d = sim("--trackfile", os.path.join(ROOT, "tracks", f + ".fcft"), "--state", 3, "--auto", seconds=400)
+        check(1300 < d["trackLen"] < 2000 and d["finished"] == 1 and d["seaJumps"][2] <= 1, "%s (%s): a jetski lap's length, raced to the finish" % (f, kind), (d["trackLen"], d["finished"], d["seaJumps"]))
+
+
+@test
 def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
     """4.2 (the user: "the jump wasnt working when placed on a sand bar ... they sit too low in the water and only the end tip
     is exposed"). On a water track every jump is the jetski's: its foot its depth under the calm water (or on the sand of a
@@ -3667,7 +3678,7 @@ def bundled_tracks_match():
     """2.9.9.21: the desert and ice tracks are baked into the game (src/tracks_bundled.h) and put into the player's
     own tracks folder the first time it runs; the copies must match tracks/. A game run with a fresh HOME gets them."""
     h = open(os.path.join(ROOT, "src", "tracks_bundled.h")).read()
-    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft"):
+    for f in ("dust-bowl.fcft", "frostbite.fcft", "marine-mayhem.fcft", "storm-point.fcft", "coral-lagoon.fcft", "harbour-dash.fcft"):
         t = open(os.path.join(ROOT, "tracks", f)).read()
         check(('{ "%s", R"FCFT(' % f) + t + ')FCFT" }' in h, "%s baked in, the same as tracks/%s" % (f, f))
     home = tempfile.mkdtemp(); env = dict(os.environ, HOME=home)
