@@ -606,13 +606,13 @@ vec3 applyFog(vec3 c, vec3 wp){
 #ifdef FCF_HIGH
   if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); float fin = 1.0;
 #ifdef FCF_GLAPI
-    fin = 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 as below)
+    fin = 1.0 - max(0.9*uCamIn, gIn);   // (4.0 as below)
 #endif
     return mix(c, fc, (1.0-exp(-fogDepth(rd, d, bank)))*fin) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)*fin); }
 #endif
   float f = 1.0-exp(-fogDepth((wp-uCamPos)/max(d, 1e-3), d, bank));   // (3.6.10.66 by height too)
 #ifdef FCF_GLAPI
-  f *= 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 indoors, or looking out from inside: hardly any of the outside's fog)
+  f *= 1.0 - max(0.9*uCamIn, gIn);   // (4.0 indoors, or looking out from inside: hardly any of the outside's fog)
 #endif
   return mix(c, fc, f);
 }
@@ -653,7 +653,7 @@ vec3 headlights(vec3 wp, vec3 n){
 void finish(vec3 c, float a){
 #ifdef FCF_GLAPI
   c *= 1.0 + 0.35*min(uCamIn, 1.0);   // (4.0 the eye, indoors: opened up to the room's light; the windows glare, as they do)
-  if(uCamIn > 1.5) c = vec3(gIn, length(indoorLight(gWP, vec3(0.0,1.0,0.0)))*0.3, 0.0);   // (FCF_DEBUG_INDOOR=2: inside red, the lamps' light green)
+  if(uCamIn > 1.5 && uCamIn < 2.5) c = vec3(gIn, length(indoorLight(gWP, vec3(0.0,1.0,0.0)))*0.3, 0.0);   // (FCF_DEBUG_INDOOR=2: inside red, the lamps' light green)
 #endif
 )" FCF_GLSL_RT_VIEW R"(
   if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
@@ -745,7 +745,7 @@ void main(){
     }
     emis += vec3(0.02, 0.18, 0.06)*(0.6 + 0.4*h0);   // its own faint glow
     alpha = clamp(0.58 + 0.35*F, 0.0, 0.95);
-  } else if(m==10 || m==11){
+  } else if((m==10 && vMat > 9.999) || m==11){   // (4.5 not an interior's textured surfaces (9.505 + layer/100, also rounding to 10): they took the planet's blue rim of air, the blue rooms)
     // The planet (10: its sea and ice, 11: the islands' ground; the vertex colours are the map). Seen from a few km up:
     // the sun lights it with a soft, slightly warm edge to the night; thin clouds drift over it and shade the ground
     // under them; the sea catches the sun; the air glows blue round the rim; towns light up on the night side
@@ -1092,7 +1092,7 @@ void main(){
   }
   // 4.0 an interior's textured surfaces (interior.h, from the .glb's materials): 9.505 + layer / 100, the layer after the
   // walls' in the façades' array; its colour times the tint, its alpha how much it shines
-  if(m==10 && uFacadeOn > 0.5 && uWallTex > 0.5){
+  if(m==10 && vMat < 9.999 && uFacadeOn > 0.5 && uWallTex > 0.5){
     vec4 t0 = texture(uFacade, vec3(vUV, uIntBase + floor((vMat - 9.5)*100.0)));
     alb = vC*t0.rgb; spec = 0.05 + 0.6*t0.a; gloss = mix(12.0, 90.0, t0.a);
   }
@@ -1104,6 +1104,9 @@ void main(){
   if(((vMat > 3.05 && vMat < 3.2) || m==10) && gIn < 0.5){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;   // (4.0 an interior's surfaces too; where its room is known, ambient() does it, with its lamps)
     if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*((m==10 ? 0.34 : 0.22) + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
   vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+#ifdef FCF_GLAPI
+  if(uCamIn > 3.5 && uCamIn < 4.5) col = amb; else if(uCamIn > 4.5 && uCamIn < 5.5) col = alb; else if(uCamIn > 5.5 && uCamIn < 6.5) col = refl + emis; else if(uCamIn > 6.5 && uCamIn < 7.5) col = alb*(uSunCol*ndl*sh + headlights(vP, n));   // (FCF_DEBUG_INDOOR=4 ambient, 5 albedo, 6 reflections, 7 sun and headlights)
+#endif
   finish(applyFog(col, vP), alpha);
 }
 )";

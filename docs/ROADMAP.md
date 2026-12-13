@@ -79,7 +79,8 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.10.26 | The user's asks of 2026-12-04 evening: the jetski buoyant, not stiff; random waves per lap like Wave Race; a 3-2-1 start once lined up; the rider natural; the hull's reflection | the course raced with the countdown, new waves each lap, airs off them | done (next if wanted: Kerner's whole-hull buoyancy; leaning, wipeouts) |
 | 4.3 | Jetski jumps that work | standing out of the water, on sand bars too | done |
 | 4.4 | The user's 1-5: the tracks, enemy AI navigation, a sound engine, interiors for every building, light probes | three new jetski tracks; bots up and down ladders; reverb, echo and muffling by place; a lobby or hall in every building; probes lighting the rooms | done |
-| 4.4.1 | Lobbies with floors, not blue | the floor over the ground, no grass, the walls fully indoors | done. Next (4.5, the user: "actual rooms and floors on all levels"): real rooms behind the upper windows in place of the painted ones |
+| 4.4.1 | Lobbies with floors, not blue | the floor over the ground, no grass, the walls fully indoors | done |
+| 4.5 | Real rooms on every floor; lobbies fixed | rooms behind every street window; lobbies enterable, clean, not blue | done. Next (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
 | 4.2 | High ray tracing better than Medium; roofs steady | the bounce as soft light of its own; roofs drawn once | done |
 | 4.1 | Building interiors | shops with real interiors, lit as rooms, doors, switches, stock; less ray tracing flicker | done |
 | 3.9.15 | Quake 2 maps never lit | evenly lit, not rainbow noise | done |

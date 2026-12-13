@@ -2336,7 +2336,7 @@ def render_the_track_select_builds_in_the_background():
                                 ("at-once", ("0.3:RIGHT", "0.4:RETURN"), 1)):
         args = ["--state", 2]
         for p in presses: args += ["--press", p]
-        _shot("bg_" + name, *args, "--skip", 6000, dark_ok=True); d = _shot.last[1]
+        _shot("bg_" + name, *args, "--skip", 30000, dark_ok=True); d = _shot.last[1]   # (4.4 a full town with its lobbies takes longer to build on the test machine's two cores)
         check(d["track"] == want and d["worldPreview"] == 0 and d["fullPending"] == 0 and d["propTris"] == full[want],
               "%s: the race is on track %d, on its full map (%d triangles, as built at once)" % (name, want, full[want]), (d["track"], d["worldPreview"], d["fullPending"], d["propTris"]))
         check(d["state"] in (3, 5) and d["raceT"] > 5, "%s: and the race went on (the fly-in waited for the map, then the countdown)" % name, (d["state"], d["raceT"]))
@@ -4433,7 +4433,7 @@ def shops_have_real_rooms_behind_their_windows():
     check("} else if(m==7){" in sh and "vMat > 3.05 && vMat < 3.2" in sh, "the glass and the rooms have their own shading")
     check("&w.shopIn, &w.shopGlass" in tc and "a.vec(w.neon)" in tc, "the shops and the neon are kept in the track cache")
     d = sim("--track", 4, "--state", 3, seconds=0.1)
-    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 250000, "Harbour Deep's town has shops, within their own budget", (d["shopRooms"], d["shopTris"]))
+    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 400000, "Harbour Deep's town has shops, within their own budget (4.4 the lobbies' rooms are drawn with them)", (d["shopRooms"], d["shopTris"]))
     check(d["shopSpot"][3] ** 2 + d["shopSpot"][4] ** 2 > 0.9, "a shop window faces out to the street", d["shopSpot"])
     e = sim("--track", 0, "--state", 3, seconds=0.1)
     check(e["propTris"] - e["propPc"] < 400000, "Hilltop's props still within the 360's budget with its shopfronts opened", (e["propTris"], e["propPc"]))

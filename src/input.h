@@ -716,6 +716,9 @@ static void printJSON(FILE* o) {
     { float mx = 0, sky = 0; for (int i = 0; i < g_probeN * 24; i++) { mx = std::max(mx, g_probe[i * 4] + g_probe[i * 4 + 1] + g_probe[i * 4 + 2]); sky = std::max(sky, g_probe[i * 4 + 3]); } fprintf(o, "\"probes\":[%d,%.3f,%.3f],", g_probeN * 4, mx, sky); }   // (4.4 the rooms' light probes near the camera: how many, the brightest bounce, the most sky)
 #endif
     { fprintf(o, "\"walkIns\":[%d,%d", W.walkInRooms[0], W.walkInRooms[1]); for (int q = 0; q < 6; q++) fprintf(o, ",%.2f", W.walkIns.size() >= 6 ? W.walkIns[q] : 0.0f); fprintf(o, "],"); }   // (4.4 lobbies, halls, the first one's doorway x y z, way in x z, kind)
+    fprintf(o, "\"walkInWorst\":%.3f,", W.walkInWorst);
+    if (getenv("FCF_WALKINS_ALL")) { fprintf(o, "\"walkInsAll\":["); for (size_t q = 0; q < W.walkIns.size(); q++) fprintf(o, "%s%.2f", q ? "," : "", W.walkIns[q]); fprintf(o, "],"); }   // (4.5 tests: every doorway)
+    { int gr = 0; for (size_t q = 0; q + 11 <= W.zones.size(); q += 11) { const float* Z = &W.zones[q]; for (float u = -Z[3] + 0.2f; u < Z[3]; u += 0.5f) for (float v = -Z[4] + 0.2f; v < Z[4]; v += 0.5f) { V3 c; float y; if (W.grassAt(Z[0] + Z[7] * u + Z[9] * v, Z[2] + Z[8] * u + Z[10] * v, c, y)) gr++; } } fprintf(o, "\"roomGrass\":%d,", gr); }   // (4.5 places in a room where grass would grow: none)
     { int hall = -1; for (size_t q = 0; q + 6 <= W.walkIns.size(); q += 6) if (W.walkIns[q + 5] > 0.5f) { hall = (int)q; break; }
       fprintf(o, "\"walkInHall\":["); for (int q = 0; q < 6; q++) fprintf(o, "%s%.2f", q ? "," : "", hall >= 0 ? W.walkIns[hall + q] : 0.0f); fprintf(o, "],"); }
     fprintf(o, "\"engVoices\":%d,", (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on);

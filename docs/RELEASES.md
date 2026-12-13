@@ -2,6 +2,14 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.4.1
+
+- **Lobbies have a proper floor.** Where the ground rose inside a building it showed through the lobby's floor, grass
+  and all. The floor now sits over the highest ground in the room, and no grass grows indoors.
+- **Lobbies are no longer blue and speckled.** Their walls were treated as half outdoors, so the sky's blue, the sun's
+  shadow map and the ray tracer's noisy guesses showed on them. A room's own walls now count as fully inside: lit by
+  its lamps and light probes, a warm white.
+
 ## What's new in 4.4
 
 - **Every building has a ground floor you can walk into.** Offices and blocks of flats have a lobby behind a door on

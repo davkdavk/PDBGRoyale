@@ -74,6 +74,7 @@ static void bakeProbes() {
                     float alb = face == 5 ? 0.35f : face == 4 ? 0.7f : 0.55f; { V3 e = lit(h + n * 0.05f, n) * alb; sum = sum + V3(e.x, e.y * 0.95f, e.z * 0.88f); } }
                 float* o = &g_probe[((z * 4 + q) * 6 + k) * 4]; o[0] = sum.x / NR; o[1] = sum.y / NR; o[2] = sum.z / NR; o[3] = sky / NR; } } }
 }
+static V3 g_zoneEye(0, 0, 0); static bool g_zoneEyeSet = false;
 static void pickIndoors(V3 cam) {
     static int lastEpoch = -1; if (g_zoneGen == W.gen && g_zoneNeon == W.neon.size() && len(cam - g_zoneCam) < 0.05f && lastEpoch == g_zoneEpoch) return; lastEpoch = g_zoneEpoch; g_zoneGen = W.gen; g_zoneNeon = W.neon.size(); g_zoneCam = cam; g_zoneN = g_ilN = 0; g_camIn = 0;   // (once a camera place)
 #ifndef FCF_GFX_XSDK
@@ -86,14 +87,15 @@ static void pickIndoors(V3 cam) {
         int in = -1; for (int z = 0; z < g_zoneN && in < 0; z++) if (inZone(g_zone[z], lp, 0.05f)) in = zIdx[z]; if (in >= 0 && !(in < (int)g_zoneOff.size() && g_zoneOff[in])) lam.push_back({ d, (int)i }); }   // (4.1 not a room whose switch is off)
     std::sort(lam.begin(), lam.end());
     bakeProbes();   // (4.4)
-    if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6);
+    if (getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) == 3) for (auto& q : lam) fprintf(stderr, "lamp %.2f %.2f %.2f col %.2f %.2f %.2f\n", W.neon[q.second], W.neon[q.second + 1], W.neon[q.second + 2], W.neon[q.second + 3], W.neon[q.second + 4], W.neon[q.second + 5]);
+    if (getenv("FCF_DEBUG_INDOOR")) fprintf(stderr, "indoors: %d rooms near, camera in %d, %zu lamps in them, %zu lights in all (eye %.1f %.1f %.1f)\n", g_zoneN, (int)g_camIn, lam.size(), W.neon.size() / 6, cam.x, cam.y, cam.z);
     for (size_t k = 0; k < lam.size() && g_ilN < 8; k++) { const float* n = &W.neon[lam[k].second]; float* o = g_il[g_ilN++]; o[0] = n[0]; o[1] = n[1]; o[2] = n[2]; o[3] = 8.0f; o[4] = n[3] * 3.4f; o[5] = n[4] * 3.4f; o[6] = n[5] * 3.4f; }
 #endif
 }
 static void setIndoors(Prog& p) {
 #ifndef FCF_GFX_XSDK
     if (g_probeN > 0 && !g_noProbes) p.v4n("uProbe", g_probeN * 24, g_probe); p.f1("uProbesOn", g_probeN > 0 && !g_noProbes ? 1.0f : 0.0f);   // (4.4 the rooms' light probes)
-    char nm[24]; p.i1("uZones", g_zoneN); p.i1("uILights", g_ilN); p.f1("uCamIn", getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) == 2 ? 2.0f : g_camIn);
+    char nm[24]; p.i1("uZones", g_zoneN); p.i1("uILights", g_ilN); p.f1("uCamIn", getenv("FCF_DEBUG_INDOOR") && atoi(getenv("FCF_DEBUG_INDOOR")) >= 2 && atoi(getenv("FCF_DEBUG_INDOOR")) != 3 ? (float)atoi(getenv("FCF_DEBUG_INDOOR")) : g_camIn);
     for (int i = 0; i < g_zoneN; i++) { const float* z = g_zone[i];
         snprintf(nm, sizeof nm, "uZoneA[%d]", i); p.v4(nm, z[0], z[1], z[2], z[3]); snprintf(nm, sizeof nm, "uZoneB[%d]", i); p.v4(nm, z[4], z[5], z[6], 0);
         snprintf(nm, sizeof nm, "uZoneC[%d]", i); p.v4(nm, z[7], z[8], z[9], z[10]); }
@@ -107,7 +109,7 @@ static void setCommon(Prog& p, const M4& VP, V3 cam, float hdr) {
 #ifdef FCF_GFX_XSDK
     if (facade::tex) gfx::bind(5, facade::tex); p.i1("uFacade", 5); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f);   // (3.6.10.66 the 360: unit 5, the bloom's, free while the world is drawn; its units stop at 9)
 #else
-    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f); p.f1("uIntBase", (float)facade::INT0); pickIndoors(cam); setIndoors(p);
+    if (facade::tex) gfx::bind(10, facade::tex); p.i1("uFacade", 10); p.f1("uFacadeOn", facade::tex ? 1.0f : 0.0f); p.f1("uWallTex", facade::tex && !g_noWallTex ? 1.0f : 0.0f); p.f1("uIntBase", (float)facade::INT0); pickIndoors(g_zoneEyeSet ? g_zoneEye : cam); setIndoors(p);
 #ifndef FCF_GFX_XSDK
     p.f1("uRtBounce", (rt::features() & 2) ? 1.0f : 0.0f);
 #endif   // (3.8.3 the walls' textures; --nowalltex the shader's patterns, to compare)
@@ -516,6 +518,7 @@ static int grassTufts() { return 0; }
 #endif
 static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass);
 static void drawScene(const M4& V, const M4& P, V3 cam, bool mainPass) {   // (3.6.10.3 the profiler's marks name its parts; scene.h traceDraw)
+    if (mainPass || !g_zoneEyeSet) { g_zoneEye = cam; g_zoneEyeSet = true; }   // (4.5 the rooms are picked round the view's own camera, whichever pass draws: a mirror's or a shadow's camera emptied them and the lobby you stood in went blue)
     prof::mark("scene: cells, sky"); drawSceneBody(V, P, cam, mainPass); prof::mark(nullptr);
 }
 static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
@@ -581,7 +584,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
 #endif
         if ((DRAW_MASK & DM_PROPS) && World::SHOPS) {   // 3.8.5 phones and the web: the shops' rooms and the real windows' (the façade's squares near you), their glass over them
             W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : 150.0f);
-            if (W.shopGlass.n) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); } }
+            if (W.shopGlass.n && !getenv("FCF_NOGLASS")) { gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); } }
 #endif
 #ifdef FCF_GFX_XSDK   // the cull log (once a second): the 360 only
         static float nextCullLog = 0;
@@ -616,7 +619,7 @@ static void drawSceneBody(const M4& V, const M4& P, V3 cam, bool mainPass) {
         if(DRAW_MASK & DM_PROPS) { W.props.draw(); W.shopIn.draw(); drawFacade(cam, envPass ? 90.0f : World::LITE ? 150.0f : 280.0f); }   // (3.8.5 phones: nearer)   // (3.7.3 the shops behind the windows; 3.8.0 the façades near you)
 #ifndef FCF_XENOS_CULL
         if (mainPass && (DRAW_MASK & DM_PROPS) && !grassOff) { setCommon(pGrass, VP, cam, hdr); pGrass.f1("uRtLoose", 2.5f); pGrass.i1("uHeight", 2); grass::draw(cam); }
-        if ((DRAW_MASK & DM_PROPS) && W.shopGlass.n) { setCommon(pWorld, VP, cam, hdr); gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }   // (3.7.3 their glass, over them)   // (3.7.1 the grass: the traced light of the ground it grows from)
+        if ((DRAW_MASK & DM_PROPS) && W.shopGlass.n && !getenv("FCF_NOGLASS")) { setCommon(pWorld, VP, cam, hdr); gfx::blend(gfx::B_ALPHA); gfx::depthWrite(false); W.shopGlass.draw(); gfx::depthWrite(true); gfx::blend(gfx::B_OFF); }   // (3.7.3 their glass, over them)   // (3.7.1 the grass: the traced light of the ground it grows from)
 #endif
 #endif
     }
