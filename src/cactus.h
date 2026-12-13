@@ -138,8 +138,8 @@ static void build() {
           V3 b0(s * 0.35f, 18.7f, zf + 0.12f), b1(s * 1.75f, 19.5f, zf + 0.12f);                                          // brows, down at the middle: furious
           m.quad(b0 + V3(0, -0.25f, 0), b1 + V3(0, -0.25f, 0), b1 + V3(0, 0.25f, 0), b0 + V3(0, 0.25f, 0), brow, 0); }
       m.box(0, zf, 1.4f, 0.1f, 0, 15.2f, 16.3f, mouth, 0, mouth, 0);                                                      // the mouth
-      for (int k = 0; k < 6; k++) { float x = -1.2f + k * 0.48f; V3 a(x, 16.3f, zf + 0.12f), b(x + 0.48f, 16.3f, zf + 0.12f), c(x + 0.24f, 15.75f, zf + 0.12f); m.tri(a, c, b, tooth, 0); m.tri(a, b, c, tooth, 0);   // jagged teeth, top
-          V3 d(x, 15.2f, zf + 0.12f), e(x + 0.48f, 15.2f, zf + 0.12f), f2(x + 0.24f, 15.65f, zf + 0.12f); m.tri(d, e, f2, tooth, 0); m.tri(d, f2, e, tooth, 0); }
+      for (int k = 0; k < 6; k++) { float x = -1.2f + k * 0.48f; V3 a(x, 16.3f, zf + 0.12f), b(x + 0.48f, 16.3f, zf + 0.12f), c(x + 0.24f, 15.75f, zf + 0.12f); m.tri(a, c, b, tooth, 0);   // jagged teeth, top
+          V3 d(x, 15.2f, zf + 0.12f), e(x + 0.48f, 15.2f, zf + 0.12f), f2(x + 0.24f, 15.65f, zf + 0.12f); m.tri(d, e, f2, tooth, 0); }
       mFace.upload(m, "cactus face"); }
     for (int red = 0; red < 2; red++) { MB m; V3 pet = red ? V3(1.0f, 0.12f, 0.08f) : V3(1.0f, 0.45f, 0.75f), mid(1.0f, 0.85f, 0.2f);   // the crown of flowers (red: furious)
       for (int k = 0; k < 7; k++) { float a = k * 0.8976f; V3 c(cosf(a) * 1.6f, HEIGHT - 0.2f + 0.3f * (k % 2), sinf(a) * 1.6f);

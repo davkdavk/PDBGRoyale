@@ -19,6 +19,9 @@ layout(set = 0, binding = 7, rgba16f) uniform readonly image2D iHistL;
 layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D oLit;     // shared with GL
 layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D oHistL;
 layout(set = 0, binding = 10, rgba16f) uniform readonly image2D gNrm;     // (3.9.16 the normals: which surface a point is on)
+layout(set = 0, binding = 11, rgba16f) uniform readonly image2D iRawB;    // (4.2 the bounce, this frame: rgb, a 1 where traced)
+layout(set = 0, binding = 12, rgba16f) uniform readonly image2D iHistB;   // (its history: rgb, a how many frames it holds)
+layout(set = 0, binding = 13, rgba16f) uniform writeonly image2D oHistB;
 
 layout(push_constant) uniform Push {
     mat4 prevVP;    // last frame's view-projection (GL clip space)
@@ -26,6 +29,7 @@ layout(push_constant) uniform Push {
     vec4 prm;       // x: minimum blend (0.12 on every preset), y: max history length, zw unused
 } pc;
 
+const float BOUNCE_K = 0.6;   // (4.2 how much of the bounce is shown: it stands in for the shaders' fill, not on top of it)
 void main() {
     ivec2 pix = ivec2(gl_GlobalInvocationID.xy), size = imageSize(oVis);
     if (pix.x >= size.x || pix.y >= size.y) return;
@@ -43,16 +47,17 @@ void main() {
     float dist = length(P.xyz - pc.cam.xyz), tol = 0.08 + 0.006 * dist;
     vec3 N = normalize(imageLoad(gNrm, pix).xyz + vec3(1e-6)); float slant = max(abs(dot(N, normalize(pc.cam.xyz - P.xyz))), 0.06);
     float far = tol + 0.004 * dist / slant;
-    vec2 mn = cur.rg, mx = cur.rg; vec4 mnL = curL, mxL = curL, avL = vec4(0.0); float nL = 0.0;
+    vec2 mn = cur.rg, mx = cur.rg; vec4 mnL = curL, mxL = curL, avL = vec4(0.0); float nL = 0.0; vec3 sB = vec3(0.0); float nB = 0.0;
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
         ivec2 q = clamp(pix + ivec2(x, y), ivec2(0), size - 1);
         vec4 qp = imageLoad(gPos, q);
         if (qp.w > 0.5 && abs(dot(N, qp.xyz - P.xyz)) < tol * 2.0 && length(qp.xyz - P.xyz) < far * 4.0) { vec2 s = imageLoad(iRaw, q).rg; mn = min(mn, s); mx = max(mx, s);
-            vec4 sl = imageLoad(iRawL, q); mnL = min(mnL, sl); mxL = max(mxL, sl); avL += sl; nL += 1.0; }
+            vec4 sl = imageLoad(iRawL, q); mnL = min(mnL, sl); mxL = max(mxL, sl); avL += sl; nL += 1.0;
+            vec4 sb = imageLoad(iRawB, q); sB += sb.rgb * sb.a; nB += sb.a; }
     }
 
     // history: bilinear over the four texels around the reprojected point, each kept only if it saw this surface
-    vec2 hist = vec2(0.0); float hw = 0.0, hn = 0.0; vec4 histL = vec4(0.0);
+    vec2 hist = vec2(0.0); float hw = 0.0, hn = 0.0; vec4 histL = vec4(0.0); vec4 histB = vec4(0.0);
     vec4 c = pc.prevVP * vec4(P.xyz, 1.0);
     if (pc.cam.w < 0.5 && c.w > 0.0) {
         vec2 fp = (c.xy / c.w * 0.5 + 0.5) * vec2(size) - 0.5, b = floor(fp), f = fp - b;
@@ -63,7 +68,7 @@ void main() {
             if (pp.w < 0.5 || abs(dot(N, pp.xyz - P.xyz)) > tol || length(pp.xyz - P.xyz) > far) continue;
             float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
             vec4 h = imageLoad(iHist, q);
-            hist += h.rg * w; hn += h.b * w; hw += w; histL += imageLoad(iHistL, q) * w;
+            hist += h.rg * w; hn += h.b * w; hw += w; histL += imageLoad(iHistL, q) * w; histB += imageLoad(iHistB, q) * w;
         }
     }
     vec3 res; vec4 resL;
@@ -79,8 +84,15 @@ void main() {
         res = vec3(cur.rg, 1.0);   // nothing to reuse: start again from this sample
         resL = smL;
     }
+    // 4.2 the bounce: this frame's samples on this surface in the 3 x 3 (two or three of the nine), into a history up to 48
+    // frames long and not clamped (one ray's range says nothing about soft light; a moved surface was already let go above)
+    imageStore(oHistL, pix, resL);   // (the lights alone: the bounce has its own)
+    vec4 resB = vec4(0.0);
+    if (hw > 1e-3) { histB /= hw; float n = histB.a; if (nB > 0.0) { float a = max(1.0 / (n + 1.0), 1.0 / 48.0); resB = vec4(mix(histB.rgb, sB / nB, a), min(n + 1.0, 48.0)); } else resB = histB; }
+    else if (nB > 0.0) resB = vec4(sB / nB, 1.0);
+    imageStore(oHistB, pix, resB);
+    resL.rgb += resB.rgb * BOUNCE_K * float(pc.prm.w < 0.5);   // (shown as it is when the spatial pass is off; spatial.comp spreads it when on)
     imageStore(oVis, pix, vec4(res, 1.0));
     imageStore(oHist, pix, vec4(res, 1.0));
     imageStore(oLit, pix, resL);
-    imageStore(oHistL, pix, resL);
 }

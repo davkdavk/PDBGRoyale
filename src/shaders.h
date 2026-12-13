@@ -406,7 +406,7 @@ float gAO = 1.0, gSun = -1.0;   // (3.6.10.73 the traced occlusion, set by shado
 // ambient(): inside, the sky's light comes only through the windows and the room's lamps light it. The 360 has none
 float gIn = 0.0; vec3 gWP = vec3(0.0);
 #ifdef FCF_GLAPI
-uniform vec4 uZoneA[8], uZoneB[8], uZoneC[8], uILP[8], uILC[8]; uniform int uZones, uILights; uniform float uCamIn;
+uniform vec4 uZoneA[8], uZoneB[8], uZoneC[8], uILP[8], uILC[8]; uniform int uZones, uILights; uniform float uCamIn; uniform float uRtBounce;   // (4.2 1: the ray tracer brings the bounce; ambient() then leaves out its own stand-in for it)
 float indoorK(vec3 p){
   float k = 0.0;
   for(int i = 0; i < 8; i++){ if(i >= uZones) break;
@@ -426,7 +426,11 @@ vec3 indoorLight(vec3 p, vec3 n){
 vec3 indoorAmb(vec3 a, vec3 n);
 #endif
 vec3 ambient(vec3 n){
-  vec3 a = mix(uSkyHor*0.55 + vec3(0.05,0.045,0.04), uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO;
+  vec3 fill = vec3(0.05,0.045,0.04);   // (the light bounced up off the ground, guessed)
+#ifdef FCF_GLAPI
+  fill *= 1.0 - uRtBounce;   // (4.2 traced instead: on High, added on top of this, it lifted every shadow and the picture went flat)
+#endif
+  vec3 a = mix(uSkyHor*0.55 + fill, uSkyTop*0.6 + uSkyHor*0.35, n.y*0.5+0.5)*gAO;
 #ifdef FCF_GLAPI
   if(gIn > 0.0) a = indoorAmb(a, n);   // (4.0 indoors: after the ray tracer's part, which says whether the sky is traced)
 #endif

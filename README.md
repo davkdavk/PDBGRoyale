@@ -92,18 +92,15 @@ in the options.
 
 > **Game or engine?** [CHANGELOG.md](CHANGELOG.md) sorts every version into what you play and what it is built on.
 
-## What's new in 4.1
+## What's new in 4.2
 
-- **Shops have real interiors.** Most shops on every track now have a proper interior: a grocer, a café, a hardware
-  store or a boutique, sized to fit the shop. Each has textured floors and walls, stocked shelves, counters and tills,
-  tables and chairs, clothes rails, a drinks fridge, and a stock room at the back.
-- **Interiors are lit as rooms.** Inside, light comes from the shop's lamps and through its windows, and the outdoor
-  fog and haze stay outside. Your eyes adjust a little when you step in.
-- **Things to do inside.** The stock-room door swings open as you walk up and shuts behind you. A light switch by the
-  entrance turns the lamps off and on, and the crates and drums in the stock room can be knocked about.
-- **Less ray tracing flicker.** Roofs and walls seen at a shallow angle no longer flicker as you walk past.
-- **Make your own interiors.** Interiors are glTF (`.glb`) files, the standard format Blender exports. See
-  `docs/INTERIORS.md` for how to make one and add it to the game.
+- **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of
+  the game's own fill light, which lifted every shadow and made the picture flat and milky, and it was filtered like
+  sharp lamp light, so it shimmered. Now bounce is soft light of its own: traced at a quarter of the pixels each frame,
+  averaged over many more frames and spread widely across each surface. It replaces the fill light instead of adding to
+  it. High keeps Medium's contrast and adds gentle light reflected off sunlit walls.
+- **Curved and sawtooth warehouse roofs no longer flicker,** with or without ray tracing. Each roof panel was drawn twice
+  in the same place, and the two copies fought over every pixel.
 
 ## For developers and AI models
 

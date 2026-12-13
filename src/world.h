@@ -1823,7 +1823,7 @@ struct World {
         }
         for (int e = -1; e <= 1; e += 2) {   // the gable ends: triangles of wall
             V3 l = P(-w, e * d, y), r = P(w, e * d, y), t = P(0, e * d, y + rise);
-            m.tri(l, r, t, endC, 3); m.tri(r, l, t, endC, 3);
+            m.tri(l, r, t, endC, 3);
         }
     }
     void billboard(MB& S, float cx, float cz, float y, float yaw, Rng& br) const {   // a Warden poster on legs: black, a red ring round a white eye
@@ -1988,16 +1988,16 @@ struct World {
                 for (int k = 0; k < nt; k++) { float v0 = -ha + 2 * tw * k, v1 = v0 + 2 * tw; float yA = eave, yB = eave + 2.4f;
                     V3 a = at(-hn, v0), b = at(hn, v0), c = at(hn, v1), d = at(-hn, v1);
                     V3 a2 = a + V3(0, yA, 0), b2 = b + V3(0, yA, 0), c2 = c + V3(0, yB, 0), d2 = d + V3(0, yB, 0), c3 = c + V3(0, yA, 0), d3 = d + V3(0, yA, 0);
-                    S.quad(a2, b2, c2, d2, roofC, 3); S.quad(b2, a2, d2, c2, roofC, 3);
-                    S.quad(d3, c3, c2, d2, glass, 3); S.quad(c3, d3, d2, c2, glass, 3);
-                    S.tri(b2, c3, c2, wc * 0.85f, 3); S.tri(c3, b2, c2, wc * 0.85f, 3); S.tri(a2, d3, d2, wc * 0.85f, 3); S.tri(d3, a2, d2, wc * 0.85f, 3); }
+                    S.quad(a2, b2, c2, d2, roofC, 3);
+                    S.quad(d3, c3, c2, d2, glass, 3);
+                    S.tri(b2, c3, c2, wc * 0.85f, 3); S.tri(a2, d3, d2, wc * 0.85f, 3); }
             } else {   // a curved roof, a half cylinder along the depth
                 const int SG = rich ? 10 : 6; float R = ha;
                 for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG;
                     float v0 = -cosf(t0) * R, v1 = -cosf(t1) * R, y0r = eave + sinf(t0) * R * 0.45f, y1r = eave + sinf(t1) * R * 0.45f;
                     V3 a = at(-hn - 0.2f, v0) + V3(0, y0r, 0), b = at(hn + 0.2f, v0) + V3(0, y0r, 0), c = at(hn + 0.2f, v1) + V3(0, y1r, 0), d = at(-hn - 0.2f, v1) + V3(0, y1r, 0);
-                    S.quad(a, b, c, d, roofC, 3); S.quad(b, a, d, c, roofC * 0.8f, 3);
-                    for (int e = -1; e <= 1; e += 2) { V3 base = at(e * hn, 0) + V3(0, eave, 0), p0 = at(e * hn, v0) + V3(0, y0r, 0), p1 = at(e * hn, v1) + V3(0, y1r, 0); S.tri(base, p0, p1, wc * 0.9f, 3); S.tri(base, p1, p0, wc * 0.9f, 3); } }
+                    S.quad(a, b, c, d, roofC, 3);   // (4.2 once: drawn two-sided, a second copy facing the other way sat in the same place and the two fought, flickering)
+                    for (int e = -1; e <= 1; e += 2) { V3 base = at(e * hn, 0) + V3(0, eave, 0), p0 = at(e * hn, v0) + V3(0, y0r, 0), p1 = at(e * hn, v1) + V3(0, y1r, 0); S.tri(base, p0, p1, wc * 0.9f, 3); } }
             }
             return true;
         }
@@ -2017,9 +2017,9 @@ struct World {
             V3 orange(0.95f, 0.42f, 0.10f), grey(0.55f, 0.56f, 0.58f); float R = std::min(hn, 4.5f), L = std::min(ha, 7.0f); const int SG = rich ? 10 : 6;
             for (int k = 0; k < SG; k++) { float t0 = 3.14159265f * k / SG, t1 = 3.14159265f * (k + 1) / SG; V3 cc = (k & 1) ? snow : orange;
                 V3 a = at(-cosf(t0) * R, -L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), b = at(-cosf(t0) * R, L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), c = at(-cosf(t1) * R, L) + V3(0, gy - 0.3f + sinf(t1) * R, 0), d = at(-cosf(t1) * R, -L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
-                S.quad(a, b, c, d, cc, 3); S.quad(b, a, d, c, cc, 3);
+                S.quad(a, b, c, d, cc, 3);
                 for (int e = -1; e <= 1; e += 2) { V3 base = at(0, e * L) + V3(0, gy - 0.3f, 0), p0 = at(-cosf(t0) * R, e * L) + V3(0, gy - 0.3f + sinf(t0) * R, 0), p1 = at(-cosf(t1) * R, e * L) + V3(0, gy - 0.3f + sinf(t1) * R, 0);
-                    S.tri(base, p0, p1, grey, 3); S.tri(base, p1, p0, grey, 3); } }
+                    S.tri(base, p0, p1, grey, 3); } }
             { V3 c = at(0, 0); bo.box(c.x, c.z, sAlongX ? R : L, sAlongX ? L : R, 0, y0, gy - 0.3f + R * 0.85f); }
             lbox(S, 0, 0, R + 0.15f, L + 0.15f, y0, gy - 0.25f, grey * 0.7f, 3, grey * 0.8f, 3, false);   // (3.6.10.52 its footing, down to the ground on a slope)
             lbox(S, R * 0.3f, -L * 0.6f, 0.1f, 0.1f, gy + R - 0.5f, gy + R + 7.0f, grey, 3, grey, 3, false);   // the mast

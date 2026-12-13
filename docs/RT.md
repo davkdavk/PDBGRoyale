@@ -163,3 +163,13 @@ taps up to 4 pixels apart while the pixel's history is short (one pixel apart on
 distance from the centre's plane, the angle between normals and the difference in value. It writes `vis` and `lit`
 (what the scene samples) and leaves the history as it was. `FCF_RT_SPATIAL=0` turns it off; a number between 0 and 1
 blends it.
+
+
+## The bounce, on its own (4.2)
+
+High's only extra over Medium is the bounce. It was added to the lamps' light, clamped by the denoiser to a 3 x 3's
+raw range (one ray's noise), and added on top of the shaders' own guessed ground-bounce fill: High came out flatter and
+noisier than Medium. Now the trace writes it to its own image (`rawB`) on a quarter of the pixels each frame (each 2 x 2
+in turn); the denoiser keeps its own history (`histB`), up to 48 frames, unclamped, from the 3 x 3's samples on the same
+surface; the spatial pass spreads it over 24 pixels on the same surface, weighted by how many frames each holds and never
+by its value; it is shown at 0.6; and `ambient()` leaves out its guessed fill when it is traced (`uRtBounce`).
