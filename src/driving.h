@@ -106,7 +106,7 @@ static void stepPlayer(Car& c, const Input& in, float dt) {
                 if (k) { V3 dv = c.vel - v0; c.yawRate += clampf((dv.x * f2.z - dv.z * f2.x) * off * 0.08f, -1.5f, 1.5f); } } } }
     if (impact > EXPLODE_SPEED && c.shield > 0) { shieldPop(c); impact = 12; }   // the shield takes it: a hard knock instead
     if (impact > EXPLODE_SPEED) { c.pos = np; explode(c); return; }
-    if (&c == &player && impact > 7) { damageCar((impact - 7) * 1.5f); if (c.dead) { c.pos = np; return; } }   // 2.6.3: a knock hurts the car (combat.h)
+    if (&c == &player && impact > 7) { dmgKindNow = 1; damageCar((impact - 7) * 1.5f); dmgKindNow = 0; if (c.dead) { c.pos = np; return; } }   // 2.6.3: a knock hurts the car (combat.h)
     if (impact > 5) {
         c.yawRate *= 0.5f;
         caT = std::max(caT, std::min(1.0f, impact / 25));

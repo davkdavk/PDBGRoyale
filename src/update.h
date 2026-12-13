@@ -140,7 +140,7 @@ static void update(float dt) {
                 if (ghosting() && !player.dead && carContact(player, a, k)) ghostPasses++;   // (2.9.8.3 test metric: steps a ghost spent inside another car)
                 if (!player.dead && state != RESULTS && !trialMode && !ghosting() && carContact(player, a, k)) { carTouches++;   // (2.9.8.3 a ghost passes through)   // (time trial: they are ghosts)   // (after the flag the field passes through a finished car, not shoving it about)
                     V3 av = a.vel; float rv = bumpPlayer(k, av, 0.5f);   // we and the bot share the push and the knock
-                    if (rv < -4) { damageCar((-rv - 4) * 0.8f); damageBot(a, (-rv - 4) * 0.8f, true); }   // (a hard knock hurts both cars)
+                    if (rv < -4) { dmgKindNow = 2; damageCar((-rv - 4) * 0.8f); dmgKindNow = 0; damageBot(a, (-rv - 4) * 0.8f, true); }   // (a hard knock hurts both cars)
                     bumpBot(a, -k.nx, -k.nz, k.pen * 0.5f, rv < 0 ? -rv * 0.65f : 0, k.at); if (rv < -1) tm.bumps++;
                 }
             }

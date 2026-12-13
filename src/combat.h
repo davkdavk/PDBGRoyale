@@ -535,8 +535,10 @@ static bool carDamageOn() { return state == RACE && !netRace && !trialMode && !e
 static float carWear() { return carDamageOn() ? clampf((70 - player.hp) / 70, 0, 1) : 0.0f; }   // 0 fine (70 and up) .. 1 about to go
 static float carTopK() { return 1 - 0.30f * carWear(); }     // top speed: down to 70%
 static float carAccK() { return 1 - 0.40f * carWear(); }     // pick-up: down to 60%
+static int dmgKindNow = 0; static std::vector<float> g_trouble;   // (4.2 the track audit: what hurt the car (1 a wall, 2 a car, 3 a gun, 0 the rest), where along the lap, how much: 3 floats each)
 static void damageCar(float d) {
     if (!carDamageOn() || player.dead || me.on || d <= 0 || player.shield > 0) return;
+    if (g_trouble.size() < 600) { int br = -1; g_trouble.insert(g_trouble.end(), { W.loopPos(player.pos.x, player.pos.z, player.pos.y, &br), (float)dmgKindNow, d }); }
     d *= carDmgK; player.hp -= d; carDmgTaken += d; carPerfMin = std::min(carPerfMin, carTopK());
     if (player.hp <= 0) { player.hp = 0; carDmgWrecks++; explode(player); }   // (respawn() brings it back whole)
 }
