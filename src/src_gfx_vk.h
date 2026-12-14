@@ -319,5 +319,6 @@ struct Prog {
     void i1(const char*, int) {}
     void v3(const char*, V3) {}
     void v4(const char*, float, float, float, float) {}
+    void v4n(const char*, int, const float*) {}
     void m4(const char* name, const M4& m) { (void)name; (void)m; }
 };

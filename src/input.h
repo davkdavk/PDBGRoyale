@@ -75,6 +75,7 @@ static void onKey(SDL_Keycode k, int sc = 0) {
             if (optRow == 6) optRings = std::max(0, std::min(300, optRings + d * 25)); if (optRow == 7) optMist = std::max(0, std::min(200, optMist + d * 25)); if (optRow == 8) optGrass = std::max(0, std::min(150, optGrass + d * 25)); if (optRow == 9 && detailCanHigh) { optDetail ^= 1; detailChanged(); }   // (3.4)
             if (optRow == 10) optMB = (optMB + d + 3) % 3; if (optRow == 11 && depthCopyOK()) optDof ^= 1;   // (3.6.10.56)
             if (optRow == 12 && rt::available()) { rt::setPreset((rt::preset() + d + 4) % 4); rtWant = rt::preset(); }   // (3.6.10.73)
+            if (optRow == 13) optLens = (optLens + d + 3) % 3;   // (4.5.3 the camera lens)
             applyVideo(); saveCfg();
         }
         break; }
@@ -721,6 +722,16 @@ static void printJSON(FILE* o) {
     fprintf(o, "\"resets\":%d,", tm.resets);
     fprintf(o, "\"acoustics\":[%d,%.2f,%.2f,%.3f,%.2f,%.0f,%.1f,%.0f],", acou.kind, acou.wet, acou.t60, acou.echoT, acou.echoG, acouRays[0], acouRays[1], acouRays[2]);   // (4.4 the place: kind, wet, t60, echo delay, echo gain, walls hit, their distance, a roof)
     fprintf(o, "\"sndOccluded\":%d,", sndOccluded);
+    if (const char* e = getenv("FCF_SOLID_AT")) { float x, y, z; if (sscanf(e, "%f %f %f", &x, &y, &z) == 3) { fprintf(o, "\"solidAt\":["); for (int k = 0; k < 8; k++) fprintf(o, "%s%d", k ? "," : "", solidAt(V3(x + k * 0.25f, y, z), true)); fprintf(o, "],"); if (getenv("FCF_SOLID_TRIS")) W.ctNear(x - 0.6f, z - 0.6f, x + 0.6f, z + 0.6f, [&](const World::CTri& q) { if (q.y1 > y - 0.4f && q.y0 < y + 0.6f && std::max({ q.a.x, q.b.x, q.c.x }) > x - 0.6f && std::min({ q.a.x, q.b.x, q.c.x }) < x + 0.6f && std::max({ q.a.z, q.b.z, q.c.z }) > z - 0.6f && std::min({ q.a.z, q.b.z, q.c.z }) < z + 0.6f) fprintf(stderr, "tri (%.2f %.2f %.2f) (%.2f %.2f %.2f) (%.2f %.2f %.2f)\n", q.a.x, q.a.y, q.a.z, q.b.x, q.b.y, q.b.z, q.c.x, q.c.y, q.c.z); }); } }   // (4.4 tests: what is solid along +x from there)
+#ifndef FCF_GFX_XSDK
+    { float mx = 0, sky = 0; for (int i = 0; i < g_probeN * 24; i++) { mx = std::max(mx, g_probe[i * 4] + g_probe[i * 4 + 1] + g_probe[i * 4 + 2]); sky = std::max(sky, g_probe[i * 4 + 3]); } fprintf(o, "\"probes\":[%d,%.3f,%.3f],", g_probeN * 4, mx, sky); }   // (4.4 the rooms' light probes near the camera: how many, the brightest bounce, the most sky)
+#endif
+    { fprintf(o, "\"walkIns\":[%d,%d", W.walkInRooms[0], W.walkInRooms[1]); for (int q = 0; q < 6; q++) fprintf(o, ",%.2f", W.walkIns.size() >= 6 ? W.walkIns[q] : 0.0f); fprintf(o, "],"); }   // (4.4 lobbies, halls, the first one's doorway x y z, way in x z, kind)
+    fprintf(o, "\"walkInWorst\":%.3f,", W.walkInWorst);
+    if (getenv("FCF_WALKINS_ALL")) { fprintf(o, "\"walkInsAll\":["); for (size_t q = 0; q < W.walkIns.size(); q++) fprintf(o, "%s%.2f", q ? "," : "", W.walkIns[q]); fprintf(o, "],"); }   // (4.5 tests: every doorway)
+    { int gr = 0; for (size_t q = 0; q + 11 <= W.zones.size(); q += 11) { const float* Z = &W.zones[q]; for (float u = -Z[3] + 0.2f; u < Z[3]; u += 0.5f) for (float v = -Z[4] + 0.2f; v < Z[4]; v += 0.5f) { V3 c; float y; if (W.grassAt(Z[0] + Z[7] * u + Z[9] * v, Z[2] + Z[8] * u + Z[10] * v, c, y)) gr++; } } fprintf(o, "\"roomGrass\":%d,", gr); }   // (4.5 places in a room where grass would grow: none)
+    { int hall = -1; for (size_t q = 0; q + 6 <= W.walkIns.size(); q += 6) if (W.walkIns[q + 5] > 0.5f) { hall = (int)q; break; }
+      fprintf(o, "\"walkInHall\":["); for (int q = 0; q < 6; q++) fprintf(o, "%s%.2f", q ? "," : "", hall >= 0 ? W.walkIns[hall + q] : 0.0f); fprintf(o, "],"); }
     fprintf(o, "\"engVoices\":%d,", (int)eng::in[0].on + (int)eng::in[1].on + (int)eng::in[2].on + (int)eng::in[3].on);
     fprintf(o, "\"engRpm\":%.2f,", eng::in[0].rpm);
     fprintf(o, "\"desert\":%d,", (int)W.desert());

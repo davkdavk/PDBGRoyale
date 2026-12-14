@@ -51,3 +51,18 @@ are kept once.
 ## What is next
 
 Interiors for every building (cutting doorways into the town's other buildings), more kinds of room, upper floors.
+
+## 4.4: every building
+
+Every building that isn't a row of shops gets a ground floor to walk into (`world.h` `walkInsBuild`, after the ladders
+are placed). The door goes in the face nearest the road whose ground is level and open, inside and out, with no ladder
+up it. The building's ground box is replaced by walls round the room, a floor slab and a block over it. `cutDoor` cuts
+the doorway out of the building's meshes (and the façade's ledges and frames across it) and `clearInside` removes what
+the building had made where the room now is. The room is a `lobby_*` (offices, flats) or `hall_*` (warehouses)
+template from `tools/interiors/make_shops.py`: its shell, its fittings (solid on foot, except what lies flat on the
+floor), its stock, ceiling lamps and a zone. `FCF_NO_WALKINS=1` leaves them out; `FCF_WALKIN_LOG=1` lists them.
+
+The rooms near the camera have light probes (`scene.h` `bakeProbes`): four each, at head height, each an ambient cube
+of the lamps' light bounced once off the room and of the sky seen through its front. `shaders.h` `probeAt` blends the
+four by position and reads them by normal. PC only (`FCF_HIGH`); the ray tracer's bounce takes over on High.
+`--noprobes` turns them off.

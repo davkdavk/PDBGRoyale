@@ -2,6 +2,73 @@
 
 Every release's "What's new", newest first. The latest is also at the top of the README; `CHANGELOG.md` has one line per release.
 
+## What's new in 4.5.2
+
+- **Cars sit on wet roads.** In the rain the road mirrored the bright sky right under each car, so it looked like it
+  was floating on a sheet of light. Under a car the water now reflects its dark underside.
+- **Cars sit on the road.** Each car has a soft contact shadow round its footprint, so its wheels sit on the ground
+  instead of over a small shadow in the middle.
+- **Ray tracing works again.** The first 4.5.2 set two of its new shader values before the shader was in use. That left
+  an error behind that the ray tracer took for its own, and it turned itself off ("NOT ON THIS MACHINE"). Fixed, and
+  the ray tracer no longer takes another part's error for its own.
+
+## What's new in 4.5.1
+
+- **More screen resolutions.** The list had only widescreen 16:9 sizes. It now has 4:3, 5:4 (1280x1024), 16:10 and
+  ultrawide sizes too: 800x600 up to 3840x2160.
+
+## What's new in 4.5
+
+- **Real rooms behind every window on the street, on every floor.** The upper floors used to show a painted picture of
+  a room. Now every window facing a street has a real room behind it, all the way up: floor, ceiling, walls, a lamp,
+  furniture, blinds and curtains.
+- **You can walk into buildings again.** Some buildings had their ground floor's collision stored twice, and only one
+  copy was removed for the lobby, so an invisible block filled it. Every copy goes now. Doors with a planter or a thin
+  wall in front of them no longer get a lobby.
+- **Lobby floors are clean.** The floor sits over every bit of ground in the room, its walls and doorway, so neither
+  the ground nor grass comes through it.
+- **No stray triangles in lobby corners.** Pieces of the rooms behind the windows above, and awnings and signs, that
+  reached into a lobby are removed.
+- **No more blue rooms.** The interiors' textured surfaces shared a material number with the space track's planet, and
+  took its blue glow of air round the rim wherever they stood. Lobbies and shop interiors are now lit only as rooms.
+- **Rooms survive a restart.** The track cache didn't keep the rooms, their doors and stock, or the lobbies, so a town
+  loaded from the cache had its rooms lit as outdoors. It keeps them now (cache format 12).
+- **No invisible ladders.** A town built again kept the last town's ladders: you could climb where none stood.
+
+## What's new in 4.4.1
+
+- **Lobbies have a proper floor.** Where the ground rose inside a building it showed through the lobby's floor, grass
+  and all. The floor now sits over the highest ground in the room, and no grass grows indoors.
+- **Lobbies are no longer blue and speckled.** Their walls were treated as half outdoors, so the sky's blue, the sun's
+  shadow map and the ray tracer's noisy guesses showed on them. A room's own walls now count as fully inside: lit by
+  its lamps and light probes, a warm white.
+
+## What's new in 4.4
+
+- **Every building has a ground floor you can walk into.** Offices and blocks of flats have a lobby behind a door on
+  the street: a reception desk, sofas, plants, lift doors and ceiling lights. Warehouses have a hall with pallet racking
+  and crates. On Fog City's main track that is over 150 rooms. They are solid to walk round, bots can find their way
+  in, and they are lit and sound like rooms.
+- **Light probes indoors.** Each room near you keeps four light probes that hold the light of its lamps bounced off
+  the floor, walls and ceiling, and the daylight coming in through its front. Rooms are lit softly from them, at every
+  ray tracing setting. On High, the traced bounce light takes over.
+- **A new sound engine.** Where you stand changes how things sound: a shop is a small bright room, a tunnel a long
+  echoing hall, a street between buildings gives a slap of echo, open ground is dry. Shots and engines behind a
+  building come through quieter and muffled. A sound to one side reaches your far ear a fraction later and duller. The
+  music dips a little under loud gunfire, and the mix is levelled so a fire-fight doesn't turn to mush.
+- **Enemies climb ladders.** Bots on foot now find their way onto rooftops by ladder and back down again.
+- **Three new jetski tracks:** Storm Point, Coral Lagoon and Harbour Dash, each about 1.6 km. With Marine Mayhem
+  that makes four.
+- **Fixes.** The faint stripes on interior walls (the distant shadow map) are gone, in the shops too.
+
+## What's new in 4.3
+
+- **Jetski jumps work on sand bars.** On a water track every jump is now a jetski jump. A jump placed on a sand bar
+  used to turn into a road ramp, which jetskis ignore.
+- **Jetski jumps stand out of the water.** A jump's top used to sit just under the surface, with the rest of it below,
+  so only the tip showed. Now its foot is just under the water (or on the sand) and it rises its full height out of the
+  sea. In the editor, a jump's depth is now how far its foot sits under the water.
+
 ## What's new in 4.2
 
 - **High ray tracing no longer looks worse than Medium.** High adds traced bounce light. It used to be added on top of

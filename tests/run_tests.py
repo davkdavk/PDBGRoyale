@@ -2336,7 +2336,7 @@ def render_the_track_select_builds_in_the_background():
                                 ("at-once", ("0.3:RIGHT", "0.4:RETURN"), 1)):
         args = ["--state", 2]
         for p in presses: args += ["--press", p]
-        _shot("bg_" + name, *args, "--skip", 6000, dark_ok=True); d = _shot.last[1]
+        _shot("bg_" + name, *args, "--skip", 30000, dark_ok=True); d = _shot.last[1]   # (4.4 a full town with its lobbies takes longer to build on the test machine's two cores)
         check(d["track"] == want and d["worldPreview"] == 0 and d["fullPending"] == 0 and d["propTris"] == full[want],
               "%s: the race is on track %d, on its full map (%d triangles, as built at once)" % (name, want, full[want]), (d["track"], d["worldPreview"], d["fullPending"], d["propTris"]))
         check(d["state"] in (3, 5) and d["raceT"] > 5, "%s: and the race went on (the fly-in waited for the map, then the countdown)" % name, (d["state"], d["raceT"]))
@@ -2892,6 +2892,35 @@ def jetski_jumps_stand_out_of_the_water_and_on_sand_bars():
 
 
 @test
+def every_building_has_a_ground_floor_to_walk_into():
+    """4.4 (the user: "interiors for every building"). Every building that isn't a row of shops gets a ground floor you can
+    walk into (world.h walkInsBuild): an office or a block of flats a lobby, a warehouse a hall, from the interiors made
+    by tools/interiors/make_shops.py. A doorway is cut in its street face, its ground box is cut into walls round the
+    room, and the room is lit, solid on foot and a zone (indoors to the shaders and the sound). Walk in through the door:
+    you are inside, on its floor, and it sounds like a room."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2); w = d["walkIns"]
+    check(w[0] >= 60, "dozens of lobbies in town", w)
+    check(d["indoorZones"] >= d["shopRooms"] + w[0] + w[1], "each a room to the shaders", (d["indoorZones"], d["shopRooms"], w))
+    x, y, z, ix, iz = w[2:7]
+    r = sim("--track", 0, "--state", 3, "--press", "0.05:G", "--footat", x - ix * 3, z - iz * 3, math.atan2(ix, iz), "--footy", y, "--holdat", "0.6:W:5", seconds=6)
+    px, py, pz = r["mePos"]; inside = (px - x) * ix + (pz - z) * iz
+    check(inside > 1.0 and abs(py - y) < 0.4, "walked in through its door: inside, on its floor", (r["mePos"], w))
+    check(r["acoustics"][0] == 2, "and it sounds like a room", r["acoustics"])
+
+
+@test
+def render_lobbies_have_light_probes():
+    """4.4 (the user: light probes, bounce on Medium and High). Each room near the camera has four probes (scene.h
+    bakeProbes): what its lamps' light, bounced off its floor, walls and ceiling, looks like in six directions, and how
+    much sky shows through its front. The shaders light the room's surfaces from them (the ray tracer's bounce, on
+    High, takes over). Inside a lobby: probes made, some bounce in them, the picture lit."""
+    d = sim("--track", 0, "--state", 3, seconds=0.2); x, y, z, ix, iz = d["walkIns"][2:7]
+    cam = (x + ix * 0.8, y + 1.6, z + iz * 0.8, x + ix * 6, y + 1.0, z + iz * 6)
+    _shot("lobby_probes", "--track", 0, "--state", 3, "--noui", "--qual", 2, "--frames", 8, "--cam", *cam); p = _shot.last[1]["probes"]
+    check(p[0] >= 4 and p[1] > 0.01, "probes round the room, with the lamps' bounce in them", p)
+
+
+@test
 def sound_takes_on_the_place_you_are_in():
     """4.4 the sound engine: where you stand is sounded out with rays from your ear (foot.h acoustics) and the mixer's
     reverb and echo follow it (audio.h verb): a shop a short bright room, the undersea tunnel a long hall, a street between
@@ -2943,7 +2972,7 @@ def interiors_are_fitted_into_the_shops():
     check(i[4] >= 3 and d["shopRooms"] >= i[4], "fitted into the shops it fits", (i, d["shopRooms"]))
     # 4.0 indoors: every shop room is a room to the shaders (shaders.h indoorK: the sky only through its windows, its own
     # lamps, none of the outside's fog, the eye opened up inside); the 360's compiler is not given it (FCF_GLAPI)
-    check(d["indoorZones"] == d["shopRooms"], "every shop room is indoors to the shaders", (d["indoorZones"], d["shopRooms"]))
+    check(d["indoorZones"] == d["shopRooms"] + d["walkIns"][0] + d["walkIns"][1], "every shop room is indoors to the shaders (4.4 and every lobby and hall)", (d["indoorZones"], d["shopRooms"], d["walkIns"]))
     src = open(os.path.join(ROOT, "src", "shaders.h")).read()
     check(src.count("#ifdef FCF_GLAPI") >= 6 and "float indoorK(vec3 p)" in src, "indoors: GL only, in the shared shader code", "shaders.h")
     # 4.1 at play, in a shop you can walk into: the stock room's door swings open as you come and you go through; the light
@@ -4404,7 +4433,7 @@ def shops_have_real_rooms_behind_their_windows():
     check("} else if(m==7){" in sh and "vMat > 3.05 && vMat < 3.2" in sh, "the glass and the rooms have their own shading")
     check("&w.shopIn, &w.shopGlass" in tc and "a.vec(w.neon)" in tc, "the shops and the neon are kept in the track cache")
     d = sim("--track", 4, "--state", 3, seconds=0.1)
-    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 250000, "Harbour Deep's town has shops, within their own budget", (d["shopRooms"], d["shopTris"]))
+    check(d["shopRooms"] >= 20 and 0 < d["shopTris"] < 400000, "Harbour Deep's town has shops, within their own budget (4.4 the lobbies' rooms are drawn with them)", (d["shopRooms"], d["shopTris"]))
     check(d["shopSpot"][3] ** 2 + d["shopSpot"][4] ** 2 > 0.9, "a shop window faces out to the street", d["shopSpot"])
     e = sim("--track", 0, "--state", 3, seconds=0.1)
     check(e["propTris"] - e["propPc"] < 400000, "Hilltop's props still within the 360's budget with its shopfronts opened", (e["propTris"], e["propPc"]))

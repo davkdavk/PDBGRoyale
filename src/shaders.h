@@ -413,7 +413,7 @@ float indoorK(vec3 p){
     vec3 d = p - uZoneA[i].xyz; float lx = dot(d.xz, uZoneC[i].xy), lz = dot(d.xz, uZoneC[i].zw);
     float e = max(abs(lx) - uZoneA[i].w, abs(lz) - uZoneB[i].x);
     float v = step(uZoneB[i].y - 0.3, p.y)*step(p.y, uZoneB[i].z + 0.3);
-    k = max(k, smoothstep(0.2, -0.2, e)*v); }
+    k = max(k, smoothstep(0.3, 0.05, e)*v); }   // (4.4 a room's own walls fully inside it: half in, the sun striped them)
   return k;
 }
 vec3 indoorLight(vec3 p, vec3 n){
@@ -424,6 +424,46 @@ vec3 indoorLight(vec3 p, vec3 n){
   return s;
 }
 vec3 indoorAmb(vec3 a, vec3 n);
+// 4.5.1 the cars near the camera (scene.h pickCarFeet: x y z yaw): how far p is under one, 0..1, soft round its edge
+uniform vec4 uCarFoot[8]; uniform int uCarFeet;
+float carUnder(vec3 p){
+  float k = 0.0;
+  for(int i = 0; i < 8; i++){ if(i >= uCarFeet) break;
+    vec4 c = uCarFoot[i]; vec2 d = p.xz - c.xz; float cy = cos(c.w), sy = sin(c.w);
+    float lx = d.x*cy - d.y*sy, lz = d.x*sy + d.y*cy;
+    float e = max(abs(lx) - 0.95, abs(lz) - 2.2);
+    k = max(k, smoothstep(0.55, -0.15, e)*step(abs(p.y - c.y), 2.0)); }
+  return k;
+}
+// 4.5.2 (the user: "the car looks off the ground with a small shadow in the underneath centre") a soft contact shadow round
+// each car's footprint: the ground under and just round a car gets little of the sky or the sun
+float carContact(vec3 p){
+  float k = 0.0;
+  for(int i = 0; i < 8; i++){ if(i >= uCarFeet) break;
+    vec4 c = uCarFoot[i]; vec2 d = p.xz - c.xz; float cy = cos(c.w), sy = sin(c.w);
+    float lx = d.x*cy - d.y*sy, lz = d.x*sy + d.y*cy;
+    float e = max(abs(lx) - 0.9, abs(lz) - 2.1);
+    k = max(k, smoothstep(0.75, -0.35, e)*(1.0 - smoothstep(0.35, 0.9, abs(p.y - c.y)))); }
+  return k;
+}
+// 4.4 the rooms' light probes (scene.h bakeProbes): four to a room, six directions each; rgb the lamps' light bounced off
+// the room, a how much sky it sees through the front. Between the four by where p is, each read by which way n faces
+#ifdef FCF_HIGH
+uniform vec4 uProbe[192]; uniform float uProbesOn;
+vec4 cubeAt(int b, vec3 n){ vec3 q = n*n;
+  return q.x*(n.x > 0.0 ? uProbe[b] : uProbe[b+1]) + q.y*(n.y > 0.0 ? uProbe[b+2] : uProbe[b+3]) + q.z*(n.z > 0.0 ? uProbe[b+4] : uProbe[b+5]); }
+vec4 probeAt(vec3 p, vec3 n){
+  for(int i = 0; i < 8; i++){ if(i >= uZones) break;
+    vec3 d = p - uZoneA[i].xyz; float lx = dot(d.xz, uZoneC[i].xy), lz = dot(d.xz, uZoneC[i].zw);
+    if(abs(lx) > uZoneA[i].w + 0.25 || abs(lz) > uZoneB[i].x + 0.25 || p.y < uZoneB[i].y - 0.3 || p.y > uZoneB[i].z + 0.3) continue;
+    float fx = clamp(lx/max(uZoneA[i].w, 0.1)*0.5 + 0.5, 0.0, 1.0), fz = clamp(lz/max(uZoneB[i].x, 0.1)*0.5 + 0.5, 0.0, 1.0);   // (the probes sit at a quarter and three quarters across and deep)
+    fx = clamp(fx*2.0 - 0.5, 0.0, 1.0); fz = clamp(fz*2.0 - 0.5, 0.0, 1.0);
+    // the cube's six directions are the world's: turn n into them as the bake did (x, y, z of the world)
+    int b = i*24;
+    return mix(mix(cubeAt(b, n), cubeAt(b + 6, n), fx), mix(cubeAt(b + 12, n), cubeAt(b + 18, n), fx), fz); }
+  return vec4(0.0);
+}
+#endif
 #endif
 vec3 ambient(vec3 n){
   vec3 fill = vec3(0.05,0.045,0.04);   // (the light bounced up off the ground, guessed)
@@ -448,7 +488,11 @@ float shadowFar(vec3 wp, vec3 n){
   for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) r += texture(uShadowFar, vec3(s.xy + vec2(x,y)*t, s.z-0.0016));
   return mix(1.0, r/9.0, 1.0-smoothstep(0.40, 0.5, max(abs(s.x-0.5), abs(s.y-0.5))));
 }
+#ifdef FCF_GLAPI
+#define FCF_FAR(wp, n) (gIn > 0.1 ? 1.0 : shadowFar(wp, n))   // (4.4 indoors the coarse map only shades the walls in stripes: the near one, or the room's own dark, does)
+#else
 #define FCF_FAR(wp, n) shadowFar(wp, n)
+#endif
 #else
 #define FCF_FAR(wp, n) 1.0
 #endif
@@ -456,12 +500,16 @@ float shadowFar(vec3 wp, vec3 n){
 vec3 indoorAmb(vec3 a, vec3 n){   // (inside: the sky only through the windows, traced or a share of it; the room's lamps)
   if(!)" FCF_GLSL_RT_TRACED R"() a *= mix(1.0, 0.22, gIn);   // (4.1 a share of the sky, less of it: rooms read lamp-lit, not sky-blue)
   a = mix(a, vec3(dot(a, vec3(0.3, 0.55, 0.15))), 0.5*gIn);
+#ifdef FCF_HIGH
+  if(uProbesOn > 0.5){ vec4 pr = probeAt(gWP, n); a += gIn*(1.0 - uRtBounce)*(pr.rgb*0.6 + pr.a*uSkyHor*0.35); }   // (4.4 the bounce, from the probes: the ray tracer's on High)
+#endif
   return a + gIn*indoorLight(gWP, n);
 }
 #endif
 float shadow(vec3 wp, vec3 n){
 #ifdef FCF_GLAPI
   gWP = wp; gIn = uZones > 0 ? indoorK(wp) : 0.0;
+  if(gIn > 0.5){ gSun = 0.0; return 0.0; }   // (4.4 well inside a room: no sun, and not the ray tracer's speckled guess at it; the probes and lamps light it)
 #endif
 )" FCF_GLSL_RT_SHADOW R"(
   vec4 lp = uLightVP*vec4(wp + n*0.12, 1.0); vec3 s = lp.xyz/lp.w*0.5+0.5;
@@ -580,13 +628,13 @@ vec3 applyFog(vec3 c, vec3 wp){
 #ifdef FCF_HIGH
   if(uVol > 0.5){ vec3 rd = (wp-uCamPos)/max(d, 1e-3); float fin = 1.0;
 #ifdef FCF_GLAPI
-    fin = 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 as below)
+    fin = 1.0 - max(0.9*uCamIn, gIn);   // (4.0 as below)
 #endif
     return mix(c, fc, (1.0-exp(-fogDepth(rd, d, bank)))*fin) + (uVolPass > 0.5 ? vec3(0.0) : fogLight(rd, d)*fin); }
 #endif
   float f = 1.0-exp(-fogDepth((wp-uCamPos)/max(d, 1e-3), d, bank));   // (3.6.10.66 by height too)
 #ifdef FCF_GLAPI
-  f *= 1.0 - 0.9*max(uCamIn, gIn);   // (4.0 indoors, or looking out from inside: hardly any of the outside's fog)
+  f *= 1.0 - max(0.9*uCamIn, gIn);   // (4.0 indoors, or looking out from inside: hardly any of the outside's fog)
 #endif
   return mix(c, fc, f);
 }
@@ -627,7 +675,7 @@ vec3 headlights(vec3 wp, vec3 n){
 void finish(vec3 c, float a){
 #ifdef FCF_GLAPI
   c *= 1.0 + 0.35*min(uCamIn, 1.0);   // (4.0 the eye, indoors: opened up to the room's light; the windows glare, as they do)
-  if(uCamIn > 1.5) c = vec3(gIn, length(indoorLight(gWP, vec3(0.0,1.0,0.0)))*0.3, 0.0);   // (FCF_DEBUG_INDOOR=2: inside red, the lamps' light green)
+  if(uCamIn > 1.5 && uCamIn < 2.5) c = vec3(gIn, length(indoorLight(gWP, vec3(0.0,1.0,0.0)))*0.3, 0.0);   // (FCF_DEBUG_INDOOR=2: inside red, the lamps' light green)
 #endif
 )" FCF_GLSL_RT_VIEW R"(
   if(uHDR > 0.5) oCol = vec4(c, a); else oCol = vec4(tonemap(c), a); }
@@ -719,7 +767,7 @@ void main(){
     }
     emis += vec3(0.02, 0.18, 0.06)*(0.6 + 0.4*h0);   // its own faint glow
     alpha = clamp(0.58 + 0.35*F, 0.0, 0.95);
-  } else if(m==10 || m==11){
+  } else if((m==10 && vMat > 9.999) || m==11){   // (4.5 not an interior's textured surfaces (9.505 + layer/100, also rounding to 10): they took the planet's blue rim of air, the blue rooms)
     // The planet (10: its sea and ice, 11: the islands' ground; the vertex colours are the map). Seen from a few km up:
     // the sun lights it with a soft, slightly warm edge to the night; thin clouds drift over it and shade the ground
     // under them; the sea catches the sun; the air glows blue round the rim; towns light up on the night side
@@ -837,6 +885,9 @@ void main(){
       }
 #ifdef FCF_HIGH
       if(uSsrOn > 0.5 && dist < 90.0){ vec4 rr = roadSSR(vP + vec3(0.0, 0.03, 0.0), Rw); envc = mix(envc, rr.rgb, rr.w*mix(0.55, 1.0, pud)*(1.0 - smoothstep(60.0, 90.0, dist))); }
+#endif
+#ifdef FCF_GLAPI
+      { float under = carUnder(vP); envc *= 1.0 - 0.92*under; }   // (4.5.1 under a car the water mirrors its dark underside, not the sky: the car sat on a sheet of light, as if off the ground)
 #endif
       alb *= 1.0 - (0.40 + 0.28*pud)*wetR;
       refl += envc*wetR*mix(0.04 + 0.42*F, 0.08 + 0.92*F, pud);
@@ -1066,7 +1117,7 @@ void main(){
   }
   // 4.0 an interior's textured surfaces (interior.h, from the .glb's materials): 9.505 + layer / 100, the layer after the
   // walls' in the façades' array; its colour times the tint, its alpha how much it shines
-  if(m==10 && uFacadeOn > 0.5 && uWallTex > 0.5){
+  if(m==10 && vMat < 9.999 && uFacadeOn > 0.5 && uWallTex > 0.5){
     vec4 t0 = texture(uFacade, vec3(vUV, uIntBase + floor((vMat - 9.5)*100.0)));
     alb = vC*t0.rgb; spec = 0.05 + 0.6*t0.a; gloss = mix(12.0, 90.0, t0.a);
   }
@@ -1078,6 +1129,10 @@ void main(){
   if(((vMat > 3.05 && vMat < 3.2) || m==10) && gIn < 0.5){ if(!)" FCF_GLSL_RT_TRACED R"() amb *= 0.38;   // (4.0 an interior's surfaces too; where its room is known, ambient() does it, with its lamps)
     if(vMat > 3.125) fill = vec3(1.0, 0.9, 0.76)*((m==10 ? 0.34 : 0.22) + ()" FCF_GLSL_RT_LITOK R"( ? 0.0 : 0.6*uNight)); }
   vec3 col = alb*(amb + fill + uSunCol*ndl*sh + headlights(vP, n)) + refl + uSunCol*spec*sh*pow(max(dot(n,H),0.0), gloss)*(gloss>100.0?2.0:0.35) + emis;
+#ifdef FCF_GLAPI
+  if(uCarFeet > 0 && n.y > 0.6) col *= 1.0 - 0.62*carContact(vP);   // (4.5.2 the car's contact shadow on the ground under it)
+  if(uCamIn > 3.5 && uCamIn < 4.5) col = amb; else if(uCamIn > 4.5 && uCamIn < 5.5) col = alb; else if(uCamIn > 5.5 && uCamIn < 6.5) col = refl + emis; else if(uCamIn > 6.5 && uCamIn < 7.5) col = alb*(uSunCol*ndl*sh + headlights(vP, n));   // (FCF_DEBUG_INDOOR=4 ambient, 5 albedo, 6 reflections, 7 sun and headlights)
+#endif
   finish(applyFog(col, vP), alpha);
 }
 )";

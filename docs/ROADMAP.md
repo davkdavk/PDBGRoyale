@@ -77,7 +77,13 @@ History of how we got here: CHANGELOG.md and docs/RELEASES.md.
 | 3.6.10.24 | Reload animations (the user's ask of 2026-12-04; the weapon wheel left out at his word) and the cars' bodies tessellated on HIGH (was part of the 3.6.10.5 row's plan) | a reload's magazine out and in; a car's curves cut finer near the camera (small on HIGH's already fine bodies) | done |
 | 3.6.10.25 | The user's asks of 2026-12-04: ramps and jumps crafted with flowers; a jetski on Bayside Breaker's lake in free roam (his own licensed model baked privately, never committed: 3DLowPoly's licence allows it only inside a compiled game); the track select faster (the first part of 3.6.9.3: previews kept packed in memory) | a ramp built and jumped; the jetski ridden; a flicked-back preview from memory | done (online roam has neither ramps nor the jetski yet; the 360's flick times want its log) |
 | 3.6.10.26 | The user's asks of 2026-12-04 evening: the jetski buoyant, not stiff; random waves per lap like Wave Race; a 3-2-1 start once lined up; the rider natural; the hull's reflection | the course raced with the countdown, new waves each lap, airs off them | done (next if wanted: Kerner's whole-hull buoyancy; leaning, wipeouts) |
-| 4.3 | Jetski jumps that work | standing out of the water, on sand bars too | done. Next (4.4, the user's order): the tracks (the audit: all sound; the user's notes; three new jetski tracks), AI navigation, a sound engine; then interiors for every building with light probes |
+| 4.3 | Jetski jumps that work | standing out of the water, on sand bars too | done |
+| 4.4 | The user's 1-5: the tracks, enemy AI navigation, a sound engine, interiors for every building, light probes | three new jetski tracks; bots up and down ladders; reverb, echo and muffling by place; a lobby or hall in every building; probes lighting the rooms | done |
+| 4.4.1 | Lobbies with floors, not blue | the floor over the ground, no grass, the walls fully indoors | done |
+| 4.5 | Real rooms on every floor; lobbies fixed | rooms behind every street window; lobbies enterable, clean, not blue | done |
+| 4.5.1 | More resolutions | 4:3, 5:4, 16:10, ultrawide | done |
+| 4.5.2 | Cars grounded on wet roads | no sky reflected under a car | done |
+| 4.5.3 | A camera lens option | the town looks its size next to the car | done. Next: the user's verdict on the lens; then 4.6 bigger buildings (blocks about 1.4 times, 3.3 m storeys, more windows), then 4.7 walkable upper floors. Later (the user: "can the bsps be drawn in realtime in the normal world"): a Quake 2 map placed in the town, under or behind a building, drawn with our shaders when near |
 | 4.2 | High ray tracing better than Medium; roofs steady | the bounce as soft light of its own; roofs drawn once | done |
 | 4.1 | Building interiors | shops with real interiors, lit as rooms, doors, switches, stock; less ray tracing flicker | done |
 | 3.9.15 | Quake 2 maps never lit | evenly lit, not rainbow noise | done |
